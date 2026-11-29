@@ -35,6 +35,9 @@ impl Elaboration {
     }
 
     fn own_type(&self, cx: Cx, expr: ExprId) -> Ty {
+        if let Some(class) = self.constructed(cx, expr) {
+            return class;
+        }
         let hir = &self.design[cx.file];
         match &hir[expr].kind {
             ExprKind::Literal { value, .. } => literal_type(value),
@@ -492,6 +495,19 @@ impl Elaboration {
                 operand(Value::Bits(Bits::bit_value(bit)), ty)
             }
             None => Value::Unknown,
+        }
+    }
+
+    /// The class `expr` constructs, if it calls one's constructor by name,
+    /// `C::new`: a handle to it, whatever its `function new` would return
+    /// were it an ordinary function.
+    pub(super) fn constructed(&self, cx: Cx, expr: ExprId) -> Option<Ty> {
+        let ExprKind::Scoped { base, name } = &self.design[cx.file][expr].kind else {
+            return None;
+        };
+        match self.named_type(cx, *base) {
+            class @ Ty::Class(_) if &*name.text == "new" => Some(class),
+            _ => None,
         }
     }
 

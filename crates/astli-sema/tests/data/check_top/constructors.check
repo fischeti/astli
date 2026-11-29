@@ -1,0 +1,1 @@
+37:9: error[incompatible-type] a `Base` does not convert to `logic`
