@@ -15,6 +15,7 @@ endtask
 class c;
 extern virtual function int f(input int a, output b);
   pure virtual task run ( );
+  virtual function :initial  : final int g(); return 1; endfunction
 function new(string name = "c", uvm_component parent = null, int unsigned depth = 4, bit verbose = 0);
   super.new(name, parent);   // the base
 endfunction

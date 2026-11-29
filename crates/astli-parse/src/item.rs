@@ -699,12 +699,7 @@ fn constraint<T: Tokens>(
         parser.bump();
     }
     parser.bump();
-    // `:initial`, `:extends` and `:final`, which say how a subclass may
-    // override it.
-    while parser.at(COLON) && matches!(parser.kind(1), INITIAL_KW | EXTENDS_KW | FINAL_KW) {
-        parser.bump();
-        parser.bump();
-    }
+    override_specifiers(parser);
     // `class::name`, for one defined outside its class.
     while matches!(parser.kind(0), IDENT | ESCAPED_IDENT) && parser.kind(1) == COLON_COLON {
         parser.bump();
@@ -904,6 +899,7 @@ fn subroutine<T: Tokens>(
 
     let task = parser.at(TASK_KW);
     parser.bump();
+    override_specifiers(parser);
     lifetime(parser);
 
     if !task && !at_subroutine_name(parser) {
@@ -932,6 +928,15 @@ fn subroutine<T: Tokens>(
     };
     entries(parser, Scope::Statement, &[closer]);
     close(parser, marker, before, closer, kind)
+}
+
+/// Consumes `:initial`, `:extends` and `:final` after `constraint`,
+/// `function` or `task`, which say how a subclass may override it.
+fn override_specifiers<T: Tokens>(parser: &mut Parser<T>) {
+    while parser.at(COLON) && matches!(parser.kind(1), INITIAL_KW | EXTENDS_KW | FINAL_KW) {
+        parser.bump();
+        parser.bump();
+    }
 }
 
 /// Returns `true` if the cursor is at a subroutine name rather than a return type.
