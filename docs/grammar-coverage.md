@@ -72,7 +72,9 @@ wherever it stands. The `[~]`s are entries in [`limitations.md`](limitations.md)
       definitions, and `randomize() with`
 - [x] `function`/`task`, prototypes, out-of-class definitions, DPI, ports
       declared in the body, `const ref` ports and SystemVerilog 2023's
-      `ref static`; the body of a method an interface port exports,
+      `ref static`; SystemVerilog 2023's `:initial`, `:extends` and
+      `:final`, on a method as on a constraint; the body of a method an
+      interface port exports,
       `task port.name`
       ([limitation](limitations.md#a-method-defined-through-an-interface-port-is-unchecked))
 - [x] `covergroup`: cover points, crosses, bins of every kind, `binsof`
