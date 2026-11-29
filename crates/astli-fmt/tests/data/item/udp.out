@@ -21,7 +21,7 @@ endprimitive
 primitive dff (
   output reg q = 1'b0,
   input      clk,
-  d
+             d
 );
   table
     (01) 0 : ? : 0;

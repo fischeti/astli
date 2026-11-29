@@ -282,6 +282,9 @@ struct Printer {
     /// to start past half of it.
     cramped: bool,
     cells: Vec<Cell>,
+    /// The cells that end at the start of the line not yet written, each
+    /// with nothing in it.
+    leading: Vec<(usize, bool, Column)>,
     continuations: Vec<Continuation>,
     /// Whether this is a trial printing, which runs no trials of its own.
     trial: bool,
@@ -302,6 +305,7 @@ impl Printer {
             anchor: None,
             cramped: false,
             cells: Vec::new(),
+            leading: Vec::new(),
             continuations: Vec::new(),
             trial: false,
         }
@@ -356,6 +360,11 @@ impl Printer {
                     ..command.inner(doc)
                 }),
                 Doc::Align(doc) => {
+                    // A group after an empty cell is placed by the start of
+                    // its line, which padding the cell moves.
+                    if !self.leading.is_empty() {
+                        self.flush();
+                    }
                     let (indent, anchor) = self.alignment();
                     stack.push(Command {
                         indent,
@@ -568,13 +577,14 @@ impl Printer {
     }
 
     /// Notes where a cell of `table` ends: after the last text, and before
-    /// any separation still pending. A cell at the start of a line has nothing
-    /// before it to align.
+    /// any separation still pending. A cell at the start of a line is empty,
+    /// and ends after the indentation once that is written.
     fn cell(&mut self, table: Option<(usize, bool)>, index: Column) {
         let Some((table, strict)) = table else {
             return;
         };
         if let Gap::Lines { .. } = self.gap {
+            self.leading.push((table, strict, index));
             return;
         }
         // The space that ends an escaped identifier separates it from what
@@ -588,7 +598,20 @@ impl Printer {
             line: self.line,
             offset: self.out.len() - space,
             column: self.column - space,
+            empty: false,
         });
+    }
+
+    /// The start of the line being written, if it starts with an empty cell,
+    /// whose padding moves the whole line.
+    fn empty_start(&self) -> Option<Anchor> {
+        (self.cells.iter().rev())
+            .take_while(|cell| cell.line == self.line)
+            .find(|cell| cell.empty)
+            .map(|cell| Anchor {
+                line: cell.line,
+                start: cell.offset,
+            })
     }
 
     fn space(&mut self) {
@@ -654,6 +677,18 @@ impl Printer {
                 self.out.extend(std::iter::repeat_n(' ', indent));
                 self.column = indent;
                 self.indent = indent;
+                for (table, strict, index) in std::mem::take(&mut self.leading) {
+                    self.cells.push(Cell {
+                        table,
+                        strict,
+                        index,
+                        block: self.block,
+                        line: self.line,
+                        offset: self.out.len(),
+                        column: indent,
+                        empty: true,
+                    });
+                }
             }
         }
     }
@@ -682,7 +717,7 @@ impl Printer {
                 // than the start: printed under it, and moved with it by
                 // padding only as far as they would have hung.
                 let over = (leftmost + shift - self.column as i64).max(0);
-                match (over, self.anchor) {
+                match (over, self.anchor.or_else(|| self.empty_start())) {
                     (0, anchor) => (shift, anchor, usize::MAX),
                     (over, None) => (shift - over, Some(first), over as usize),
                     (over, anchor) => (shift - over, anchor, usize::MAX),

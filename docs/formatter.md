@@ -39,12 +39,16 @@ which PULP follows too.
   lines up in runs of consecutive rows whose cells end within 12 of each
   other, and a run that starts in one column starts in every column after it.
   Tables authors align spread 11 to 14 columns at p90. Trailing comments and named connections are
-  exempt, the latter since the guide requires them aligned. So one list can
-  split into runs that line up apart, the first entry alone if its type is
+  exempt, the latter since the guide requires them aligned, and so is an
+  empty cell, a port's missing direction: its padding only indents the line,
+  and without it the type would stand in the direction's column. So one list
+  can split into runs that line up apart, the first entry alone if its type is
   long: that is intended, since one long cell would otherwise pad every
   other row past 12, or cost them all their alignment.
 - **Parameter declarations align** in four columns, as the guide's header
-  example does: the keyword, the type, the name, and the `=`.
+  example does: the keyword, the type, the name, and the `=`. A name that
+  takes the keyword and type of the one before it leaves their cells
+  empty, and stands under the other names.
 - **A header's imports go on lines of their own**, one level in, and the
   parameter or port list starts the line after, as the guide has it and 231
   headers in the corpus do to 148 with the import on the `module` line.
@@ -53,6 +57,10 @@ which PULP follows too.
 - **Ports align** in four columns: the direction, the type, the name, and a
   default's `=`. The direction is padded so that types start together, as
   1223 port lists in the corpus have it to 362 that follow it with one space.
+  An entry with no direction, an interface port or an argument that takes
+  the direction of the one before it, leaves that cell empty, and its type
+  and name stand in the columns the others' do. A list in which no entry
+  has a direction has no such column.
 - **Every broken list is a table**, whether or not a directive stands in it:
   a module's, interface's or program's ports and parameters, a function's,
   task's, covergroup's, property's, sequence's or checker's arguments, a

@@ -220,10 +220,11 @@ impl Writer<'_> {
         if !head.is_empty() {
             docs.push(Doc::Space);
         }
+        let mut rest = Vec::new();
         let mut prev = None;
         for name in names {
-            docs.push(separation(prev, name));
-            docs.push(match name {
+            rest.push(separation(prev, name));
+            rest.push(match name {
                 NodeOrToken::Node(first) if prev.is_none() && aligned => {
                     self.with_comments(first, |this, it| this.declarator(it, Some(2)))
                 }
@@ -231,6 +232,7 @@ impl Writer<'_> {
             });
             prev = Some(name);
         }
+        docs.push(after_cell(head.is_empty() && aligned, rest));
         Doc::concat(docs)
     }
 
@@ -338,6 +340,7 @@ impl Writer<'_> {
                 0 => Doc::nil(),
                 _ => Doc::Space,
             };
+            let empty = qualifiers == 0;
             let qualifiers = self.spaced(&children[..qualifiers]);
             return Doc::concat([
                 qualifiers,
@@ -345,7 +348,7 @@ impl Writer<'_> {
                 space(),
                 Doc::Cell(1),
                 space(),
-                named,
+                after_cell(empty, [named]),
             ]);
         }
         let [NodeOrToken::Node(name)] = &children[names..] else {
@@ -357,20 +360,24 @@ impl Writer<'_> {
             return self.verbatim(port);
         }
         let (qualifiers, kind) = children[..names].split_at(qualifiers);
-        let mut docs = vec![self.spaced(qualifiers), Doc::Cell(0)];
+        let mut rest = Vec::new();
         // Separation before the first element is the parent's to request.
         if !qualifiers.is_empty() {
-            docs.push(Doc::Space);
+            rest.push(Doc::Space);
         }
-        docs.extend([self.spaced(kind), Doc::Cell(1)]);
+        rest.extend([self.spaced(kind), Doc::Cell(1)]);
         if names > 0 {
-            docs.push(Doc::Space);
+            rest.push(Doc::Space);
         }
-        docs.push(match joined {
+        rest.push(match joined {
             true => self.node(name),
             false => self.with_comments(name, |this, it| this.declarator(it, Some(2))),
         });
-        Doc::concat(docs)
+        Doc::concat([
+            self.spaced(qualifiers),
+            Doc::Cell(0),
+            after_cell(qualifiers.is_empty(), rest),
+        ])
     }
 
     /// A type's name and what qualifies it: a space between words and before
@@ -457,6 +464,15 @@ impl Writer<'_> {
             return self.verbatim(dimension);
         }
         self.tightly(|this| Doc::concat(children.iter().map(|it| this.element(it))))
+    }
+}
+
+/// What follows a cell, aligned if the cell is `empty`: one at the start of
+/// its line, which padding moves, so lines broken after it move with it.
+fn after_cell(empty: bool, docs: impl IntoIterator<Item = Doc>) -> Doc {
+    match empty {
+        true => Doc::align(Doc::concat(docs)),
+        false => Doc::concat(docs),
     }
 }
 
