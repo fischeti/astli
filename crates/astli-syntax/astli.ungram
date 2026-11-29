@@ -245,7 +245,7 @@ Attributes =
   '(' '*' AttributeSpec (',' AttributeSpec)* '*' ')'
 
 AttributeSpec =
-  name:'IDENT' ('=' Expr)?
+  name:('IDENT' | 'ESCAPED_IDENT') ('=' Expr)?
 
 // ------------------------------------------------------------------- types
 
@@ -261,7 +261,7 @@ EnumType =
   'enum' TypeRef? '{' (EnumVariant (',' EnumVariant)*)? '}'
 
 EnumVariant =
-  name:'IDENT' Dimension? ('=' Expr)?
+  name:('IDENT' | 'ESCAPED_IDENT') Dimension? ('=' Expr)?
 | Preproc
 
 StructType =
@@ -422,14 +422,14 @@ ModportDecl =
   'modport' Modport (',' Modport)* ';'
 
 Modport =
-  name:'IDENT' PortList
+  name:('IDENT' | 'ESCAPED_IDENT') PortList
 
 // A subroutine a modport imports from its interface or exports to it, by
 // name or as a prototype. One without `import` or `export` takes the keyword
 // of the entry before it.
 ModportMethod =
   Attributes* keyword:('import' | 'export')? subroutine:('function' | 'task')? TypeRef?
-  name:'IDENT' PortList?
+  name:('IDENT' | 'ESCAPED_IDENT') PortList?
 
 ImportDecl =
   keyword:('import' | 'export') ('...' | MacroCall)* ';'
@@ -541,7 +541,7 @@ SolveBefore =
 
 // `default clocking name;` makes one declared elsewhere the default.
 ClockingDecl =
-  ('default' | 'global')? 'clocking' name:'IDENT'?
+  ('default' | 'global')? 'clocking' name:('IDENT' | 'ESCAPED_IDENT')?
   (EventControl ';' Item* 'endclocking' (':' 'IDENT')? | ';')
 
 // A direction, each with an edge and a delay it samples or drives at, then
@@ -634,10 +634,10 @@ CovergroupDecl =
   'endgroup' (':' 'IDENT')?
 
 Coverpoint =
-  Attributes* DataType? (label:'IDENT' ':')? 'coverpoint' Expr ('iff' ParenExpr)? (BinsBlock | ';')
+  Attributes* DataType? (label:('IDENT' | 'ESCAPED_IDENT') ':')? 'coverpoint' Expr ('iff' ParenExpr)? (BinsBlock | ';')
 
 Cross =
-  Attributes* (label:'IDENT' ':')? 'cross' Expr (',' Expr)* ('iff' ParenExpr)?
+  Attributes* (label:('IDENT' | 'ESCAPED_IDENT') ':')? 'cross' Expr (',' Expr)* ('iff' ParenExpr)?
   (BinsBlock | ';')
 
 // Bins, and options, which are assignments.
@@ -648,7 +648,7 @@ BinsBlock =
 // condition, transitions, what no other bin counts, or in a cross a
 // selection of other bins.
 Bins =
-  Attributes* 'wildcard'? keyword:('bins' | 'illegal_bins' | 'ignore_bins') name:'IDENT'
+  Attributes* 'wildcard'? keyword:('bins' | 'illegal_bins' | 'ignore_bins') name:('IDENT' | 'ESCAPED_IDENT')
   ('[' Expr? ']')? '='
   (RangeList WithClause? | TransSet (',' TransSet)* | 'default' 'sequence'?
   | Expr ('matches' Expr)?)
@@ -693,7 +693,7 @@ ExprStmt =
   (Assignment | Expr)? ';'
 
 LabeledStmt =
-  label:'IDENT' ':' Item
+  label:('IDENT' | 'ESCAPED_IDENT') ':' Item
 
 // A conditional branch may end after the condition, leaving the statement
 // it guards to follow the `endif`.
