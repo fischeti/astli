@@ -3873,11 +3873,20 @@ impl WithClause {
     pub fn l_brack_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[L_BRACK])
     }
+    pub fn l_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, &[L_PAREN])
+    }
+    pub fn name_refs(&self) -> AstChildren<NameRef> {
+        support::children(&self.syntax)
+    }
     pub fn op(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[COLON, PLUS_COLON, MINUS_COLON])
     }
     pub fn r_brack_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[R_BRACK])
+    }
+    pub fn r_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, &[R_PAREN])
     }
     pub fn with_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[WITH_KW])
