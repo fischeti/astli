@@ -17,7 +17,8 @@
 //! to the declaration below only if nothing else does. A subroutine, a
 //! property or a sequence, a block's name, a cover point and an instance
 //! are declared in the whole of their scope, and so is everything for a
-//! name called, or the head of `a.b`.
+//! name called, or the head of `a.b`, and for what a class's methods,
+//! constraints and covergroups use.
 //!
 //! Only the head of `a.b.c` is resolved: what `b` is depends on `a`'s type,
 //! or on the instance tree, which elaboration builds.
@@ -337,6 +338,22 @@ impl<'d> Resolver<'d> {
         anywhere || self.since[symbol.index()] <= at
     }
 
+    /// Whether `member` of `scope` is a method, a constraint or a
+    /// covergroup its class declares, and defines inside it.
+    fn class_body(&self, scope: ScopeId, member: &Member) -> bool {
+        let &Member::Declare(symbol) = member else {
+            return false;
+        };
+        self.hir[scope].kind == ScopeKind::Class
+            && matches!(
+                self.hir[symbol].kind,
+                SymbolKind::Subroutine { .. }
+                    | SymbolKind::Constraint(_)
+                    | SymbolKind::Covergroup(_)
+            )
+            && !self.defined_outside(scope, member)
+    }
+
     /// Whether `member` of `scope` is a method or a constraint defined
     /// outside its class, `C::f`, which the class declares first by its
     /// prototype.
@@ -483,7 +500,12 @@ impl<'d> Resolver<'d> {
         let hir = self.hir;
         for (at, member) in hir[scope].members.iter().enumerate() {
             self.reached[scope.index()] = Some(at as u32);
-            if self.defined_outside(scope, member) {
+            if self.class_body(scope, member) {
+                // A class's methods are bound once all its members are
+                // known, so they see every one, as one defined outside does.
+                self.reached[scope.index()] = None;
+                self.member(scope, member);
+            } else if self.defined_outside(scope, member) {
                 // It stands below the class, but where is not known, so
                 // around the class everything is declared.
                 let outer = std::mem::replace(&mut self.reached, vec![None; hir.scopes.len()]);
