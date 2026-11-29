@@ -1,3 +1,7 @@
+---
+description: "astli lsp is a SystemVerilog language server for VS Code, Neovim, Emacs and Zed: problems as you type, quick fixes, formatting, navigation and hover."
+---
+
 # Editors
 
 `astli lsp` is a language server. It reads the package around the file you open, the way [`astli check`](checking.md) does with no arguments, so it needs no setup beyond `astli.toml`, if the package has one. An editor needs `astli` on its `PATH`.

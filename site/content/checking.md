@@ -1,3 +1,7 @@
+---
+description: "astli check resolves names across a whole SystemVerilog design and reports what a compiler would reject: undeclared names, port mismatches and multiple drivers."
+---
+
 # Checking
 
 `astli check` reads the whole design, resolves names across its files, and reports what a SystemVerilog compiler would reject.

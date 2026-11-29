@@ -1,3 +1,7 @@
+---
+description: "Share one lock and one version of every dependency across the SystemVerilog packages of a repository, and run astli on any or all of them."
+---
+
 # Workspaces
 
 A repository often holds more than one package: an SoC and the IP blocks it is built from, or a library of blocks that are released together. A **workspace** lets those packages share one lock, so they agree on one version of every dependency, and lets you run a command on any of them, or all of them, from anywhere in the repository.

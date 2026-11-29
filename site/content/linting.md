@@ -1,3 +1,7 @@
+---
+description: "astli lint is a SystemVerilog linter with Verible-compatible rule names: likely bugs, simulation and synthesis mismatches, and naming style."
+---
+
 # Linting
 
 `astli lint` reports likely bugs, constructs that synthesize differently from how they simulate, and departures from a naming style.

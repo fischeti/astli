@@ -1,3 +1,7 @@
+---
+description: "Install astli on Linux, macOS or Windows, and format, lint and check your first SystemVerilog package."
+---
+
 # Getting started
 
 ## Installation

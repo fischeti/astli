@@ -1,3 +1,7 @@
+---
+description: "astli test finds the SystemVerilog testbenches a package marks, builds each with Verilator for every parameter combination, and runs them in parallel."
+---
+
 # Testing
 
 `astli test` finds the testbenches your package marks, builds each with Verilator as `astli build` builds a top, once for each combination of the parameter values it sweeps, runs them in parallel, and reports each one on its own. You keep no list of testbenches or configurations in a script: a testbench says it is a test, and which values to try.

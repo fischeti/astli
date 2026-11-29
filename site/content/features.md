@@ -1,3 +1,7 @@
+---
+description: "Build one SystemVerilog design several ways, with simulation models, for an FPGA prototype or with technology cells, using astli's features and overrides."
+---
+
 # Features and overrides
 
 One design is often built several ways: with simulation models, for an FPGA prototype, or with a foundry's technology cells. `astli` expresses these with **features** and **overrides**.
