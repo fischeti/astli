@@ -106,6 +106,11 @@ fn fmt_formats_stdin_to_stdout() {
     assert!(output.status.success(), "{}", stderr(&output));
     assert_eq!(stdout(&output), TINY);
 
+    // The formatted text is the result `-q` keeps.
+    let output = driver(&fixture).stdin(&messy).args(["fmt", "-q", "-"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stdout(&output), TINY);
+
     let output = driver(&fixture).stdin(&messy).args(["fmt", "--check", "-"]);
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(stdout(&output), "<stdin>\n");
