@@ -3,7 +3,8 @@
 // number, an operator given a real, a string or a handle it does not take;
 // in an assignment, an initialiser, a connection either way, an argument
 // and a `return`, a type parameter's type among them. What keeps the enum,
-// a cast, a pattern and an array's concatenation are fine.
+// a cast, a pattern, an array's concatenation and a string's case equality
+// are fine.
 //
 // Named and positional connections may not mix, but a positional one still
 // takes the port of its place among the positional ones: `u_mixed` gives `v`
@@ -49,6 +50,8 @@ module top import p::*; #(parameter type T = logic [1:0]) (input logic c);
     copy = wide;
     n = r & 1;
     n = str * 2;
+    n = str !== "idle";
+    n = str === str;
     str = w;
     str = "idle";
     t = next(v);
