@@ -182,7 +182,15 @@ exclude = ["src/fpga/**"]
 include-dirs = ["src/include", "target/rtl/include"]
 ```
 
-A `[described.NAME]` block accepts the same `sources`, `include-dirs`, and `exclude` keys that the dependency would declare in its own `[package]` manifest table, evaluated relative to the dependency's root directory. As in a manifest, a `sources` entry reaches into a nested directory with a `Bender.yml` of its own, which the scan otherwise treats as another package. Because descriptions only filter file discovery and include paths, they never alter version resolution or lockfile checksums.
+A `[described.NAME]` block accepts the same `sources`, `include-dirs`, and `exclude` keys that the dependency would declare in its own `[package]` manifest table, evaluated relative to the dependency's root directory, and `features`, written as its own [`[features]`](features.md) would be, `default` included. As in a manifest, a `sources` entry reaches into a nested directory with a `Bender.yml` of its own, which the scan otherwise treats as another package. Where a dependency keeps alternatives side by side, a described feature lets each design choose rather than dropping one for every build:
+
+```toml
+[described.tech_cells_generic]
+sources = ["src/rtl/**"]
+features.fpga = { sources = ["src/fpga/**"] }
+```
+
+The root enables it as any dependency's feature: on the requirement, `features = ["fpga"]`, or through a feature of its own that a [`[top.NAME]`](features.md#choosing-between-alternatives) table enables. A described feature brings in no dependency, since versions stay the dependency's own to choose. Resolution reads the features, but the lock holds only commits, so a description never changes it. Once the dependency has an `astli.toml` of its own that lacks a described feature something enables, resolving fails and names the description, rather than going back to an older commit.
 
 ### Guardrails for temporary descriptions
 

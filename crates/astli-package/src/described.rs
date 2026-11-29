@@ -1,32 +1,71 @@
 //! What the root says of a dependency that has no manifest: the files its
 //! manifest would select, until it has one of its own.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+use crate::features::{self, Feature};
 use crate::package::{Unsourced, checked_source, inside, unfetched};
 use crate::walk::patterns;
 use crate::{Error, Package, mark};
 
-/// A `[described.NAME]` table: what the dependency's own `[package]` would
-/// say of its files, relative to the dependency's root, so that it moves
-/// there unchanged.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+/// A `[described.NAME]` table: what the dependency's own `[package]` and
+/// `[features]` would say of its files, relative to the dependency's root,
+/// so that it moves there unchanged.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Description {
     /// `None` when not written, so that the default applies.
     pub sources: Option<Vec<String>>,
     pub include_dirs: Option<Vec<PathBuf>>,
     pub exclude: Vec<String>,
+    /// Its features by name, each bringing in no dependency, since choosing
+    /// versions stays with the dependency's own requirements.
+    pub features: BTreeMap<String, Feature>,
+    /// Those of `features` a requirement gets unless it turns them off.
+    pub default_features: Vec<String>,
+}
+
+/// A `[described.NAME]` table as written.
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub(crate) struct Written {
+    sources: Option<Vec<String>>,
+    include_dirs: Option<Vec<PathBuf>>,
+    exclude: Vec<String>,
+    features: toml::Table,
+}
+
+impl Written {
+    /// The description of the dependency `name`, or what is wrong with it,
+    /// [marked](crate::mark).
+    pub(crate) fn read(self, name: &str) -> Result<Description, String> {
+        let key = format!("described.{name}.features");
+        let (features, default_features) = features::read(&key, self.features)?;
+        if let Some((feature, _)) = (features.iter()).find(|(_, it)| !it.dependencies.is_empty()) {
+            return Err(format!(
+                "{}: a description brings in no dependency, since its versions are the \
+                 dependency's own to choose; give the root a feature that requires it",
+                mark::code(format!("{key}.{feature}.dependencies")),
+            ));
+        }
+        Ok(Description {
+            sources: self.sources,
+            include_dirs: self.include_dirs,
+            exclude: self.exclude,
+            features,
+            default_features,
+        })
+    }
 }
 
 impl Package {
     /// The package as `description` describes it, which `manifest`, the
     /// root's, writes as `[described.<name>]`; or why a path in it is not
     /// in the package. Only a package without a manifest of its own is
-    /// described, so what the description says replaces the defaults.
+    /// described, so what the description says replaces the defaults, and
+    /// its features are the package's.
     pub fn described(
         mut self,
         name: &str,
@@ -52,10 +91,9 @@ impl Package {
                 ),
             ))
         };
-        if let Some(sources) = &description.sources {
-            let key = format!("described.{name}.sources");
-            let at = Some(manifest.to_path_buf());
-            patterns(&at, &key, sources)?;
+        let sourced = |key: &str, sources: &[String]| -> Result<(), Error> {
+            let key = format!("described.{name}.{key}");
+            patterns(&Some(manifest.to_path_buf()), &key, sources)?;
             for pattern in sources {
                 checked_source(&self.root, pattern).map_err(|why| {
                     let why = match why {
@@ -70,6 +108,18 @@ impl Package {
                     )
                 })?;
             }
+            Ok(())
+        };
+        if let Some(sources) = &description.sources {
+            sourced("sources", sources)?;
+        }
+        for (feature, written) in &description.features {
+            sourced(&format!("features.{feature}.sources"), &written.sources)?;
+            for dir in &written.include_dirs {
+                checked(&format!("features.{feature}.include-dirs"), dir)?;
+            }
+        }
+        if let Some(sources) = &description.sources {
             self.manifest.sources = sources.clone();
         }
         if let Some(dirs) = &description.include_dirs {
@@ -77,6 +127,8 @@ impl Package {
                 .map(|path| checked("include-dirs", path))
                 .collect::<Result<_, _>>()?;
         }
+        self.manifest.features = description.features.clone();
+        self.manifest.default_features = description.default_features.clone();
         self.manifest
             .exclude
             .extend(description.exclude.iter().cloned());

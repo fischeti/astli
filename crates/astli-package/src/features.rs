@@ -11,7 +11,7 @@ use crate::{Dependencies, Error, Manifest, Package, Requirement, mark};
 /// What a feature adds to a package when enabled. Features only add, never
 /// remove, so two features are alternatives only by declaring the same
 /// name, which a design enabling both refuses.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Feature {
     /// Patterns, relative to the root and matched as `exclude`'s are, for
     /// the files only the feature brings. A file a feature names is walked
@@ -284,19 +284,18 @@ impl Dependencies {
     }
 }
 
-/// The `[features]` table, each entry checked but for the directories it
-/// names: the features by name, and `default`; or what is wrong with it,
-/// [marked](crate::mark).
-pub(crate) fn read(table: toml::Table) -> Result<(BTreeMap<String, Feature>, Vec<String>), String> {
+/// The features table written under `key`, each entry checked but for the
+/// directories it names: the features by name, and `default`; or what is
+/// wrong with it, [marked](crate::mark).
+pub(crate) fn read(
+    key: &str,
+    table: toml::Table,
+) -> Result<(BTreeMap<String, Feature>, Vec<String>), String> {
     let mut features = BTreeMap::new();
     let mut default = None;
     for (name, value) in table {
         let message = |err: toml::de::Error| {
-            format!(
-                "{}: {}",
-                mark::code(format!("features.{name}")),
-                err.message()
-            )
+            format!("{}: {}", mark::code(format!("{key}.{name}")), err.message())
         };
         if name == "default" {
             let names: Vec<String> = value.try_into().map_err(message)?;
@@ -306,7 +305,7 @@ pub(crate) fn read(table: toml::Table) -> Result<(BTreeMap<String, Feature>, Vec
         if name.is_empty() || name.contains('/') {
             return Err(format!(
                 "{}: {} is not a feature's name, which holds no {}",
-                mark::code("features"),
+                mark::code(key),
                 mark::name(&name),
                 mark::code("/")
             ));
@@ -320,7 +319,7 @@ pub(crate) fn read(table: toml::Table) -> Result<(BTreeMap<String, Feature>, Vec
                 None if !asked.is_empty() => Ok((asked.clone(), None)),
                 _ => Err(format!(
                     "{}: {} is neither a dependency nor one's feature",
-                    mark::code(format!("features.{name}.dependencies")),
+                    mark::code(format!("{key}.{name}.dependencies")),
                     mark::name(asked)
                 )),
             })
@@ -336,7 +335,7 @@ pub(crate) fn read(table: toml::Table) -> Result<(BTreeMap<String, Feature>, Vec
     if let Some(name) = default.iter().find(|name| !features.contains_key(*name)) {
         return Err(format!(
             "{}: {} is not a feature of the package",
-            mark::code("features.default"),
+            mark::code(format!("{key}.default")),
             mark::name(name)
         ));
     }

@@ -627,6 +627,111 @@ fn a_dependency_without_a_manifest_is_read_as_the_root_describes_it() {
 }
 
 #[test]
+fn a_described_feature_is_chosen_by_a_top_or_a_requirement() {
+    let fixture = Fixture::new("described-features");
+    fixture.file("gitconfig", "");
+    fixture.file("tcells/src/rtl/cell.sv", "module tc_cell;\nendmodule\n");
+    fixture.file("tcells/src/fpga/cell.sv", "module tc_cell;\nendmodule\n");
+    let upstream = fixture.path().join("tcells");
+    git(&upstream, &["init", "--quiet", "--initial-branch=main"]);
+    git(&upstream, &["add", "--all"]);
+    git(&upstream, &["commit", "--quiet", "--message", "one"]);
+    git(&upstream, &["tag", "v1.0.0"]);
+    let requirement = |features: &str| {
+        format!(
+            "[dependencies]\ntcells = {{ git = '{}', version = '1'{features} }}\n",
+            upstream.display()
+        )
+    };
+    // Alternatives, each declaring the cell.
+    let description = |fpga: &str| {
+        format!(
+            "[described.tcells]\nfeatures.default = [\"rtl\"]\n\
+             features.rtl = {{ sources = [\"src/rtl\"] }}\n\
+             features.fpga = {{ sources = [\"src/fpga\"]{fpga} }}\n"
+        )
+    };
+    // By a feature of the root's own, which a top's table enables in place
+    // of the default one.
+    let tops = "[features]\ndefault = [\"rtl\"]\n\
+                rtl = { dependencies = [\"tcells/rtl\"] }\n\
+                fpga = { dependencies = [\"tcells/fpga\"] }\n\
+                [top.top_rtl]\ntop = \"top\"\n\
+                [top.top_fpga]\ntop = \"top\"\nfeatures = [\"fpga\"]\n";
+    let manifest = format!(
+        "{}{tops}{}",
+        requirement(", default-features = false"),
+        description("")
+    );
+    fixture.file("tops/astli.toml", &manifest);
+    fixture.file(
+        "tops/top.sv",
+        "module top;\n  tc_cell u_cell ();\nendmodule\n",
+    );
+    // By a requirement, from another root.
+    let asks = requirement(", default-features = false, features = [\"fpga\"]");
+    fixture.file("asks/astli.toml", &format!("{asks}{}", description("")));
+    fixture.file(
+        "asks/top.sv",
+        "module top;\n  tc_cell u_cell ();\nendmodule\n",
+    );
+    let brings = description(", dependencies = [\"other\"]");
+    fixture.file("brings/astli.toml", &format!("{}{brings}", requirement("")));
+    let files = |dir: &str, args: &[&str]| {
+        (driver(&fixture).dir(fixture.path().join(dir)).cache())
+            .args([&["files", "--emit", "files", "-q"], args].concat())
+    };
+
+    let rtl = files("tops", &["--top", "top_rtl"]);
+    let fpga = files("tops", &["--top", "top_fpga"]);
+    let asked = files("asks", &["--top", "top"]);
+    let brings = files("brings", &[]);
+    // Upstream takes a manifest without the feature, which no older commit
+    // stands in for.
+    fixture.file("tcells/astli.toml", "[package]\nsources = [\"src/rtl\"]\n");
+    git(&upstream, &["add", "--all"]);
+    git(&upstream, &["commit", "--quiet", "--message", "two"]);
+    git(&upstream, &["tag", "v1.1.0"]);
+    let dropped =
+        (driver(&fixture).dir(fixture.path().join("asks")).cache()).args(["update", "-q"]);
+
+    let listed = |output: &std::process::Output| {
+        assert!(output.status.success(), "{}", stderr(output));
+        stdout(output).replace('\\', "/")
+    };
+    let (rtl, fpga, asked) = (listed(&rtl), listed(&fpga), listed(&asked));
+    assert!(
+        rtl.contains("src/rtl/cell.sv") && !rtl.contains("src/fpga"),
+        "{rtl}"
+    );
+    assert!(
+        fpga.contains("src/fpga/cell.sv") && !fpga.contains("src/rtl"),
+        "{fpga}"
+    );
+    assert!(
+        asked.contains("src/fpga/cell.sv") && !asked.contains("src/rtl"),
+        "{asked}"
+    );
+    assert!(!brings.status.success());
+    assert!(
+        stderr(&brings).contains(
+            "`described.tcells.features.fpga.dependencies`: a description brings in no dependency"
+        ),
+        "{}",
+        stderr(&brings)
+    );
+    assert!(!dropped.status.success());
+    assert!(
+        stderr(&dropped).contains(
+            "`tcells` at `1.1.0` has an astli.toml of its own, which declares no feature `fpga`, \
+             though `[described.tcells]` does"
+        ),
+        "{}",
+        stderr(&dropped)
+    );
+}
+
+#[test]
 fn a_cache_dir_named_through_dot_dot_reads_its_checkouts() {
     let fixture = Fixture::new("cache-dot-dot");
     fixture.file("gitconfig", "");
