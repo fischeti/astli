@@ -245,7 +245,8 @@ impl Writer<'_> {
 }
 
 /// A space between two elements on a line, but none before `,`, `;` or `)`,
-/// none after `#` or `(`, and none around `::` or `.`. What follows a
+/// none after `#` or `(`, and none around `::` or `.`, nor inside an
+/// override specifier, `:initial`, `:extends` or `:final`. What follows a
 /// conditional region starts a line of its own, since the region's last
 /// directive ends its line. What comes before the first is its parent's to
 /// separate.
@@ -254,7 +255,8 @@ fn separation(prev: Option<&SyntaxElement>, next: &SyntaxElement) -> Doc {
         return Doc::nil();
     };
     let tight = matches!(prev.kind(), HASH | L_PAREN | COLON_COLON | DOT)
-        || matches!(next.kind(), COMMA | SEMICOLON | R_PAREN | COLON_COLON | DOT);
+        || matches!(next.kind(), COMMA | SEMICOLON | R_PAREN | COLON_COLON | DOT)
+        || (prev.kind() == COLON && matches!(next.kind(), INITIAL_KW | EXTENDS_KW | FINAL_KW));
     match tight {
         true => Doc::nil(),
         false if ends_region(prev) => Doc::HardLine,
