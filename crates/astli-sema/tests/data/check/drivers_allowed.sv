@@ -1,6 +1,7 @@
 // Not reported: parts written apart, a net driven twice, drivers in two
 // arms of one generate `if` or `case`, a `force` that overrides, writes in
-// a function, and one driver writing in many places.
+// a function, one driver writing in many places, and a variable shared
+// through a `ref` port.
 module m #(parameter bit Fast = 1'b0, parameter int Mode = 0) (input logic clk_i);
   logic [1:0] bits;
   wire shared;
@@ -40,4 +41,17 @@ module complementary #(parameter int Depth = 2) ();
   if (Depth > 2) begin : gen_more
     assign out = 1'b1;
   end
+endmodule
+
+// A variable connected to a `ref` port is shared with the instance, which
+// writes it procedurally as the instantiating body does, rather than
+// driving it.
+module shares_ref (ref int x);
+  initial x = 1;
+endmodule
+
+module shared_by_ref;
+  int x;
+  shares_ref u_shares (.x(x));
+  initial x = 2;
 endmodule

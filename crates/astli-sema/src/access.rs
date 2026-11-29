@@ -60,6 +60,9 @@ pub enum Write {
     /// A connection to an instance's port, or a gate's terminal, that
     /// drives it; one whose port is not known.
     Connection,
+    /// A connection to an instance's `ref` port, which shares the variable
+    /// with the instance rather than driving it.
+    Reference,
     /// A declaration's initialiser; a `foreach`'s loop variables, which it
     /// gives each index.
     Init,
@@ -771,6 +774,7 @@ fn direction(kind: &SymbolKind, how: Write) -> Mode {
     match port.direction {
         Some(INPUT_KW) => READ,
         Some(OUTPUT_KW) => write(how),
+        Some(REF_KW) if how == Write::Connection => both(Write::Reference),
         Some(_) => both(how),
         // An interface port, which may carry either way.
         None => guess(how),

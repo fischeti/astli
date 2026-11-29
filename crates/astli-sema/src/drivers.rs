@@ -19,7 +19,7 @@ use astli_text::{Diagnostic, Label, Severity, Span};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::access::{Access, Driver, accesses};
+use crate::access::{Access, Driver, Write, accesses};
 use crate::bind::Bound;
 use crate::built::{Built, Frame};
 use crate::design::{Design, FileId, SymbolRef};
@@ -64,7 +64,9 @@ impl Drivers {
         };
         drivers.place(hir, hir.root(), &mut Vec::new());
         for access in accesses(design, file, names) {
-            if access.write.is_none()
+            // What the instance writes through a `ref` port it writes
+            // procedurally, as any number of procedures may.
+            if matches!(access.write, None | Some(Write::Reference))
                 || !access.certain
                 || !drivers.arms.contains_key(&access.driver)
                 || !variable(&design[access.symbol.file], access.symbol.symbol)
