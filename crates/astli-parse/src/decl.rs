@@ -60,6 +60,11 @@ pub(super) fn declaration_at<T: Tokens>(
 ) -> Option<Completed> {
     let (node, terminated) = match parser.kind(0) {
         TYPEDEF_KW => typedef(parser, marker),
+        // A class may keep a type to itself or its subclasses.
+        LOCAL_KW | PROTECTED_KW if parser.kind(1) == TYPEDEF_KW => {
+            parser.bump();
+            typedef(parser, marker)
+        }
         NETTYPE_KW => nettype(parser, marker),
         LET_KW => let_decl(parser, marker),
         // A `specparam` is a parameter for timing: `specparam delay = 50;`.

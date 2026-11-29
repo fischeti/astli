@@ -291,8 +291,9 @@ Declarator =
   name:('IDENT' | 'ESCAPED_IDENT') Dimension* ('=' (TypeOrExpr | PropExpr))?
 | Preproc
 
+// A class's may be `local` or `protected`.
 Typedef =
-  'typedef' '...' DataType? Declarator ';'
+  '...' 'typedef' '...' DataType? Declarator ';'
 
 // A type for nets, and the function that resolves several drivers of one.
 NettypeDecl =

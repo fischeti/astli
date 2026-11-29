@@ -241,8 +241,8 @@ impl Writer<'_> {
     pub(super) fn typedef(&mut self, typedef: &SyntaxNode) -> Doc {
         let children = significant_children(typedef);
         match &children[..] {
-            [keyword, .., name, semicolon]
-                if keyword.kind() == TYPEDEF_KW
+            [.., name, semicolon]
+                if children.iter().any(|it| it.kind() == TYPEDEF_KW)
                     && name.kind() == DECLARATOR
                     && semicolon.kind() == SEMICOLON =>
             {
