@@ -9,7 +9,7 @@
 //! there. Past the file, a name may be a module, interface or program of
 //! the design. `pkg::name` is looked for in the package alone, and what the
 //! package exports; `C::name`, `this.name` and `super.name` in the class and
-//! what it inherits.
+//! what it inherits, the randomized object's class in a `randomize() with`.
 //!
 //! A name declared in a scope is declared from where its declaration
 //! stands, or a forward typedef of it, to the end of the scope; a name
@@ -355,10 +355,14 @@ impl<'d> Resolver<'d> {
     }
 
     /// `this.name` or `super.name`, `base` the keyword, used in `scope`:
-    /// a member of the class around it, or one it inherits.
+    /// a member of the class around it, or one it inherits. In an object's
+    /// `randomize() with {…}`, the class is the object's.
     fn this(&self, scope: ScopeId, base: ExprId, name: &str) -> Resolution {
-        let class = self.hir.enclosing(scope, ScopeKind::Class);
-        let Some(class) = class.and_then(|it| self.class(it)) else {
+        let class = match self.object {
+            Some(object) => object.class,
+            None => (self.hir.enclosing(scope, ScopeKind::Class)).and_then(|it| self.class(it)),
+        };
+        let Some(class) = class else {
             return Resolution::Unknown;
         };
         let found = match self.hir[base].kind {
