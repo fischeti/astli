@@ -3,7 +3,8 @@
 > **Status:** lexer, preprocessor, parser, formatter v0, the crate APIs, file
 > selection and pickling, sv-tests, syntactic lint and names in a definition
 > done (M1–M9), then elaboration, discovery and terminal output (M11, M10,
-> M15), conformance and structure (M14, M18). M12, M13, M16 and M17 are open.
+> M15), conformance and structure (M14, M18). M12, M13, M16, M17, M19 and
+> M20 are open.
 
 ## 1. What this is
 
@@ -227,6 +228,16 @@ one is for, and where the design it produced is written down.
   one place: where two crates, two commands or two walks hold a copy of one
   rule, one does, and a type says what its readers would otherwise work
   out. What a command writes stays as it is unless an issue says so.
+- **M19 — Valid code accepted.** What a compiler accepts, `check` accepts
+  too: no false error and no fallback on legal SystemVerilog. Each issue is
+  a case another tool's test suite turned up, written anew, where slang
+  accepts what astli rejects and the standard agrees.
+- **M20 — RTL diagnostics.** The errors and warnings other tools report on
+  synthesizable RTL that astli does not: case coverage and inferred
+  latches, assignment legality, ports and connections, selects and members,
+  conversions and signedness, and unused and shadowed names. Each goes in
+  `check` where the standard requires it, in `lint` where it is a
+  judgement ([`sema.md`](sema.md)).
 
 ### M6: `astli files` and `astli pickle`
 
