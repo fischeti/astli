@@ -1,5 +1,6 @@
 // An `enum`, `struct` or `union` has one entry per line: members line up as
-// declarations do, and variants on their `=`. The name follows the `}`.
+// declarations do, and variants on their `=`. The name follows the `}`. A
+// class's may be `local` or `protected`.
 package p;
   typedef logic   [7:0]   byte_t;
   typedef enum logic [7:0] {OP_JALR = 8'hA0, OP_ADDI = 8'h47,
@@ -18,3 +19,7 @@ package p;
   } baz_t;
   typedef union packed { logic [7:0] raw; byte_t b; } u_t;
 endpackage
+class c;
+  local   typedef logic [3:0] t;
+  protected typedef struct packed { logic a; } s_t;
+endclass

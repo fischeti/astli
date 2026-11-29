@@ -1,0 +1,69 @@
+SOURCE_FILE
+  CLASS_DECL
+    LINE_COMMENT "// A class may keep a type it declares to itself, or to its subclasses."
+    WHITESPACE "\n"
+    CLASS_KW "class"
+    WHITESPACE " "
+    IDENT "C"
+    SEMICOLON ";"
+    TYPEDEF
+      WHITESPACE "\n  "
+      LOCAL_KW "local"
+      WHITESPACE " "
+      TYPEDEF_KW "typedef"
+      TYPE_REF
+        WHITESPACE " "
+        LOGIC_KW "logic"
+        DIMENSION
+          WHITESPACE " "
+          L_BRACK "["
+          LITERAL_EXPR
+            INT_LITERAL "3"
+          COLON ":"
+          LITERAL_EXPR
+            INT_LITERAL "0"
+          R_BRACK "]"
+      DECLARATOR
+        WHITESPACE " "
+        IDENT "t"
+      SEMICOLON ";"
+    TYPEDEF
+      WHITESPACE "\n  "
+      PROTECTED_KW "protected"
+      WHITESPACE " "
+      TYPEDEF_KW "typedef"
+      TYPE_REF
+        WHITESPACE " "
+        LOGIC_KW "logic"
+        DIMENSION
+          WHITESPACE " "
+          L_BRACK "["
+          LITERAL_EXPR
+            INT_LITERAL "7"
+          COLON ":"
+          LITERAL_EXPR
+            INT_LITERAL "0"
+          R_BRACK "]"
+      DECLARATOR
+        WHITESPACE " "
+        IDENT "u"
+      SEMICOLON ";"
+    VAR_DECL
+      TYPE_REF
+        WHITESPACE "\n  "
+        IDENT "t"
+      DECLARATOR
+        WHITESPACE " "
+        IDENT "x"
+      SEMICOLON ";"
+    VAR_DECL
+      TYPE_REF
+        WHITESPACE "\n  "
+        IDENT "u"
+      DECLARATOR
+        WHITESPACE " "
+        IDENT "y"
+      SEMICOLON ";"
+    WHITESPACE "\n"
+    ENDCLASS_KW "endclass"
+  WHITESPACE "\n"
