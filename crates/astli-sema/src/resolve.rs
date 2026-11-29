@@ -76,6 +76,9 @@ pub struct Names {
     /// Each `a.b` left unresolved, a struct's member or a method of a value,
     /// and the scope it stands in, whose body its type is found in.
     members: Vec<(ExprId, ScopeId)>,
+    /// Each declaration of a name its scope has declared implicitly above
+    /// it, and that first use.
+    redeclared: Vec<(SymbolId, ExprId)>,
 }
 
 impl Names {
@@ -107,6 +110,12 @@ impl Names {
     /// Each `a.b` that names no symbol, and the scope it stands in.
     pub(crate) fn members(&self) -> &[(ExprId, ScopeId)] {
         &self.members
+    }
+
+    /// Each declaration of a name its scope has declared implicitly, as a
+    /// net, by a use above it; and that use.
+    pub(crate) fn redeclared(&self) -> &[(SymbolId, ExprId)] {
+        &self.redeclared
     }
 }
 
@@ -222,12 +231,13 @@ impl<'d> Resolver<'d> {
                 wildcards: FxHashMap::default(),
                 early: Vec::new(),
                 members: Vec::new(),
+                redeclared: Vec::new(),
             },
         }
     }
 
     pub(crate) fn run(mut self) -> Names {
-        self.implicit_nets();
+        self.implicit_nets(self.hir.root());
         self.scope(self.hir.root());
         self.names
     }
@@ -375,43 +385,82 @@ impl<'d> Resolver<'d> {
         }
     }
 
-    /// Declares the nets names declare by their first use: an undeclared
-    /// name read in a port's connection, or assigned continuously, where
-    /// the definition allows it.
-    fn implicit_nets(&mut self) {
+    /// Declares the nets names declare by their first use in `scope` and
+    /// the scopes of items inside it: an undeclared name read in a port's
+    /// connection, or assigned continuously, where the definition allows
+    /// it. Undeclared is as the use stands, so a declaration below does
+    /// not keep it from being implicit, and is a second of its name where
+    /// it is in the same scope.
+    fn implicit_nets(&mut self, scope: ScopeId) {
         let hir = self.hir;
-        for (scope, body) in hir.scopes() {
-            if !self.allows_implicit(scope) {
-                continue;
-            }
-            for member in &body.members {
-                let mut names = Vec::new();
-                match member {
-                    Member::Assign(assignments) => {
-                        for &assignment in assignments {
-                            if let ExprKind::Assign { lhs, .. } = hir[assignment].kind {
-                                assigned(hir, lhs, &mut names);
-                            }
+        let allows = self.allows_implicit(scope);
+        for (at, member) in hir[scope].members.iter().enumerate() {
+            self.reached[scope.index()] = Some(at as u32);
+            let mut names = Vec::new();
+            match member {
+                Member::Assign(assignments) if allows => {
+                    for &assignment in assignments {
+                        if let ExprKind::Assign { lhs, .. } = hir[assignment].kind {
+                            assigned(hir, lhs, &mut names);
                         }
                     }
-                    Member::Declare(symbol) => {
-                        if let SymbolKind::Instance(instance) = &hir[*symbol].kind {
-                            read(hir, &instance.connections, &mut names);
-                        }
-                    }
-                    _ => {}
                 }
-                for first in names {
-                    let ExprKind::Name(name) = &hir[first].kind else {
-                        continue;
-                    };
-                    if matches!(self.lookup(scope, name), Resolution::Undeclared(_)) {
-                        let nets = self.implicit.entry(scope).or_default();
-                        nets.entry(name.clone()).or_insert(first);
+                Member::Declare(symbol) => match &hir[*symbol].kind {
+                    SymbolKind::Instance(instance) if allows => {
+                        read(hir, &instance.connections, &mut names);
                     }
+                    SymbolKind::Definition { scope: body, .. } => self.implicit_nets(*body),
+                    _ => {}
+                },
+                Member::GenerateIf(arms) | Member::GenerateCase { arms, .. } => {
+                    for arm in arms {
+                        self.implicit_nets(arm.body);
+                    }
+                }
+                Member::GenerateFor { body, .. } | Member::Generate(body) => {
+                    self.implicit_nets(*body);
+                }
+                _ => {}
+            }
+            for first in names {
+                let ExprKind::Name(name) = &hir[first].kind else {
+                    continue;
+                };
+                if self.undeclared(scope, name) {
+                    let nets = self.implicit.entry(scope).or_default();
+                    nets.entry(name.clone()).or_insert(first);
                 }
             }
         }
+        self.reached[scope.index()] = None;
+        for (name, &first) in self.implicit.get(&scope).into_iter().flatten() {
+            if let Some(symbol) = self.design.declared(self.file, scope, name) {
+                self.names.redeclared.push((symbol, first));
+            }
+        }
+    }
+
+    /// Whether nothing declares `name` where the walk is in `scope`, nor
+    /// around it, explicitly or implicitly, nor may.
+    fn undeclared(&self, scope: ScopeId, name: &str) -> bool {
+        let declared = |scope, symbol| self.declared_yet(scope, symbol);
+        let filter = Filter {
+            declared: Some(&declared),
+            ..Filter::default()
+        };
+        let found = self.design.lookup(self.file, scope, name, filter);
+        let mut at = Some(scope);
+        while let Some(scope) = at {
+            if self
+                .implicit
+                .get(&scope)
+                .is_some_and(|nets| nets.contains_key(name))
+            {
+                return false;
+            }
+            at = self.hir[scope].parent;
+        }
+        matches!(found, Resolution::Undeclared(_))
     }
 
     /// Whether the definition around `scope` lets a net be declared
