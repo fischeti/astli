@@ -1,0 +1,6 @@
+p
+  6:19: Longer: array [0:3] of bit signed [7:0] = '{8'sd97, 8'sd98, 8'sd99, 8'sd0}
+  7:19: Shorter: array [1:0] of bit signed [7:0] = '{8'sd97, 8'sd98}
+  8:24: Exact: array [0:2] of bit [7:0] = '{8'd97, 8'd98, 8'd99}
+  9:19: First: bit signed [7:0] = 8'sd97
+  10:24: Dynamic: dynamic array of bit [7:0] = '{8'd120, 8'd121}
