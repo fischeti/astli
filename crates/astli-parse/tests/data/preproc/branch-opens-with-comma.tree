@@ -1,0 +1,60 @@
+SOURCE_FILE
+  MODULE_DECL
+    LINE_COMMENT "// A branch among connections may open with the comma that ends the one"
+    WHITESPACE "\n"
+    LINE_COMMENT "// before the region, which leaves no empty connection before it."
+    WHITESPACE "\n"
+    MODULE_KW "module"
+    WHITESPACE " "
+    IDENT "m"
+    SEMICOLON ";"
+    INSTANTIATION
+      TYPE_REF
+        WHITESPACE "\n  "
+        IDENT "x"
+      WHITESPACE " "
+      HASH "#"
+      ARG_LIST
+        L_PAREN "("
+        ARG
+          WHITESPACE "\n    "
+          DOT "."
+          IDENT "A"
+          PAREN_EXPR
+            L_PAREN "("
+            LITERAL_EXPR
+              INT_LITERAL "1"
+            R_PAREN ")"
+        CONDITIONAL_REGION
+          CONDITIONAL_BRANCH
+            WHITESPACE "\n"
+            TICK_IDENT "`ifndef"
+            WHITESPACE " "
+            IDENT "SYNTHESIS"
+            WHITESPACE "\n    "
+            COMMA ","
+            ARG
+              WHITESPACE " "
+              DOT "."
+              IDENT "B"
+              PAREN_EXPR
+                L_PAREN "("
+                LITERAL_EXPR
+                  INT_LITERAL "2"
+                R_PAREN ")"
+          WHITESPACE "\n"
+          TICK_IDENT "`endif"
+        WHITESPACE "\n  "
+        R_PAREN ")"
+      INSTANCE
+        WHITESPACE " "
+        IDENT "u"
+        ARG_LIST
+          WHITESPACE " "
+          L_PAREN "("
+          ARG
+          R_PAREN ")"
+      SEMICOLON ";"
+    WHITESPACE "\n"
+    ENDMODULE_KW "endmodule"
+  WHITESPACE "\n"

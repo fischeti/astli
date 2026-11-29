@@ -245,8 +245,10 @@ impl Writer<'_> {
 }
 
 /// A space between two elements on a line, but none before `,`, `;` or `)`,
-/// none after `#` or `(`, and none around `::` or `.`. What comes before the
-/// first is its parent's to separate.
+/// none after `#` or `(`, and none around `::` or `.`. What follows a
+/// conditional region starts a line of its own, since the region's last
+/// directive ends its line. What comes before the first is its parent's to
+/// separate.
 fn separation(prev: Option<&SyntaxElement>, next: &SyntaxElement) -> Doc {
     let Some(prev) = prev else {
         return Doc::nil();
@@ -255,8 +257,20 @@ fn separation(prev: Option<&SyntaxElement>, next: &SyntaxElement) -> Doc {
         || matches!(next.kind(), COMMA | SEMICOLON | R_PAREN | COLON_COLON | DOT);
     match tight {
         true => Doc::nil(),
+        false if ends_region(prev) => Doc::HardLine,
         false => Doc::Space,
     }
+}
+
+/// Whether `element` ends with a conditional region, perhaps one an
+/// expression stands for: its last token is the region's `` `endif ``.
+fn ends_region(element: &SyntaxElement) -> bool {
+    let last = match element {
+        NodeOrToken::Node(node) => last_significant(node),
+        NodeOrToken::Token(token) => Some(token.clone()),
+    };
+    last.and_then(|it| it.parent())
+        .is_some_and(|it| it.kind() == CONDITIONAL_REGION)
 }
 
 /// The child nodes, and the child tokens other than trivia, in order.

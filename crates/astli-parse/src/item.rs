@@ -1157,10 +1157,26 @@ fn reference<T: Tokens>(parser: &mut Parser<T>) {
 }
 
 /// Returns `true` if the cursor is at a port name rather than a port type:
-/// one that ends the list, or the conditional branch it is the last port of.
+/// one that ends the list, or the conditional branch it is the last port of,
+/// or one a conditional region follows. Such a region holds the ports after
+/// it, each with the comma before it, far more often than the name.
 fn at_port_name<T: Tokens>(parser: &Parser<T>) -> bool {
-    (matches!(parser.kind(0), IDENT | ESCAPED_IDENT) && matches!(parser.kind(1), R_PAREN | EOF))
-        || at_declarator_only(parser)
+    let ended = matches!(parser.kind(1), R_PAREN | EOF) || at_region(parser, 1);
+    (matches!(parser.kind(0), IDENT | ESCAPED_IDENT) && ended) || at_declarator_only(parser)
+}
+
+/// Whether the conditional region at the cursor holds the entries after the
+/// one before it, each with the comma before it: one the list's next comma
+/// or its end follows. An entry cut short at a region is no such entry.
+fn holds_entries<T: Tokens>(parser: &Parser<T>) -> bool {
+    parser
+        .region()
+        .is_some_and(|region| matches!(parser.kind(region.len as usize), COMMA | R_PAREN | EOF))
+}
+
+/// Whether the token `ahead` opens a conditional region.
+fn at_region<T: Tokens>(parser: &Parser<T>, ahead: usize) -> bool {
+    matches!(parser.text(ahead), "`ifdef" | "`ifndef")
 }
 
 /// Parses the entries of the list `scope` names, between commas, up to and
@@ -1205,7 +1221,7 @@ pub(super) fn element<T: Tokens>(parser: &mut Parser<T>) {
             Scope::Modport { methods } => modport_entry(parser, methods),
             _ => port(parser, false),
         };
-        let ends = matches!(parser.kind(0), COMMA | R_PAREN | EOF);
+        let ends = matches!(parser.kind(0), COMMA | R_PAREN | EOF) || holds_entries(parser);
         if taken.is_none() || !ends {
             parser.rollback(before);
             verbatim(parser, Context::Element);

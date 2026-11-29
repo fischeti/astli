@@ -186,7 +186,14 @@ impl Writer<'_> {
         // What the run is made of, and what it wrote.
         let mut run: Option<(Run, Vec<Doc>)> = None;
         let mut prev: Option<&SyntaxElement> = None;
-        for element in elements {
+        let same_line = Doc::nil();
+        for (at, element) in elements.iter().enumerate() {
+            // A branch among a list's entries may open with the comma after
+            // the entry before it, which starts the line of its first entry.
+            let line = match (at, prev) {
+                (1, Some(comma)) if comma.kind() == COMMA => &same_line,
+                _ => line,
+            };
             let doc = match element {
                 // A macro that stands for a statement is often written with a
                 // `;` after it, which the grammar reads as a statement of its
@@ -197,6 +204,9 @@ impl Writer<'_> {
                     self.node(item)
                 }
                 NodeOrToken::Node(item) => self.item(item, line),
+                NodeOrToken::Token(comma) if comma.kind() == COMMA && at == 0 => {
+                    Doc::concat([line.clone(), self.token(comma), Doc::Space])
+                }
                 // A list that stays on one line has a space after each comma.
                 NodeOrToken::Token(comma) if comma.kind() == COMMA => {
                     Doc::concat([self.token(comma), Doc::Space])

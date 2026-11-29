@@ -16,8 +16,11 @@ which PULP follows too.
 
 - **Branching directives sit at column 0**, nested or not: `` `ifdef ``,
   `` `ifndef ``, `` `elsif ``, `` `else ``, `` `endif ``. A branch's contents
-  are indented as if the directives were absent. Every other directive, and
-  every macro call, is indented like code.
+  are indented as if the directives were absent. What follows a region
+  starts a line of its own, but a comma, which follows the `` `endif `` as
+  it would an entry; a branch that opens with a comma starts its first
+  entry's line with it. Every other directive, and every macro call, is
+  indented like code.
 - **A verbatim run moves as a block.** Its first line takes the indentation of
   where it stands, and every later line shifts by as much, stopping at column
   0. A run that starts mid-line and has a later line left of its start hangs
