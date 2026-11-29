@@ -96,22 +96,14 @@ impl Fmt {
                 Mode::Write => Mode::Print,
                 mode => mode,
             };
-            return from_stdin(out, &self.sources, options, mode, run.args.quiet);
+            return from_stdin(out, &self.sources, options, mode);
         }
         let mut files = discovery::own_files(run, target, &self.sources)?;
         files.retain(|file| !config.excludes(file));
         // No file is printed: a diff names its own.
         let outcome = cmd::each(out, &files, run, None, |sink, path| {
             let tree = crate::session::tree(path, run.reader())?;
-            report(
-                sink.out,
-                &mut sink.report,
-                path,
-                &tree,
-                options,
-                mode,
-                run.args.quiet,
-            )
+            report(sink.out, &mut sink.report, path, &tree, options, mode)
         })?;
 
         outcome.finish()?;
@@ -128,13 +120,7 @@ impl Fmt {
 }
 
 /// Formats the text on stdin, which has no file behind it to write back to.
-fn from_stdin(
-    out: &mut dyn Write,
-    sources: &Sources,
-    options: &Options,
-    mode: Mode,
-    quiet: bool,
-) -> Result {
+fn from_stdin(out: &mut dyn Write, sources: &Sources, options: &Options, mode: Mode) -> Result {
     let alone =
         sources.files.len() == 1 && sources.filelist.is_empty() && sources.relative.is_empty();
     if !alone {
@@ -146,15 +132,7 @@ fn from_stdin(
     let text = io::read_to_string(io::stdin()).map_err(|err| Error::io(STDIN, err))?;
     let tree = SyntaxTree::parse(STDIN, text);
     let mut said = Report::default();
-    let reported = report(
-        out,
-        &mut said,
-        Path::new(STDIN),
-        &tree,
-        options,
-        mode,
-        quiet,
-    );
+    let reported = report(out, &mut said, Path::new(STDIN), &tree, options, mode);
     out.flush()?;
     said.tell().map_err(Error::Output)?;
     match reported? {
@@ -181,7 +159,6 @@ fn report(
     tree: &SyntaxTree,
     options: &Options,
     mode: Mode,
-    quiet: bool,
 ) -> Result<bool> {
     let mut found = Report::of(tree.origins(), tree.diagnostics())?;
     found.errors = 0;
@@ -195,7 +172,7 @@ fn report(
 
     let changed = formatted != tree.source();
     match mode {
-        Mode::Print if !quiet => out.write_all(formatted.as_bytes())?,
+        Mode::Print => out.write_all(formatted.as_bytes())?,
         Mode::Check if changed => writeln!(out, "{}", path.display())?,
         Mode::Diff if changed => render::diff(out, path, tree.source(), &formatted)?,
         Mode::Write if changed => {
