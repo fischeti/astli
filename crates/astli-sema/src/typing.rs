@@ -652,7 +652,10 @@ impl<'a> Walk<'a> {
                 Ty::Real { .. } => {
                     matches!(op, PERCENT | AMP | PIPE | CARET | TILDE_CARET | CARET_TILDE) || shift
                 }
-                Ty::String => !matches!(op, EQ_EQ | BANG_EQ | LT | LT_EQ | GT | GT_EQ),
+                Ty::String => !matches!(
+                    op,
+                    EQ_EQ | BANG_EQ | EQ_EQ_EQ | BANG_EQ_EQ | LT | LT_EQ | GT | GT_EQ
+                ),
                 Ty::Class(_) | Ty::Null => !matches!(op, EQ_EQ | BANG_EQ | EQ_EQ_EQ | BANG_EQ_EQ),
                 _ => false,
             };
