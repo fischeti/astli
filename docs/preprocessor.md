@@ -51,7 +51,11 @@ delimiters on its own, the pairs the fallback counts to find where a run
 ends. A live region's branches are each parsed in the enclosing context: as
 the entries of the body or list around them, with
 what an entry before the region said of those after it, as a `type` in a
-parameter list or an `import` in a modport does. A **ragged** one is left to the fallback, except for
+parameter list or an `import` in a modport does. Among a list's entries a
+branch may open with the comma that ends the entry before the region, and
+a region that a comma or the list's end follows ends the entry before it,
+so a name followed by one is a name rather than a type the region
+declares. A **ragged** one is left to the fallback, except for
 directives and declarations inside it, which are self-contained. Either way a
 branch is read alone: the parser puts a fence at its end, where every rule
 and every lookahead sees the end of the file, so its `` `else ``, its

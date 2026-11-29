@@ -14,7 +14,7 @@ use super::expr::is_binary;
 use super::source::{DirectiveShape, Position, RegionShape, Tokens};
 use super::stmt::is_assignment;
 use super::verbatim::{Context, verbatim};
-use super::{Parser, entries};
+use super::{Parser, Scope, entries};
 use astli_preproc::DirectiveType;
 use astli_syntax::SyntaxKind::*;
 
@@ -144,6 +144,11 @@ fn body<T: Tokens>(parser: &mut Parser<T>, len: u32, live: bool) {
     let end = parser.ahead(len);
     parser.fenced(end, |parser| {
         if live {
+            // A branch among arguments may open with the comma that ends the
+            // argument before it, which is no empty argument of its own.
+            if matches!(parser.scope, Scope::Arguments { .. }) && parser.at(COMMA) {
+                parser.bump();
+            }
             entries(parser, parser.scope, &[]);
             return;
         }

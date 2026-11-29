@@ -1,0 +1,42 @@
+SOURCE_FILE
+  MODULE_DECL
+    LINE_COMMENT "// A name a conditional region follows is a port of its own, and the region"
+    WHITESPACE "\n"
+    LINE_COMMENT "// holds the ports after it, each with the comma before it."
+    WHITESPACE "\n"
+    MODULE_KW "module"
+    WHITESPACE " "
+    IDENT "m"
+    PORT_LIST
+      WHITESPACE " "
+      L_PAREN "("
+      PORT
+        DECLARATOR
+          WHITESPACE "\n      "
+          IDENT "a"
+      CONDITIONAL_REGION
+        CONDITIONAL_BRANCH
+          WHITESPACE "\n"
+          TICK_IDENT "`ifdef"
+          WHITESPACE " "
+          IDENT "EXT"
+          WHITESPACE "\n    "
+          COMMA ","
+          PORT
+            DECLARATOR
+              WHITESPACE " "
+              IDENT "b"
+        WHITESPACE "\n"
+        TICK_IDENT "`endif"
+      WHITESPACE "\n    "
+      COMMA ","
+      PORT
+        DECLARATOR
+          WHITESPACE " "
+          IDENT "c"
+      WHITESPACE "\n    "
+      R_PAREN ")"
+    SEMICOLON ";"
+    WHITESPACE "\n"
+    ENDMODULE_KW "endmodule"
+  WHITESPACE "\n"

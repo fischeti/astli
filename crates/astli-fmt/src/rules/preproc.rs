@@ -26,7 +26,7 @@ impl Writer<'_> {
             match child {
                 NodeOrToken::Node(branch) => {
                     let children = significant_children(branch);
-                    let items = children.iter().position(|it| it.as_node().is_some());
+                    let items = children.iter().position(is_entry);
                     let (directive, items) = children.split_at(items.unwrap_or(children.len()));
                     docs.extend([
                         self.comments.leading(branch),
@@ -44,7 +44,7 @@ impl Writer<'_> {
         /// entries of a list and their commas.
         fn is_plain(branch: &SyntaxNode) -> bool {
             let children = significant_children(branch);
-            let tokens = children.iter().take_while(|it| it.as_token().is_some());
+            let tokens = children.iter().take_while(|it| !is_entry(it));
             let tokens = tokens.count();
             let expression = || {
                 tokens > 2
@@ -75,6 +75,12 @@ impl Writer<'_> {
         }
         Doc::margin(Doc::concat(docs))
     }
+}
+
+/// Whether `element` is part of a branch's items rather than of the
+/// directive that opens it.
+fn is_entry(element: &SyntaxElement) -> bool {
+    element.as_node().is_some() || element.kind() == COMMA
 }
 
 /// Whether `node` stands where the preprocessor, not the grammar, decides

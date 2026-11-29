@@ -15,7 +15,7 @@ use astli_testing::corpus;
 /// regression even when every other test passes, which is the whole reason it
 /// is asserted rather than only reported. The rate is compared rounded to the
 /// four places the test prints, so what it prints is what to record.
-const RATCHET: f64 = 0.2159;
+const RATCHET: f64 = 0.2023;
 
 /// Every corpus file, parsed and compared with itself: the invariant no rule
 /// is allowed to break.
