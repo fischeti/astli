@@ -4,7 +4,9 @@
 // block or an instance anywhere in its scope, and the head of `a.b` is not
 // reported. A connection to a name not declared yet declares a net, which
 // a declaration below in its scope declares twice; in a generate block, the
-// net is the block's, apart from the one its module declares below.
+// net is the block's, apart from the one its module declares below. A
+// class's methods, constraints and covergroups see all its members, but an
+// initializer only those above it.
 logic shadowed;
 typedef class later_c;
 module m;
@@ -46,4 +48,11 @@ class c;
     count = 1;
   endfunction
   int count;
+  int first = second;
+  int second;
+  constraint limit { count < later; }
+  covergroup cg;
+    coverpoint later;
+  endgroup
+  int later;
 endclass
