@@ -4,11 +4,12 @@
 //! that line up with each other with [`Doc::Table`]; a [`Doc::Trailing`]
 //! comment starts a row's last column. Line breaking has already happened,
 //! so this pass only pads: what follows the cells of one column starts at
-//! the same place on every row, columns taken left to right. A row
-//! may leave out a column. An empty line ends a table and starts another; any
-//! other line between two rows, such as a comment, leaves it whole. Unless the
-//! table is strict, a column lines up only among consecutive rows that need
-//! no more than `max_pad` of padding for it.
+//! the same place on every row, columns taken left to right. A row may leave
+//! out a column, or leave one empty: a cell at the start of a line holds
+//! nothing, and has no space after it either. An empty line ends a table and
+//! starts another; any other line between two rows, such as a comment, leaves
+//! it whole. Unless the table is strict, a column lines up only among
+//! consecutive rows that need no more than `max_pad` of padding for it.
 //!
 //! A verbatim run moves as a block, and an aligned group's later lines stand
 //! under something on its first, so when padding moves the first line of
@@ -44,6 +45,10 @@ pub(crate) struct Cell {
     pub offset: usize,
     /// The column of text it ends at.
     pub column: usize,
+    /// Whether it holds nothing, at the start of its line. What follows it
+    /// starts there, with no space after the cell as a cell with something
+    /// in it has, so it lines up as if it ended a column further left.
+    pub empty: bool,
 }
 
 /// A line the printer placed relative to text on an earlier line: a later
@@ -269,7 +274,9 @@ fn room(row: &[Cell], row_pads: &[usize], at: usize, text: &Text) -> Option<usiz
 /// left to right. Unless the table is strict, a column lines up in runs of
 /// consecutive rows whose cells end within `max_pad` of each other, so that
 /// no cell but a comment takes more, and a run that starts in one column
-/// starts in every column after it.
+/// starts in every column after it. An empty cell joins the run it is in
+/// however far it ends from the others: its padding only indents its line,
+/// and without it what follows would stand in the empty cell's column.
 fn targets(rows: &[&[Cell]], max_pad: usize) -> Vec<Vec<usize>> {
     let mut indices: Vec<Column> = rows
         .iter()
@@ -290,20 +297,35 @@ fn targets(rows: &[&[Cell]], max_pad: usize) -> Vec<Vec<usize>> {
         let ends: Vec<(usize, usize, usize)> = (rows.iter().zip(&shifts).enumerate())
             .filter_map(|(row_at, (row, shift))| {
                 let at = row.iter().position(|cell| cell.index == index)?;
-                Some((row_at, at, row[at].column + shift))
+                // Each end one further right, the space after it, so that an
+                // empty cell's needs no column left of the line.
+                let space = usize::from(!row[at].empty);
+                Some((row_at, at, row[at].column + space + shift))
             })
             .collect();
         let mut from = 0;
         while from < ends.len() {
-            let (mut first, mut last) = (ends[from].2, ends[from].2);
-            let mut to = from + 1;
-            while let Some(&(row_at, _, end)) = ends.get(to) {
-                let limited = !strict && index != Column::Comment;
-                let started = starts[ends[to - 1].0 + 1..=row_at].contains(&true);
-                if limited && (started || last.max(end) - first.min(end) > max_pad) {
-                    break;
+            // Where the run's cells end, and those of them with something in.
+            let mut last = 0;
+            let mut held: Option<(usize, usize)> = None;
+            let mut to = from;
+            while let Some(&(row_at, at, end)) = ends.get(to) {
+                let empty = rows[row_at][at].empty;
+                let limited = !strict && index != Column::Comment && !empty;
+                if to > from && limited {
+                    let started = starts[ends[to - 1].0 + 1..=row_at].contains(&true);
+                    let far =
+                        held.is_some_and(|(first, last)| last.max(end) - first.min(end) > max_pad);
+                    if started || far {
+                        break;
+                    }
                 }
-                (first, last) = (first.min(end), last.max(end));
+                if !empty {
+                    held = Some(
+                        held.map_or((end, end), |(first, last)| (first.min(end), last.max(end))),
+                    );
+                }
+                last = last.max(end);
                 to += 1;
             }
             starts[ends[from].0] |= from > 0;

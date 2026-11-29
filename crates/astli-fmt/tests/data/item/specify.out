@@ -1,10 +1,10 @@
 module dff (
   input  a,
-  b,
-  clk,
-  d,
+         b,
+         clk,
+         d,
   output q,
-  y
+         y
 );
   specify
     specparam tRise         = 1:2:3;

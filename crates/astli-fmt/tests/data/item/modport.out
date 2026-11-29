@@ -11,7 +11,7 @@ interface bus_if;
   );
   modport driver (
     input  clk_i,
-    rst_ni,
+           rst_ni,
     output req_valid,
     import task send(input int id),
     input gnt_q
