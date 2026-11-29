@@ -1,7 +1,8 @@
 // A name used above its declaration is reported where it is used, with the
 // declaration below; one declared above as well, around its scope, is not.
-// A forward typedef declares its name from where it stands, a task or a
-// block anywhere in its scope, and the head of `a.b` is not reported.
+// A forward typedef declares its name from where it stands, a task, a
+// block or an instance anywhere in its scope, and the head of `a.b` is not
+// reported.
 logic shadowed;
 typedef class later_c;
 module m;
@@ -15,12 +16,14 @@ module m;
     t();
     $display(blk.held);
     disable blk;
+    $dumpvars(0, later);
   end
   initial begin : blk
     logic held;
   end
   task t;
   endtask
+  sub later (.i(y), .o());
 endmodule
 
 module sub(input logic i, output logic o);

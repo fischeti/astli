@@ -15,9 +15,9 @@
 //! stands, or a forward typedef of it, to the end of the scope; a name
 //! used above its declaration is looked for around the scope, and refers
 //! to the declaration below only if nothing else does. A subroutine, a
-//! property or a sequence, a block's name and a cover point are declared in
-//! the whole of their scope, and so is everything for a name called, or
-//! the head of `a.b`.
+//! property or a sequence, a block's name, a cover point and an instance
+//! are declared in the whole of their scope, and so is everything for a
+//! name called, or the head of `a.b`.
 //!
 //! Only the head of `a.b.c` is resolved: what `b` is depends on `a`'s type,
 //! or on the instance tree, which elaboration builds.
@@ -322,6 +322,7 @@ impl<'d> Resolver<'d> {
                 | SymbolKind::Block(_)
                 | SymbolKind::Label(_)
                 | SymbolKind::Coverpoint(_)
+                | SymbolKind::Instance(_)
         );
         anywhere || self.since[symbol.index()] <= at
     }
