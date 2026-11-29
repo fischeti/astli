@@ -252,12 +252,16 @@ impl Lower<'_> {
     fn block(&mut self, scope: ScopeId, block: &ast::Block, label: Option<SyntaxToken>) -> StmtId {
         let span = self.span(block.syntax());
         let inner = self.scope(ScopeKind::Block, Some(scope), None);
-        if let Some(label) = label.or_else(|| block_label(block)) {
-            let name = self.name(&label);
+        let named = label.or_else(|| block_label(block));
+        if let Some(label) = &named {
+            let name = self.name(label);
             let symbol = self.declare(scope, name, SymbolKind::Block(inner));
             self.hir.scopes[inner.index()].owner = Some(symbol);
         }
         let stmts = self.stmts(inner, block.items());
+        if named.is_none() {
+            self.unnamed(scope, inner);
+        }
         let join = match block.open() {
             Some(open) if open.kind() == FORK_KW => block.close().map(|close| close.kind()),
             _ => None,
@@ -268,6 +272,30 @@ impl Lower<'_> {
             stmts,
         };
         self.stmt(kind, span)
+    }
+
+    /// An unnamed block is a scope for names only where it declares
+    /// something, so the named blocks and statements of one that declares
+    /// nothing else are declared in `scope`, around it, where a `disable`
+    /// beside the block finds them.
+    fn unnamed(&mut self, scope: ScopeId, inner: ScopeId) {
+        let body = &self.hir.scopes[inner.index()];
+        let names = |member: &Member| match member {
+            Member::Declare(symbol) => matches!(
+                self.hir.symbols[symbol.index()].kind,
+                SymbolKind::Block(_) | SymbolKind::Label(_)
+            ),
+            _ => false,
+        };
+        if body.opaque || body.members.is_empty() || !body.members.iter().all(names) {
+            return;
+        }
+        for member in std::mem::take(&mut self.hir.scopes[inner.index()].members) {
+            if let Member::Declare(symbol) = member {
+                self.hir.symbols[symbol.index()].scope = scope;
+            }
+            self.push(scope, member);
+        }
     }
 
     /// A block of statements, each reading one of `exprs`.
