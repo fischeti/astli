@@ -517,6 +517,13 @@ impl Elaboration {
             (Value::Real(real), Ty::Real { short }) => Value::Real(single(real, *short)),
             (Value::Bits(bits), Ty::String) => Value::String(bits_string(&bits)),
             (Value::String(bytes), Ty::String) => Value::String(bytes),
+            (Value::Bits(text), Ty::Array(array)) if array.element.is_byte() => {
+                let size = array.left.abs_diff(array.right) + 1;
+                self.text_elements(&text, Some(size), &array.element)
+            }
+            (Value::Bits(text), Ty::Dynamic(dynamic)) if dynamic.element.is_byte() => {
+                self.text_elements(&text, None, &dynamic.element)
+            }
             (Value::Array(values), Ty::Array(array)) => {
                 let size = array.left.abs_diff(array.right) + 1;
                 if values.len() as u64 != size {
@@ -536,6 +543,26 @@ impl Elaboration {
             }
             _ => Value::Unknown,
         }
+    }
+
+    /// Text written to an array of `size` bytes, or as many as it has:
+    /// from its left, its last characters dropped or zeros after them.
+    fn text_elements(&self, text: &Bits, size: Option<u64>, element: &Ty) -> Value {
+        let chars = u64::from(text.width().div_ceil(8));
+        let size = size.unwrap_or(chars);
+        if size > ELEMENTS {
+            return Value::Unknown;
+        }
+        let wide = text.resize((chars * 8) as u32);
+        Value::Array(
+            (0..size)
+                .map(|index| match index < chars {
+                    true => wide.slice(((chars - 1 - index) * 8) as i64, 8),
+                    false => Bits::from_u64(8, false, 0),
+                })
+                .map(|byte| self.convert(Value::Bits(byte), element))
+                .collect(),
+        )
     }
 
     /// An array's elements written to one whose elements are of type

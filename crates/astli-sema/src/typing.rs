@@ -818,6 +818,8 @@ fn mismatch(
         }
         Ty::Array(_) if shaped || fill => None,
         Ty::Array(array) => match source {
+            // Text fills an array of bytes from its left, whatever its size.
+            Ty::Packed(_) if text && array.element.is_byte() => None,
             Ty::Array(other)
                 if other.left.abs_diff(other.right) == array.left.abs_diff(array.right)
                     && other.element.equivalent(&array.element) =>
