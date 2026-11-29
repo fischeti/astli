@@ -186,3 +186,27 @@ fn fmt_with_nothing_named_formats_headers_too() {
         "{listed}"
     );
 }
+
+#[test]
+fn fmt_with_nothing_named_formats_the_include_directories_too() {
+    let fixture = Fixture::new("fmt-include-dirs");
+    let manifest = "[package]\nsources = [\"rtl\"]\n\n[features]\n\
+                    vip = { sources = [\"vip\"], include-dirs = [\"vip_include\"] }\n";
+    fixture.file("astli.toml", manifest);
+    let unformatted = "module m;\nlogic q;\nendmodule\n";
+    fixture.file("rtl/tiny.sv", TINY);
+    fixture.file("vip/tiny.sv", TINY);
+    // `include` is an include directory by default.
+    fixture.file("include/foo/typedef.svh", unformatted);
+    fixture.file("vip_include/vip.svh", unformatted);
+    fixture.file("other/m.sv", unformatted);
+
+    let output = driver(&fixture).args(["fmt", "--check"]);
+
+    assert!(!output.status.success());
+    let listed = stdout(&output);
+    let paths: Vec<&Path> = listed.lines().map(Path::new).collect();
+    assert_eq!(paths.len(), 2, "{listed}");
+    assert!(paths[0].ends_with("include/foo/typedef.svh"), "{listed}");
+    assert!(paths[1].ends_with("vip_include/vip.svh"), "{listed}");
+}

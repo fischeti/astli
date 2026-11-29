@@ -29,6 +29,11 @@ pub struct Walk {
     /// The directories the root's patches read dependencies from, which a
     /// walk of the root skips as it does a `path` dependency's.
     pub patched: Vec<PathBuf>,
+    /// Whether it also yields every file below the include directories of
+    /// the package and of the features enabled, as `sources` would. Only
+    /// formatting wants them: a build finds a header by being included, and
+    /// a file there nothing includes is no unit of the design.
+    pub include_dirs: bool,
 }
 
 impl Walk {
@@ -39,6 +44,7 @@ impl Walk {
             enabled: package.manifest.features.keys().cloned().collect(),
             held: None,
             patched: patches.0.values().cloned().collect(),
+            include_dirs: false,
         }
     }
 }
@@ -68,7 +74,22 @@ impl Package {
         let claims = self.claims();
         let sources =
             (self.manifest.sources.iter()).map(|pattern| ("sources".to_string(), pattern.clone()));
-        let every: Vec<_> = sources.chain(claims.iter().cloned()).collect();
+        // Escaped, since a directory is named as it is written, and inside
+        // the root, since the manifest is refused otherwise.
+        let include_dirs = (self.search_dirs(&walk.enabled).into_iter())
+            .filter(|_| walk.include_dirs)
+            .filter_map(|dir| {
+                let parts = dir.strip_prefix(&self.root).ok()?.components();
+                let parts: Option<Vec<&str>> =
+                    parts.map(|part| part.as_os_str().to_str()).collect();
+                let pattern = (parts?.iter())
+                    .map(|part| globset::escape(part))
+                    .collect::<Vec<_>>();
+                Some(("include-dirs".to_string(), pattern.join("/")))
+            });
+        let every: Vec<_> = (sources.chain(include_dirs))
+            .chain(claims.iter().cloned())
+            .collect();
         let prefixes: Vec<PathBuf> = (every.iter())
             .map(|(_, pattern)| clean(&self.root.join(literal(pattern))))
             .collect();

@@ -10,6 +10,8 @@ astli fmt --diff top.sv     # Print what would change as a diff
 astli fmt -                 # Format standard input and write to standard output
 ```
 
+With no file named, it formats every file of the package, each feature's and `dev`'s included, and the headers below the `include-dirs` of the package and of each feature, even where `sources` does not name them.
+
 Each file is formatted [as written](design.md), on its own: includes aren't followed and macros aren't expanded, so the output depends on the file alone.
 
 Before writing a file, `astli fmt` checks that the output preprocesses as the input does, under any set of definitions: the same tokens and comments, the same lines in every directive, and every `` `define `` body as it was. Output that fails the check is a bug in the formatter, and the file is left as it was, with an error that says where.

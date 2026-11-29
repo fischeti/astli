@@ -8,8 +8,9 @@
 //! writes the same.
 //!
 //! With no file named, it formats every SystemVerilog file the package the
-//! current directory is in holds, as its walk finds them: a header of
-//! another extension is formatted only when named. A file `[fmt] exclude`
+//! current directory is in holds, as its walk finds them, and every one
+//! below its include directories and its features': a header of another
+//! extension is formatted only when named. A file `[fmt] exclude`
 //! names is left alone whether it was named or found, so that a hook
 //! passing every changed file honours it too. `-p` formats another package
 //! of the workspace, and `--workspace` every one of them, each with its own
