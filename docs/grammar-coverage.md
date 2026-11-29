@@ -71,7 +71,8 @@ wherever it stands. The `[~]`s are entries in [`limitations.md`](limitations.md)
       parameterised; SystemVerilog 2023's `default` among a constructor's
       arguments, and passed on by `super.new(default)` or `extends A (default)`
 - [x] Class members; `constraint`, its prototypes and `class::name`
-      definitions, and `randomize() with`
+      definitions, and `randomize() with`, with the names it restricts,
+      `with (x, y) {…}`
 - [x] `function`/`task`, prototypes, out-of-class definitions, DPI, ports
       declared in the body, `const ref` ports and SystemVerilog 2023's
       `ref static`; SystemVerilog 2023's `:initial`, `:extends` and

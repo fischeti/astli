@@ -235,10 +235,10 @@ DistItem =
   '...' Expr Expr? op:(':=' | ':') '/'? Expr
 
 // An array method's `with (…)`, or the constraints of `randomize() with`,
-// after the names it may restrict them to.
+// after the names it may restrict them to, `with (x, y) {…}`.
 // In a stream, `with` takes the part of an array to stream, in brackets.
 WithClause =
-  'with' ParenExpr? ConstraintBlock?
+  'with' (ParenExpr | '(' (NameRef (',' NameRef)*)? ')')? ConstraintBlock?
   ('[' Expr (op:(':' | '+:' | '-:') end:Expr)? ']')?
 
 Attributes =
