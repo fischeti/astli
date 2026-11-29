@@ -282,6 +282,9 @@ impl FunctionDecl {
     pub fn colon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[COLON])
     }
+    pub fn data_type(&self) -> Option<DataType> {
+        support::child(&self.syntax)
+    }
     pub fn endfunction_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[ENDFUNCTION_KW])
     }
@@ -296,9 +299,6 @@ impl FunctionDecl {
     }
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[SEMICOLON])
-    }
-    pub fn type_ref(&self) -> Option<TypeRef> {
-        support::child(&self.syntax)
     }
 }
 /// A `TASK_DECL` node.
