@@ -5,7 +5,8 @@
 //!   version of the standard the innermost `` `begin_keywords `` names.
 //! - Unrecognized bytes are emitted as [`LEX_ERROR`] tokens (adjacent error bytes are merged).
 //! - Macro definitions track line continuations: inside a `` `define ``, a trailing `\` on a
-//!   line comment is emitted as a [`LINE_CONTINUATION`].
+//!   line comment is emitted as a [`LINE_CONTINUATION`]. A newline in its list of formals does
+//!   not end it, since the rule that one does is the macro text's.
 //! - In a `` `define ``'s stringified text, a `\` and the character after it are a
 //!   [`MACRO_STRING_ESCAPE`], as in a string.
 //! - Between `table` and `endtable`, each symbol of a UDP's table is a token of its own.
@@ -81,6 +82,7 @@ impl<'a> Lexer<'a> {
         let mut table = false;
         // Between a `` `define `` body's `` `" `` and the one closing it.
         let mut stringified = false;
+        let mut header = Header::Done;
 
         loop {
             if table && line == Line::Code {
@@ -203,9 +205,24 @@ impl<'a> Lexer<'a> {
                 WHITESPACE if text.contains('\n') => false,
                 _ => stringified,
             };
+            header = match (header, kind) {
+                _ if kind == TICK_IDENT && text == "`define" => Header::Name,
+                (Header::Name, WHITESPACE) if text.contains('\n') => Header::Done,
+                (Header::Name, _) if kind.is_trivia() => Header::Name,
+                (Header::Name, _) => Header::Named(end),
+                (Header::Named(name), L_PAREN) if start == name => Header::Formals(1),
+                (Header::Formals(depth), L_PAREN) => Header::Formals(depth + 1),
+                (Header::Formals(1), R_PAREN) => Header::Done,
+                (Header::Formals(depth), R_PAREN) => Header::Formals(depth - 1),
+                (Header::Formals(depth), _) => Header::Formals(depth),
+                _ => Header::Done,
+            };
             line = match kind {
-                // A line ends at a newline no `\` continues.
-                WHITESPACE if text.contains('\n') => Line::Code,
+                // A line ends at a newline no `\` continues, but for one in
+                // a `` `define ``'s formals, which may be on several lines.
+                WHITESPACE if text.contains('\n') && !matches!(header, Header::Formals(_)) => {
+                    Line::Code
+                }
                 TICK_IDENT if text == "`define" => Line::Define,
                 TICK_IDENT if line == Line::Code => Line::Directive,
                 _ => line,
@@ -229,8 +246,22 @@ enum Line {
     Code,
     /// After a `` ` ``-name: a directive's operands, or a macro call's.
     Directive,
-    /// A `` `define ``'s, which a `\` continues.
+    /// A `` `define ``'s, which a `\` continues, as does a newline in its
+    /// formals.
     Define,
+}
+
+/// How far a `` `define ``'s header has been read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Header {
+    /// Not in one, or past it.
+    Done,
+    /// After `` `define ``, before the macro's name.
+    Name,
+    /// After the name, which ends at the offset held.
+    Named(u32),
+    /// In the formals, as many `(`s deep as held.
+    Formals(u32),
 }
 
 /// Where the encrypted envelope the directive at `start` opens ends, if it

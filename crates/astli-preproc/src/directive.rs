@@ -341,6 +341,8 @@ pub(crate) enum Problem {
     Directive(String),
     /// Text in a `` `define ``'s body the lexer cannot read.
     NotAToken(String),
+    /// A `` `define ``'s formals with no `)`.
+    UnclosedFormals,
 }
 
 impl Problem {
@@ -353,6 +355,7 @@ impl Problem {
             Problem::Pragma => diagnostics::pragma_without_name(at),
             Problem::Directive(name) => diagnostics::redefined_directive(name, at),
             Problem::NotAToken(text) => diagnostics::not_a_token(text, at),
+            Problem::UnclosedFormals => diagnostics::unclosed_formals(at),
         }
     }
 }
@@ -387,6 +390,11 @@ pub(crate) fn problems(input: &Input, directive: &Directive) -> Vec<(TokenSpan, 
             let name = input.text(def.name.index);
             if DirectiveType::lookup(&format!("`{name}")).is_some() {
                 found.push((def.name.span(), Problem::Directive(name.to_string())));
+            }
+            let open = def.name.index + 1;
+            let end = directive.tokens.end;
+            if def.formals.is_some() && closing_paren(input, open, end).is_none() {
+                found.push((input.span(open..open + 1), Problem::UnclosedFormals));
             }
             // A default is written here as much as the body is, and a call
             // substituting it reports nothing, so it is checked with the body.
@@ -458,22 +466,25 @@ fn closing_paren(input: &Input, open: u32, line: u32) -> Option<u32> {
 
 /// Parses a `` `define `` directive at `at`.
 fn parse_define(input: &Input, at: u32) -> (Operands, u32) {
-    let end = end_of_line(input, at + 1);
+    let line = end_of_line(input, at + 1);
 
-    let Some(name) = significant(input.tokens, at + 1..end) else {
-        return (Operands::Malformed, end);
+    let Some(name) = significant(input.tokens, at + 1..line) else {
+        return (Operands::Malformed, line);
     };
 
     // An opening parenthesis must immediately follow the macro name without intervening
-    // whitespace to be treated as a formal parameter list (IEEE 1800-2023 §22.5.1).
+    // whitespace to be treated as a formal parameter list (IEEE 1800-2023 §22.5.1). The
+    // formals may continue on the lines after it: a newline ends the macro text, which
+    // starts after them. A list never closed takes the rest of the file.
     let after_name = name + 1;
     let (formals, body) = match input.tokens.get(after_name as usize) {
         Some(token) if token.kind == L_PAREN && token.start == input.token(name).end => {
-            let (formals, after) = parse_formals(input, after_name, end);
+            let (formals, after) = parse_formals(input, after_name);
             (Some(formals), after)
         }
         _ => (None, after_name),
     };
+    let end = end_of_line(input, body);
 
     let define = MacroDef {
         tokens: input.span(at..end),
@@ -484,15 +495,17 @@ fn parse_define(input: &Input, at: u32) -> (Operands, u32) {
     (Operands::Define(define), end)
 }
 
-/// Parses the formal parameter list of a macro definition starting at `at` (the opening `(`).
-fn parse_formals(input: &Input, at: u32, end: u32) -> (Vec<Formal>, u32) {
+/// Parses the formal parameter list of a macro definition starting at `at` (the opening
+/// `(`), and returns where the list ends: after its `)`, or at the end of the file if it
+/// has none.
+fn parse_formals(input: &Input, at: u32) -> (Vec<Formal>, u32) {
     let mut formals = Vec::new();
     let mut cursor = at + 1;
     let mut depth = 1u32;
     let mut current: Option<Formal> = None;
     let mut default_from = None;
 
-    while cursor < end {
+    while cursor < input.len() && input.kind(cursor) != EOF {
         let kind = input.kind(cursor);
         let outermost = depth == 1;
 
@@ -530,7 +543,8 @@ fn parse_formals(input: &Input, at: u32, end: u32) -> (Vec<Formal>, u32) {
         formals.push(formal);
     }
 
-    (formals, (cursor + 1).min(end))
+    let closed = cursor < input.len() && input.kind(cursor) == R_PAREN;
+    (formals, cursor + u32::from(closed))
 }
 
 /// Parses an `` `include `` directive operand at `at`.

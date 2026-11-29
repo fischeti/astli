@@ -165,7 +165,7 @@ fn movable(tokens: &[SyntaxToken]) -> Vec<usize> {
                     quoted: false,
                 })
             }
-            WHITESPACE if token.text().contains('\n') => {
+            WHITESPACE if token.text().contains('\n') && !in_formals(token) => {
                 movable.extend(define.take().map(Define::moved).unwrap_or_default());
             }
             MACRO_QUOTE => {
@@ -192,6 +192,23 @@ fn movable(tokens: &[SyntaxToken]) -> Vec<usize> {
     }
     movable.extend(define.map(Define::moved).unwrap_or_default());
     movable
+}
+
+/// Whether `token` is between a `` `define ``'s formals, which a newline
+/// does not end: after the `` `define `` and before the `)` closing them,
+/// the one `)` of the directive outside its body.
+fn in_formals(token: &SyntaxToken) -> bool {
+    let Some(directive) = token.parent().filter(|it| it.kind() == DIRECTIVE) else {
+        return false;
+    };
+    let tokens: Vec<_> = (directive.children_with_tokens())
+        .filter_map(|it| it.into_token())
+        .collect();
+    let Some(at) = tokens.iter().position(|it| it == token) else {
+        return false;
+    };
+    let define = |it: &SyntaxToken| it.kind() == TICK_IDENT && it.text() == "`define";
+    tokens[..at].iter().any(define) && tokens[at..].iter().any(|it| it.kind() == R_PAREN)
 }
 
 /// The `` `define `` [`movable`] is reading.

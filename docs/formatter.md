@@ -28,7 +28,7 @@ which PULP follows too.
   never so far that its leftmost line passes the run's start: there, the next
   pass would read it as aligned under the first line and move it with that.
   A line that starts inside a token (a string, a block comment) or inside a
-  `` `define `` stays where it is.
+  `` `define ``'s body stays where it is; one its formals continue on moves.
 - **Named connections align**, ports and parameters alike: every `(` in the
   column after the longest name, nothing inside the parentheses. A `.name`
   without parentheses stays in the table with nothing to pad.

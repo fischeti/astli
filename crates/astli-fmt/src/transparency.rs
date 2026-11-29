@@ -11,12 +11,13 @@
 //! - every `` `define `` is byte for byte what it was, because `` `" `` makes
 //!   whitespace in a body observable, and a body's lines are its `\`
 //!   continuations. The exception is the space before a `\` outside
-//!   `` `" `` and not after a ``` `` ```, which the formatter lines up.
+//!   `` `" `` and not after a ``` `` ```, which the formatter lines up, and
+//!   the indentation of a line its formals continue on.
 
 use std::fmt;
 use std::ops::Range;
 
-use astli_preproc::{Directive, DirectiveType, Input, Session};
+use astli_preproc::{Directive, DirectiveType, Input, Operands, Session};
 use astli_syntax::SyntaxKind::*;
 use astli_text::SourceId;
 
@@ -103,21 +104,31 @@ impl<'a> Side<'a> {
     }
 
     /// The text of a `` `define ``, less the space before each `\` that
-    /// the formatter may move.
+    /// the formatter may move, and the space around the line breaks in its
+    /// formals, which it reindents.
     fn define(&self, directive: &Directive) -> String {
         let tokens = directive.tokens.range();
+        let body = match &directive.operands {
+            Operands::Define(def) => def.body.start,
+            _ => tokens.start,
+        };
         let mut text = String::new();
         let mut quoted = false;
         for at in tokens.clone() {
             let kind = self.input.kind(at);
+            let written = self.input.text(at);
             quoted ^= kind == MACRO_QUOTE;
             let moves = kind == WHITESPACE
                 && !quoted
                 && at + 1 < tokens.end
                 && self.input.kind(at + 1) == LINE_CONTINUATION
                 && (at == tokens.start || self.input.kind(at - 1) != MACRO_PASTE);
-            if !moves {
-                text.push_str(self.input.text(at));
+            // A newline before the body is between two formals, where
+            // nothing reads the space.
+            if kind == WHITESPACE && at < body && written.contains('\n') {
+                text.extend(written.chars().filter(|&char| char == '\n'));
+            } else if !moves {
+                text.push_str(written);
             }
         }
         text

@@ -24,7 +24,9 @@ map.
 ## Raw mode: three levels
 
 **A — directives are structure, not trivia.** A directive owns its line, with
-`\` continuations folded in. Preprocessing depends only on the token sequence
+`\` continuations folded in. A `` `define ``'s formals may run over several
+lines without them (22.5.1): the newline ending it is the macro text's, which
+starts after the `)`. Preprocessing depends only on the token sequence
 and line ownership, so whitespace changes that keep both are invisible to it.
 
 **B — macro references are grammar atoms.** UVM code puts calls in item,
@@ -94,7 +96,8 @@ a refusal. Two traps:
 - **Never reformat a `` `define `` body.** `` `" `` makes whitespace inside it
   observable, and reindenting a continued body breaks (3). The space before a
   `\` outside `` `" `` and not after a ``` `` ``` is the exception, so that
-  the `\`s can line up.
+  the `\`s can line up, as is the indentation of a line the formals continue
+  on, which moves with the `` `define ``.
 - **Escaped identifiers** end at whitespace, which is therefore significant.
 
 ## Expanded mode
@@ -227,6 +230,7 @@ intent, and reports a diagnostic (`astli-preproc/src/diagnostics.rs`):
 | stray `` `endif `` / `` `else `` | consumed |
 | `` `elsif `` or `` `else `` after a region's `` `else `` | branch never taken |
 | encrypted envelope with no `end_protected` | runs to the end of the file |
+| `` `define `` whose formals have no `)` | runs to the end of the file |
 | text the lexer cannot read, such as a string cut off at its line's end | kept as written, and reported once: a body's or a default's where the macro is defined, an argument's at the call |
 | `` `line `` without a positive number, a quoted name and a level of 0-2 | kept as written, renumbering nothing |
 | `` `timescale `` with a magnitude but 1, 10 or 100, no time unit, or a precision coarser than its unit | kept as written |

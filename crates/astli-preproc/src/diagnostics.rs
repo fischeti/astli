@@ -30,6 +30,7 @@ pub const UNCLOSED_CONDITIONAL: Code = Code("unclosed-conditional");
 pub const STRAY_CONDITIONAL: Code = Code("stray-conditional");
 pub const BRANCH_AFTER_ELSE: Code = Code("branch-after-else");
 pub const UNCLOSED_ENVELOPE: Code = Code("unclosed-envelope");
+pub const UNCLOSED_FORMALS: Code = Code("unclosed-formals");
 pub const NOT_A_TOKEN: Code = Code("not-a-token");
 pub const MALFORMED_LINE: Code = Code("malformed-line");
 pub const MALFORMED_TIMESCALE: Code = Code("malformed-timescale");
@@ -266,6 +267,17 @@ pub(crate) fn unclosed_envelope(at: Span) -> Diagnostic {
     .note("the rest of the file is taken as ciphertext")
 }
 
+/// Emitted when a `` `define ``'s list of formal arguments has no `)`.
+pub(crate) fn unclosed_formals(at: Span) -> Diagnostic {
+    Diagnostic::error(
+        UNCLOSED_FORMALS,
+        at,
+        "this `define's formal arguments are never closed".to_string(),
+    )
+    .pointing("opened here, never closed")
+    .note("the rest of the file is taken as the formals")
+}
+
 /// Emitted for text the lexer could not read as a token, in the file or in a
 /// macro's body.
 pub(crate) fn not_a_token(text: &str, at: Span) -> Diagnostic {
@@ -362,6 +374,7 @@ mod tests {
         super::STRAY_CONDITIONAL,
         super::BRANCH_AFTER_ELSE,
         super::UNCLOSED_ENVELOPE,
+        super::UNCLOSED_FORMALS,
         super::NOT_A_TOKEN,
         super::MALFORMED_LINE,
         super::PRAGMA_WITHOUT_NAME,
