@@ -2,7 +2,8 @@
 // constraint after `with (...)` uses, are looked up in the class of the
 // object randomized, its inherited members included; a name the list after
 // `with` leaves out, every name if it is empty, is looked up where the
-// call is.
+// call is. `this` and `super` in the constraints are the object's class
+// and its base.
 class A;
   rand int x;
   rand int y;
@@ -24,5 +25,7 @@ class C;
     void'(a.randomize(v) with { disable soft v; });
     void'(a.randomize(v, x) with { unique {v, x}; });
     void'(b.randomize(x, y, s, z));
+    void'(b.randomize() with { this.z > super.x; });
+    void'(a.randomize() with (x) { this.y < y; });
   endfunction
 endclass
