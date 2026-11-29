@@ -105,17 +105,29 @@ fn starts_declaration<T: Tokens>(parser: &Parser<T>) -> bool {
         return true;
     }
 
-    if !matches!(kind, IDENT | ESCAPED_IDENT) {
+    if !matches!(kind, IDENT | ESCAPED_IDENT) && !at_unit_scope(parser, 0) {
         return false;
     }
 
     declarator_follows_type(parser)
 }
 
+/// Whether the token `ahead` is `$unit` as the scope of a name, `$unit::t`,
+/// which reaches the compilation unit's own declarations as a package's
+/// name reaches its members.
+pub(super) fn at_unit_scope<T: Tokens>(parser: &Parser<T>, ahead: usize) -> bool {
+    parser.kind(ahead) == SYSTEM_IDENT
+        && parser.text(ahead) == "$unit"
+        && parser.kind(ahead + 1) == COLON_COLON
+}
+
 /// Checks whether a type expression at the cursor is followed by a declarator identifier.
 fn declarator_follows_type<T: Tokens>(parser: &Parser<T>) -> bool {
     let mut ahead = 0;
 
+    if at_unit_scope(parser, 0) {
+        ahead += 2;
+    }
     loop {
         if !matches!(parser.kind(ahead), IDENT | ESCAPED_IDENT) {
             return false;
@@ -474,7 +486,8 @@ fn named_type<T: Tokens>(parser: &mut Parser<T>) -> Option<Completed> {
         || is_builtin_type(kind)
         || kind.is_net_type()
         || kind == VIRTUAL_KW
-        || kind == TICK_IDENT;
+        || kind == TICK_IDENT
+        || at_unit_scope(parser, 0);
 
     if !named {
         if !matches!(kind, L_BRACK | SIGNED_KW | UNSIGNED_KW) {

@@ -1,0 +1,81 @@
+SOURCE_FILE
+  TYPEDEF
+    LINE_COMMENT "// `$unit::` scopes a type as a package's name does."
+    WHITESPACE "\n"
+    TYPEDEF_KW "typedef"
+    TYPE_REF
+      WHITESPACE " "
+      INT_KW "int"
+    DECLARATOR
+      WHITESPACE " "
+      IDENT "unit_t"
+    SEMICOLON ";"
+  MODULE_DECL
+    WHITESPACE "\n"
+    MODULE_KW "module"
+    WHITESPACE " "
+    IDENT "m"
+    PORT_LIST
+      WHITESPACE " "
+      L_PAREN "("
+      PORT
+        INPUT_KW "input"
+        TYPE_REF
+          WHITESPACE " "
+          SYSTEM_IDENT "$unit"
+          COLON_COLON "::"
+          IDENT "unit_t"
+        DECLARATOR
+          WHITESPACE " "
+          IDENT "p"
+      R_PAREN ")"
+    SEMICOLON ";"
+    VAR_DECL
+      TYPE_REF
+        WHITESPACE "\n  "
+        SYSTEM_IDENT "$unit"
+        COLON_COLON "::"
+        IDENT "unit_t"
+      DECLARATOR
+        WHITESPACE " "
+        IDENT "v"
+      SEMICOLON ";"
+    TYPEDEF
+      WHITESPACE "\n  "
+      TYPEDEF_KW "typedef"
+      TYPE_REF
+        WHITESPACE " "
+        SYSTEM_IDENT "$unit"
+        COLON_COLON "::"
+        IDENT "unit_t"
+      DECLARATOR
+        WHITESPACE " "
+        IDENT "t"
+      SEMICOLON ";"
+    PROCEDURAL_BLOCK
+      WHITESPACE "\n  "
+      INITIAL_KW "initial"
+      BLOCK
+        WHITESPACE " "
+        BEGIN_KW "begin"
+        VAR_DECL
+          TYPE_REF
+            WHITESPACE "\n    "
+            SYSTEM_IDENT "$unit"
+            COLON_COLON "::"
+            IDENT "unit_t"
+          DECLARATOR
+            WHITESPACE " "
+            IDENT "w"
+            DIMENSION
+              WHITESPACE " "
+              L_BRACK "["
+              LITERAL_EXPR
+                INT_LITERAL "2"
+              R_BRACK "]"
+          SEMICOLON ";"
+        WHITESPACE "\n  "
+        END_KW "end"
+    WHITESPACE "\n"
+    ENDMODULE_KW "endmodule"
+  WHITESPACE "\n"

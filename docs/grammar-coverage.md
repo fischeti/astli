@@ -55,8 +55,8 @@ wherever it stands. The `[~]`s are entries in [`limitations.md`](limitations.md)
 - [x] Nets, their drive and charge strengths, `interconnect`, variables, all
       data types, `enum`/`struct`/`union`, a `soft` union, `typedef` and its
       forward forms, `nettype`, `let`, dimensions, queues, associative arrays
-- [x] Scoped type names, through packages and classes whose parameters a
-      scope may assign: `p::types #(W)::word_t`
+- [x] Scoped type names, through `$unit`, packages and classes whose
+      parameters a scope may assign: `p::types #(W)::word_t`
 - [x] `parameter`/`localparam`, including `parameter type`, whose `type`
       declares every name after it in a parameter port list until another
       keyword or type, and which may restrict the kind of type it takes,
