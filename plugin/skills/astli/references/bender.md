@@ -70,7 +70,9 @@ astli takes from `Bender.yml` only its dependencies: `git` with `version` or
    by never naming it: exclude it, or move it into `dev` or a feature. A
    duplicate module across dependencies (ASIC and FPGA variants side by side)
    needs `[described.NAME] exclude` for a dependency without an
-   `astli.toml`, or `[overrides]` when the root package supplies its own
+   `astli.toml`, or a described feature (`features.fpga = { sources = [...] }`)
+   when a design chooses between them, or `[overrides]` when the root
+   package supplies its own
    version. `astli files --why FILE` explains why a file is in.
 
    Features, `dev` and `exclude` select files by glob, so they are only as

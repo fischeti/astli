@@ -197,12 +197,14 @@ impl Here {
         }
     }
 
-    /// What the workspace root says of how to resolve: its pins, and the
-    /// patches beside its manifest.
+    /// What the workspace root says of how to resolve: its pins, the
+    /// patches beside its manifest, and its descriptions.
     pub fn overrides(&self) -> Overrides {
+        let tables = &self.workspace.root.tables;
         Overrides {
-            pinned: self.workspace.root.tables.pinned.iter().cloned().collect(),
+            pinned: tables.pinned.iter().cloned().collect(),
             patches: self.workspace.patches.clone(),
+            described: tables.described.clone(),
         }
     }
 }

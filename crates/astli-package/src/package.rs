@@ -13,7 +13,7 @@ use crate::build::{BuildSection, ProfileSection};
 use crate::features::{self, Feature};
 use crate::requirement::{AstliEntry, Requirement, Source, bender_dependencies};
 use crate::walk::{literal, patterns};
-use crate::{Description, Error, Profiles, Simulator, Tests, Top, mark};
+use crate::{Description, Error, Profiles, Simulator, Tests, Top, described, mark};
 
 /// The manifest's file name.
 pub const MANIFEST: &str = "astli.toml";
@@ -167,7 +167,7 @@ impl Manifest {
             });
         };
         let (features, default_features) =
-            features::read(design.features).map_err(Malformed::Astli)?;
+            features::read("features", design.features).map_err(Malformed::Astli)?;
         let (listed_by, dependencies) = match (design.dependencies, bender) {
             (Some(entries), _) => (
                 ListedBy::Astli,
@@ -392,6 +392,14 @@ impl Root {
         // members share it.
         package.manifest.fmt = fmt;
         package.manifest.lint = lint;
+        let described = (described.into_iter())
+            .map(|(name, written)| {
+                let description = written
+                    .read(&name)
+                    .map_err(|what| Error::Manifest(path.to_path_buf(), what))?;
+                Ok((name, description))
+            })
+            .collect::<Result<_, Error>>()?;
         let tables = RootTables {
             pinned: resolve.pinned,
             described,
@@ -797,7 +805,7 @@ struct File {
     fmt: toml::Table,
     lint: toml::Table,
     resolve: Resolve,
-    described: BTreeMap<String, Description>,
+    described: BTreeMap<String, described::Written>,
     top: BTreeMap<String, Top>,
     test: Tests,
     build: BuildSection,

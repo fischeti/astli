@@ -206,6 +206,7 @@ Only descriptions declared in the root package's manifest, in a workspace the wo
 | `sources` | `["."]` | Glob patterns of the dependency's design files, as its own `[package] sources` would be, relative to the dependency root. |
 | `include-dirs` | `["include"]` | Header search directories exported to dependents, relative to the dependency root. |
 | `exclude` | `[]` | Glob patterns of files to ignore within the dependency, relative to the dependency root. |
+| `features` | `{}` | Its features, written as its own [`[features]`](#features) would be, `default` included; each has `sources` and `include-dirs`, and no `dependencies`. |
 
 See [Describing unmanifested dependencies](../dependencies.md#describing-unmanifested-dependencies-described).
 

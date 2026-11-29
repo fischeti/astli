@@ -172,7 +172,7 @@ Most dependencies have a `Bender.yml` and no `astli.toml`. `astli` reads such a 
 exclude = ["src/fpga/**"]   # its Xilinx versions of the same cells
 ```
 
-A description says only what the dependency's own manifest would, so it moves there unchanged, and it is ignored, with a warning, once the dependency has an `astli.toml`. See [Describing unmanifested dependencies](dependencies.md#describing-unmanifested-dependencies-described).
+Where a design should choose between them, a described feature (`features.fpga = { sources = ["src/fpga/**"] }`) holds the alternative in place of `exclude`. A description says only what the dependency's own manifest would, so it moves there unchanged, and it is ignored, with a warning, once the dependency has an `astli.toml`. See [Describing unmanifested dependencies](dependencies.md#describing-unmanifested-dependencies-described).
 
 ### What `astli` does not do
 

@@ -36,8 +36,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use astli_package::mark;
 use astli_package::{
-    At, BENDER_MANIFEST, MANIFEST, Malformed, Manifest, Package, Patches, Requirement, Source,
-    Takes,
+    At, BENDER_MANIFEST, Description, MANIFEST, Malformed, Manifest, Package, Patches, Requirement,
+    Source, Takes,
 };
 use astli_text::clean;
 use gix::ObjectId;
@@ -286,7 +286,8 @@ impl fmt::Display for Place {
 }
 
 /// What a resolution's roots say of how to resolve, beside what they
-/// require: the packages they pin, and those this machine patches.
+/// require: the packages they pin, those this machine patches, and what
+/// they describe of those without a manifest.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Overrides {
     /// The packages whose roots' requirements are the only ones: what
@@ -295,6 +296,9 @@ pub struct Overrides {
     /// The packages read from a directory instead, whatever is asked of
     /// them.
     pub patches: Patches,
+    /// What the root says of each package without a manifest, by name:
+    /// its features are the package's where it has none.
+    pub described: BTreeMap<String, Description>,
 }
 
 /// Resolves what each of `roots` depends on, directly or not, over the
@@ -315,7 +319,11 @@ pub fn resolve(
     lock: &Lock,
     last: &Lock,
 ) -> Result<Resolution, Error> {
-    let Overrides { pinned, patches } = overrides;
+    let Overrides {
+        pinned,
+        patches,
+        described,
+    } = overrides;
     if let Some(name) = pinned.iter().find(|it| {
         !(roots.iter()).any(|root| {
             root.manifest.dependencies.contains_key(*it)
@@ -337,6 +345,7 @@ pub fn resolve(
         patches,
         roots,
         pinned,
+        described,
         lock,
         fetch_all,
         state: RefCell::new(State::default()),
@@ -449,6 +458,7 @@ struct Provider<'a> {
     /// Every package resolved as a root, the workspace's first.
     roots: &'a [Package],
     pinned: &'a BTreeSet<String>,
+    described: &'a BTreeMap<String, Description>,
     lock: &'a Lock,
     /// Whether a mirror is fetched even when it holds every commit the lock
     /// names of it.
@@ -944,6 +954,16 @@ impl Provider<'_> {
         Ok(())
     }
 
+    /// Gives `manifest`, of the package `name` where it has no
+    /// `astli.toml`, the features the root describes, each bringing in
+    /// nothing.
+    fn describe(&self, name: &str, manifest: &mut Manifest) {
+        if let Some(description) = self.described.get(name) {
+            manifest.features = description.features.clone();
+            manifest.default_features = description.default_features.clone();
+        }
+    }
+
     /// The manifest of the package `name` at `candidate`, and where its
     /// paths are relative to.
     fn manifest(
@@ -958,7 +978,12 @@ impl Provider<'_> {
         }
         let (url, subdir, id) = match state.places[name].0.at(candidate) {
             Origin::Dir(dir) | Origin::Patched(dir) => {
-                let read = (Package::at(&dir)?.manifest, Base::Disk(dir));
+                let package = Package::at(&dir)?;
+                let mut manifest = package.manifest;
+                if package.manifest_path.is_none() {
+                    self.describe(name, &mut manifest);
+                }
+                let read = (manifest, Base::Disk(dir));
                 state.manifests.insert(at, read.clone());
                 return Ok(read);
             }
@@ -970,7 +995,7 @@ impl Provider<'_> {
             } => (url, subdir, commit),
         };
         let (astli, bender) = self.mirror(state, name, &url)?.manifests(id, &subdir)?;
-        let manifest = Manifest::parse(astli.as_deref().unwrap_or_default(), bender.as_deref())
+        let mut manifest = Manifest::parse(astli.as_deref().unwrap_or_default(), bender.as_deref())
             .map_err(|err| {
                 let err = match err {
                     Malformed::Unparsed(err) => {
@@ -981,6 +1006,9 @@ impl Provider<'_> {
                 };
                 Error::Resolve(format!("{} at {candidate}: {err}", mark::name(name)))
             })?;
+        if astli.is_none() {
+            self.describe(name, &mut manifest);
+        }
         let base = Base::Repo {
             url,
             commit: id,
@@ -1426,6 +1454,20 @@ impl DependencyProvider for Provider<'_> {
                     }
                 } else {
                     let Some(brought) = manifest.features.get(feature) else {
+                        // Its own manifest dropped what the root describes,
+                        // which an older commit without one would quietly
+                        // give back.
+                        let described = self.described.get(name.as_str());
+                        if described.is_some_and(|it| it.features.contains_key(feature)) {
+                            return Err(Error::Resolve(format!(
+                                "{} at {candidate} has an {MANIFEST} of its own, which declares \
+                                 no feature {}, though {} does: enable what that manifest \
+                                 declares instead, and remove the description",
+                                mark::name(name),
+                                mark::name(feature),
+                                mark::code(format!("[described.{name}]"))
+                            )));
+                        }
                         return Ok(Dependencies::Unavailable(format!(
                             "it declares no feature {}",
                             mark::name(feature)
