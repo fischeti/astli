@@ -1,3 +1,7 @@
+---
+description: "An astli package is a directory with an optional astli.toml: how astli finds a SystemVerilog design's files, include directories and tops without a filelist."
+---
+
 # Packages
 
 A package is a library, an IP or an SoC, with its configuration and its dependencies.

@@ -1,3 +1,7 @@
+---
+description: "The environment variables astli reads, and the command-line flag each one stands for."
+---
+
 # Environment variables reference
 
 You can configure global behavior for `astli` using environment variables. Command-line flags always take precedence over corresponding environment variables.

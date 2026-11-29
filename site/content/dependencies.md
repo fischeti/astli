@@ -1,3 +1,7 @@
+---
+description: "Fetch SystemVerilog IP from Git repositories or local directories, choose versions every requirement accepts, and pin them in astli.lock."
+---
+
 # Dependencies
 
 `astli` fetches packages from Git repositories or local directories, chooses a version of each that every requirement accepts, and records the commits it chose in `astli.lock`.

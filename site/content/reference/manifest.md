@@ -1,3 +1,7 @@
+---
+description: "Reference for astli.toml, the manifest of an astli SystemVerilog package: sources, include directories, features, dependencies and tops."
+---
+
 # `astli.toml` manifest reference
 
 The `astli.toml` file at your package root defines metadata, source search paths, features, dependencies, and toolchain configurations.

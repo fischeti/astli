@@ -1,3 +1,7 @@
+---
+description: "astli fmt is a fast SystemVerilog and Verilog formatter that lays out code in the lowRISC style, with a check mode for CI."
+---
+
 # Formatting
 
 `astli fmt` lays out SystemVerilog in the [lowRISC style guide](https://github.com/lowRISC/style-guides/blob/master/VerilogCodingStyle.md).

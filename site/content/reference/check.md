@@ -1,3 +1,7 @@
+---
+description: "Every diagnostic astli check reports for a SystemVerilog design, by code."
+---
+
 # Check diagnostics
 
 What [`astli check`](../checking.md) reports. Each diagnostic is something IEEE 1800 rejects. Where `check` cannot be sure, such as in a generate block without `--top`, it reports a warning or nothing ([only what is certain](../checking.md#only-what-is-certain)).

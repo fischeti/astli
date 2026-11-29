@@ -1,3 +1,7 @@
+---
+description: "The formats astli writes diagnostics in: pretty and short for the terminal, and GitHub Actions, JSON and GitLab Code Quality for tools."
+---
+
 # Diagnostic formats
 
 Every command writes its diagnostics to `stderr`, so its output on `stdout` is unaffected. `--diag <FORMAT>`, or the `ASTLI_DIAGNOSTICS` environment variable, chooses how they are written. The flag wins over the variable.

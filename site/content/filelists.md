@@ -1,3 +1,7 @@
+---
+description: "Generate a pruned, compile-ordered filelist for a SystemVerilog top with astli files, or flatten the design into one source file with astli pickle."
+---
+
 # Filelists and pickling
 
 `astli files` writes the files a top needs, in an order they compile in. `astli pickle` writes them as one source file.

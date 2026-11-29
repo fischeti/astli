@@ -1,3 +1,7 @@
+---
+description: "Build and run a SystemVerilog testbench with Verilator from an astli package, with no filelist and no build script."
+---
+
 # Building and running a testbench
 
 `astli build` compiles a top of your package into a simulation with Verilator, from the files the top needs, in the order they compile, and `astli run` builds it and runs it. You write no filelist and no build script: the package, its dependencies and its `[top]` tables already say everything Verilator needs.

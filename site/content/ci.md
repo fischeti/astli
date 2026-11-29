@@ -1,3 +1,7 @@
+---
+description: "Run astli fmt, lint and check in GitHub Actions, GitLab CI or any other CI, with diagnostics as pull request annotations or a Code Quality report."
+---
+
 # Continuous integration
 
 `astli` exits with code 1 when a file has errors or isn't formatted, so each command can be a CI step as it is.

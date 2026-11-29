@@ -1,3 +1,7 @@
+---
+description: "How astli reads SystemVerilog: each file as written, for formatting and syntax lint, or the whole preprocessed and elaborated design, for check."
+---
+
 # Files and designs
 
 `astli` reads code in one of two ways, depending on the command.

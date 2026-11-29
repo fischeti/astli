@@ -1,3 +1,7 @@
+---
+description: "Migrate a SystemVerilog project from Bender to astli: how the two compare, what astli reads from Bender.yml, and a step-by-step migration."
+---
+
 # Coming from Bender
 
 [Bender](https://github.com/pulp-platform/bender), from the PULP Platform, manages dependencies and generates filelists. `astli` does both, built on the same ideas, and also reads the code: it formats, lints and checks the design, and builds and tests it with Verilator. It reads a Bender project as it is, so you can move to `astli` one step at a time.

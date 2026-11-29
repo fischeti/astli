@@ -1,3 +1,8 @@
+---
+title: "The SystemVerilog formatter, linter and toolchain"
+description: "astli is a SystemVerilog toolchain in one binary, written in Rust: format, lint and check designs, build and test them with Verilator, and manage dependencies without a filelist."
+---
+
 # astli
 
 A SystemVerilog toolchain in one binary. As `cargo` does for Rust, `astli` formats, lints, checks, builds and tests your designs, and manages their dependencies, without a hand-written filelist.
