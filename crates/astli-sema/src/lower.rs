@@ -513,8 +513,9 @@ impl Lower<'_> {
             ast::Item::ClassDecl(decl) => self.class(scope, decl),
             ast::Item::ConstraintDecl(decl) => self.constraint(scope, decl),
             ast::Item::FunctionDecl(decl) => {
-                let returns =
-                    Some(self.data_type(scope, decl.type_ref().map(ast::DataType::TypeRef)));
+                // An enum's members are declared around the function, as
+                // they would be around a variable of its type.
+                let returns = Some(self.data_type(scope, decl.data_type()));
                 self.subroutine(
                     scope,
                     decl.syntax(),
