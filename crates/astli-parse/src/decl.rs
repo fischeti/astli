@@ -201,6 +201,8 @@ fn typedef<T: Tokens>(parser: &mut Parser<T>, marker: Marker) -> (Completed, boo
             parser.bump();
         }
         parser.bump();
+    } else if at_port_element_type(parser) {
+        port_element_type(parser);
     } else if !promised {
         data_type(parser);
     }
@@ -208,6 +210,33 @@ fn typedef<T: Tokens>(parser: &mut Parser<T>, marker: Marker) -> (Completed, boo
     declarator(parser, Init::Value);
     let terminated = semicolon(parser);
     (parser.complete(marker, TYPEDEF), terminated)
+}
+
+/// Whether a `typedef` names a type through one element of an interface
+/// port array, `port[0].type_t`.
+fn at_port_element_type<T: Tokens>(parser: &Parser<T>) -> bool {
+    if !matches!(parser.kind(0), IDENT | ESCAPED_IDENT) || parser.kind(1) != L_BRACK {
+        return false;
+    }
+    let mut ahead = 1;
+    while parser.kind(ahead) == L_BRACK {
+        ahead = parser.past_group(ahead);
+    }
+    parser.kind(ahead) == DOT && matches!(parser.kind(ahead + 1), IDENT | ESCAPED_IDENT)
+}
+
+/// Parses `port[0].type_t` as a type whose selects come before the `.`.
+/// Every element of the array has the port's interface, so they do not
+/// change the type it names.
+fn port_element_type<T: Tokens>(parser: &mut Parser<T>) {
+    let marker = parser.start();
+    parser.bump();
+    while parser.at(L_BRACK) {
+        dimension(parser);
+    }
+    parser.bump();
+    parser.bump();
+    parser.complete(marker, TYPE_REF);
 }
 
 /// Parses a `nettype`: the type of the nets it names, and the function that

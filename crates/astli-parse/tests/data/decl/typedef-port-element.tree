@@ -1,0 +1,71 @@
+SOURCE_FILE
+  MODULE_DECL
+    LINE_COMMENT "// A typedef may name a type through one element of an interface port array."
+    WHITESPACE "\n"
+    MODULE_KW "module"
+    WHITESPACE " "
+    IDENT "a"
+    PORT_LIST
+      WHITESPACE " "
+      L_PAREN "("
+      PORT
+        TYPE_REF
+          IDENT "bus_if"
+        DECLARATOR
+          WHITESPACE " "
+          IDENT "bus"
+          DIMENSION
+            WHITESPACE " "
+            L_BRACK "["
+            LITERAL_EXPR
+              INT_LITERAL "2"
+            R_BRACK "]"
+          DIMENSION
+            L_BRACK "["
+            LITERAL_EXPR
+              INT_LITERAL "2"
+            R_BRACK "]"
+      R_PAREN ")"
+    SEMICOLON ";"
+    TYPEDEF
+      WHITESPACE "\n  "
+      TYPEDEF_KW "typedef"
+      TYPE_REF
+        WHITESPACE " "
+        IDENT "bus"
+        DIMENSION
+          L_BRACK "["
+          LITERAL_EXPR
+            INT_LITERAL "0"
+          R_BRACK "]"
+        DOT "."
+        IDENT "id_t"
+      DECLARATOR
+        WHITESPACE " "
+        IDENT "t"
+      SEMICOLON ";"
+    TYPEDEF
+      WHITESPACE "\n  "
+      TYPEDEF_KW "typedef"
+      TYPE_REF
+        WHITESPACE " "
+        IDENT "bus"
+        DIMENSION
+          L_BRACK "["
+          LITERAL_EXPR
+            INT_LITERAL "1"
+          R_BRACK "]"
+        DIMENSION
+          L_BRACK "["
+          LITERAL_EXPR
+            INT_LITERAL "0"
+          R_BRACK "]"
+        DOT "."
+        IDENT "id_t"
+      DECLARATOR
+        WHITESPACE " "
+        IDENT "u"
+      SEMICOLON ";"
+    WHITESPACE "\n"
+    ENDMODULE_KW "endmodule"
+  WHITESPACE "\n"

@@ -1,7 +1,8 @@
 // Each element of an array of interface instances is an instance of its
 // own, and an array port connected to one matches its elements left index
 // to left index, whatever the bounds of each; an element of it, or all of
-// it, may be passed on to a port below.
+// it, may be passed on to a port below. A typedef may name a type through
+// one element.
 interface bus_if;
   logic valid;
   modport src (output valid);
@@ -43,6 +44,15 @@ module passed (bus_if.src p [2]);
   writer u_writer (.bus(p[1]));
 endmodule
 
+interface typed_if;
+  typedef logic [3:0] id_t;
+endinterface
+
+module typed (typed_if t [2]);
+  typedef t[0].id_t id_t;
+  id_t v;
+endmodule
+
 module top;
   bus_if a [2] ();
   bus_if b [2] ();
@@ -62,4 +72,7 @@ module top;
   assign e[1].valid = 1'b1;
 
   passed u_f (.p(f));
+
+  typed_if g [2] ();
+  typed u_g (.t(g));
 endmodule
