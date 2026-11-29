@@ -462,6 +462,7 @@ impl Plan {
             enabled: dependencies.select(&package.package, &again.selection)?,
             held: None,
             patched: workspace.patches.0.values().cloned().collect(),
+            include_dirs: false,
         };
         // As a filelist names them: the flags' after the tables', so that a
         // flag wins.
@@ -585,9 +586,10 @@ pub fn kept_only<T>(values: Vec<T>, kept: &[bool]) -> Vec<T> {
 /// chose finds without any: what `fmt` reads, which needs no dependency and
 /// no build.
 ///
-/// A header the walk does not find, of another extension or outside the
-/// sources, is left out rather than found by reading every file for the
-/// `` `include``s that name it.
+/// The walk takes the include directories too, so that a header kept there
+/// is formatted though `sources` does not name it. A header the walk does
+/// not find, of another extension or outside both, is left out rather than
+/// found by reading every file for the `` `include``s that name it.
 pub fn own_files(run: &Run, target: &Target, sources: &Sources) -> Result<Vec<PathBuf>> {
     if sources.named() {
         return Ok(sources::resolve(run, sources, &BuildArgs::default())?.files);
@@ -595,7 +597,11 @@ pub fn own_files(run: &Run, target: &Target, sources: &Sources) -> Result<Vec<Pa
     // Its own patches, since only a run of the package itself reaches here.
     let package = package(target)?.package;
     let patches = Patches::read(&package.root)?;
-    Ok(package.walk(&Walk::own(&package, &patches))?)
+    let walk = Walk {
+        include_dirs: true,
+        ..Walk::own(&package, &patches)
+    };
+    Ok(package.walk(&walk)?)
 }
 
 /// The package `target` chose, for a run that names no file.
