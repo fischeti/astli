@@ -24,8 +24,9 @@ pub struct Top {
     /// quotes.
     #[serde(deserialize_with = "params")]
     pub params: BTreeMap<String, String>,
-    /// The package's own features it is built with, in place of `default`;
-    /// `None` when not written, which builds it with `default`.
+    /// The package's own features it is built with, in place of `default`
+    /// and `dev-features`; `None` when not written, which builds it with
+    /// both.
     pub features: Option<Vec<String>>,
 }
 

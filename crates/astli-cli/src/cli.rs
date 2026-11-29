@@ -151,7 +151,7 @@ pub struct FeatureArgs {
     /// Enable a package feature, besides the default ones or those a [top.NAME] table names (can be repeated)
     #[usage(long, value_name = "FEATURE")]
     pub features: Vec<String>,
-    /// Disable the package's default features
+    /// Disable the package's default features and its dev-features
     #[usage(long, conflicts("--all-features"))]
     pub no_features: bool,
     /// Enable every package feature, whatever a [top.NAME] table names

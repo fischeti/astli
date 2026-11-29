@@ -1121,29 +1121,34 @@ fn the_command_line_selects_only_the_roots_own() {
 }
 
 #[test]
-fn dev_features_are_the_roots_own_runs_alone() {
+fn dev_features_are_the_roots_own_runs_alone_and_go_with_the_defaults() {
     let fixture = Fixture::new("select-dev");
     let root = "[package]\ndev-features = [\"own\", \"cells/fpga\"]\n\
                 [features]\nown = {}\nmore = {}\n\
                 [dependencies]\ncells = { path = '../cells' }\n";
-    let none = Selection {
-        base: Base::None,
+    let from = |base: Base| Selection {
+        base,
         features: Vec::new(),
     };
+    let select = |root: &str, cells: &str, base: Base| {
+        let (root, mut dependencies) = design(&fixture, root, cells);
+        let own = dependencies
+            .select(&root, &from(base))
+            .expect("a selection");
+        let cells = enabled(&dependencies.packages[0].walk).join(" ");
+        (own.into_iter().collect::<Vec<_>>().join(" "), cells)
+    };
 
-    let (root, mut dependencies) = design(&fixture, root, CELLS);
-    let enabled_own = dependencies.select(&root, &none).expect("a selection");
-    let with_root = enabled(&dependencies.packages[0].walk).join(" ");
+    let defaults = select(root, CELLS, Base::Default);
+    let none = select(root, CELLS, Base::None);
     // A dependency's own are its runs', never a dependent's.
     let cells = CELLS.replace("[features]", "dev-features = [\"fpga\"]\n[features]");
-    let (root, mut dependencies) = design(&fixture, "", &cells);
-    dependencies.select(&root, &none).expect("a selection");
-    let as_dependency = enabled(&dependencies.packages[0].walk).join(" ");
+    let as_dependency = select("", &cells, Base::Default);
 
-    // On whatever the base, which `--no-features` leaves them in.
-    assert!(enabled_own.iter().eq(["own"]));
-    assert_eq!(with_root, "asic fpga sim");
-    assert_eq!(as_dependency, "asic sim");
+    assert_eq!(defaults, ("own".to_string(), "asic fpga sim".to_string()));
+    // Off with the defaults, as a dependent turning them off gets the root.
+    assert_eq!(none, (String::new(), "asic sim".to_string()));
+    assert_eq!(as_dependency.1, "asic sim");
 }
 
 #[test]

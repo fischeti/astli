@@ -36,7 +36,7 @@ astli files --all-features
 
 ### Choosing between alternatives
 
-A [`[top.NAME]`](reference/manifest.md#topname) table can name the features its top is built with, in place of `default`. Keep the alternatives in one package and give each a table:
+A [`[top.NAME]`](reference/manifest.md#topname) table can name the features its top is built with, in place of `default` and [`dev-features`](#features-for-your-own-tests). Keep the alternatives in one package and give each a table:
 
 ```toml
 [features]
@@ -57,7 +57,7 @@ features = ["asic"]          # the macros' wrappers, and not the models
 
 ### Features for your own tests
 
-Your testbenches may need what a dependent should only get by asking: test drivers you ship for other blocks' testbenches, or a library's VIP. Name them in `dev-features`, which only runs in your own package enable, whatever `--no-features` or a table selects:
+Your testbenches may need what a dependent should only get by asking: test drivers you ship for other blocks' testbenches, or a library's VIP. Name them in `dev-features`, which only runs in your own package enable, along with `default`:
 
 ```toml
 [package]
@@ -68,7 +68,7 @@ dev-features = ["test", "axi/vip"]   # your own feature, and a dependency's
 test = { sources = ["src/mem_test.sv"] }   # still a dependent's to ask for
 ```
 
-A package depending on yours never enables them.
+A package depending on yours never enables them. They go with the defaults: `--no-features` turns them off too, building your package as a dependent that turns the defaults off gets it, and a `[top.NAME]` table that names its features replaces them, so a synthesis top can leave out what only the testbenches want.
 
 ### Configuring dependency features
 

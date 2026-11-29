@@ -85,7 +85,7 @@ Defines basic package identity and file discovery boundaries.
 | `include-dirs` | `["include"]` | Header search directories exported to downstream packages depending on this one. |
 | `exclude` | `[]` | Glob patterns of files to ignore (applied in addition to `.gitignore`). |
 | `dev` | `[]` | Glob patterns of internal files (such as testbenches) compiled only when working directly in this package, never by downstream dependents. They name files anywhere below the root, under `sources` or not; a pattern that matches no file is an error. |
-| `dev-features` | `[]` | [Features](../features.md#features-for-your-own-tests) enabled only when working directly in this package, never by dependents: one of its own by name, or a dependency's as `dep/feature`. `--no-features` leaves them on. |
+| `dev-features` | `[]` | [Features](../features.md#features-for-your-own-tests) enabled only when working directly in this package, never by dependents: one of its own by name, or a dependency's as `dep/feature`. `--no-features` turns them off, and a `[top.NAME]` table's `features` replace them. |
 | `default-top` | *(optional)* | Default top module or `[top.NAME]` table that `files`, `build`, `run` and `elab` elaborate from when `--top` is omitted. `check` and `lint` check every table instead. |
 
 See [Packages](../packages.md) for details.
@@ -99,7 +99,7 @@ Configures elaboration roots, target-specific preprocessor defines, and paramete
 | `top` | `NAME` | The root module, interface, or program to elaborate from. |
 | `defines` | `{}` | Preprocessor macros defined for every file in the hierarchy, by name. A string or an integer is the macro's body; `true` defines it without one, as `-D NAME` does. |
 | `params` | `{}` | Parameters of the top module, by name. An integer is a number and a string is a SystemVerilog string. A parameter a test sweeps is set by each of its points, and naming it here is an error. |
-| `features` | `default` | The package's own [features](../features.md) the top is built with, in place of `default`. `--features` on the command line adds to them. |
+| `features` | `default` | The package's own [features](../features.md) the top is built with, in place of `default` and `dev-features`. `--features` on the command line adds to them. |
 
 - **Top resolution**: Passing `--top NAME` selects the `[top.NAME]` table if defined, or falls back to resolving a module named `NAME`. `--top 'tb_fifo[Depth=16]'` selects a point of a [test](../testing.md#sweeping-parameters), under the test's table.
 - **Default tops**: If `--top` is omitted, `check` and `lint` elaborate from every table, and with `--tests` from every point of each test too; with `--top` and `--tests`, from the tops named and every point: tops with the same `defines` and `features` together, and the others apart, each under its own, and a finding several of them meet is reported once. `files`, `build`, `run` and `elab`, which describe one design, use `default-top` if specified in `[package]`, or the table if only one `[top.NAME]` exists, and otherwise ask for `--top`.
