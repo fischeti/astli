@@ -81,6 +81,14 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
             _ => {}
         }
     }
+    for &(symbol, first) in names.redeclared() {
+        let declared = &hir[symbol].name;
+        found.push(diagnostics::declared_twice(
+            &declared.text,
+            declared.span,
+            hir[first].span,
+        ));
+    }
     for &(at, symbol) in names.early() {
         let declared = &hir[symbol].name;
         found.push(diagnostics::used_before_declaration(
