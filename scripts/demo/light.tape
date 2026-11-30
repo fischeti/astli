@@ -1,0 +1,2 @@
+# GitHub's light colours, as `init.lua` gives Neovim.
+Set Theme { "name": "Light", "black": "#24292f", "red": "#cf222e", "green": "#1a7f37", "yellow": "#9a6700", "blue": "#0969da", "magenta": "#8250df", "cyan": "#1b7c83", "white": "#6e7781", "brightBlack": "#57606a", "brightRed": "#a40e26", "brightGreen": "#116329", "brightYellow": "#633c01", "brightBlue": "#218bff", "brightMagenta": "#a475f9", "brightCyan": "#3192aa", "brightWhite": "#8c959f", "background": "#ffffff", "foreground": "#1f2328", "selection": "#d0d7de", "cursor": "#1f2328" }

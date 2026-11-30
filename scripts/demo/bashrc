@@ -1,0 +1,6 @@
+# The demo's shell: a bare prompt, and nothing of the user's.
+PS1='\[\e[1;32m\]$\[\e[0m\] '
+
+if ! sed --version >/dev/null 2>&1; then
+    PATH=$DEMO_HOME/bin:$PATH
+fi
