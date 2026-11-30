@@ -1,5 +1,10 @@
 # astli
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/fischeti/astli/main/site/content/assets/demo-dark.gif">
+  <img alt="astli formatting, linting, checking and testing a SystemVerilog counter in a shell, beside Neovim showing what astli lsp reports" src="https://raw.githubusercontent.com/fischeti/astli/main/site/content/assets/demo-light.gif">
+</picture>
+
 A modern SystemVerilog toolchain in a single binary, written in pure Rust. Much like `cargo` does for Rust, `astli` formats, lints, checks, builds and tests your designs and manages their dependencies, finding your project's files on its own instead of asking for a filelist. `astli lsp` brings the same analysis to your editor.
 
 ```sh
