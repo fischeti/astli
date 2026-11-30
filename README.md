@@ -1,4 +1,30 @@
-# astli
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/fischeti/astli/main/site/content/assets/wordmark-dark.svg">
+    <img alt="astli" src="https://raw.githubusercontent.com/fischeti/astli/main/site/content/assets/wordmark-light.svg" width="280">
+  </picture>
+</p>
+
+<p align="center">
+  <strong>The SystemVerilog toolchain in one binary.</strong><br>
+  Format, lint, check, build and test your designs, and manage their dependencies, without a filelist.
+</p>
+
+<p align="center">
+  <a href="https://crates.io/crates/astli-cli"><img alt="crates.io" src="https://img.shields.io/crates/v/astli-cli?label=crates.io"></a>
+  <a href="https://github.com/fischeti/astli/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/fischeti/astli/ci.yml?branch=main&label=CI"></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=fischeti.astli"><img alt="VS Code Marketplace" src="https://img.shields.io/badge/VS%20Code-Marketplace-007acc"></a>
+  <a href="https://pypi.org/project/astli/"><img alt="PyPI" src="https://img.shields.io/pypi/v/astli?label=PyPI"></a>
+  <a href="#license"><img alt="License: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue"></a>
+</p>
+
+<p align="center">
+  <a href="https://astli.dev/">Documentation</a> ·
+  <a href="https://astli.dev/getting-started/">Install</a> ·
+  <a href="https://astli.dev/bender/">Coming from Bender</a> ·
+  <a href="https://astli.dev/editors/">Editors</a> ·
+  <a href="https://github.com/fischeti/astli/releases">Releases</a>
+</p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/fischeti/astli/main/site/content/assets/demo-dark.gif">
