@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#
+# GNU sed's `sed -i`, which the recording types, as BSD sed spells it:
+# `sed -i ''`. On PATH only where sed is BSD's; a script rather than a shell
+# function, which bash on macOS cannot run in a list without a warning.
+
+if [[ $1 == -i ]]; then
+    shift
+    exec /usr/bin/sed -i '' "$@"
+fi
+exec /usr/bin/sed "$@"
