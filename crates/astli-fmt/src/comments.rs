@@ -33,6 +33,11 @@ use rustc_hash::FxHashMap;
 
 use crate::doc::{Doc, Verbatim, VerbatimLine};
 
+mod regions;
+
+use regions::RegionBoundary;
+pub(crate) use regions::{Regions, VerbatimRange};
+
 /// Every comment in a file, and where each is to be written.
 pub(crate) struct Comments {
     comments: Vec<Comment>,
@@ -56,7 +61,14 @@ struct Comment {
     /// Whether it continues the comment before it.
     continues: bool,
     place: Place,
-    taken: Cell<bool>,
+    region: RegionBoundary,
+    written: Cell<Option<Written>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Written {
+    Comment,
+    Verbatim,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,7 +83,7 @@ enum Place {
 }
 
 impl Comments {
-    pub(crate) fn new(root: &SyntaxNode, source: &str) -> Comments {
+    pub(crate) fn new(root: &SyntaxNode, source: &str, regions: &Regions) -> Comments {
         let mut comments = Vec::new();
         let mut prev: Option<SyntaxToken> = None;
         // The comments since `prev`, each with the newlines before it.
@@ -90,13 +102,20 @@ impl Comments {
                 }
                 _ => {
                     let gap = std::mem::take(&mut gap);
-                    place(&mut comments, source, gap, prev.as_ref(), Some(&token));
+                    place(
+                        &mut comments,
+                        source,
+                        gap,
+                        prev.as_ref(),
+                        Some(&token),
+                        regions,
+                    );
                     prev = Some(token.clone());
                 }
             }
             end = offset(&token).end;
         }
-        place(&mut comments, source, gap, prev.as_ref(), None);
+        place(&mut comments, source, gap, prev.as_ref(), None, regions);
 
         Comments::index(comments)
     }
@@ -186,13 +205,16 @@ impl Comments {
             .partition_point(|comment| offset(&comment.token).start < range.start);
         let inside = self.comments[first..].iter();
         for comment in inside.take_while(|comment| offset(&comment.token).end <= range.end) {
-            comment.take();
+            comment.take(Written::Verbatim);
         }
     }
 
     /// A comment no rule wrote, if there is one.
     pub(crate) fn untaken(&self) -> Option<&SyntaxToken> {
-        let comment = self.comments.iter().find(|comment| !comment.taken.get());
+        let comment = self
+            .comments
+            .iter()
+            .find(|comment| comment.written.get().is_none());
         comment.map(|comment| &comment.token)
     }
 
@@ -201,7 +223,7 @@ impl Comments {
         let mut docs = Vec::new();
         for run in comments.chunk_by(|_, next| next.continues) {
             for comment in run {
-                comment.take();
+                comment.take(Written::Comment);
             }
             docs.push(doc(run));
         }
@@ -210,9 +232,9 @@ impl Comments {
 }
 
 impl Comment {
-    fn take(&self) {
-        let twice = self.taken.replace(true);
-        debug_assert!(!twice, "comment {:?} written twice", self.token);
+    fn take(&self, written: Written) {
+        let previous = self.written.replace(Some(written));
+        debug_assert!(previous.is_none(), "comment {:?} written twice", self.token);
     }
 }
 
@@ -226,6 +248,9 @@ fn doc(run: &[Comment]) -> Doc {
         _ => last.lines_after,
     };
     let text = match run {
+        [comment] if comment.region.end.is_some() => {
+            Doc::StartRegion(comment.token.text().to_owned())
+        }
         [comment] => Doc::token(comment.token.text()),
         _ => Doc::Verbatim(Verbatim {
             column: first.column,
@@ -242,7 +267,10 @@ fn doc(run: &[Comment]) -> Doc {
             continued: Vec::new(),
         }),
     };
-    let ends_line = first.lines_before == 0 && lines_after > 0 && first.place != Place::Head;
+    let ends_line = first.region.end.is_none()
+        && first.lines_before == 0
+        && lines_after > 0
+        && first.place != Place::Head;
     // One that leads a node from the line before it is separated from what
     // comes before as the node would be, by the rule that writes both.
     let before = match (first.lines_before, &first.place) {
@@ -255,7 +283,7 @@ fn doc(run: &[Comment]) -> Doc {
     };
     Doc::concat([
         before,
-        text,
+        first.region.before(text),
         match last.closes {
             true => Doc::nil(),
             false => separation(lines_after),
@@ -300,6 +328,7 @@ fn place(
     gap: Vec<(SyntaxToken, usize)>,
     prev: Option<&SyntaxToken>,
     next: Option<&SyntaxToken>,
+    regions: &Regions,
 ) {
     if gap.is_empty() {
         return;
@@ -321,9 +350,15 @@ fn place(
     let mut above: Option<(u32, Place)> = None;
     for ((token, lines_before), next_start) in gap.into_iter().zip(ends) {
         on_prev_line &= lines_before == 0;
-        let column = column(source, offset(&token).start);
+        let start = offset(&token).start;
+        let column = column(source, start);
+        let region = regions.boundary(start);
         let continues = above.as_ref().filter(|(above, _)| {
-            lines_before == 1 && token.kind() == LINE_COMMENT && *above == column
+            region.end.is_none()
+                && region.dedents == 0
+                && lines_before == 1
+                && token.kind() == LINE_COMMENT
+                && *above == column
         });
         if let Some((_, place)) = continues {
             let place = place.clone();
@@ -335,7 +370,8 @@ fn place(
                 column,
                 continues: true,
                 place,
-                taken: Cell::new(false),
+                region,
+                written: Cell::new(None),
             });
             continue;
         }
@@ -368,7 +404,8 @@ fn place(
             column,
             continues: false,
             place,
-            taken: Cell::new(false),
+            region,
+            written: Cell::new(None),
         });
     }
 }
@@ -416,9 +453,13 @@ mod tests {
         SyntaxTree::parse("test.sv", source.to_owned())
     }
 
+    fn comments(tree: &SyntaxTree) -> Comments {
+        Comments::new(tree.root(), tree.source(), &Regions::default())
+    }
+
     fn places(source: &str) -> Vec<String> {
         let tree = parse(source);
-        let comments = Comments::new(tree.root(), tree.source());
+        let comments = comments(&tree);
         let place = |place: &Place| match place {
             Place::Leading(node) => format!("leads {:?}", node.kind()),
             Place::Trailing(node) => format!("trails {:?}", node.kind()),
@@ -531,14 +572,14 @@ endmodule
         assert_eq!(places(source), ["// one: head", "/* two */: head"]);
 
         let tree = parse(source);
-        let comments = Comments::new(tree.root(), tree.source());
+        let comments = comments(&tree);
         assert_eq!(printed(comments.head()), source);
     }
 
     #[test]
     fn comments_keep_their_lines_and_one_empty_line() {
         let tree = parse("// one\n\n\n// two\n\nmodule m; endmodule\n");
-        let comments = Comments::new(tree.root(), tree.source());
+        let comments = comments(&tree);
         let module = tree.root().first_child().unwrap();
         assert_eq!(printed(comments.leading(&module)), "// one\n\n// two\n");
     }
@@ -546,7 +587,7 @@ endmodule
     #[test]
     fn a_block_comment_keeps_its_later_lines_as_they_were() {
         let tree = parse("module m;\n  /* one\n       two */\nendmodule\n");
-        let comments = Comments::new(tree.root(), tree.source());
+        let comments = comments(&tree);
         let semicolon = (tree.root().descendants_with_tokens())
             .filter_map(|it| it.into_token())
             .find(|token| token.kind() == SEMICOLON)
@@ -560,7 +601,7 @@ endmodule
     #[test]
     fn a_comment_no_rule_wrote_is_found() {
         let tree = parse("// lead\nmodule m; // inside\nendmodule // trail\n");
-        let comments = Comments::new(tree.root(), tree.source());
+        let comments = comments(&tree);
         let module = tree.root().first_child().unwrap();
         let untaken = || comments.untaken().map(|token| token.text().to_owned());
 

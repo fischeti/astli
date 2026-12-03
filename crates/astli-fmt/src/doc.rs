@@ -69,6 +69,10 @@ pub(crate) enum Doc {
     /// the width, since breaking the code before it would not shorten it.
     /// It starts the last column of the innermost enclosing table.
     Trailing(Box<Doc>),
+    /// A heading on a line of its own. What follows starts one level deeper.
+    StartRegion(String),
+    /// The end of one or more regions.
+    EndRegions(usize),
     Concat(Vec<Doc>),
     Verbatim(Verbatim),
 }
@@ -160,6 +164,18 @@ pub(crate) struct Verbatim {
     pub continued: Vec<usize>,
 }
 
+impl Verbatim {
+    pub(crate) fn leftmost_moved_line(&self) -> Option<u32> {
+        self.rest
+            .iter()
+            .filter_map(|line| match line {
+                VerbatimLine::Moved { indent, text } if !text.is_empty() => Some(*indent),
+                _ => None,
+            })
+            .min()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum VerbatimLine {
     /// A line whose text starts at column `indent` in the input, `text` being
@@ -186,12 +202,14 @@ pub(crate) fn print(doc: &Doc, layout: Layout) -> String {
     let mut printer = Printer::new(layout, 0);
     let command = Command {
         indent: 0,
+        region_base: Some(0),
         anchor: None,
         mode: Mode::Break,
         table: None,
         doc: Work::Doc(doc),
     };
     printer.run(vec![command], 0);
+    debug_assert_eq!(printer.region_indent, 0);
     if !printer.out.is_empty() {
         printer.out.push_str(layout.newline);
     }
@@ -237,6 +255,9 @@ struct Anchor {
 #[derive(Clone, Copy)]
 struct Command<'a> {
     indent: usize,
+    /// The region indentation already included in `indent`. At the margin,
+    /// region indentation does not apply.
+    region_base: Option<usize>,
     /// What the lines it breaks are aligned under, if anything.
     anchor: Option<Anchor>,
     mode: Mode,
@@ -254,6 +275,16 @@ enum Work<'a> {
 }
 
 impl<'a> Command<'a> {
+    fn line_indent(self, region_indent: usize) -> usize {
+        match self.region_base {
+            Some(base) => self
+                .indent
+                .saturating_add(region_indent)
+                .saturating_sub(base),
+            None => self.indent,
+        }
+    }
+
     /// `doc`, inheriting what this command does.
     fn inner(self, doc: &'a Doc) -> Command<'a> {
         Command {
@@ -272,7 +303,9 @@ struct Printer {
     line: usize,
     /// The indentation of the line being written.
     indent: usize,
-    /// The empty lines written so far, since each ends every table.
+    /// The extra indentation inside all open comment regions.
+    region_indent: usize,
+    /// The empty lines that have split alignment tables so far.
     block: usize,
     /// The tables entered so far.
     tables: usize,
@@ -300,6 +333,7 @@ impl Printer {
             gap: Gap::None,
             line: 0,
             indent: 0,
+            region_indent: 0,
             block: 0,
             tables: 0,
             anchor: None,
@@ -334,10 +368,11 @@ impl Printer {
                 Doc::Text(text) => self.text(text),
                 Doc::Space => self.space(),
                 Doc::Line if mode == Mode::Flat => self.space(),
-                Doc::Line | Doc::HardLine => self.lines(1, indent, anchor),
                 Doc::SoftLine if mode == Mode::Flat => {}
-                Doc::SoftLine => self.lines(1, indent, anchor),
-                Doc::BlankLine => self.lines(2, indent, anchor),
+                Doc::Line | Doc::SoftLine | Doc::HardLine => {
+                    self.lines(1, command.line_indent(self.region_indent), anchor)
+                }
+                Doc::BlankLine => self.lines(2, command.line_indent(self.region_indent), anchor),
                 Doc::Group(group) => {
                     let flat = mode == Mode::Flat || self.fits(std::slice::from_ref(group), &stack);
                     let mode = if flat { Mode::Flat } else { Mode::Break };
@@ -356,6 +391,7 @@ impl Printer {
                 }),
                 Doc::Margin(doc) => stack.push(Command {
                     indent: 0,
+                    region_base: None,
                     anchor: None,
                     ..command.inner(doc)
                 }),
@@ -368,6 +404,7 @@ impl Printer {
                     let (indent, anchor) = self.alignment();
                     stack.push(Command {
                         indent,
+                        region_base: command.region_base.map(|_| self.region_indent),
                         anchor,
                         ..command.inner(doc)
                     });
@@ -395,6 +432,16 @@ impl Printer {
                     let cramped = self.cramped;
                     self.run(vec![command.inner(doc)], 0);
                     self.cramped = cramped;
+                }
+                Doc::StartRegion(text) => {
+                    self.lines(1, command.line_indent(self.region_indent), anchor);
+                    self.text(text);
+                    self.region_indent += self.layout.indent;
+                    self.lines(1, command.line_indent(self.region_indent), anchor);
+                }
+                Doc::EndRegions(count) => {
+                    self.region_indent -= count * self.layout.indent;
+                    self.lines(1, command.line_indent(self.region_indent), command.anchor);
                 }
                 Doc::Concat(docs) => stack.extend(docs.iter().rev().map(|doc| command.inner(doc))),
                 Doc::Verbatim(verbatim) => self.verbatim(verbatim),
@@ -476,6 +523,7 @@ impl Printer {
         };
         let mut trial = Printer::new(self.layout, column);
         trial.indent = self.indent;
+        trial.region_indent = self.region_indent;
         trial.trial = true;
         // What follows is below it, for its groups to measure against, but
         // is not printed.
@@ -538,7 +586,9 @@ impl Printer {
                     continue;
                 }
                 Doc::SoftLine | Doc::Cell(_) | Doc::Trailing(_) => continue,
-                Doc::HardLine | Doc::BlankLine => return mode == Mode::Break || first_line,
+                Doc::HardLine | Doc::BlankLine | Doc::StartRegion(_) | Doc::EndRegions(_) => {
+                    return mode == Mode::Break || first_line;
+                }
                 Doc::Group(inner)
                 | Doc::Prefer(inner, _)
                 | Doc::Indent(inner)
@@ -695,12 +745,7 @@ impl Printer {
 
     fn verbatim(&mut self, verbatim: &Verbatim) {
         self.flush();
-        let leftmost = (verbatim.rest.iter())
-            .filter_map(|line| match line {
-                VerbatimLine::Moved { indent, text } if !text.is_empty() => Some(*indent),
-                _ => None,
-            })
-            .min();
+        let leftmost = verbatim.leftmost_moved_line();
         let first = Anchor {
             line: self.line,
             start: self.out.len(),

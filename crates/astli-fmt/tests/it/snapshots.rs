@@ -1,5 +1,6 @@
 //! Every `tests/data/**/*.sv`, formatted and compared with the `.out` beside
-//! it, then formatted again to check that nothing changes.
+//! it, then formatted again to check that nothing changes. The cases under
+//! `regions` enable comment region indentation.
 //!
 //! A case is a file, and the reason it exists is a comment inside it. Adding
 //! one means writing the `.sv` and running
@@ -21,9 +22,13 @@ use astli_testing::snapshots;
 fn snapshots() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
     snapshots::check(&root, "out", |name, text| {
-        let once = formatted(name, text);
+        let options = Options {
+            comment_regions: Path::new(name).starts_with("regions"),
+            ..Options::default()
+        };
+        let once = formatted(name, text, &options);
         assert_eq!(
-            formatted(name, once.clone()),
+            formatted(name, once.clone(), &options),
             once,
             "{name}: not idempotent"
         );
@@ -31,8 +36,8 @@ fn snapshots() {
     });
 }
 
-fn formatted(name: &str, text: String) -> String {
+fn formatted(name: &str, text: String, options: &Options) -> String {
     let tree = SyntaxTree::parse(name, text);
-    format(&tree, &Options::default())
+    format(&tree, options)
         .unwrap_or_else(|refusal| panic!("{name}:{}: {refusal}", tree.line_col(refusal.offset)))
 }

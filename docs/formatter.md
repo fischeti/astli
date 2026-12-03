@@ -14,9 +14,29 @@ The target is
 [lowRISC's style guide](https://github.com/lowRISC/style-guides/blob/master/VerilogCodingStyle.md),
 which PULP follows too.
 
+- **Comment regions add one indentation level when `comment-regions` is
+  enabled.** A standalone `// > Heading` before a declaration groups
+  sibling ports or parameters in a module or interface header, or port,
+  signal, or parameter declarations in its body. In a list, put the heading
+  after the separating comma, including a leading comma in a preprocessor
+  branch. The relative indentation of headings sets the nesting. A heading
+  at or left of an open heading ends its region. A change of declaration
+  kind, a branch boundary, the end of the enclosing construct, or a blank
+  line before an item without a heading also ends a marked region.
+  A standalone `//` preserves an existing fold when the next nonblank
+  sibling is already deeper. In a header list, every port must state
+  its direction (`input`, `output`, `inout`, or `ref`), and every parameter
+  must state `parameter` or `localparam`. Use a marked
+  heading for lists with omitted directions or keywords. An existing fold
+  ends at the first nonblank line at or left of the heading, at a sibling or
+  the boundary of the enclosing construct. Tabs in the input use
+  eight-column tab stops. An ordinary heading whose fold would include a
+  sibling statement, macro call, or skipped item uses the usual layout.
+  An empty line starts a new alignment table, and a heading alone lets the
+  table continue.
 - **Branching directives sit at column 0**, nested or not: `` `ifdef ``,
   `` `ifndef ``, `` `elsif ``, `` `else ``, `` `endif ``. A branch's contents
-  are indented as if the directives were absent. What follows a region
+  are indented as if the directives were absent. What follows a conditional
   starts a line of its own, but a comma, which follows the `` `endif `` as
   it would an entry; a branch that opens with a comma starts its first
   entry's line with it. Every other directive, and every macro call, is

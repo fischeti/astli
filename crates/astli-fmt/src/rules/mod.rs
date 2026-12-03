@@ -11,7 +11,7 @@ use astli_syntax::{
 };
 use rowan::NodeOrToken;
 
-use crate::comments::{Comments, line_directive};
+use crate::comments::{Comments, Regions, VerbatimRange, line_directive};
 use crate::doc::Doc;
 use crate::verbatim::verbatim;
 
@@ -23,11 +23,45 @@ mod list;
 mod preproc;
 mod stmt;
 
+pub(crate) use items::skipped;
+
 /// The document for the file `root` holds, and the nodes no rule laid out.
-pub(crate) fn write(root: &SyntaxNode, source: &str) -> (Doc, Vec<SyntaxNode>) {
+pub(crate) fn write(
+    root: &SyntaxNode,
+    source: &str,
+    comment_regions: bool,
+) -> (Doc, Vec<SyntaxNode>) {
+    let empty = Regions::default();
+    let (writer, doc) = write_with_comments(root, source, &empty, comment_regions);
+    let regions = writer.comment_regions(root);
+    if regions.is_empty() {
+        return (doc, writer.unformatted);
+    }
+    drop((writer, doc));
+
+    // The first layout determines which boundaries are outside verbatim runs.
+    // The second keeps those boundaries separate from ordinary comments.
+    let (writer, doc) = write_with_comments(root, source, &regions, false);
+    (doc, writer.unformatted)
+}
+
+pub(crate) fn comment_regions(root: &SyntaxNode, source: &str) -> Regions {
+    let empty = Regions::default();
+    let (writer, _) = write_with_comments(root, source, &empty, true);
+    writer.comment_regions(root)
+}
+
+fn write_with_comments<'a>(
+    root: &SyntaxNode,
+    source: &'a str,
+    regions: &'a Regions,
+    find_boundaries: bool,
+) -> (Writer<'a>, Doc) {
     let mut writer = Writer {
         source,
-        comments: Comments::new(root, source),
+        comments: Comments::new(root, source, regions),
+        regions,
+        verbatim_ranges: find_boundaries.then(Vec::new),
         unformatted: Vec::new(),
         tight: false,
     };
@@ -37,12 +71,14 @@ pub(crate) fn write(root: &SyntaxNode, source: &str) -> (Doc, Vec<SyntaxNode>) {
         "no rule wrote {:?}",
         writer.comments.untaken()
     );
-    (doc, writer.unformatted)
+    (writer, doc)
 }
 
 struct Writer<'a> {
     source: &'a str,
     comments: Comments,
+    regions: &'a Regions,
+    verbatim_ranges: Option<Vec<VerbatimRange>>,
     /// The outermost of the nodes written as they were read.
     unformatted: Vec<SyntaxNode>,
     /// Whether what is being written is inside `[…]`, where operators take
@@ -52,6 +88,14 @@ struct Writer<'a> {
 }
 
 impl Writer<'_> {
+    fn comment_regions(&self, root: &SyntaxNode) -> Regions {
+        self.verbatim_ranges
+            .as_deref()
+            .map_or_else(Regions::default, |ranges| {
+                self.comments.regions(root, self.source, ranges)
+            })
+    }
+
     /// What `write` writes, as inside `[…]`: see [`Writer::tight`].
     fn tightly(&mut self, write: impl FnOnce(&mut Self) -> Doc) -> Doc {
         let tight = std::mem::replace(&mut self.tight, true);
@@ -223,7 +267,12 @@ impl Writer<'_> {
     }
 
     fn token(&mut self, token: &SyntaxToken) -> Doc {
-        Doc::concat([Doc::token(token.text()), self.comments.after(token)])
+        Doc::concat([self.token_text(token), self.comments.after(token)])
+    }
+
+    fn token_text(&self, token: &SyntaxToken) -> Doc {
+        let at = usize::from(token.text_range().start());
+        self.regions.close_before(at, Doc::token(token.text()))
     }
 
     /// `node` as it was read, because no rule lays it out.
@@ -239,8 +288,19 @@ impl Writer<'_> {
         let until = (last_significant(node).and_then(|token| line_directive(&token)))
             .map_or(0, |directive| directive.text_range().end().into());
         let (verbatim, covers) = verbatim(node, self.source, until)?;
+        if let Some(ranges) = &mut self.verbatim_ranges {
+            ranges.push(VerbatimRange {
+                bytes: covers.clone(),
+                hangs: verbatim
+                    .leftmost_moved_line()
+                    .is_some_and(|indent| indent < verbatim.column),
+            });
+        }
+        let doc = self
+            .regions
+            .close_before(covers.start, Doc::Verbatim(verbatim));
         self.comments.within(covers);
-        Some(Doc::Verbatim(verbatim))
+        Some(doc)
     }
 }
 

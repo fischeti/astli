@@ -80,6 +80,7 @@ struct Fmt {
     width: Option<usize>,
     indent: Option<usize>,
     max_pad: Option<usize>,
+    comment_regions: Option<bool>,
     exclude: Vec<String>,
 }
 
@@ -103,6 +104,7 @@ impl FmtConfig {
                 width,
                 indent,
                 max_pad,
+                comment_regions,
                 exclude,
             } = read.table("fmt", |package| &package.manifest.fmt)?;
             // Key by key, so that a member changing one keeps the rest of
@@ -111,6 +113,7 @@ impl FmtConfig {
                 width: width.unwrap_or(options.width),
                 indent: indent.unwrap_or(options.indent),
                 max_pad: max_pad.unwrap_or(options.max_pad),
+                comment_regions: comment_regions.unwrap_or(options.comment_regions),
             };
 
             let wrong = |what: String| {

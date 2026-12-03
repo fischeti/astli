@@ -29,9 +29,10 @@
 //! );
 //! ```
 //!
-//! [`Options`] sets the width, the indentation and how far a column may pad
-//! to line up; by default, 100 columns, two spaces and 12. The rules the
-//! output follows are in
+//! [`Options`] sets the width, the indentation, how far a column may pad
+//! to line up, and whether comment regions add indentation. By default the
+//! formatter uses 100 columns, two spaces per level and 12 spaces of
+//! padding. Comment region indentation is opt-in. The rules are in
 //! [`docs/formatter.md`](https://github.com/fischeti/astli/blob/main/docs/formatter.md).
 //!
 //! # One file, as written
@@ -124,6 +125,10 @@ pub struct Options {
     /// comment and a named connection are exempt. Zero lines up only cells
     /// that already end together, and a value past `width` never limits.
     pub max_pad: usize,
+    /// Whether to indent declarations under `// > Title` and preserve
+    /// existing folds under eligible standalone comments.
+    /// Disabled by default.
+    pub comment_regions: bool,
 }
 
 impl Default for Options {
@@ -132,6 +137,7 @@ impl Default for Options {
             width: 100,
             indent: 2,
             max_pad: 12,
+            comment_regions: false,
         }
     }
 }
@@ -170,7 +176,7 @@ pub fn format(tree: &SyntaxTree, options: &Options) -> Result<String, Refusal> {
     if encrypted(tree.root()) {
         return Ok(tree.source().to_string());
     }
-    let (doc, _) = rules::write(tree.root(), tree.source());
+    let (doc, _) = rules::write(tree.root(), tree.source(), options.comment_regions);
     let formatted = print(&doc, layout(tree, options));
     transparency::check(tree.source(), &formatted)?;
     Ok(formatted)
@@ -184,7 +190,17 @@ fn encrypted(root: &SyntaxNode) -> bool {
 /// The nodes [`format()`] writes as they were read, because no rule lays them
 /// out: the outermost of them, in order.
 pub fn unformatted(tree: &SyntaxTree) -> Vec<SyntaxNode> {
-    rules::write(tree.root(), tree.source()).1
+    rules::write(tree.root(), tree.source(), false).1
+}
+
+/// The comment regions that formatting with `comment_regions` enabled would
+/// indent, in source order. Each byte range starts at the heading's `//`
+/// and ends at the next boundary in the original source.
+pub fn comment_regions(tree: &SyntaxTree) -> Vec<std::ops::Range<usize>> {
+    if encrypted(tree.root()) {
+        return Vec::new();
+    }
+    rules::comment_regions(tree.root(), tree.source()).ranges()
 }
 
 #[cfg(test)]
@@ -257,6 +273,32 @@ mod tests {
         let formatted = "module m;\n    always_comb begin\n        x = 1;\n    end\n    \
                          assign y = fffffffffffffffffffffffff(\n            \
                          aaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbb\n    );\nendmodule\n";
+        assert_eq!(format_with(source, options), formatted);
+    }
+
+    #[test]
+    fn comment_regions_use_the_configured_indent_and_count_towards_width() {
+        let source = concat!(
+            "module m;\r\n",
+            "  // Outer\r\n",
+            "\t// Inner\r\n",
+            "\t\tlogic y = f(aaaaaaaaaaaaa, bbbbbbbbbbbbb);\r\n",
+            "endmodule",
+        );
+        let formatted = concat!(
+            "module m;\r\n",
+            "    // Outer\r\n",
+            "        // Inner\r\n",
+            "            logic y = f(aaaaaaaaaaaaa,\r\n",
+            "                        bbbbbbbbbbbbb);\r\n",
+            "endmodule\r\n",
+        );
+        let options = Options {
+            indent: 4,
+            width: 48,
+            comment_regions: true,
+            ..Options::default()
+        };
         assert_eq!(format_with(source, options), formatted);
     }
 

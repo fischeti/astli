@@ -47,9 +47,14 @@ astli fmt -              # stdin to stdout
 - **`astli fmt` with no arguments rewrites every file in the package in
   place.** To format text you are holding, pipe it through `astli fmt -`. To
   see what would change, use `--check` or `--diff`.
-- The style is fixed, apart from `width`, `indent`, `max-pad` and `exclude`
-  under `[fmt]` in `astli.toml`. There are no style flags; don't look for
-  them.
+- Set `width`, `indent`, `max-pad`, `comment-regions` and `exclude`
+  under `[fmt]` in `astli.toml`. Set `comment-regions = true` to indent
+  declaration groups under `// > Heading` in module and interface
+  headers and bodies. Indent the headings to set their nesting. Put a
+  heading after the separating comma in a list. A standalone `//` preserves
+  an existing fold in these scopes when the declarations are already deeper.
+  In port and parameter lists, use `// >` if any entry omits its direction
+  or parameter keyword.
 - Format code after writing it rather than hand-aligning it: astli aligns
   declarations, ports, assignments and trailing comments into columns, and a
   blank line starts a new alignment group.

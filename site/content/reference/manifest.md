@@ -66,6 +66,7 @@ exclude = ["vendor/**"]
 width = 100
 indent = 2
 max-pad = 12
+comment-regions = false
 exclude = ["hw/vendor"]
 
 [lint]
@@ -233,6 +234,7 @@ Sets automated code layout and formatting rules for `astli fmt`. In a workspace 
 | `width` | `100` | Maximum line width in columns before wrapping. |
 | `indent` | `2` | Number of spaces per indentation level. |
 | `max-pad` | `12` | Maximum padding spaces inserted to vertically align tokens in columns. |
+| `comment-regions` | `false` | Indent declaration groups under `// > Heading` and preserve existing folds under eligible standalone comments. See [Comment regions](../formatting.md#comment-regions). |
 | `exclude` | `[]` | Glob patterns of files to leave unformatted, relative to the manifest; a directory excludes everything below it. Applies to files passed on the command line as well. |
 
 See [Formatting](../formatting.md#configuration) and [Excluding files](../formatting.md#excluding-files-from-formatting).
