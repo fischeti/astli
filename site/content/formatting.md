@@ -101,7 +101,9 @@ or the enclosing construct's boundary, ends its fold.
 An ordinary heading whose fold would include a sibling statement, macro
 call, or skipped item uses the usual layout.
 
-VS Code's built-in indentation folding recognizes the formatted sections with `editor.foldingStrategy`
+Astli's language server supplies folding ranges for these sections when
+`comment-regions` is enabled. VS Code's built-in indentation folding
+also recognizes the formatted sections with `editor.foldingStrategy`
 set to `"indentation"`.
 
 ### Excluding files from formatting

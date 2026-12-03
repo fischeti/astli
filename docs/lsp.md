@@ -37,7 +37,7 @@ lowered and elaborated, as `check` builds it.
 
 | Request | Reads | Gives |
 | --- | --- | --- |
-| Document symbols, folding | the raw tree | definitions, classes, subroutines, declarations, instances, blocks, each with its range; every branch of a conditional |
+| Document symbols, folding | the raw tree, with the package's `[fmt]` for comment regions | definitions, classes, subroutines, declarations, instances, blocks, conditional branches and enabled comment sections, each with its range |
 | Formatting | the buffer | `astli fmt`'s output under the package's `[fmt]`, as an edit of the lines that differ |
 | Diagnostics | both | the raw parse's and the tree lint rules' at once; the preprocessor's, the expanded parse's, `check`'s and the design lint rules' from the snapshot, and the branches the build did not take |
 | Code actions | what was published | the edits `lint --fix` would apply, one finding or the whole file |
@@ -289,6 +289,10 @@ is formatted, not open, or one `[fmt] exclude` names. A refusal, and a
 manifest that does not read, give no edit and a `window/showMessage` with
 what `astli fmt` would say, since a format on save that does nothing would
 otherwise say nothing.
+
+Folding uses the same package settings. When `comment-regions` is enabled
+for a file, the server includes the formatter's comment sections in its
+folding ranges, using the current buffer.
 
 ## Symbols and folds
 
