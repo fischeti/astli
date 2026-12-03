@@ -290,13 +290,9 @@ manifest that does not read, give no edit and a `window/showMessage` with
 what `astli fmt` would say, since a format on save that does nothing would
 otherwise say nothing.
 
-Folding uses the same package settings. When `comment-regions` is enabled
-for a file, the server includes the formatter's comment sections in its
-folding ranges, using the current buffer.
-
 ## Symbols and folds
 
-Both read the buffer's raw tree alone, so they answer before any design is
+Both read the buffer's raw tree, so they answer before any design is
 loaded, and a declaration in a branch no build takes is listed like any
 other. A symbol's range is its construct, without the comments ahead of it,
 and its selection range its name.
@@ -335,7 +331,8 @@ conditional, a `` `define `` over several lines, and a run of `//` lines or a
 `/* */` over several, as a comment. One closed by a token of its own at the
 start of its last line, `endmodule`, `end`, `)`, ends at that token; for a
 client that folds whole lines only, on the line before it, so the closer
-stays in view.
+stays in view. Folding also includes the formatter's comment regions when
+the file's package enables `comment-regions` in `[fmt]`.
 
 ## Workspace symbols
 
