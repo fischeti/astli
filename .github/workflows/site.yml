@@ -35,7 +35,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: false
-      - uses: taiki-e/install-action@v2.90.6
+      - uses: taiki-e/install-action@v2.90.10
         with:
           tool: cargo-binstall
       - run: cargo binstall --no-confirm usage-cli
