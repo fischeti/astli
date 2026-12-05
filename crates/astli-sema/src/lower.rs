@@ -513,8 +513,9 @@ impl Lower<'_> {
             ast::Item::ClassDecl(decl) => self.class(scope, decl),
             ast::Item::ConstraintDecl(decl) => self.constraint(scope, decl),
             ast::Item::FunctionDecl(decl) => {
-                let returns =
-                    Some(self.data_type(scope, decl.type_ref().map(ast::DataType::TypeRef)));
+                // An enum's members are declared around the function, as
+                // they would be around a variable of its type.
+                let returns = Some(self.data_type(scope, decl.data_type()));
                 self.subroutine(
                     scope,
                     decl.syntax(),
@@ -1981,6 +1982,24 @@ impl Lower<'_> {
                 SYSTEM_IDENT if path.is_none() => {
                     let span = self.token_span(&token);
                     path = Some(self.expr(ExprKind::System(token.text().into()), span));
+                }
+                // `port[0].type_t` in a typedef: what came before the `.`
+                // selects an element of an interface port array.
+                DOT if !dims.is_empty() && path.is_some() => {
+                    for dim in std::mem::take(&mut dims) {
+                        let (Some(base), Dim::Single(index)) = (path, dim) else {
+                            known = false;
+                            continue;
+                        };
+                        let span = self.hir[base].span;
+                        let kind = ExprKind::Select {
+                            base,
+                            index,
+                            range: None,
+                        };
+                        path = Some(self.expr(kind, span));
+                    }
+                    separator = Some(DOT);
                 }
                 COLON_COLON | DOT if path.is_some() => separator = Some(token.kind()),
                 VIRTUAL_KW | INTERFACE_KW | HASH => {}

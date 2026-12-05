@@ -54,9 +54,11 @@ wherever it stands. The `[~]`s are entries in [`limitations.md`](limitations.md)
 
 - [x] Nets, their drive and charge strengths, `interconnect`, variables, all
       data types, `enum`/`struct`/`union`, a `soft` union, `typedef` and its
-      forward forms, `nettype`, `let`, dimensions, queues, associative arrays
-- [x] Scoped type names, through packages and classes whose parameters a
-      scope may assign: `p::types #(W)::word_t`
+      forward forms, one through an interface port or an element of an
+      array of them, `bus[0].id_t`, `nettype`, `let`, dimensions, queues,
+      associative arrays
+- [x] Scoped type names, through `$unit`, packages and classes whose
+      parameters a scope may assign: `p::types #(W)::word_t`
 - [x] `parameter`/`localparam`, including `parameter type`, whose `type`
       declares every name after it in a parameter port list until another
       keyword or type, and which may restrict the kind of type it takes,
@@ -69,10 +71,13 @@ wherever it stands. The `[~]`s are entries in [`limitations.md`](limitations.md)
       parameterised; SystemVerilog 2023's `default` among a constructor's
       arguments, and passed on by `super.new(default)` or `extends A (default)`
 - [x] Class members; `constraint`, its prototypes and `class::name`
-      definitions, and `randomize() with`
+      definitions, and `randomize() with`, with the names it restricts,
+      `with (x, y) {…}`
 - [x] `function`/`task`, prototypes, out-of-class definitions, DPI, ports
       declared in the body, `const ref` ports and SystemVerilog 2023's
-      `ref static`; the body of a method an interface port exports,
+      `ref static`; SystemVerilog 2023's `:initial`, `:extends` and
+      `:final`, on a method as on a constraint; the body of a method an
+      interface port exports,
       `task port.name`
       ([limitation](limitations.md#a-method-defined-through-an-interface-port-is-unchecked))
 - [x] `covergroup`: cover points, crosses, bins of every kind, `binsof`

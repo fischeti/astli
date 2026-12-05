@@ -282,6 +282,9 @@ impl FunctionDecl {
     pub fn colon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[COLON])
     }
+    pub fn data_type(&self) -> Option<DataType> {
+        support::child(&self.syntax)
+    }
     pub fn endfunction_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[ENDFUNCTION_KW])
     }
@@ -296,9 +299,6 @@ impl FunctionDecl {
     }
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[SEMICOLON])
-    }
-    pub fn type_ref(&self) -> Option<TypeRef> {
-        support::child(&self.syntax)
     }
 }
 /// A `TASK_DECL` node.
@@ -1262,7 +1262,7 @@ impl LabeledStmt {
         support::child(&self.syntax)
     }
     pub fn label(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, &[IDENT])
+        support::token(&self.syntax, &[IDENT, ESCAPED_IDENT])
     }
 }
 /// A `IF_STMT` node.
@@ -2039,7 +2039,7 @@ impl Coverpoint {
         support::token(&self.syntax, &[IFF_KW])
     }
     pub fn label(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, &[IDENT])
+        support::token(&self.syntax, &[IDENT, ESCAPED_IDENT])
     }
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[SEMICOLON])
@@ -2081,7 +2081,7 @@ impl Cross {
         support::token(&self.syntax, &[IFF_KW])
     }
     pub fn label(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, &[IDENT])
+        support::token(&self.syntax, &[IDENT, ESCAPED_IDENT])
     }
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[SEMICOLON])
@@ -2126,7 +2126,7 @@ impl Bins {
         support::token(&self.syntax, &[MATCHES_KW])
     }
     pub fn name(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, &[IDENT])
+        support::token(&self.syntax, &[IDENT, ESCAPED_IDENT])
     }
     pub fn r_brack_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[R_BRACK])
@@ -2348,7 +2348,7 @@ impl ClockingDecl {
         support::children(&self.syntax)
     }
     pub fn name(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, &[IDENT])
+        support::token(&self.syntax, &[IDENT, ESCAPED_IDENT])
     }
     pub fn semicolon_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[SEMICOLON])
@@ -3873,11 +3873,20 @@ impl WithClause {
     pub fn l_brack_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[L_BRACK])
     }
+    pub fn l_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, &[L_PAREN])
+    }
+    pub fn name_refs(&self) -> AstChildren<NameRef> {
+        support::children(&self.syntax)
+    }
     pub fn op(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[COLON, PLUS_COLON, MINUS_COLON])
     }
     pub fn r_brack_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[R_BRACK])
+    }
+    pub fn r_paren_token(&self) -> Option<SyntaxToken> {
+        support::token(&self.syntax, &[R_PAREN])
     }
     pub fn with_token(&self) -> Option<SyntaxToken> {
         support::token(&self.syntax, &[WITH_KW])
@@ -4012,7 +4021,7 @@ impl AttributeSpec {
         support::child(&self.syntax)
     }
     pub fn name(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, &[IDENT])
+        support::token(&self.syntax, &[IDENT, ESCAPED_IDENT])
     }
 }
 /// A `DIMENSION` node.
@@ -4066,7 +4075,7 @@ impl EnumVariant {
         support::child(&self.syntax)
     }
     pub fn name(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, &[IDENT])
+        support::token(&self.syntax, &[IDENT, ESCAPED_IDENT])
     }
     pub fn preproc(&self) -> Option<Preproc> {
         support::child(&self.syntax)
@@ -4300,7 +4309,7 @@ impl ModportMethod {
         support::token(&self.syntax, &[IMPORT_KW, EXPORT_KW])
     }
     pub fn name(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, &[IDENT])
+        support::token(&self.syntax, &[IDENT, ESCAPED_IDENT])
     }
     pub fn port_list(&self) -> Option<PortList> {
         support::child(&self.syntax)
@@ -4330,7 +4339,7 @@ impl AstNode for Modport {
 }
 impl Modport {
     pub fn name(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, &[IDENT])
+        support::token(&self.syntax, &[IDENT, ESCAPED_IDENT])
     }
     pub fn port_list(&self) -> Option<PortList> {
         support::child(&self.syntax)

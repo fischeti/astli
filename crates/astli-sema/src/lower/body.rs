@@ -814,12 +814,12 @@ impl Lower<'_> {
         };
         let condition = match (with.condition(), with.constraint_block()) {
             (Some(condition), None) => condition,
-            (listed, Some(block)) => {
-                let only = match listed {
-                    Some(listed) => Some(
-                        (listed.syntax().children())
-                            .map(|node| {
-                                let name = ast::NameRef::cast(node)?.name()?;
+            (None, Some(block)) => {
+                let only = match with.l_paren_token() {
+                    Some(_) => Some(
+                        (with.name_refs())
+                            .map(|name| {
+                                let name = name.name()?;
                                 matches!(name.kind(), IDENT | ESCAPED_IDENT)
                                     .then(|| self.name(&name))
                             })

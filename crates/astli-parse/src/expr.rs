@@ -806,7 +806,9 @@ pub(super) fn range_list<T: Tokens>(parser: &mut Parser<T>, weighted: bool) {
 pub(super) fn with_clause<T: Tokens>(parser: &mut Parser<T>) {
     let marker = parser.start();
     parser.bump();
-    if parser.at(L_PAREN) {
+    if at_identifier_list(parser) {
+        identifier_list(parser);
+    } else if parser.at(L_PAREN) {
         paren(parser);
     }
     if parser.at(L_BRACE) {
@@ -817,6 +819,36 @@ pub(super) fn with_clause<T: Tokens>(parser: &mut Parser<T>) {
         index(parser);
     }
     parser.complete(marker, WITH_CLAUSE);
+}
+
+/// Whether the `(` at the cursor holds the names of a `randomize`'s object
+/// its constraints may restrict, `with (x, y) {…}`: names between commas,
+/// or none, before a constraint block.
+fn at_identifier_list<T: Tokens>(parser: &Parser<T>) -> bool {
+    if !parser.at(L_PAREN) {
+        return false;
+    }
+    let end = parser.past_group(0);
+    parser.kind(end) == L_BRACE
+        && (1..end - 1).all(|ahead| match ahead % 2 {
+            1 => matches!(parser.kind(ahead), IDENT | ESCAPED_IDENT),
+            _ => parser.kind(ahead) == COMMA,
+        })
+        && (end == 2 || parser.kind(end - 2) != COMMA)
+}
+
+/// Parses `(`, the names between commas, and `)`.
+fn identifier_list<T: Tokens>(parser: &mut Parser<T>) {
+    parser.bump();
+    while !parser.at(R_PAREN) {
+        let name = parser.start();
+        parser.bump();
+        parser.complete(name, NAME_REF);
+        if parser.at(COMMA) {
+            parser.bump();
+        }
+    }
+    parser.bump();
 }
 
 /// Parses every attribute instance at the cursor, `(* name *)` or

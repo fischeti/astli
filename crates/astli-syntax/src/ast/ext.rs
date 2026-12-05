@@ -411,8 +411,7 @@ impl Bins {
 }
 
 impl WithClause {
-    /// An array method's expression, or the names of a `randomize`'s
-    /// object its constraints may restrict.
+    /// An array method's expression.
     pub fn condition(&self) -> Option<ParenExpr> {
         before(self.syntax(), L_BRACK).find_map(ParenExpr::cast)
     }
