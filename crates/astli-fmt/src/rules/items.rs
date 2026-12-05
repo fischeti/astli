@@ -160,7 +160,7 @@ impl Writer<'_> {
                 Doc::nil()
             }
             NodeOrToken::Token(token) => {
-                docs.push(Doc::token(token.text()));
+                docs.push(self.token_text(token));
                 self.comments.after(token)
             }
         };
@@ -247,12 +247,18 @@ impl Writer<'_> {
     /// empty line if it had one. An attribute on it can ask for it to be
     /// written as it was read.
     fn item(&mut self, item: &SyntaxNode, line: &Doc) -> Doc {
-        let blank_line =
-            first_significant(item).map_or_else(Doc::nil, |token| blank_line_before(&token));
+        let first = first_significant(item);
+        let blank_line = first.as_ref().map_or_else(Doc::nil, blank_line_before);
         let layout = if skipped(item) {
             self.as_written(item).unwrap_or_else(Doc::nil)
         } else {
             self.layout(item)
+        };
+        let layout = match first {
+            Some(token) => self
+                .regions
+                .close_before_item(token.text_range().start().into(), layout),
+            None => layout,
         };
         Doc::concat([
             line.clone(),
@@ -322,7 +328,7 @@ const SKIP: &str = "astli_fmt_skip";
 /// Whether `item` carries `(* astli_fmt_skip *)`. An attribute, rather than a
 /// comment, is part of the item, so it cannot come loose from it when lines
 /// move.
-fn skipped(item: &SyntaxNode) -> bool {
+pub(crate) fn skipped(item: &SyntaxNode) -> bool {
     let specs = (item.children().filter(|it| it.kind() == ATTRIBUTES)).flat_map(|attributes| {
         attributes
             .children()

@@ -37,7 +37,7 @@ lowered and elaborated, as `check` builds it.
 
 | Request | Reads | Gives |
 | --- | --- | --- |
-| Document symbols, folding | the raw tree | definitions, classes, subroutines, declarations, instances, blocks, each with its range; every branch of a conditional |
+| Document symbols, folding | the raw tree, with the package's `[fmt]` for comment regions | definitions, classes, subroutines, declarations, instances, blocks, conditional branches and enabled comment sections, each with its range |
 | Formatting | the buffer | `astli fmt`'s output under the package's `[fmt]`, as an edit of the lines that differ |
 | Diagnostics | both | the raw parse's and the tree lint rules' at once; the preprocessor's, the expanded parse's, `check`'s and the design lint rules' from the snapshot, and the branches the build did not take |
 | Code actions | what was published | the edits `lint --fix` would apply, one finding or the whole file |
@@ -292,7 +292,7 @@ otherwise say nothing.
 
 ## Symbols and folds
 
-Both read the buffer's raw tree alone, so they answer before any design is
+Both read the buffer's raw tree, so they answer before any design is
 loaded, and a declaration in a branch no build takes is listed like any
 other. A symbol's range is its construct, without the comments ahead of it,
 and its selection range its name.
@@ -331,7 +331,8 @@ conditional, a `` `define `` over several lines, and a run of `//` lines or a
 `/* */` over several, as a comment. One closed by a token of its own at the
 start of its last line, `endmodule`, `end`, `)`, ends at that token; for a
 client that folds whole lines only, on the line before it, so the closer
-stays in view.
+stays in view. Folding also includes the formatter's comment regions when
+the file's package enables `comment-regions` in `[fmt]`.
 
 ## Workspace symbols
 

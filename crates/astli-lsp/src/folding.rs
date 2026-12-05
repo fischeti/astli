@@ -6,12 +6,15 @@
 //! comment lines and a `` `define `` written over several lines fold too.
 //! Nothing inside a `VERBATIM` region or a macro call's arguments does.
 
+use std::collections::HashSet;
+use std::ops::Range;
+
 use astli_syntax::{SyntaxKind::*, SyntaxNode, SyntaxToken, first_significant, last_significant};
 use lsp_server::ResponseError;
 use lsp_types::{FoldingRange, FoldingRangeKind, FoldingRangeParams};
 use rowan::{NodeOrToken, TextSize};
 
-use crate::buffers::Buffer;
+use crate::buffers::{self, Buffer};
 use crate::position::Encoding;
 use crate::server::Server;
 
@@ -25,8 +28,23 @@ impl Server {
             .and_then(|it| it.folding_range.as_ref())
             .and_then(|it| it.line_folding_only)
             .unwrap_or(false);
-        let Some((buffer, tree)) = self.raw(&params.text_document.uri) else {
+        let Some(path) = buffers::path(&params.text_document.uri) else {
             return Ok(None);
+        };
+        let host = self.host.clone();
+        let Some((buffer, tree)) = self.tree(&path) else {
+            return Ok(None);
+        };
+        let sections = if tree.source().contains("//")
+            && host
+                .fmt_options(&path)
+                .ok()
+                .flatten()
+                .is_some_and(|options| options.comment_regions)
+        {
+            astli_fmt::comment_regions(tree)
+        } else {
+            Vec::new()
         };
         let folds = Folds {
             buffer,
@@ -34,7 +52,7 @@ impl Server {
             lines_only,
             found: Vec::new(),
         };
-        Ok(Some(folds.of(tree.root())))
+        Ok(Some(folds.of(tree.root(), &sections)))
     }
 }
 
@@ -48,9 +66,9 @@ struct Folds<'a> {
 }
 
 impl Folds<'_> {
-    fn of(mut self, root: &SyntaxNode) -> Vec<FoldingRange> {
+    fn of(mut self, root: &SyntaxNode, sections: &[Range<usize>]) -> Vec<FoldingRange> {
         self.nodes(root);
-        self.comments(root);
+        self.comments(root, sections);
         self.found
             .sort_by_key(|it| (it.start_line, std::cmp::Reverse(it.end_line)));
         self.found
@@ -92,8 +110,7 @@ impl Folds<'_> {
     /// to the line its closer is on, if it spans more than one.
     ///
     /// The closer is the node's own token that starts its last line:
-    /// `endmodule`, `end`, `)`. A last line that starts with a token of a
-    /// node inside it, as a conditional branch's does, has no closer.
+    /// `endmodule`, `end`, `)`.
     fn body(&mut self, node: &SyntaxNode, opens: Option<SyntaxToken>) {
         let (Some(first), Some(last)) = (
             opens.or_else(|| first_significant(node)),
@@ -102,6 +119,17 @@ impl Folds<'_> {
             return;
         };
         let start_line = self.line(first.text_range().start());
+        if node.kind() == CONDITIONAL_BRANCH {
+            // The next directive closes the branch. A comma starting its last
+            // row and any comments before that directive are part of the fold.
+            let last = std::iter::successors(last.next_token(), SyntaxToken::next_token)
+                .take_while(|it| it.kind().is_trivia())
+                .filter(|it| it.kind() != WHITESPACE)
+                .last()
+                .unwrap_or(last);
+            self.push(start_line, self.line(last.text_range().end()), None, None);
+            return;
+        }
         let end_line = self.line(last.text_range().end());
         let closer = self
             .first_on_line(node, end_line)
@@ -127,9 +155,11 @@ impl Folds<'_> {
             .find(|it| !it.kind().is_trivia())
     }
 
-    /// The comments that fold: a run of `//` lines, each with nothing but
-    /// space before it, and a `/* */` over more than one line.
-    fn comments(&mut self, root: &SyntaxNode) {
+    /// Sections, consecutive comment lines within one section, and
+    /// multiline block comments.
+    fn comments(&mut self, root: &SyntaxNode, sections: &[Range<usize>]) {
+        let ends: HashSet<_> = sections.iter().map(|section| section.end).collect();
+        let mut sections = sections.iter().peekable();
         // The lines of the run so far, and the last line code is on, which
         // a comment after code on its line does not start a run on.
         let mut run: Option<(u32, u32)> = None;
@@ -139,6 +169,15 @@ impl Folds<'_> {
             match token.kind() {
                 WHITESPACE => {}
                 LINE_COMMENT => {
+                    let at = usize::from(range.start());
+                    if let Some(section) = sections.next_if(|section| section.start == at) {
+                        self.comment_run(run.take());
+                        self.section(section);
+                        continue;
+                    }
+                    if ends.contains(&at) {
+                        self.comment_run(run.take());
+                    }
                     let line = self.line(range.start());
                     match run {
                         Some((start, end)) if line == end + 1 => run = Some((start, line)),
@@ -160,6 +199,35 @@ impl Folds<'_> {
             }
         }
         self.comment_run(run);
+    }
+
+    fn section(&mut self, section: &Range<usize>) {
+        let text = &self.buffer.text;
+        // Leave the next section's heading and any separating blank lines in
+        // view. In compact input the boundary may share the last row's line.
+        let end = section.start + text[section.clone()].trim_end().len();
+        let last = self.buffer.lines.line((end - 1) as u32) as u32;
+        let inline =
+            section.end < text.len() && self.buffer.lines.line(section.end as u32) as u32 == last;
+        let (end_line, end_character) = match (inline, self.lines_only) {
+            (true, true) => (last.saturating_sub(1), None),
+            (true, false) => (
+                last,
+                Some(
+                    self.encoding
+                        .position(text, &self.buffer.lines, end as u32)
+                        .character,
+                ),
+            ),
+            _ => (last, None),
+        };
+        let start = self.buffer.lines.line(section.start as u32) as u32;
+        self.push(
+            start,
+            end_line,
+            end_character,
+            Some(FoldingRangeKind::Region),
+        );
     }
 
     fn comment_run(&mut self, run: Option<(u32, u32)>) {

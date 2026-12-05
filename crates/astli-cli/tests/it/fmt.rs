@@ -141,16 +141,80 @@ fn fmt_takes_no_define_so_that_its_output_depends_on_the_file_alone() {
 #[test]
 fn astli_toml_sets_the_layout_found_from_a_directory_below_it() {
     let fixture = Fixture::new("fmt-config");
-    fixture.file("astli.toml", "[fmt]\nindent = 4\n");
-    fixture.file("rtl/m.sv", "module m;\nlogic q;\nendmodule\n");
+    let input = "\
+module m;
+logic q;
+// Signals
+  logic [7:0] data;
 
-    let output = driver(&fixture)
-        .dir(fixture.path().join("rtl"))
-        .args(["fmt", "m.sv"]);
+// > Options
+localparam bit Enable=1'b1;
+child u_child (
+.clk_i(clk),
+// Data
+  .data_i(data)
+);
+endmodule
 
-    assert!(output.status.success(), "{}", stderr(&output));
-    let written = std::fs::read_to_string(fixture.path().join("rtl/m.sv")).unwrap();
-    assert_eq!(written, "module m;\n    logic q;\nendmodule\n");
+// More modules
+  module tail; endmodule
+";
+    let regions = "\
+module m;
+    logic           q;
+    // Signals
+        logic [7:0] data;
+
+    // > Options
+        localparam bit Enable = 1'b1;
+    child u_child (
+        .clk_i (clk),
+        // Data
+        .data_i(data)
+    );
+endmodule
+
+// More modules
+module tail;
+endmodule
+";
+    let ordinary_comments = "\
+module m;
+    logic       q;
+    // Signals
+    logic [7:0] data;
+
+    // > Options
+    localparam bit Enable = 1'b1;
+    child u_child (
+        .clk_i (clk),
+        // Data
+        .data_i(data)
+    );
+endmodule
+
+// More modules
+module tail;
+endmodule
+";
+    for (setting, expected) in [
+        ("", ordinary_comments),
+        ("comment-regions = true\n", regions),
+        ("comment-regions = false\n", ordinary_comments),
+    ] {
+        fixture.file("astli.toml", &format!("[fmt]\nindent = 4\n{setting}"));
+        let file = fixture.file("rtl/m.sv", input);
+        let output = driver(&fixture)
+            .dir(fixture.path().join("rtl"))
+            .args(["fmt", "m.sv"]);
+
+        assert!(output.status.success(), "{}", stderr(&output));
+        assert_eq!(
+            std::fs::read_to_string(file).unwrap(),
+            expected,
+            "{setting}"
+        );
+    }
 }
 
 #[test]

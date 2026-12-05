@@ -43,9 +43,21 @@ fn uri(path: &Path) -> String {
 /// Opens each file with its text in a server run in `fixture`, and asks to
 /// format it. Returns the edits for each, and what the server showed.
 fn format(fixture: &Fixture, files: &[(&Path, &str)]) -> (Vec<Value>, Vec<String>) {
+    let options = json!({ "options": { "tabSize": 8, "insertSpaces": false } });
+    document_requests(fixture, files, "textDocument/formatting", options)
+}
+
+fn document_requests(
+    fixture: &Fixture,
+    files: &[(&Path, &str)],
+    method: &str,
+    params: Value,
+) -> (Vec<Value>, Vec<String>) {
     let mut messages = vec![
         json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize",
-                "params": { "processId": null, "capabilities": {} } }),
+                "params": { "processId": null, "capabilities": {
+                    "textDocument": { "foldingRange": { "lineFoldingOnly": true } }
+                } } }),
         json!({ "jsonrpc": "2.0", "method": "initialized", "params": {} }),
     ];
     for (at, &(path, text)) in files.iter().enumerate() {
@@ -53,12 +65,10 @@ fn format(fixture: &Fixture, files: &[(&Path, &str)]) -> (Vec<Value>, Vec<String
                                "text": text });
         messages.push(json!({ "jsonrpc": "2.0", "method": "textDocument/didOpen",
                               "params": { "textDocument": document } }));
-        let options = json!({ "tabSize": 8, "insertSpaces": false });
-        messages.push(
-            json!({ "jsonrpc": "2.0", "id": at + 1, "method": "textDocument/formatting",
-                              "params": { "textDocument": { "uri": uri(path) },
-                                          "options": options } }),
-        );
+        let mut params = params.clone();
+        params["textDocument"] = json!({ "uri": uri(path) });
+        messages
+            .push(json!({ "jsonrpc": "2.0", "id": at + 1, "method": method, "params": params }));
     }
     let shutdown = files.len() + 1;
     messages.push(json!({ "jsonrpc": "2.0", "id": shutdown, "method": "shutdown" }));
@@ -66,11 +76,13 @@ fn format(fixture: &Fixture, files: &[(&Path, &str)]) -> (Vec<Value>, Vec<String
 
     let output = driver(fixture).stdin(&framed(&messages)).args(["lsp"]);
     assert!(output.status.success(), "{}", stderr(&output));
-    let mut edits = Vec::new();
+    let mut replies = Vec::new();
     let mut shown = Vec::new();
     for message in unframed(&stdout(&output)) {
         match message["id"].as_u64() {
-            Some(id) if (1..shutdown as u64).contains(&id) => edits.push(message["result"].clone()),
+            Some(id) if (1..shutdown as u64).contains(&id) => {
+                replies.push(message["result"].clone())
+            }
             Some(_) => {}
             None if message["method"] == "window/showMessage" => {
                 shown.push(message["params"]["message"].as_str().unwrap().to_string());
@@ -78,7 +90,146 @@ fn format(fixture: &Fixture, files: &[(&Path, &str)]) -> (Vec<Value>, Vec<String
             None => {}
         }
     }
-    (edits, shown)
+    (replies, shown)
+}
+
+#[test]
+fn nested_comment_sections_fold_in_the_package_that_enables_them() {
+    let fixture = Fixture::new("lsp-comment-regions");
+    fixture.file("astli.toml", "[workspace]\n");
+    fixture.file(
+        "ip/astli.toml",
+        "[package]\nname = \"ip\"\n[fmt]\ncomment-regions = true\n",
+    );
+    let ports = "\
+module m (
+  // > AXI
+    // > AW
+      input logic awvalid_i,
+    // > W
+      input logic wvalid_i,
+
+  // Clocks
+    input logic clk_i
+);
+endmodule
+";
+    let workspace = fixture.file("m.sv", ports);
+    let package = fixture.file("ip/m.sv", ports);
+    let attributed = "\
+module attributed (
+  // > Clocks
+  (* keep = \"true\" *) input logic core_clk_i,
+  input logic bus_clk_i
+);
+  // > State
+    // > Synchronizers
+  (* ASYNC_REG = \"TRUE\" *) logic [1:0] sync_q;
+  logic done;
+endmodule
+";
+    let attributed_path = fixture.file("ip/attributed.sv", attributed);
+    let interfaces = "\
+module interfaces (
+  input logic clk_i,
+
+  // Bus interfaces
+    axi_if.slave axi_s,
+    apb_if.master apb_m,
+
+  // > Peripheral interfaces
+  apb_if.slave apb_s,
+
+  output logic irq_o
+);
+endmodule
+";
+    let interfaces_path = fixture.file("ip/interfaces.sv", interfaces);
+    let optional = "\
+module optional (
+  input wire clk_i
+`ifdef HAS_DEBUG
+  // > A heading before the comma is an ordinary comment.
+  ,
+  // > Debug
+    // > Trace
+  output wire trace_o,
+    // > Counters
+  input wire count_en_i
+  // Sampled when counting.
+`endif
+);
+endmodule
+
+module legacy (clk_i, bus_clk_i, ready_o);
+  // > Clocks
+  input wire clk_i;
+  input wire bus_clk_i;
+  // > Status
+  output wire ready_o;
+endmodule
+";
+    let optional_path = fixture.file("ip/optional.sv", optional);
+    let (folds, shown) = document_requests(
+        &fixture,
+        &[
+            (&workspace, ports),
+            (&package, ports),
+            (&attributed_path, attributed),
+            (&interfaces_path, interfaces),
+            (&optional_path, optional),
+        ],
+        "textDocument/foldingRange",
+        json!({}),
+    );
+    let port_list = json!({ "startLine": 0, "endLine": 8 });
+    assert_eq!(
+        folds[0],
+        json!([
+            port_list, { "startLine": 1, "endLine": 2, "kind": "comment" }
+        ])
+    );
+    assert_eq!(
+        folds[1],
+        json!([
+            port_list,
+            { "startLine": 1, "endLine": 5, "kind": "region" },
+            { "startLine": 2, "endLine": 3, "kind": "region" },
+            { "startLine": 4, "endLine": 5, "kind": "region" },
+            { "startLine": 7, "endLine": 8, "kind": "region" }
+        ])
+    );
+    assert_eq!(
+        folds[2],
+        json!([
+            { "startLine": 0, "endLine": 3 },
+            { "startLine": 1, "endLine": 3, "kind": "region" },
+            { "startLine": 4, "endLine": 8 },
+            { "startLine": 5, "endLine": 8, "kind": "region" },
+            { "startLine": 6, "endLine": 8, "kind": "region" }
+        ])
+    );
+    assert_eq!(
+        folds[3],
+        json!([
+            { "startLine": 0, "endLine": 10 },
+            { "startLine": 7, "endLine": 8, "kind": "region" }
+        ])
+    );
+    assert_eq!(
+        folds[4],
+        json!([
+            { "startLine": 0, "endLine": 11 },
+            { "startLine": 2, "endLine": 10 },
+            { "startLine": 5, "endLine": 10, "kind": "region" },
+            { "startLine": 6, "endLine": 7, "kind": "region" },
+            { "startLine": 8, "endLine": 10, "kind": "region" },
+            { "startLine": 15, "endLine": 20 },
+            { "startLine": 16, "endLine": 18, "kind": "region" },
+            { "startLine": 19, "endLine": 20, "kind": "region" }
+        ])
+    );
+    assert!(shown.is_empty(), "{shown:?}");
 }
 
 #[test]
@@ -87,11 +238,26 @@ fn the_packages_fmt_lays_out_what_the_server_formats() {
     std::fs::create_dir_all(fixture.path().join(".git")).expect("a repository");
     fixture.file(
         "astli.toml",
-        "[workspace]\n\n[fmt]\nindent = 4\nexclude = [\"vendor\"]\n",
+        "[workspace]\n\n[fmt]\nindent = 4\ncomment-regions = false\nexclude = [\"vendor\"]\n",
     );
     // A member, over the root's `[fmt]`.
-    fixture.file("ip/a/astli.toml", "[package]\nname = \"a\"\n");
-    let unformatted = "module m;\nlogic q;\nendmodule\n";
+    fixture.file(
+        "ip/a/astli.toml",
+        "[package]\nname = \"a\"\n\n[fmt]\ncomment-regions = true\n",
+    );
+    let unformatted = concat!(
+        "module m;\n",
+        "// Signals\n",
+        "  logic q;\n",
+        "\n",
+        "// > Bus\n",
+        "  // > Requests\n",
+        "      // > Handshake\n",
+        "logic valid;\n",
+        "  // > Responses\n",
+        "logic ready;\n",
+        "endmodule\n",
+    );
     let own = fixture.file("rtl/m.sv", unformatted);
     let vendor = fixture.file("vendor/v.sv", unformatted);
     let member = fixture.file("ip/a/m.sv", unformatted);
@@ -105,11 +271,45 @@ fn the_packages_fmt_lays_out_what_the_server_formats() {
         ],
     );
 
-    let indented = json!([{
-        "range": { "start": { "line": 1, "character": 0 }, "end": { "line": 2, "character": 0 } },
-        "newText": "    logic q;\n",
-    }]);
-    assert_eq!(edits, [indented.clone(), json!([]), indented]);
+    let signals =
+        json!({ "start": { "line": 1, "character": 0 }, "end": { "line": 3, "character": 0 } });
+    let bus =
+        json!({ "start": { "line": 4, "character": 0 }, "end": { "line": 10, "character": 0 } });
+    let root_style = json!([
+        {
+            "range": signals,
+            "newText": "    // Signals\n    logic q;\n",
+        },
+        {
+            "range": bus,
+            "newText": concat!(
+                "    // > Bus\n",
+                "    // > Requests\n",
+                "    // > Handshake\n",
+                "    logic valid;\n",
+                "    // > Responses\n",
+                "    logic ready;\n",
+            ),
+        },
+    ]);
+    let member_style = json!([
+        {
+            "range": signals,
+            "newText": "    // Signals\n        logic q;\n",
+        },
+        {
+            "range": bus,
+            "newText": concat!(
+                "    // > Bus\n",
+                "        // > Requests\n",
+                "            // > Handshake\n",
+                "                logic valid;\n",
+                "        // > Responses\n",
+                "            logic     ready;\n",
+            ),
+        },
+    ]);
+    assert_eq!(edits, [root_style, json!([]), member_style]);
     assert!(shown.is_empty(), "{shown:?}");
 }
 

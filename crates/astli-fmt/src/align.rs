@@ -329,9 +329,13 @@ fn targets(rows: &[&[Cell]], max_pad: usize) -> Vec<Vec<usize>> {
                 to += 1;
             }
             starts[ends[from].0] |= from > 0;
-            for &(row_at, at, end) in &ends[from..to] {
-                row_pads[row_at][at] = last - end;
-                shifts[row_at] += last - end;
+            // A wholly empty column has no text to line up with. Padding
+            // it would turn the deepest row's indentation into every row's.
+            if held.is_some() {
+                for &(row_at, at, end) in &ends[from..to] {
+                    row_pads[row_at][at] = last - end;
+                    shifts[row_at] += last - end;
+                }
             }
             from = to;
         }

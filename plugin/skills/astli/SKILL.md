@@ -47,9 +47,9 @@ astli fmt -              # stdin to stdout
 - **`astli fmt` with no arguments rewrites every file in the package in
   place.** To format text you are holding, pipe it through `astli fmt -`. To
   see what would change, use `--check` or `--diff`.
-- The style is fixed, apart from `width`, `indent`, `max-pad` and `exclude`
-  under `[fmt]` in `astli.toml`. There are no style flags; don't look for
-  them.
+- Set `width`, `indent`, `max-pad` and `exclude` under `[fmt]` in
+  `astli.toml`. Use `comment-regions = true` for
+  [foldable declaration groups](https://astli.dev/formatting/#comment-regions).
 - Format code after writing it rather than hand-aligning it: astli aligns
   declarations, ports, assignments and trailing comments into columns, and a
   blank line starts a new alignment group.
