@@ -652,7 +652,10 @@ impl<'a> Walk<'a> {
                 Ty::Real { .. } => {
                     matches!(op, PERCENT | AMP | PIPE | CARET | TILDE_CARET | CARET_TILDE) || shift
                 }
-                Ty::String => !matches!(op, EQ_EQ | BANG_EQ | LT | LT_EQ | GT | GT_EQ),
+                Ty::String => !matches!(
+                    op,
+                    EQ_EQ | BANG_EQ | EQ_EQ_EQ | BANG_EQ_EQ | LT | LT_EQ | GT | GT_EQ
+                ),
                 Ty::Class(_) | Ty::Null => !matches!(op, EQ_EQ | BANG_EQ | EQ_EQ_EQ | BANG_EQ_EQ),
                 _ => false,
             };
@@ -818,6 +821,8 @@ fn mismatch(
         }
         Ty::Array(_) if shaped || fill => None,
         Ty::Array(array) => match source {
+            // Text fills an array of bytes from its left, whatever its size.
+            Ty::Packed(_) if text && array.element.is_byte() => None,
             Ty::Array(other)
                 if other.left.abs_diff(other.right) == array.left.abs_diff(array.right)
                     && other.element.equivalent(&array.element) =>

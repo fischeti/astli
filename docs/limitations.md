@@ -605,6 +605,17 @@ told apart by element, as the elements share one body. **Revisit when**
 a design's interfaces are driven from more than one module this way.
 **Where** `astli-sema/src/drivers.rs`
 
+### What an instance writes through a `ref` port drives nothing
+
+A variable connected to a `ref` port is shared with the instance, not
+driven by it, so the connection is no driver. What the instance's body
+writes through the port is a procedural write to the connected variable,
+which would clash with an `always_comb`, an `always_ff` or an
+`always_latch` writing it on the other side, but is compared with
+nothing. **Revisit when** a design shares a variable through a `ref` port
+with a block that must be its only writer. **Where**
+`astli-sema/src/drivers.rs`
+
 ### A non-ANSI port that is an expression leaves its body unknown
 
 A port in a non-ANSI header that joins signals, `{a, b}`, or connects a

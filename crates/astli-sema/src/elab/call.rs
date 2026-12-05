@@ -47,6 +47,9 @@ enum Flow {
 
 impl Elaboration {
     pub(super) fn call_type(&self, cx: Cx, callee: ExprId, args: &[Arg]) -> Ty {
+        if let Some(class) = self.constructed(cx, callee) {
+            return class;
+        }
         let hir = &self.design[cx.file];
         match &hir[callee].kind {
             ExprKind::System(name) => self.system_type(cx, name, args),
