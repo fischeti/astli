@@ -2,10 +2,66 @@
 //! word, in what the tops build: an assignment's sides, a port and its
 //! connection, a comparison's operands. Verilator's `WIDTHEXPAND` and
 //! `WIDTHTRUNC`. And a real rounded where it is given to an integral
-//! target, Verilator's `REALCVT`.
+//! target, Verilator's `REALCVT`; a comparison or a shift whose widths
+//! decide its result, its `CMPCONST` and `UNSIGNED`.
 
 use crate::rule::DesignCx;
-use crate::widths::{Change, Width, WidthKind};
+use crate::widths::{Change, Decided, DecidedKind, Width, WidthKind};
+
+/// A comparison whose operands' widths decide its result.
+pub(crate) fn constant_comparison(cx: &mut DesignCx) {
+    decided(cx, false);
+}
+
+/// A shift that moves out every bit its operand is computed at.
+pub(crate) fn shift_overflow(cx: &mut DesignCx) {
+    decided(cx, true);
+}
+
+fn decided(cx: &mut DesignCx, shifts: bool) {
+    for decided in cx.decided {
+        if decided.kind.is_shift() != shifts || cx.origins.placed_by(decided.at.src_id).is_some() {
+            continue;
+        }
+        let message = decided_message(cx, decided);
+        let path = &decided.path;
+        let diagnostic = (cx.diagnostic(decided.at, message)).note(format!("as built in `{path}`"));
+        cx.report(diagnostic);
+    }
+}
+
+fn decided_message(cx: &DesignCx, decided: &Decided) -> String {
+    let text = |span| quoted(cx.origins.slice(span));
+    let at = text(decided.at);
+    let always = |always: bool| if always { "true" } else { "false" };
+    match &decided.kind {
+        DecidedKind::Unsigned { always: result } => {
+            format!(
+                "{at} is always {}, as it compares unsigned",
+                always(*result)
+            )
+        }
+        DecidedKind::Outside {
+            operand,
+            constant,
+            width,
+            signed,
+            always: result,
+        } => {
+            let signing = if *signed { "signed" } else { "unsigned" };
+            format!(
+                "{at} is always {}: {} is outside what the {width} {signing} bits of {} hold",
+                always(*result),
+                text(*constant),
+                text(*operand)
+            )
+        }
+        DecidedKind::Same { operand } => format!("{at} compares {} with itself", text(*operand)),
+        DecidedKind::Shift { width } => {
+            format!("{at} is computed at {width} bits, and shifts all of them out")
+        }
+    }
+}
 
 /// A value extended to a wider target, port or operand.
 pub(crate) fn width_expand(cx: &mut DesignCx) {

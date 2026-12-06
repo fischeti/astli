@@ -1,0 +1,4 @@
+17:12: [constant-comparison] `b == b` compares `b` with itself
+18:12: [constant-comparison] `b[1] < b[1]` compares `b[1]` with itself
+19:12: [constant-comparison] `p.x != p.x` compares `p.x` with itself
+20:12: [constant-comparison] `b[i] == b[i]` compares `b[i]` with itself

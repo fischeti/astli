@@ -1,0 +1,1 @@
+7:14: [shift-overflow] `a << S` is computed at 4 bits, and shifts all of them out

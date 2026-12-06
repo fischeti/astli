@@ -83,7 +83,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use nodes::Nodes;
 use options::Options;
 use rule::{Check, Cx, DesignCx};
-use widths::{Width, widths};
+use widths::{BuiltFindings, widths};
 
 /// What the rules `config` leaves on find in `tree` that its `waivers` do
 /// not cover, in the order of the file.
@@ -206,9 +206,9 @@ pub struct Linter<'d> {
     /// Each name any file accesses as a member of a path that does not
     /// resolve, `up.name`, which may be one through the instance tree.
     members: FxHashSet<Box<str>>,
-    /// The widths that differ in each file, in what the tops build; `None`
-    /// without them.
-    widths: Option<Vec<Vec<Width>>>,
+    /// What the built rules read of each file, in what the tops build;
+    /// `None` without them.
+    findings: Option<Vec<BuiltFindings>>,
 }
 
 impl<'d> Linter<'d> {
@@ -248,20 +248,14 @@ impl<'d> Linter<'d> {
                 }
             }
         }
-        let widths = built.map(|built| {
-            let mut by_file = vec![Vec::new(); ids.len()];
-            for width in widths(elaboration, built) {
-                by_file[width.file.index()].push(width);
-            }
-            by_file
-        });
+        let findings = built.map(|built| widths(elaboration, built));
         Linter {
             elaboration,
             files,
             remote,
             spelled,
             members,
-            widths,
+            findings,
         }
     }
 
@@ -295,7 +289,7 @@ impl<'d> Linter<'d> {
     ) -> Vec<Diagnostic> {
         let names = self.elaboration.design().names(file);
         let accesses = &self.files[file.index()];
-        let widths = (self.widths.as_ref()).map(|widths| &*widths[file.index()]);
+        let findings = (self.findings.as_ref()).map(|findings| &findings[file.index()]);
         let mut found = Vec::new();
         run(
             config,
@@ -305,7 +299,7 @@ impl<'d> Linter<'d> {
             |options, severity, found| {
                 let check = match options.rule.check {
                     Check::Design(check) => check,
-                    Check::Built(check) if widths.is_some() => check,
+                    Check::Built(check) if findings.is_some() => check,
                     _ => return,
                 };
                 check(&mut DesignCx {
@@ -315,7 +309,8 @@ impl<'d> Linter<'d> {
                     names,
                     accesses,
                     elaboration: self.elaboration,
-                    widths: widths.unwrap_or_default(),
+                    widths: findings.map_or(&[], |it| &it.widths),
+                    decided: findings.map_or(&[], |it| &it.decided),
                     options,
                     severity,
                     found,
