@@ -88,8 +88,7 @@ impl Elaboration {
         let mut kept = FxHashSet::default();
         walk.held(process, &mut Written::default(), &mut kept);
         for symbol in std::mem::take(&mut walk.written) {
-            let hir = &self.design()[symbol.file];
-            let declared = &hir[symbol.symbol];
+            let declared = self.design().symbol(symbol);
             let local = symbol.file == file && walk.locals.contains(&declared.scope);
             let variable = matches!(
                 declared.kind,

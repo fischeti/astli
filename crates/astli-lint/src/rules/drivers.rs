@@ -51,7 +51,6 @@ pub(crate) fn undriven_signal(cx: &mut DesignCx) {
             writes.entry(access.symbol).or_default().add(reach);
         }
     }
-    let hir = cx.hir();
     for symbol in declared(cx, |kind| match kind {
         // These drive themselves.
         SymbolKind::Net(data) => !matches!(
@@ -62,8 +61,8 @@ pub(crate) fn undriven_signal(cx: &mut DesignCx) {
         SymbolKind::Port(port) => port.direction == Some(OUTPUT_KW),
         _ => false,
     }) {
-        let name = &hir[symbol.symbol].name;
-        let output = matches!(hir[symbol.symbol].kind, SymbolKind::Port(_));
+        let declared = cx.design().symbol(symbol);
+        let (name, output) = (&declared.name, matches!(declared.kind, SymbolKind::Port(_)));
         let (read, written) = (reads.get(&symbol), writes.get(&symbol));
         // Another file's hierarchical name reaches all of it.
         let (read_afar, written_afar) = cx.linter.remote(symbol);
@@ -87,7 +86,7 @@ pub(crate) fn undriven_signal(cx: &mut DesignCx) {
         if unplaced.contains(&symbol) {
             continue;
         }
-        let Some(ty) = definition_body(cx, hir[symbol.symbol].scope)
+        let Some(ty) = definition_body(cx, declared.scope)
             .map(|body| cx.elaboration.type_of(body, symbol.symbol))
         else {
             continue;

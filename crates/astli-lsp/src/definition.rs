@@ -116,11 +116,6 @@ fn targets(cursor: &Cursor, here: &Here) -> Vec<Target> {
             // A name an opaque region spells may mean several things.
             SiteKind::Use(expr, _) if matches!(hir[expr].kind, ExprKind::Loose(_)) => continue,
             SiteKind::Use(_, Resolution::Declared(it)) => Some(it),
-            // An implicit net is declared by its first use.
-            SiteKind::Use(_, Resolution::Implicit(first)) => {
-                lead(site.span, cursor.location(origins, hir[first].span));
-                continue;
-            }
             SiteKind::Use(..) => None,
             SiteKind::Declaration(_) | SiteKind::Field => {
                 lead(site.span, cursor.location(origins, site.span));

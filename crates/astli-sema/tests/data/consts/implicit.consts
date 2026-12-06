@@ -1,0 +1,4 @@
+bus_if
+sub
+top
+  15:18: W: bit signed [31:0] = 32'sd1

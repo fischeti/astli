@@ -280,10 +280,16 @@ packages, and so what each `bind` binds into, decided once for all who ask.
 It shares its HIRs, so a design made again after an edit keeps
 the files that did not change, and resolves each file once, from whichever
 thread asks first. A
-`Resolution` is `Declared(SymbolRef)`, `Implicit`, `Unknown` or
+`Resolution` is `Declared(SymbolRef)`, `Unknown` or
 `Undeclared(Searched)`, which says where the name was looked for: the scopes
 around it, a package, or a class. The lints and `check` read it, and only
-`check` reports the last, worded by where it looked. Every name is an
+`check` reports the last, worded by where it looked. A net a name declares
+by its use is `Declared` too, a symbol of its scope named by its first
+use, so every analysis reads it as it reads a net declared with `wire`.
+Whether a name declares one depends on what other files declare, so the
+symbol is the file's `Names`', numbered after its HIR's own:
+`design.symbol` finds it, `names.implicit()` lists them, and
+`design.is_implicit` tells one apart. Every name is an
 expression, so `expr` is the one lookup: an implicit `.name` connects an
 `ExprKind::Name`, and a name an opaque region spells is an
 `ExprKind::Loose`, which says what it may refer to but not how it is used.

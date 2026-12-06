@@ -405,7 +405,7 @@ impl Elaboration {
         let hir = &self.design[at.file];
         let SymbolKind::Subroutine {
             scope, ports, body, ..
-        } = &hir[at.symbol].kind
+        } = &self.design.symbol(at).kind
         else {
             return Value::Unknown;
         };

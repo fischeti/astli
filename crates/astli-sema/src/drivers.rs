@@ -69,7 +69,7 @@ impl Drivers {
             if matches!(access.write, None | Some(Write::Reference))
                 || !access.certain
                 || !drivers.arms.contains_key(&access.driver)
-                || !variable(&design[access.symbol.file], access.symbol.symbol)
+                || !variable(design, access.symbol)
             {
                 continue;
             }
@@ -1002,8 +1002,8 @@ fn in_interface(design: &Design, at: SymbolRef) -> bool {
 
 /// Whether `symbol` is a variable, of which the standard allows one driver
 /// of these kinds; a net may have many.
-fn variable(hir: &Hir, symbol: SymbolId) -> bool {
-    match &hir[symbol].kind {
+fn variable(design: &Design, symbol: SymbolRef) -> bool {
+    match &design.symbol(symbol).kind {
         SymbolKind::Variable(_) => true,
         // An output with a data type and no net type is a variable.
         SymbolKind::Port(port) => {

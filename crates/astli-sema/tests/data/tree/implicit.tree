@@ -1,0 +1,9 @@
+top
+  u_conn: sub
+  u_again: sub
+  bus: bus_if
+  u_sel: sub
+  g_lane[0]
+    u_lane: sub
+  g_lane[1]
+    u_lane: sub

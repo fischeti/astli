@@ -171,11 +171,12 @@ impl<'a> Hover<'a> {
         let elaboration = &self.analysed.elaboration;
         match site.kind {
             SiteKind::Use(_, found) | SiteKind::Imported(found) => match found {
-                Resolution::Declared(at) => Some(self.symbol(at)),
-                Resolution::Implicit(_) => {
+                // An implicit net has no declaration to show.
+                Resolution::Declared(at) if elaboration.design().is_implicit(at) => {
                     let name = unit.origins.slice(site.span);
                     Some(format!("implicit net `{name}`: 1 bit\n"))
                 }
+                Resolution::Declared(at) => Some(self.symbol(at)),
                 Resolution::Unknown | Resolution::Undeclared(_) => None,
             },
             SiteKind::Declaration(at) => Some(self.symbol(at)),

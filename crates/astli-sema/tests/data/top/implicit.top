@@ -1,0 +1,4 @@
+set top N=2
+  N = 2 (2) is 32'sd2
+literal top N=3
+  N = 32'sd3

@@ -29,6 +29,11 @@ pub(crate) fn shadowed_declaration(cx: &mut DesignCx) {
         )
     };
     for symbol in declared(cx, signal) {
+        // A net a name declares by its use is there because nothing else
+        // of its name is.
+        if design.is_implicit(symbol) {
+            continue;
+        }
         let own = &hir[symbol.symbol];
         if matches!(own.kind, SymbolKind::Port(_))
             && !(formals && hir[own.scope].kind == ScopeKind::Subroutine)

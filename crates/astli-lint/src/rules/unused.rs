@@ -25,9 +25,9 @@ pub(crate) fn unused_signal(cx: &mut DesignCx) {
         SymbolKind::Port(port) => port.direction == Some(INPUT_KW),
         _ => false,
     }) {
-        let name = &cx.hir()[symbol.symbol].name;
+        let name = &cx.design().symbol(symbol).name;
         if !read.contains(&symbol) && !cx.linter.remote(symbol).0 && !excused(cx, symbol) {
-            let what = match cx.hir()[symbol.symbol].kind {
+            let what = match cx.design().symbol(symbol).kind {
                 SymbolKind::Port(_) => "input",
                 _ => "signal",
             };
@@ -220,18 +220,14 @@ fn read(cx: &DesignCx) -> FxHashSet<SymbolRef> {
 }
 
 /// The symbols of the file's modules, interfaces and programs whose kind
-/// `wanted` says; not the ports of a prototype, a subroutine's or an
-/// `extern` definition's, which has no body to use them, nor what a class
-/// holds, which any file may reach through a handle
-/// and a class extending it may use.
+/// `wanted` says, the nets names declare by their use among them; not the
+/// ports of a prototype, a subroutine's or an `extern` definition's, which
+/// has no body to use them, nor what a class holds, which any file may
+/// reach through a handle and a class extending it may use.
 pub(super) fn declared(cx: &DesignCx, wanted: impl Fn(&SymbolKind) -> bool) -> Vec<SymbolRef> {
     let hir = cx.hir();
-    let mut found = Vec::new();
-    for (id, scope) in hir.scopes() {
-        if hir.enclosing(id, ScopeKind::Class).is_some() {
-            continue;
-        }
-        let prototype = scope.owner.is_some_and(|owner| {
+    let held = |id: ScopeId| {
+        let prototype = hir[id].owner.is_some_and(|owner| {
             matches!(
                 hir[owner].kind,
                 SymbolKind::Subroutine {
@@ -243,12 +239,16 @@ pub(super) fn declared(cx: &DesignCx, wanted: impl Fn(&SymbolKind) -> bool) -> V
                 }
             )
         });
-        if prototype
-            || !matches!(
+        hir.enclosing(id, ScopeKind::Class).is_none()
+            && !prototype
+            && matches!(
                 definition(hir, id),
                 Some(MODULE_KW | INTERFACE_KW | PROGRAM_KW)
             )
-        {
+    };
+    let mut found = Vec::new();
+    for (id, scope) in hir.scopes() {
+        if !held(id) {
             continue;
         }
         for member in &scope.members {
@@ -262,13 +262,21 @@ pub(super) fn declared(cx: &DesignCx, wanted: impl Fn(&SymbolKind) -> bool) -> V
             }
         }
     }
+    for (symbol, net) in cx.names.implicit() {
+        if held(net.scope) && wanted(&net.kind) {
+            found.push(SymbolRef {
+                file: cx.file,
+                symbol,
+            });
+        }
+    }
     found
 }
 
 /// Whether `symbol` is not to be reported however unused: named as the
 /// rule's `ignore` says, or [`unseen`].
 fn excused(cx: &DesignCx, symbol: SymbolRef) -> bool {
-    let name = &cx.hir()[symbol.symbol].name;
+    let name = &cx.design().symbol(symbol).name;
     (cx.options.patterns("ignore").iter()).any(|it| it.matches_ignoring_case(&name.text))
         || unseen(cx, symbol)
 }
@@ -284,7 +292,7 @@ fn in_header(cx: &DesignCx, symbol: SymbolRef) -> bool {
 /// reach, or a macro wrote it, which its user can change only in the macro:
 /// either way, what the design shows of its uses is not to be judged.
 pub(super) fn unseen(cx: &DesignCx, symbol: SymbolRef) -> bool {
-    let name = &cx.hir()[symbol.symbol].name;
+    let name = &cx.design().symbol(symbol).name;
     cx.written_by_macro(name.span) || cx.linter.maybe_used(cx.file, &name.text)
 }
 
@@ -324,7 +332,7 @@ fn brought<'a>(cx: &DesignCx<'a, '_>) -> FxHashSet<(&'a str, &'a str)> {
 /// The package `symbol` is declared in, if it is a package's member.
 pub(super) fn package_of(design: &Design, symbol: SymbolRef) -> Option<&str> {
     let hir = &design[symbol.file];
-    let package = hir[hir[symbol.symbol].scope].owner?;
+    let package = hir[design.symbol(symbol).scope].owner?;
     match hir[package].kind {
         SymbolKind::Definition {
             keyword: PACKAGE_KW,
