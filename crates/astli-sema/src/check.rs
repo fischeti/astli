@@ -5,7 +5,7 @@ use astli_syntax::SyntaxKind::{self, *};
 use astli_text::{Diagnostic, Severity, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::access::{Driver, Write, accesses};
+use crate::access::{Access, Driver, Write, accesses};
 use crate::built::{Built, Fate};
 use crate::design::{BindTarget, Design, FileId, SymbolRef};
 use crate::elab::{BodyId, ChildKind, Elaboration};
@@ -16,7 +16,8 @@ use crate::{bind, diagnostics, drivers, typing};
 /// The errors `file` of the design holds, in the order of the file: a name
 /// declared nowhere, or only below its use, or twice in one scope, a
 /// definition or package no file declares, a connection or override its
-/// definition does not take, a net a procedure assigns, a `return` or a
+/// definition does not take, a net a procedure assigns, a write to what may
+/// not be written, a `return` or a
 /// wait where it may not stand, a variable driven
 /// twice, a value whose type does not convert to where it is given, an
 /// operand its operator does not take, a hierarchical name where a constant
@@ -152,6 +153,9 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
     // Where each procedure stands, whose writes of a net are errors, and
     // each expression that must be constant.
     let mut procedures = FxHashMap::default();
+    // Where each thing that writes stands: a procedure, a continuous
+    // assignment, an instance's connections.
+    let mut writers = FxHashMap::default();
     let mut constants: Vec<(ExprId, Generated)> = Vec::new();
     for (id, scope) in hir.scopes() {
         let generated = match hir.enclosing(id, ScopeKind::Generate) {
@@ -167,6 +171,11 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                 Member::Import(import) => imported(design, import, &mut found),
                 Member::Process(process) => {
                     procedures.insert(Driver::Process(process.body), generated);
+                    writers.insert(Driver::Process(process.body), generated);
+                }
+                Member::Assign(assignments) => {
+                    let drivers = assignments.iter().map(|&it| Driver::Assign(it));
+                    writers.extend(drivers.map(|driver| (driver, generated)));
                 }
                 Member::GenerateIf(arms) => {
                     let conditions = arms.iter().flat_map(|arm| &arm.conditions);
@@ -196,6 +205,7 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                                 symbol: *symbol,
                             };
                             instantiated(design, at, instance, generated, &mut found);
+                            writers.insert(Driver::Instance(*symbol), generated);
                             let overrides =
                                 instance.parameters.iter().filter_map(|arg| match arg {
                                     Arg::Positional(value) | Arg::Named { value, .. } => *value,
@@ -205,6 +215,7 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                         }
                         SymbolKind::Subroutine { .. } => {
                             procedures.insert(Driver::Subroutine(*symbol), generated);
+                            writers.insert(Driver::Subroutine(*symbol), generated);
                         }
                         _ => {}
                     }
@@ -238,6 +249,7 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                         if let SymbolKind::Instance(instance) = &hir[symbol].kind {
                             let at = SymbolRef { file, symbol };
                             instantiated(design, at, instance, generated, &mut found);
+                            writers.insert(Driver::Instance(symbol), generated);
                         }
                     }
                 }
@@ -276,6 +288,14 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
         }
     }
     for access in accesses(design, file, names) {
+        if let Some(&generated) = writers.get(&access.driver)
+            && let Some(mut diagnostic) = unwritable(elaboration, file, &access)
+        {
+            if generated == Generated::Maybe {
+                diagnostic.severity = Severity::Warning;
+            }
+            found.push(diagnostic);
+        }
         let Some(&generated) = procedures.get(&access.driver) else {
             continue;
         };
@@ -495,18 +515,8 @@ fn net(design: &Design, at: SymbolRef) -> Option<Option<SyntaxKind>> {
     let hir = &design[at.file];
     match &hir[at.symbol].kind {
         SymbolKind::Net(_) => Some(None),
-        SymbolKind::Port(port) => {
-            let home = design.symbol(at).scope;
-            let owner = hir[home]
-                .owner
-                .filter(|_| hir[home].kind == ScopeKind::Definition)?;
-            let SymbolKind::Definition {
-                keyword: MODULE_KW | INTERFACE_KW | PROGRAM_KW,
-                ..
-            } = hir[owner].kind
-            else {
-                return None;
-            };
+        SymbolKind::Port(_) => {
+            let port = definition_port(design, at)?;
             let implicit = matches!(port.ty.kind, TypeKind::Implicit { .. });
             let direction = port.direction?;
             let net = match direction {
@@ -521,6 +531,89 @@ fn net(design: &Design, at: SymbolRef) -> Option<Option<SyntaxKind>> {
             net.then_some(Some(direction))
         }
         _ => None,
+    }
+}
+
+/// The port `at` is, if it is one of a module, interface or program rather
+/// than of a subroutine.
+fn definition_port(design: &Design, at: SymbolRef) -> Option<&Port> {
+    let hir = &design[at.file];
+    let SymbolKind::Port(port) = &hir[at.symbol].kind else {
+        return None;
+    };
+    let home = design.symbol(at).scope;
+    let owner = hir[home]
+        .owner
+        .filter(|_| hir[home].kind == ScopeKind::Definition)?;
+    match hir[owner].kind {
+        SymbolKind::Definition {
+            keyword: MODULE_KW | INTERFACE_KW | PROGRAM_KW,
+            ..
+        } => Some(port),
+        _ => None,
+    }
+}
+
+/// What is wrong with `access`, if it writes what no write may reach: an
+/// input that is a variable, which only its connection drives. What is
+/// written is the target of an assignment or an increment, what an output
+/// or an inout connection drives, an output or inout argument, and a member
+/// of a struct or a union written through, but a `ref` argument only shares
+/// what it is given, which no input forbids. Only what a name alone writes
+/// is judged: through a hierarchical name, it is another mistake, and a
+/// `force` or a clocking block's drive is no write of these.
+fn unwritable(elaboration: &Elaboration, file: FileId, access: &Access) -> Option<Diagnostic> {
+    let design = elaboration.design();
+    if !access.certain || access.base.is_some() {
+        return None;
+    }
+    match access.write {
+        Some(Write::Assign | Write::Argument | Write::Connection | Write::Shared) => {}
+        Some(Write::Through) if own_part(elaboration, file, access) => {}
+        _ => return None,
+    }
+    let declared = &design.symbol(access.symbol).name;
+    // A span is placed in its own file's unit, so another file's, as a
+    // `bind` into another file's definition names, would point at nothing
+    // here.
+    let declared_at = (access.symbol.file == file).then_some(declared.span);
+    let input =
+        definition_port(design, access.symbol).is_some_and(|port| port.direction == Some(INPUT_KW));
+    if input && access.write != Some(Write::Shared) && net(design, access.symbol).is_none() {
+        return Some(diagnostics::assigned_input(
+            &declared.text,
+            access.at,
+            declared_at,
+        ));
+    }
+    None
+}
+
+/// Whether what `access` writes through its members is part of the value
+/// its name holds: each member one of a struct or a union, as the type at
+/// the definition's defaults has it. A member of an object or an interface
+/// the name refers to is not, and where sema does not know the type, as a
+/// type parameter's, it may be either.
+fn own_part(elaboration: &Elaboration, file: FileId, access: &Access) -> bool {
+    let hir = &elaboration.design()[file];
+    let Some(mut at) = access.place else {
+        return false;
+    };
+    let scope = match access.within {
+        Some(within) => match hir[within].kind {
+            SymbolKind::Definition { scope, .. } => scope,
+            _ => return false,
+        },
+        None => hir.root(),
+    };
+    let body = elaboration.body_at(file, scope);
+    loop {
+        match hir[at].kind {
+            ExprKind::Select { base, .. } => at = base,
+            ExprKind::Member { base, .. } if elaboration.member(body, at).is_some() => at = base,
+            ExprKind::Name(_) | ExprKind::Scoped { .. } => return true,
+            _ => return false,
+        }
     }
 }
 
