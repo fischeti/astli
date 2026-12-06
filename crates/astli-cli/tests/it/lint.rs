@@ -460,12 +460,17 @@ fn an_astli_toml_a_command_cannot_read_is_refused_with_its_path() {
         (
             lint,
             "[lint.rules.unused-signal]\nignore = \"*_nc\"\n",
-            "expected a sequence",
+            "a list of strings, or `true` or `false`",
         ),
         (
             lint,
             "[lint.rules.unused-parameter]\nignore = [1]\n",
-            "expected a string",
+            "a list of strings, or `true` or `false`",
+        ),
+        (
+            lint,
+            "[lint.rules.mixed-signedness]\nconversions = [\"no\"]\n",
+            "`conversions`: is `true` or `false`",
         ),
         (fmt, "[fmt]\ntabs = true\n", "tabs"),
         (fmt, "[fmt]\nexclude = [\"rtl/[ab\"]\n", "rtl/[ab"),

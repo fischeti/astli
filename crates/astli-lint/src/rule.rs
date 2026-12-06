@@ -15,7 +15,7 @@ use crate::operations::Operations;
 use crate::options::{OptionKind, Options, RuleOption};
 use crate::rules::{
     begin, case, declarations, drivers, expressions, files, generate, instances, items, names,
-    preproc, procedural, registers, resets, selects, tokens, types, unused, widths,
+    preproc, procedural, registers, resets, selects, signedness, tokens, types, unused, widths,
 };
 use crate::widths::{Decided, Width};
 use crate::{Level, Linter};
@@ -91,6 +91,13 @@ pub static RULES: &[Rule] = &[
         summary: "a variable an `always_comb` or `always @*` assigns on some paths and not on another, where it keeps its value in a latch",
         check: Check::Design(procedural::inferred_latch),
         options: &[],
+    },
+    Rule {
+        name: "mixed-signedness",
+        group: Group::Suspicious,
+        summary: "a binary operator, comparison or `?:` whose operands differ in signedness, so that it reads the signed one as unsigned, in what `--top` builds",
+        check: Check::Operations(signedness::mixed_signedness),
+        options: &[CONVERSIONS],
     },
     Rule {
         name: "real-conversion",
@@ -511,6 +518,16 @@ const fn cases(default: &'static [&'static str]) -> RuleOption {
         summary: "the cases a name may be in",
     }
 }
+
+/// Whether `mixed-signedness` also reports an unsigned value given to a
+/// signed target as wide as it, which RTL does on purpose to read a value's
+/// bits as a signed number.
+const CONVERSIONS: RuleOption = RuleOption {
+    key: "conversions",
+    kind: OptionKind::Flag,
+    default: &["false"],
+    summary: "whether an unsigned value given to a signed target as wide as it is reported too",
+};
 
 /// The names an unused rule never reports. lowRISC marks one so, as
 /// `unused_spare`; in any case, since `Unused` and `UNUSED_` mean the same.

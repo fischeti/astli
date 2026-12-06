@@ -587,6 +587,24 @@ and `W-1` of an unsigned `W` are, and not reported, though a range written
 `[-1:0]` is one too. **Revisit when** a design's mistake hides in one.
 **Where** `astli-sema/src/operations.rs`
 
+### `mixed-signedness` reports a signed operand only where its sign is lost
+
+A relation, a division and a remainder read a signed operand of an
+unsigned one as a different number whenever it is negative, so each is
+reported. Any other operator, or `?:`, reads it differently only in the
+bits it is extended to with zeros where it would be with its sign, so it
+is reported only where it is narrower than the bits kept of it: the other
+operand's, or, through `+`, `-`, `*`, the bitwise operators, `<<`, `?:`
+and a cast, as many as what the result is given to keeps, so `a + b` of
+two bytes given to a byte passes. A signed operand that cannot be negative
+is let through, but what it cannot be is guessed: a constant sema does not
+evaluate, a variable a `for` header assigns, which counts up from zero in
+every loop seen, a shift or a power of one that cannot be negative, a sum
+or a product of ones that cannot, `int'(x)` of a narrower unsigned `x`, a
+count such as `$clog2(n)` or `q.size()`. A constant mask lets through what
+it clears, as in `flags & 'h80`. **Revisit when** a design's sign bug hides in one of these.
+**Where** `astli-lint/src/operations.rs`
+
 ### `$sformatf("%m")` is unknown
 
 A body is shared by the instances of its definition with the same

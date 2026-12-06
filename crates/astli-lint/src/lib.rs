@@ -100,16 +100,22 @@ fn walk(
     if !widths && !operations {
         return (None, None);
     }
+    let counters = operations.then(|| operations::counters(elaboration));
     // Each frame is walked on its own, so they are walked apart.
     let (found, operated): (Vec<_>, Vec<_>) = (built.frames().par_iter())
         .map(|frame| {
             let walked = elaboration.walk(frame.body);
             let mut widths = widths.then(|| widths::Walk::new(elaboration, &walked));
-            let mut operations =
-                operations.then(|| operations::Walk::new(elaboration, frame, &walked));
-            if let Some(walk) = &mut widths {
-                elaboration.conversions(frame, &walked, |it| walk.conversion(frame, it));
-            }
+            let mut operations = (counters.as_ref())
+                .map(|counters| operations::Walk::new(elaboration, frame, &walked, counters));
+            elaboration.conversions(frame, &walked, |conversion| {
+                if let Some(walk) = &mut operations {
+                    walk.conversion(conversion.clone());
+                }
+                if let Some(walk) = &mut widths {
+                    walk.conversion(frame, conversion);
+                }
+            });
             if let Some(walk) = &mut operations {
                 elaboration.operations(frame, &walked, |operation| walk.operation(operation));
             }
