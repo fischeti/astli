@@ -56,6 +56,7 @@ mod diagnostics;
 mod display;
 mod drivers;
 mod elab;
+mod hierarchy;
 mod hir;
 mod latch;
 mod lower;
@@ -75,6 +76,10 @@ pub use design::{Design, FileId, SymbolRef};
 pub use elab::{
     Blocks, BodyId, CaseValue, Child, ChildKind, Coverage, Elaboration, Matched, Operator,
     TopError, TopSetting, TopValue, Walked,
+};
+pub use hierarchy::{
+    BodyEntry, ChildEntry, Connected, Connection, DefinitionEntry, EntryKind, Hierarchy,
+    ParameterEntry, ParameterValue, PortEntry,
 };
 pub use hir::{
     Arg, Bind, BindId, Bins, Bounds, CaseItem, Class, Clocking, ClockingSignal, CoverOption,
