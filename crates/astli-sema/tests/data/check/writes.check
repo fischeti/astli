@@ -22,6 +22,15 @@
 115:10: error[assigned-constant] `Off` is an enum member, which cannot be written
 116:10: error[assigned-constant] `i` is a genvar, which cannot be written
 117:10: error[assigned-constant] `d` is a `const` variable, which cannot be written
-126:5: error[assigned-constant] `max_size` is a `const` variable, which cannot be written
-129:5: error[assigned-constant] `size` is a `const` variable, which cannot be written
-130:5: error[assigned-constant] `Limit` is a `const` variable, which cannot be written
+127:5: error[assigned-constant] `max_size` is a `const` variable, which cannot be written
+130:5: error[assigned-constant] `size` is a `const` variable, which cannot be written
+131:5: error[assigned-constant] `Limit` is a `const` variable, which cannot be written
+175:9: error[not-assignable] a literal cannot be written
+176:5: error[not-assignable] a call's result cannot be written
+177:6: error[not-assignable] an operator's result cannot be written
+178:5: error[not-assignable] a replication cannot be written
+180:17: error[not-assignable] an operator's result cannot be written
+184:8: error[not-assignable] an operator's result cannot be written
+185:8: error[not-assignable] a literal cannot be written
+186:8: error[not-assignable] an operator's result cannot be written
+191:20: error[not-assignable] a literal cannot be written

@@ -99,8 +99,28 @@ pub enum Driver {
     Other,
 }
 
+/// A write to an expression no write can reach, where a variable or a net
+/// must stand, or a select, a member or a concatenation of them: a literal,
+/// a call, an operator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Unwritable {
+    pub expr: ExprId,
+    /// What the write is part of.
+    pub driver: Driver,
+}
+
 /// Every access in `file`, in the order of the HIR's walk.
 pub fn accesses(design: &Design, file: FileId, names: &Names) -> Vec<Access> {
+    accesses_and_unwritable(design, file, names).0
+}
+
+/// Every access in `file`, as [`accesses`] gives them, and every write the
+/// same walk finds to what no write can reach.
+pub(crate) fn accesses_and_unwritable(
+    design: &Design,
+    file: FileId,
+    names: &Names,
+) -> (Vec<Access>, Vec<Unwritable>) {
     let mut walk = Walk {
         design,
         file,
@@ -109,9 +129,10 @@ pub fn accesses(design: &Design, file: FileId, names: &Names) -> Vec<Access> {
         driver: Driver::Other,
         within: None,
         found: Vec::new(),
+        unwritable: Vec::new(),
     };
     walk.scope(walk.hir.root());
-    walk.found
+    (walk.found, walk.unwritable)
 }
 
 /// How an expression is used: read, written, or both.
@@ -176,6 +197,7 @@ struct Walk<'d> {
     driver: Driver,
     within: Option<SymbolId>,
     found: Vec<Access>,
+    unwritable: Vec<Unwritable>,
 }
 
 impl Walk<'_> {
@@ -639,6 +661,16 @@ impl Walk<'_> {
     fn part(&mut self, expr: ExprId, mode: Mode, place: Option<ExprId>) {
         let hir = self.hir;
         let at = hir[expr].span;
+        // Not what a member is written through, as `f().field` is, whose
+        // member may be an object's.
+        let written = matches!(
+            mode.write,
+            Some(Write::Assign | Write::Argument | Write::Connection | Write::Shared)
+        );
+        if written && mode.certain && !writable(&hir[expr].kind) {
+            let driver = self.driver;
+            self.unwritable.push(Unwritable { expr, driver });
+        }
         let whole = place.is_none();
         let outer = Some(place.unwrap_or(expr));
         match &hir[expr].kind {
@@ -758,6 +790,29 @@ impl Walk<'_> {
         let unknown = guess(Write::Argument);
         self.args(args, &|index| modes.get(index).copied().unwrap_or(unknown));
     }
+}
+
+/// Whether what an expression of `kind` names may be written, if its parts
+/// may: not a literal, a call or an operator. A name may be anything, and
+/// what sema does not see into, too.
+fn writable(kind: &ExprKind) -> bool {
+    !matches!(
+        kind,
+        ExprKind::Literal { .. }
+            | ExprKind::Time { .. }
+            | ExprKind::System(_)
+            | ExprKind::Unary { .. }
+            | ExprKind::Postfix { .. }
+            | ExprKind::Binary { .. }
+            | ExprKind::Conditional { .. }
+            | ExprKind::Call { .. }
+            | ExprKind::Replication { .. }
+            | ExprKind::Cast { .. }
+            | ExprKind::Inside { .. }
+            | ExprKind::Dist { .. }
+            | ExprKind::With { .. }
+            | ExprKind::Constrained { .. }
+    )
 }
 
 /// How each of `args` is used, as the formal of `formals`, declared in
