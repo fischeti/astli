@@ -128,6 +128,11 @@ struct Replace {
 }
 
 impl Found {
+    /// Where it is placed in its file.
+    pub(crate) fn start(&self) -> u32 {
+        self.at.start
+    }
+
     /// A diagnostic no span holds, at a place found otherwise.
     pub(crate) fn new(
         severity: &str,

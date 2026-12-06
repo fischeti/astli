@@ -686,3 +686,15 @@ fn elab_builds_from_the_first_candidate() {
         "#]],
     );
 }
+
+#[test]
+fn lint_reads_the_design_a_unit_is_in() {
+    check_design(
+        Stage::Lint,
+        "top.sv",
+        expect![[r#"
+        {}
+        top.sv@49: warning[unused-signal]: signal `q` is never read
+        top.sv@166: warning[generate-label-prefix]: generate block `g` does not start with `gen_` or `g_`"#]],
+    );
+}

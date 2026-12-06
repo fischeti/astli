@@ -22,7 +22,7 @@ const STAGES: { id: Stage; title: string; about: string }[] = [
   { id: "preprocess", title: "Preprocessed", about: "What a compiler reads: macros substituted, includes followed, conditionals decided." },
   { id: "tree", title: "Tree", about: "The syntax tree of the file as written, which the formatter and the lint rules read." },
   { id: "format", title: "Formatted", about: "The file as `astli fmt` writes it, with no `astli.toml`." },
-  { id: "lint", title: "Lint", about: "What `astli lint` finds in the file on its own, at the rules' default levels." },
+  { id: "lint", title: "Lint", about: "What `astli lint` finds in the file, with the design every .sv and .v file makes, at the rules' default levels." },
   { id: "check", title: "Check", about: "What `astli check` finds in the design every .sv and .v file makes, from the top if one is chosen." },
   { id: "elab", title: "Elab", about: "The instance tree `astli elab` prints from the top; with values, each instance's parameters and ports." },
 ];
