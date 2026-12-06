@@ -61,6 +61,10 @@ pub const UNSET_PARAMETER: Code = Code("unset-parameter");
 /// A port connected twice, or a parameter overridden twice.
 pub const CONNECTED_TWICE: Code = Code("connected-twice");
 
+/// An instance's connections or overrides given both by position and by
+/// name, or a call's argument by position after one by name.
+pub const MIXED_ARGUMENTS: Code = Code("mixed-arguments");
+
 /// A name declared twice in one scope.
 pub const DECLARED_TWICE: Code = Code("declared-twice");
 
@@ -300,6 +304,30 @@ pub(crate) fn connected_twice(what: &str, name: &str, at: Span, first: Span) -> 
         format!("{what} `{name}` is given twice"),
     )
     .label(first, "first here")
+}
+
+/// `what` is "port", "parameter" or "argument"; `first` is where the
+/// first argument of the other kind is written, and whether it is by name.
+pub(crate) fn mixed_arguments(what: &str, at: Span, first: (Span, bool)) -> Diagnostic {
+    let (message, note) = match what {
+        "argument" => (
+            "an argument given by position after one given by name",
+            "a call gives its arguments by position first, then by name",
+        ),
+        "port" => (
+            "ports connected both by position and by name",
+            "an instance connects its ports all by position or all by name, `.*` among them",
+        ),
+        _ => (
+            "parameters overridden both by position and by name",
+            "an instance overrides its parameters all by position or all by name",
+        ),
+    };
+    let found = Diagnostic::error(MIXED_ARGUMENTS, at, message).note(note);
+    match first {
+        (first, true) => found.label(first, "by name here"),
+        (first, false) => found.label(first, "by position here"),
+    }
 }
 
 pub(crate) fn declared_twice(name: &str, at: Span, first: Span) -> Diagnostic {
