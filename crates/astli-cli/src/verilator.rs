@@ -125,9 +125,16 @@ impl Verilator {
         args
     }
 
-    /// Builds `top` with `args` in the directory `at`, on `jobs` threads, or
-    /// all of them for 0.
-    pub fn build(&self, args: &[OsString], at: &Path, top: &str, jobs: usize) -> Result {
+    /// Builds `top` with `args` into `dir`, from the directory `at`, on
+    /// `jobs` threads, or all of them for 0.
+    pub fn build(
+        &self,
+        args: &[OsString],
+        dir: &Path,
+        at: &Path,
+        top: &str,
+        jobs: usize,
+    ) -> Result {
         let mut command = Command::new("verilator");
         // Where the manifest is, so that a relative path in a profile's
         // `args` is read from there, wherever astli was started.
@@ -137,6 +144,15 @@ impl Verilator {
         // installed and Verilator was not told of it when it was built.
         if std::env::var_os("OBJCACHE").is_none() && on_path("ccache") {
             command.env("OBJCACHE", "ccache");
+        }
+        // Verilator compiles its precompiled header with a relative path,
+        // which leaves the build directory out of ccache's key, while the
+        // header clang writes names the absolute path it was built from. A
+        // hit in another build directory would load the header from the first,
+        // and fail once that is gone. Each build directory keeps entries of
+        // its own, so a design built under a new path misses once.
+        if std::env::var_os("CCACHE_NAMESPACE").is_none() {
+            command.env("CCACHE_NAMESPACE", dir);
         }
         // Standard output holds a command's results, and what Verilator
         // writes is about the run. It is written through `term`, a line at
