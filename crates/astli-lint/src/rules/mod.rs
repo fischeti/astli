@@ -15,6 +15,7 @@ pub(crate) mod procedural;
 pub(crate) mod registers;
 pub(crate) mod resets;
 pub(crate) mod selects;
+pub(crate) mod shadows;
 pub(crate) mod signedness;
 pub(crate) mod tokens;
 pub(crate) mod types;

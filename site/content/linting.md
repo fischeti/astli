@@ -73,6 +73,7 @@ Some rules need to know whether a name is used anywhere in the design, what a pa
 - `case-overlap`: a `case` item the items before it already match, or in a `unique` case, one that shares a value with an item before it.
 - `inferred-latch`: a variable an `always_comb` or `always @*` assigns on some paths and not on another, so that it keeps its old value in a latch. The message names one such path.
 - `unconnected-input`: an input or inout an instance leaves out of its connections, so it floats. A port with a default value, or one written `.port()` to leave it open on purpose, is not reported, nor is an output.
+- `shadowed-declaration`: a declaration hiding one of the same name around it, or one a wildcard import brings in.
 
 With `--top`, or without it in a package with [`[top.NAME]`](reference/manifest.md#topname) tables, which a plain run then builds from, each under its own defines, these rules report only on the files the tops reach. Style rules still read every file.
 
@@ -142,6 +143,26 @@ An unsigned value given to a signed target of the same width, as in `y = b`, tur
 ```toml
 [lint.rules.mixed-signedness]
 conversions = true
+```
+
+## Hidden declarations
+
+`shadowed-declaration` reports a net, variable, parameter or genvar named as one a scope around it declares, in the same module, or as one that a wildcard `import pkg::*` brings in. Inside, the name means the inner declaration, so a write meant for the outer one goes to the inner and nothing says so:
+
+```systemverilog
+logic [3:0] tmp;
+always_comb begin
+  logic [3:0] tmp;   // hides the module's tmp
+  tmp = a;
+end
+assign y = tmp;      // never written
+```
+
+A name declared below the inner one is not yet there to be hidden, and a subroutine's formal named as a signal around it is common and mostly harmless, so it is reported only with the `formals` option:
+
+```toml
+[lint.rules.shadowed-declaration]
+formals = true
 ```
 
 ## System task names

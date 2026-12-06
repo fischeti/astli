@@ -15,7 +15,8 @@ use crate::operations::Operations;
 use crate::options::{OptionKind, Options, RuleOption};
 use crate::rules::{
     begin, case, declarations, drivers, expressions, files, generate, instances, items, names,
-    preproc, procedural, registers, resets, selects, signedness, tokens, types, unused, widths,
+    preproc, procedural, registers, resets, selects, shadows, signedness, tokens, types, unused,
+    widths,
 };
 use crate::widths::{Decided, Width};
 use crate::{Level, Linter};
@@ -119,6 +120,13 @@ pub static RULES: &[Rule] = &[
         summary: "a constant bit-select, part-select or index outside a vector's or an array's range, in what `--top` builds",
         check: Check::Operations(selects::select_out_of_range),
         options: &[],
+    },
+    Rule {
+        name: "shadowed-declaration",
+        group: Group::Suspicious,
+        summary: "a net, variable, parameter or genvar named as one a scope around it, or a wildcard import, declares",
+        check: Check::Design(shadows::shadowed_declaration),
+        options: &[FORMALS],
     },
     Rule {
         name: "shift-overflow",
@@ -571,6 +579,14 @@ const IGNORE: RuleOption = RuleOption {
     kind: OptionKind::Ignored,
     default: &["*unused*"],
     summary: "the patterns of the names it never reports, matched ignoring case",
+};
+
+/// Whether a subroutine's formals count among what is reported.
+const FORMALS: RuleOption = RuleOption {
+    key: "formals",
+    kind: OptionKind::Flag,
+    default: &["false"],
+    summary: "whether it also reports a formal of a function or task, which names a signal around it",
 };
 
 /// The system names a project adds to what the standard has: a simulator's,

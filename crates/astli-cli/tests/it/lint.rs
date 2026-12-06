@@ -263,6 +263,14 @@ fn astli_toml_sets_a_rules_options() {
         "{}",
         stderr(&prefixed)
     );
+
+    // A flag is `true` or `false`, not a list.
+    fixture.file(
+        "astli.toml",
+        &format!("{PREFIX_STYLE}\n[lint.rules.shadowed-declaration]\nformals = true\n"),
+    );
+    let flagged = driver(&fixture).args(["lint", "top.sv"]);
+    assert!(flagged.status.success(), "{}", stderr(&flagged));
 }
 
 #[test]
