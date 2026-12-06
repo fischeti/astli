@@ -72,3 +72,73 @@ module shared #(type T = logic) (input var logic a, input var T x);
     x.f = 1'b1;
   end
 endmodule
+
+package constants_pkg;
+  localparam int Shared = 1;
+endpackage
+
+// A constant is written nowhere: a parameter, a local parameter, a
+// `specparam`, an enum member, a genvar outside its loop's header, a `const
+// ref` argument, and a `const` variable but where it is declared, or a
+// class's declared without a value, in its constructor; a package's too. A
+// `ref` argument may write what it shares, so it may share no constant.
+module constants #(parameter int Q = 2) ();
+  localparam int P = 1;
+  specparam S = 3;
+  typedef enum logic {Off, On} state_e;
+  const int c = 4;
+  const int d = 5;
+  genvar i;
+  for (i = 0; i < 2; i++) begin : g_loop
+  end
+  for (genvar j = 0; j < 2; j++) begin : g_header
+  end
+  function automatic int read(const ref int r);
+    r = 1;
+    return r;
+  endfunction
+  task automatic share(ref int r);
+  endtask
+  initial begin
+    share(c);
+    constants_pkg::Shared = 2;
+    P = 2;
+    Q = 3;
+    S = 4;
+    On = Off;
+    c = 5;
+    c++;
+  end
+  assign P = 2;
+  assign Q = 3;
+  assign S = 4;
+  assign Off = On;
+  assign i = 1;
+  assign d = 6;
+endmodule
+
+class consts;
+  const int size;
+  const int max_size = 8;
+  static const int Limit = 4;
+  function new();
+    size = 2;
+    max_size = 4;
+  endfunction
+  function void grow();
+    size = 3;
+    Limit = 5;
+  endfunction
+endclass
+
+// A member of a constant whose type a type parameter gives may be an
+// object's, which a write changes rather than the constant.
+class holder #(type T = int);
+  const T h;
+  function new(T x);
+    h = x;
+  endfunction
+  function void touch();
+    h.x = 1;
+  endfunction
+endclass

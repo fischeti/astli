@@ -1290,7 +1290,7 @@ impl Lower<'_> {
         let keyword = (decl.syntax().children_with_tokens())
             .filter_map(|element| element.into_token())
             .map(|token| token.kind())
-            .find(|&kind| kind == GENVAR_KW || kind == VAR_KW || kind.is_net_type());
+            .find(|&kind| matches!(kind, GENVAR_KW | CONST_KW | VAR_KW) || kind.is_net_type());
         let ty = self.data_type(scope, decl.data_type());
         let delay = decl.delay_control().map(|delay| self.delay(scope, &delay));
         for declarator in decl.declarators() {

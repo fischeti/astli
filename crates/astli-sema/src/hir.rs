@@ -594,8 +594,8 @@ pub enum ParameterKind {
 /// A net's or a variable's type and initialiser.
 #[derive(Debug, Clone)]
 pub struct Data {
-    /// A net's net type, `wire` or `supply0`; `var` for a variable written
-    /// with it.
+    /// A net's net type, `wire` or `supply0`; `const` for a variable
+    /// written with it, else `var` for one written with that.
     pub keyword: Option<SyntaxKind>,
     pub ty: Type,
     /// A net's delay, `wire #2 w`.

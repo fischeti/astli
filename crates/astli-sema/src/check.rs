@@ -555,13 +555,14 @@ fn definition_port(design: &Design, at: SymbolRef) -> Option<&Port> {
 }
 
 /// What is wrong with `access`, if it writes what no write may reach: an
-/// input that is a variable, which only its connection drives. What is
-/// written is the target of an assignment or an increment, what an output
-/// or an inout connection drives, an output or inout argument, and a member
-/// of a struct or a union written through, but a `ref` argument only shares
-/// what it is given, which no input forbids. Only what a name alone writes
-/// is judged: through a hierarchical name, it is another mistake, and a
-/// `force` or a clocking block's drive is no write of these.
+/// input that is a variable, which only its connection drives, or a
+/// constant. What is written is the target of an assignment or an
+/// increment, what an output or an inout connection drives, an output or
+/// inout argument, and a member of a struct or a union written through; a
+/// `ref` argument only shares what it is given, which a constant forbids
+/// and an input does not. Only what a name alone writes is judged: through
+/// a hierarchical name, it is another mistake, and a `force` or a clocking
+/// block's drive is no write of these.
 fn unwritable(elaboration: &Elaboration, file: FileId, access: &Access) -> Option<Diagnostic> {
     let design = elaboration.design();
     if !access.certain || access.base.is_some() {
@@ -574,8 +575,8 @@ fn unwritable(elaboration: &Elaboration, file: FileId, access: &Access) -> Optio
     }
     let declared = &design.symbol(access.symbol).name;
     // A span is placed in its own file's unit, so another file's, as a
-    // `bind` into another file's definition names, would point at nothing
-    // here.
+    // package's constant or a `bind` into another file's definition names,
+    // would point at nothing here.
     let declared_at = (access.symbol.file == file).then_some(declared.span);
     let input =
         definition_port(design, access.symbol).is_some_and(|port| port.direction == Some(INPUT_KW));
@@ -586,7 +587,35 @@ fn unwritable(elaboration: &Elaboration, file: FileId, access: &Access) -> Optio
             declared_at,
         ));
     }
-    None
+    let what = match &design.symbol(access.symbol).kind {
+        SymbolKind::Parameter(parameter) => match parameter.kind {
+            ParameterKind::Overridable | ParameterKind::Demoted => "a parameter",
+            ParameterKind::Local => "a local parameter",
+            ParameterKind::Specparam => "a `specparam`",
+        },
+        SymbolKind::EnumMember { .. } => "an enum member",
+        SymbolKind::Genvar(_) => "a genvar",
+        SymbolKind::Port(port) if port.keyword == Some(CONST_KW) => "a `const ref` argument",
+        SymbolKind::Variable(data) if data.keyword == Some(CONST_KW) => {
+            // A class's constant declared without a value takes one in its
+            // constructor.
+            let constructor = match access.driver {
+                Driver::Subroutine(at) => &*design[file][at].name.text == "new",
+                _ => false,
+            };
+            if data.init.is_none() && constructor {
+                return None;
+            }
+            "a `const` variable"
+        }
+        _ => return None,
+    };
+    Some(diagnostics::assigned_constant(
+        &declared.text,
+        what,
+        access.at,
+        declared_at,
+    ))
 }
 
 /// Whether what `access` writes through its members is part of the value

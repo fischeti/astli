@@ -57,6 +57,11 @@ pub const PROCEDURAL_NET_ASSIGNMENT: Code = Code("procedural-net-assignment");
 /// drives.
 pub const ASSIGNED_INPUT: Code = Code("assigned-input");
 
+/// A write to a constant: a parameter, a local parameter, a `specparam`, an
+/// enum member, a genvar outside its loop's header, a `const ref` argument,
+/// or a `const` variable anywhere but its declaration.
+pub const ASSIGNED_CONSTANT: Code = Code("assigned-constant");
+
 /// A `return` with a value where the subroutine returns none, without one
 /// where it returns one, or inside a `fork`.
 pub const INVALID_RETURN: Code = Code("invalid-return");
@@ -275,6 +280,31 @@ pub(crate) fn assigned_input(name: &str, at: Span, declared: Option<Span>) -> Di
     match declared {
         Some(declared) => found.label(declared, "declared as an input here"),
         None => found,
+    }
+}
+
+/// `what` says which kind of constant `name` is, as "a local parameter";
+/// `declared` is where it is declared, if in the file `at` is.
+pub(crate) fn assigned_constant(
+    name: &str,
+    what: &str,
+    at: Span,
+    declared: Option<Span>,
+) -> Diagnostic {
+    let mut found = Diagnostic::error(
+        ASSIGNED_CONSTANT,
+        at,
+        format!("`{name}` is {what}, which cannot be written"),
+    );
+    if let Some(declared) = declared {
+        found = found.label(declared, "declared here");
+    }
+    match what {
+        "a genvar" => found.note("only a generate loop's header gives a genvar its values"),
+        "a `const` variable" => found.note(
+            "a `const` variable takes its value where it is declared, or a class's, declared without one, in its constructor",
+        ),
+        _ => found,
     }
 }
 
