@@ -59,6 +59,7 @@ mod elab;
 mod hir;
 mod latch;
 mod lower;
+mod operations;
 mod resolve;
 mod sites;
 mod types;
@@ -85,6 +86,7 @@ pub use hir::{
 };
 pub use latch::{Branch, Unassigned};
 pub use lower::lower;
+pub use operations::{Operation, OperationKind};
 pub use resolve::{Names, Resolution, Searched};
 pub use sites::{Site, SiteKind, Sites};
 pub use types::{ArrayTy, ClassTy, DynamicTy, EnumTy, MemberTy, Packed, Shape, StructTy, Ty};

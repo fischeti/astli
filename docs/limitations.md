@@ -573,16 +573,19 @@ known, but a constant function does not write one of its elements, and
 its methods but `size()` are unknown. **Revisit when** a design's constant needs one.
 **Where** `astli-sema/src/elab.rs`
 
-### A select outside a vector or a variable array is not reported
+### A select outside its range is looked for only where expressions are typed
 
 `check` reports a constant index or slice outside an unpacked array of
-constants ([S67](sema.md#decisions)), but not a packed vector's bit or
-part-select outside its range, nor one into an unpacked array that is not a
-constant: the standard reads each as `x` or the element's initial value, and
-`slang` refuses them where Verilator only warns. Nor does it look in a
-type's dimensions, a generate condition or a constant function's body, which
-the walk that types expressions does not reach. **Revisit when** a design's
-mistake hides in one. **Where** `astli-sema/src/typing.rs`
+constants ([S67](sema.md#decisions)), and `select-out-of-range` a constant
+select outside any other vector or fixed array, in what `--top` builds.
+Neither looks in a type's dimensions, a generate condition, a constant
+function's body or an instance's overrides, which the walk that types
+expressions does not reach, nor into a dynamic array or a queue, whose size
+a constant does not give. A range of `[-1:0]`, and an index past what an
+`int` holds, are taken for a width left at a placeholder 0, as `[W-1:0]`
+and `W-1` of an unsigned `W` are, and not reported, though a range written
+`[-1:0]` is one too. **Revisit when** a design's mistake hides in one.
+**Where** `astli-sema/src/operations.rs`
 
 ### `$sformatf("%m")` is unknown
 

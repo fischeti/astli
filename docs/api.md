@@ -351,6 +351,8 @@ elaboration.expr_type(body, expr);            // Ty, by itself before its contex
 elaboration.eval(body, expr);                 // Value, at the type it has by itself
 let walked = elaboration.walk(body);          // Walked: expr_type and eval, each expression once
 elaboration.conversions(frame, |conversion| …);  // each value a frame gives to a type, or compares
+elaboration.operations(frame, &walked, |operation| …);  // each operator, select, edge and enum member a frame holds
+walked.reaches(index, range);                 // Option<(i64, i64)>: the indices a constant select reaches
 elaboration.symbol_type(body, symbol_ref);    // Ty of a declaration the body sees
 elaboration.names(file);                      // &Names, the design's
 elaboration.reach(body, access.place?);       // Option<Range<u64>>: the bits a select names
@@ -379,7 +381,7 @@ blocks.enter(block);                          // bool: whether a walk keeping `b
 
 An `Elaboration` computes each answer when first asked and keeps it, so a
 query takes `&self` and one elaboration serves a whole design. It is
-`Sync`: threads share it and run its queries at once, each answer computed once or, when two ask at the same time, by both. An expression's own type and value are not kept, as most are asked once; a walk that asks at every level of an expression asks a `Walked` instead, which keeps them for one body and one thread. `conversions` walks one frame of a `Built` and gives each place a value is given to something of a type, or two are compared, with what it stands in, which is what typing checks and the width rules size. A body is where values are computed, addressed by `BodyId`. A
+`Sync`: threads share it and run its queries at once, each answer computed once or, when two ask at the same time, by both. An expression's own type and value are not kept, as most are asked once; a walk that asks at every level of an expression asks a `Walked` instead, which keeps them for one body and one thread. `conversions` walks one frame of a `Built` and gives each place a value is given to something of a type, or two are compared, with what it stands in, which is what typing checks and the width rules size; `operations` walks it again for each operator, select, edge and enum member, which typing checks too and the select rule reads. A body is where values are computed, addressed by `BodyId`. A
 `Value` is `Unknown` where sema cannot evaluate, which is not the `x` a
 `Bits` may hold: `Bits` is an integral value of any width with four states
 a bit, and carries the standard's operators. A `Ty` is structural: a
@@ -488,7 +490,7 @@ kind, and `astli-lint` no `serde`. A rule
 reports through `SyntaxTree::span`, which gives a node's range in the file.
 
 ```rust
-let linter = Linter::new(&elaboration, Some(&built));  // once: what every file spells, and what `built` builds
+let linter = Linter::new(&elaboration, Some(&built), [&config]);  // once: what every file spells, and what `built` builds
 linter.lint(file, &origins, &waivers, &config)  // design and built rules
 config.needs(Layer::Design)          // whether to build a design at all
 config.needs(Layer::Built)           // whether `--top` gives a rule more
@@ -499,9 +501,13 @@ what is `Built`, each made from the one before, so `needs` asks for a
 layer or one above it. `lint` runs the tree rules, and `Linter::lint` the
 design rules, and the built rules when the linter was given a `Built`.
 `Linter::new` walks `Built::frames` through `Elaboration`'s public
-queries for the widths the built rules read, a frame on each thread, so
+queries for the widths and the operations the built rules read, a frame on each thread, so
 the elaboration behind them is one pass and the rules run in parallel:
-what a width rule tolerates is the linter's, not sema's. `Waivers` holds
+what a width rule tolerates is the linter's, not sema's. Typing a body
+is most of what the linter costs, so one walk of each serves the width
+rules and those that read its operations, and it is given the levels its
+files are linted under, to walk for neither where none leaves such a
+rule on. `Waivers` holds
 no tree, so it is read off the tree as written in the parallel pass and
 used after every tree is gone. It is read apart from `lint`, and the
 waivers that do not parse come with it, so a file's are read once and

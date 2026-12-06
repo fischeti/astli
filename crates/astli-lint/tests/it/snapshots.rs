@@ -166,6 +166,10 @@ fn in_design(name: &str, tree: &SyntaxTree, config: &Config) -> Vec<Diagnostic> 
         })
         .filter_map(|(symbol, _)| elaboration.body(SymbolRef { file, symbol }))
         .collect();
-    let linter = Linter::new(&elaboration, Some(&Built::new(&elaboration, &tops)));
+    let linter = Linter::new(
+        &elaboration,
+        Some(&Built::new(&elaboration, &tops)),
+        [config],
+    );
     linter.lint(file, session.origins(), &Waivers::read(tree).0, config)
 }

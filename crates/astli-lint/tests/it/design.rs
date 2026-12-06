@@ -31,7 +31,7 @@ fn found(rule: &str, files: &[(&str, &str)]) -> Vec<String> {
     let (name, text) = files[0];
     let tree = SyntaxTree::parse(name, text.to_string());
     let (file, _) = elaboration.design().files().next().unwrap();
-    let linter = Linter::new(&elaboration, None);
+    let linter = Linter::new(&elaboration, None, [&config]);
     let found = linter.lint(file, session.origins(), &Waivers::read(&tree).0, &config);
     found.into_iter().map(|it| it.message).collect()
 }

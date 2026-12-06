@@ -3,7 +3,7 @@
 use std::fmt;
 
 use crate::options::{OptionError, Value, either};
-use crate::{Group, Layer, RULES};
+use crate::{Group, Layer, RULES, Rule};
 
 /// How a rule's findings are reported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -71,6 +71,11 @@ impl Config {
     pub fn needs(&self, layer: Layer) -> bool {
         (RULES.iter().zip(&self.levels))
             .any(|(rule, level)| rule.layer() >= layer && *level != Level::Allow)
+    }
+
+    /// Whether a rule is on that `reads` holds of.
+    pub(crate) fn any(&self, reads: impl Fn(&Rule) -> bool) -> bool {
+        (RULES.iter().zip(&self.levels)).any(|(rule, level)| reads(rule) && *level != Level::Allow)
     }
 
     /// Sets the option `key` of the rule called `rule` to `values`, as
