@@ -271,6 +271,7 @@ cargo run -- parse top.sv --quiet
 | `plugin/` | The Claude Code plugin and its Agent Skill |
 | `docs/` | Internal architecture and planning documents |
 | `site/` | Documentation website, generated via `scripts/site.sh` |
+| `site/explorer` | The explorer page, which runs `astli-wasm` in the browser, built by `scripts/explorer.sh` |
 </details>
 
 For more in-depth architectural notes, see [`docs/plan.md`](https://github.com/fischeti/astli/blob/main/docs/plan.md).

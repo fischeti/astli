@@ -179,9 +179,10 @@ jobs:
           curl --proto '=https' --tlsv1.2 -LsSf "https://github.com/axodotdev/cargo-dist/releases/download/v$version/cargo-dist-installer.sh" | sh
       - run: dist generate --check
 
-  # The explorer's module, built for the browser and run in Node over every
-  # SystemVerilog file the repository holds, which no native test can do:
-  # the exports, and a stack deep enough for what the parser recurses on.
+  # The explorer, built as the site builds it: its page type-checked and
+  # bundled, and its module run in Node over every SystemVerilog file the
+  # repository holds, which no native test can do: the exports, and a stack
+  # deep enough for what the parser recurses on.
   wasm:
     runs-on: ubuntu-latest
     steps:
@@ -197,9 +198,8 @@ jobs:
       - uses: taiki-e/install-action@v2.90.10
         with:
           tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
-      - run: cargo build -p astli-wasm --target wasm32-unknown-unknown --release
-      - run: wasm-bindgen --target nodejs --out-dir target/explorer target/wasm32-unknown-unknown/release/astli_wasm.wasm
-      - run: node crates/astli-wasm/tests/node.mjs target/explorer crates
+      - run: scripts/explorer.sh
+      - run: node crates/astli-wasm/tests/node.mjs site/explorer/pkg crates
 
   # The VS Code extension, packaged as the release packages it, without a
   # binary, so that a break shows before a release tries to publish it.
