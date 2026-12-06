@@ -121,6 +121,7 @@ class consts;
   const int size;
   const int max_size = 8;
   static const int Limit = 4;
+  int count;
   function new();
     size = 2;
     max_size = 4;
@@ -142,3 +143,55 @@ class holder #(type T = int);
     h.x = 1;
   endfunction
 endclass
+
+// What is written is a variable or a net, a select or a member of one, or a
+// concatenation, a pattern or a stream of them: a literal, a call or an
+// operator is reported where it is written to, connected to an output or
+// given to an output or `ref` argument. An output left unconnected is not,
+// nor a member of the object a `const` handle refers to.
+module pair (output logic [1:0] o);
+  assign o = 2'b0;
+endmodule
+
+module lvalues;
+  function automatic logic f();
+    return 1'b0;
+  endfunction
+  task automatic tk(output logic q);
+    q = 1'b1;
+  endtask
+  task automatic tr(ref logic q);
+  endtask
+  typedef struct packed {
+    logic m;
+    logic n;
+  } s_t;
+  logic x, y, c, d;
+  logic [7:0] a, b;
+  s_t s;
+  int seed;
+  const consts handle = new;
+  always_comb begin
+    {x, 1'b0} = 2'b0;
+    f() = 1'b1;
+    (x & y) = 1'b1;
+    {2{y}} = 2'b0;
+  end
+  pair u_op (.o(x | y));
+  pair u_cat (.o({c, d}));
+  pair u_open (.o());
+  initial begin
+    tk(x & y);
+    tk(1'b0);
+    tr(x | y);
+    {a, b[3:0], s.m} = '0;
+    '{a, b} = '{8'd1, 8'd2};
+    {>>{a, b}} = 16'd0;
+    seed = $random(seed);
+    seed = $random(42);
+    seed = $urandom(42);
+    tk(b[0]);
+    b[1]++;
+    handle.count = 1;
+  end
+endmodule

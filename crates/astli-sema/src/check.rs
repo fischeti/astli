@@ -5,7 +5,7 @@ use astli_syntax::SyntaxKind::{self, *};
 use astli_text::{Diagnostic, Severity, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::access::{Access, Driver, Write, accesses};
+use crate::access::{Access, Driver, Write, accesses_and_unwritable};
 use crate::built::{Built, Fate};
 use crate::design::{BindTarget, Design, FileId, SymbolRef};
 use crate::elab::{BodyId, ChildKind, Elaboration};
@@ -287,7 +287,29 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
             found.push(diagnostic);
         }
     }
-    for access in accesses(design, file, names) {
+    let (accesses, unassignable) = accesses_and_unwritable(design, file, names);
+    for target in unassignable {
+        if let Some(&generated) = writers.get(&target.driver) {
+            let what = match hir[target.expr].kind {
+                ExprKind::Literal { .. } | ExprKind::Time { .. } => "a literal",
+                ExprKind::Replication { .. } => "a replication",
+                ExprKind::Cast { .. } => "a cast",
+                ExprKind::Unary { .. }
+                | ExprKind::Postfix { .. }
+                | ExprKind::Binary { .. }
+                | ExprKind::Conditional { .. }
+                | ExprKind::Inside { .. }
+                | ExprKind::Dist { .. } => "an operator's result",
+                _ => "a call's result",
+            };
+            let mut diagnostic = diagnostics::not_assignable(what, hir[target.expr].span);
+            if generated == Generated::Maybe {
+                diagnostic.severity = Severity::Warning;
+            }
+            found.push(diagnostic);
+        }
+    }
+    for access in accesses {
         if let Some(&generated) = writers.get(&access.driver)
             && let Some(mut diagnostic) = unwritable(elaboration, file, &access)
         {

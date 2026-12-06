@@ -57,6 +57,11 @@ pub const PROCEDURAL_NET_ASSIGNMENT: Code = Code("procedural-net-assignment");
 /// drives.
 pub const ASSIGNED_INPUT: Code = Code("assigned-input");
 
+/// A write to an expression no write can reach: a literal, a call, an
+/// operator, where a variable or a net must stand, or a select, a member or
+/// a concatenation of them.
+pub const NOT_ASSIGNABLE: Code = Code("not-assignable");
+
 /// A write to a constant: a parameter, a local parameter, a `specparam`, an
 /// enum member, a genvar outside its loop's header, a `const ref` argument,
 /// or a `const` variable anywhere but its declaration.
@@ -281,6 +286,13 @@ pub(crate) fn assigned_input(name: &str, at: Span, declared: Option<Span>) -> Di
         Some(declared) => found.label(declared, "declared as an input here"),
         None => found,
     }
+}
+
+/// `what` says what is written, as "a call".
+pub(crate) fn not_assignable(what: &str, at: Span) -> Diagnostic {
+    Diagnostic::error(NOT_ASSIGNABLE, at, format!("{what} cannot be written"))
+        .pointing("not a variable or a net")
+        .note("what is written is a variable or a net, a select or a member of one, or a concatenation of them")
 }
 
 /// `what` says which kind of constant `name` is, as "a local parameter";
