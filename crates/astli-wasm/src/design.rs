@@ -82,25 +82,71 @@ fn lowered(files: &Files, path: &PathBuf) -> Unit {
     }
 }
 
+/// What a stage that may elaborate from a top says of it.
+#[derive(Serialize)]
+pub(crate) struct FromTop {
+    /// The modules and programs no unit uses, which could be tops.
+    tops: Vec<String>,
+    /// The top elaborated from, if one was asked for.
+    top: Option<String>,
+    /// Why it could not be, in which case nothing that reads the design
+    /// ran.
+    refused: Option<String>,
+}
+
 /// What the rules that read the design find in the unit at `path`, at
-/// their default levels and with no top, as `astli lint` does: no width
-/// rule, which reads what a top builds. Before them, what its expansion
-/// left a compiler unable to read, which the file as written only warns
-/// of. `None` if `path` is no unit, as a header is not.
-pub(crate) fn linted(files: &Files, path: &Path, waivers: &Waivers) -> Option<Vec<Found>> {
-    let (units, _) = units(files);
-    let at = units.iter().position(|unit| unit.path == path)?;
-    let elaboration = Elaboration::new(design(&units));
-    let file = (elaboration.design().files().nth(at)).map(|(file, _)| file)?;
+/// their default levels, as `astli lint` does: from `top` if it names one,
+/// which judges only the units it reaches and runs the width rules over
+/// what it builds. Before them, what its expansion left a compiler unable
+/// to read, which the file as written only warns of. None for a file that
+/// is no unit, as a header is not.
+pub(crate) fn linted(
+    files: &Files,
+    path: &Path,
+    waivers: &Waivers,
+    top: &str,
+) -> (FromTop, Vec<Found>) {
+    let (units, index) = units(files);
+    let tops: Vec<&str> = [top].into_iter().filter(|it| !it.is_empty()).collect();
+    let elaboration = match tops.is_empty() {
+        true => Elaboration::new(design(&units)),
+        false => Elaboration::with_tops(design(&units), &tops),
+    };
+    let from = FromTop {
+        tops: candidates(&index),
+        top: tops.first().map(|it| it.to_string()),
+        refused: (tops.first()).and_then(|top| refused(&index, &elaboration, top)),
+    };
+    let Some(at) = units.iter().position(|unit| unit.path == path) else {
+        return (from, Vec::new());
+    };
+    if from.refused.is_some() {
+        return (from, Vec::new());
+    }
+    let built = match tops.first() {
+        Some(top) => {
+            let reached = index
+                .reachable(&tops)
+                .expect("a top not refused is declared");
+            if !reached.contains(&at) {
+                return (from, Vec::new());
+            }
+            let body = elaboration.top(top).expect("a top not refused has a body");
+            Some(Built::new(&elaboration, &[body]))
+        }
+        None => None,
+    };
+    let file = elaboration.design().files().nth(at).map(|(file, _)| file);
+    let file = file.expect("each unit is a file of the design");
     let config = Config::default();
-    let linter = Linter::new(&elaboration, None, [&config]);
+    let linter = Linter::new(&elaboration, built.as_ref(), [&config]);
     let unit = &units[at];
     let mut found: Vec<Diagnostic> = (unit.found.iter())
         .filter(|it| it.code == NOT_PARSED)
         .cloned()
         .collect();
     found.extend(linter.lint(file, &unit.origins, waivers, &config));
-    Some(diagnostics(&unit.origins, &found))
+    (from, diagnostics(&unit.origins, &found))
 }
 
 /// The modules and programs no unit uses, which could be tops, in the

@@ -22,7 +22,7 @@ const STAGES: { id: Stage; title: string; about: string }[] = [
   { id: "preprocess", title: "Preprocessed", about: "What a compiler reads: macros substituted, includes followed, conditionals decided." },
   { id: "tree", title: "Tree", about: "The syntax tree of the file as written, which the formatter and the lint rules read." },
   { id: "format", title: "Formatted", about: "The file as `astli fmt` writes it, with no `astli.toml`." },
-  { id: "lint", title: "Lint", about: "What `astli lint` finds in the file, with the design every .sv and .v file makes, at the rules' default levels." },
+  { id: "lint", title: "Lint", about: "What `astli lint` finds in the file, with the design every .sv and .v file makes, from the top if one is chosen, at the rules' default levels." },
   { id: "check", title: "Check", about: "What `astli check` finds in the design every .sv and .v file makes, from the top if one is chosen." },
   { id: "elab", title: "Elab", about: "The instance tree `astli elab` prints from the top; with values, each instance's parameters and ports." },
 ];
@@ -49,7 +49,7 @@ input logic clk_i,
   input logic enable,
     output logic [Width-1:0] count_o
 );
-  logic [Width-1:0] count_d, count_q;
+  logic [7:0] count_d, count_q;
   reg [Width-1:0] step;
   logic overflow;
 
@@ -262,7 +262,7 @@ function drawTabs(): void {
   triviaToggle.parentElement!.hidden = stage !== "tokens" && stage !== "tree";
   diffToggle.parentElement!.hidden = stage !== "format";
   valuesToggle.parentElement!.hidden = stage !== "elab";
-  topChoice.parentElement!.hidden = stage !== "check" && stage !== "elab";
+  topChoice.parentElement!.hidden = stage !== "lint" && stage !== "check" && stage !== "elab";
 }
 
 function button(text: string, title: string, onclick: () => void): HTMLButtonElement {
@@ -513,9 +513,14 @@ function render(given: File[], lexed: astli.Tokens, trivia: Set<string>): Diagno
       return formatted.diagnostics;
     }
     case "lint": {
-      const linted = astli.lint(given, active);
+      const linted = astli.lint(given, active, top);
+      offerTops(linted, "no top: every unit");
       showList(true);
-      listPane.replaceChildren(...entries(linted.diagnostics, "Nothing to report."));
+      listPane.replaceChildren(
+        ...(linted.refused
+          ? [element("p", "refused", linted.refused)]
+          : entries(linted.diagnostics, "Nothing to report.")),
+      );
       return linted.diagnostics;
     }
     case "check": {

@@ -40,50 +40,51 @@ use position::{Found, Place, Places, Utf16, diagnostics};
 /// a token it could not read is a `LEX_ERROR`.
 #[wasm_bindgen]
 pub fn tokens(files: &str, file: &str) -> Result<String, JsError> {
-    exported(Stage::Tokens, files, file)
+    exported(Stage::Tokens, files, file, "")
 }
 
 /// The text a compiler reads: macros substituted, `` `include `` followed,
 /// conditionals decided.
 #[wasm_bindgen]
 pub fn preprocess(files: &str, file: &str) -> Result<String, JsError> {
-    exported(Stage::Preprocess, files, file)
+    exported(Stage::Preprocess, files, file, "")
 }
 
 /// The syntax tree of the file as written, as the formatter and the lint
 /// rules read it.
 #[wasm_bindgen]
 pub fn tree(files: &str, file: &str) -> Result<String, JsError> {
-    exported(Stage::Tree, files, file)
+    exported(Stage::Tree, files, file, "")
 }
 
 /// The file as `astli fmt` writes it with no `astli.toml`, or why it was
 /// not formatted.
 #[wasm_bindgen(js_name = format)]
 pub fn format_file(files: &str, file: &str) -> Result<String, JsError> {
-    exported(Stage::Format, files, file)
+    exported(Stage::Format, files, file, "")
 }
 
 /// What `astli lint` finds in the file with no `astli.toml`, at the rules'
 /// default levels: those that read its tree, and for a unit those that
-/// read the design the files make.
+/// read the design the files make, from `top` if it names one, as `--top`
+/// does.
 #[wasm_bindgen(js_name = lint)]
-pub fn lint_file(files: &str, file: &str) -> Result<String, JsError> {
-    exported(Stage::Lint, files, file)
+pub fn lint_file(files: &str, file: &str, top: &str) -> Result<String, JsError> {
+    exported(Stage::Lint, files, file, top)
 }
 
 /// What `astli check` finds in the design the files make, the top the
 /// design is elaborated from if `top` names one, as `--top` does.
 #[wasm_bindgen]
 pub fn check(files: &str, top: &str) -> Result<String, JsError> {
-    exported(Stage::Check, files, top)
+    exported(Stage::Check, files, "", top)
 }
 
 /// The instance tree `astli elab` prints from `top`, or from the first of
 /// the design's candidate tops if `top` is empty.
 #[wasm_bindgen]
 pub fn elab(files: &str, top: &str) -> Result<String, JsError> {
-    exported(Stage::Elab, files, top)
+    exported(Stage::Elab, files, "", top)
 }
 
 /// What the last panic said, once: a call that panicked throws a
@@ -117,23 +118,23 @@ pub enum Stage {
 }
 
 /// What `stage` makes of `files`, as the function exporting it returns it,
-/// or why the input is not files: from `name`, the file a file's stage
-/// starts from or the top a design's stage elaborates from, empty for
-/// none. The exported functions are this, and it is here so that a native
-/// test can call it: a `JsError` exists only in a JavaScript host.
-pub fn call(stage: Stage, files: &str, name: &str) -> Result<String, String> {
+/// or why the input is not files: from `file` for a stage that reads one,
+/// and from `top` for one that elaborates the design, empty for none. The
+/// exported functions are this, and it is here so that a native test can
+/// call it: a `JsError` exists only in a JavaScript host.
+pub fn call(stage: Stage, files: &str, file: &str, top: &str) -> Result<String, String> {
     let files = Files::read(files)?;
     let json = match stage {
-        Stage::Check => serde_json::to_string(&design::checked(&files, name)),
-        Stage::Elab => serde_json::to_string(&design::elaborated(&files, name)),
+        Stage::Check => serde_json::to_string(&design::checked(&files, top)),
+        Stage::Elab => serde_json::to_string(&design::elaborated(&files, top)),
         _ => {
-            let input = Input::open(files, name)?;
+            let input = Input::open(files, file)?;
             match stage {
                 Stage::Tokens => serde_json::to_string(&lexed(&input)),
                 Stage::Preprocess => serde_json::to_string(&expanded(&input)),
                 Stage::Tree => serde_json::to_string(&parsed(&input)),
                 Stage::Format => serde_json::to_string(&formatted(&input)),
-                Stage::Lint => serde_json::to_string(&linted(&input)),
+                Stage::Lint => serde_json::to_string(&linted(&input, top)),
                 Stage::Check | Stage::Elab => unreachable!("a design's stage takes no file"),
             }
         }
@@ -141,8 +142,8 @@ pub fn call(stage: Stage, files: &str, name: &str) -> Result<String, String> {
     Ok(json.expect("what a stage returns is JSON"))
 }
 
-fn exported(stage: Stage, files: &str, name: &str) -> Result<String, JsError> {
-    call(stage, files, name).map_err(|err| JsError::new(&err))
+fn exported(stage: Stage, files: &str, file: &str, top: &str) -> Result<String, JsError> {
+    call(stage, files, file, top).map_err(|err| JsError::new(&err))
 }
 
 /// The page's files.
@@ -389,13 +390,15 @@ fn formatted(input: &Input) -> Formatted {
 
 #[derive(Serialize)]
 struct Linted {
+    #[serde(flatten)]
+    from: design::FromTop,
     /// The rules' findings, each `code` a rule's name, among what the
     /// parser and the file's waivers say, the design rules' among the tree
     /// rules'.
     diagnostics: Vec<Found>,
 }
 
-fn linted(input: &Input) -> Linted {
+fn linted(input: &Input, top: &str) -> Linted {
     let tree = input.tree();
     let mut found = tree.diagnostics().to_vec();
     found.extend(tree.unparsed());
@@ -403,8 +406,9 @@ fn linted(input: &Input) -> Linted {
     found.extend(invalid);
     found.extend(lint(&tree, &waivers, &Config::default()));
     let mut diagnostics = diagnostics(tree.origins(), &found);
-    diagnostics.extend(design::linted(&input.files, &input.path, &waivers).unwrap_or_default());
+    let (from, found) = design::linted(&input.files, &input.path, &waivers, top);
+    diagnostics.extend(found);
     // In the order of the file, as the command reports what both found.
     diagnostics.sort_by_key(Found::start);
-    Linted { diagnostics }
+    Linted { from, diagnostics }
 }
