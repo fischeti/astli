@@ -393,6 +393,7 @@ fn verilator(code: &str) -> &'static [&'static str] {
         "width-expand" => &["WIDTH", "WIDTHEXPAND"],
         "width-trunc" => &["WIDTH", "WIDTHTRUNC"],
         "case-incomplete" => &["CASEINCOMPLETE"],
+        "case-overlap" => &["CASEOVERLAP"],
         _ => &[],
     }
 }
