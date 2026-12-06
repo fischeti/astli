@@ -20,12 +20,16 @@ const [pkg, ...dirs] = process.argv.slice(2);
 const astli = await import(pathToFileURL(resolve(pkg, "astli_wasm.js")).href);
 astli.initSync({ module: readFileSync(resolve(pkg, "astli_wasm_bg.wasm")) });
 
+// Each stage, the key its result always has, and whether it reads the
+// design, which takes a top rather than a file.
 const STAGES = {
-  tokens: "tokens",
-  preprocess: "text",
-  tree: "root",
-  format: "refusal",
-  lint: "diagnostics",
+  tokens: ["tokens", false],
+  preprocess: ["text", false],
+  tree: ["root", false],
+  format: ["refusal", false],
+  lint: ["diagnostics", false],
+  check: ["tops", true],
+  elab: ["tree", true],
 };
 
 /// Every `.sv`, `.svh`, `.v` and `.vh` file under `dir`.
@@ -45,8 +49,8 @@ test("each stage returns JSON with its diagnostics", () => {
     { path: "top.sv", text: '`include "defs.svh"\nmodule top; wire [`W-1:0] w; endmodule\n' },
     { path: "inc/defs.svh", text: "`define W 8\n" },
   ]);
-  for (const [stage, key] of Object.entries(STAGES)) {
-    const result = JSON.parse(astli[stage](files, "top.sv"));
+  for (const [stage, [key, design]] of Object.entries(STAGES)) {
+    const result = JSON.parse(astli[stage](files, design ? "" : "top.sv"));
     assert.ok(key in result, `${stage} has no \`${key}\``);
     assert.deepEqual(result.diagnostics.filter((it) => it.severity === "error"), [], stage);
   }
@@ -62,9 +66,9 @@ test("no file traps the module", () => {
   for (const dir of dirs) {
     for (const path of sources(dir)) {
       const files = JSON.stringify([{ path, text: readFileSync(path, "utf8") }]);
-      for (const stage of Object.keys(STAGES)) {
+      for (const [stage, [, design]] of Object.entries(STAGES)) {
         try {
-          JSON.parse(astli[stage](files, path));
+          JSON.parse(astli[stage](files, design ? "" : path));
         } catch (err) {
           const panic = astli.panic_message();
           assert.fail(`${stage} ${path}: ${panic ?? err}`);

@@ -14,6 +14,8 @@ export interface Saved {
   file: string;
   /// The output tab open.
   tab: string;
+  /// The top a design's stage elaborates from, empty for none.
+  top?: string;
 }
 
 const STORED = "astli-explorer";

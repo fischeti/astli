@@ -1,14 +1,14 @@
-//! The libraries' single-file stages for the explorer page, behind
-//! `wasm-bindgen`.
+//! The libraries' stages for the explorer page, behind `wasm-bindgen`.
 //!
 //! Each function takes the page's files, as JSON, a list of `{"path",
-//! "text"}`, and the path of the one to start from, and returns JSON: what
-//! the stage made of that file, and its `diagnostics`. Every offset counts
-//! UTF-16 code units, as JavaScript indexes a string, into the file a
-//! place names, or for a stage's output, into that output. Only
-//! [`preprocess`] reads the other files: an `` `include `` finds the one
-//! whose path ends in the name it gives, as the command finds a header no
-//! include directory holds.
+//! "text"}`, and returns JSON: what the stage made of them, and its
+//! `diagnostics`. A file's stage, [`tokens`] to [`lint`](lint_file), takes
+//! the path of the file to start from too; a design's, [`check`] and
+//! [`elab`], the top to elaborate from, or none. Every offset counts UTF-16
+//! code units, as JavaScript indexes a string, into the file a place
+//! names, or for a stage's output, into that output. An `` `include ``
+//! finds the file whose path ends in the name it gives, as the command
+//! finds a header no include directory holds.
 //!
 //! A function fails, throwing an `Error`, only for input that is not files:
 //! JSON of another shape, or a path none of them has. A file that does not
@@ -18,6 +18,7 @@
 //! [`panic_message`] says what panicked. The module's state is not to be
 //! trusted after it, so the page instantiates it again.
 
+mod design;
 mod position;
 
 use std::collections::HashMap;
@@ -70,6 +71,20 @@ pub fn lint_file(files: &str, file: &str) -> Result<String, JsError> {
     exported(Stage::Lint, files, file)
 }
 
+/// What `astli check` finds in the design the files make, the top the
+/// design is elaborated from if `top` names one, as `--top` does.
+#[wasm_bindgen]
+pub fn check(files: &str, top: &str) -> Result<String, JsError> {
+    exported(Stage::Check, files, top)
+}
+
+/// The instance tree `astli elab` prints from `top`, or from the first of
+/// the design's candidate tops if `top` is empty.
+#[wasm_bindgen]
+pub fn elab(files: &str, top: &str) -> Result<String, JsError> {
+    exported(Stage::Elab, files, top)
+}
+
 /// What the last panic said, once: a call that panicked throws a
 /// `RuntimeError` that cannot carry it.
 #[wasm_bindgen]
@@ -96,35 +111,46 @@ pub enum Stage {
     Tree,
     Format,
     Lint,
+    Check,
+    Elab,
 }
 
-/// What `stage` makes of `file`, one of `files`, as the function exporting
-/// it returns it, or why the input is not files. The exported functions are
-/// this, and it is here so that a native test can call it: a `JsError`
-/// exists only in a JavaScript host.
-pub fn call(stage: Stage, files: &str, file: &str) -> Result<String, String> {
-    let input = Input::read(files, file)?;
+/// What `stage` makes of `files`, as the function exporting it returns it,
+/// or why the input is not files: from `name`, the file a file's stage
+/// starts from or the top a design's stage elaborates from, empty for
+/// none. The exported functions are this, and it is here so that a native
+/// test can call it: a `JsError` exists only in a JavaScript host.
+pub fn call(stage: Stage, files: &str, name: &str) -> Result<String, String> {
+    let files = Files::read(files)?;
     let json = match stage {
-        Stage::Tokens => serde_json::to_string(&lexed(&input)),
-        Stage::Preprocess => serde_json::to_string(&expanded(&input)),
-        Stage::Tree => serde_json::to_string(&parsed(&input)),
-        Stage::Format => serde_json::to_string(&formatted(&input)),
-        Stage::Lint => serde_json::to_string(&linted(&input)),
+        Stage::Check => serde_json::to_string(&design::checked(&files, name)),
+        Stage::Elab => serde_json::to_string(&design::elaborated(&files, name)),
+        _ => {
+            let input = Input::open(files, name)?;
+            match stage {
+                Stage::Tokens => serde_json::to_string(&lexed(&input)),
+                Stage::Preprocess => serde_json::to_string(&expanded(&input)),
+                Stage::Tree => serde_json::to_string(&parsed(&input)),
+                Stage::Format => serde_json::to_string(&formatted(&input)),
+                Stage::Lint => serde_json::to_string(&linted(&input)),
+                Stage::Check | Stage::Elab => unreachable!("a design's stage takes no file"),
+            }
+        }
     };
     Ok(json.expect("what a stage returns is JSON"))
 }
 
-fn exported(stage: Stage, files: &str, file: &str) -> Result<String, JsError> {
-    call(stage, files, file).map_err(|err| JsError::new(&err))
+fn exported(stage: Stage, files: &str, name: &str) -> Result<String, JsError> {
+    call(stage, files, name).map_err(|err| JsError::new(&err))
 }
 
-/// The page's files, and the one a stage starts from.
-struct Input {
-    files: HashMap<PathBuf, String>,
-    /// The paths in the order the page gave them, which is the order an
-    /// ambiguous `` `include `` lists them in.
-    paths: Vec<PathBuf>,
-    path: PathBuf,
+/// The page's files.
+pub(crate) struct Files {
+    pub(crate) texts: HashMap<PathBuf, String>,
+    /// The paths in the order the page gave them, which is the order a
+    /// design lists its units in, and an ambiguous `` `include `` its
+    /// candidates.
+    pub(crate) paths: Vec<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -133,23 +159,41 @@ struct File {
     text: String,
 }
 
-impl Input {
-    fn read(files: &str, file: &str) -> Result<Input, String> {
+impl Files {
+    fn read(files: &str) -> Result<Files, String> {
         let list: Vec<File> =
             serde_json::from_str(files).map_err(|err| format!("the files: {err}"))?;
-        let paths: Vec<PathBuf> = list.iter().map(|it| PathBuf::from(&it.path)).collect();
-        let files: HashMap<PathBuf, String> = (list.into_iter())
+        let paths = list.iter().map(|it| PathBuf::from(&it.path)).collect();
+        let texts = (list.into_iter())
             .map(|it| (PathBuf::from(it.path), it.text))
             .collect();
+        Ok(Files { texts, paths })
+    }
+
+    /// The build every file is expanded with: an `` `include `` finds the
+    /// file whose path ends in the name it gives.
+    pub(crate) fn build(&self) -> Build {
+        Build::new().include_files(self.paths.iter().cloned())
+    }
+}
+
+/// The page's files, and the one a stage starts from.
+struct Input {
+    files: Files,
+    path: PathBuf,
+}
+
+impl Input {
+    fn open(files: Files, file: &str) -> Result<Input, String> {
         let path = PathBuf::from(file);
-        if !files.contains_key(&path) {
+        if !files.texts.contains_key(&path) {
             return Err(format!("{file}: no such file among the files"));
         }
-        Ok(Input { files, paths, path })
+        Ok(Input { files, path })
     }
 
     fn text(&self) -> &str {
-        &self.files[&self.path]
+        &self.files.texts[&self.path]
     }
 
     fn tree(&self) -> SyntaxTree {
@@ -215,8 +259,7 @@ struct Placed {
 }
 
 fn expanded(input: &Input) -> Expanded {
-    let build = Build::new().include_files(input.paths.iter().cloned());
-    let mut session = Session::reading(&input.files).building(build);
+    let mut session = Session::reading(&input.files.texts).building(input.files.build());
     let file = session.add(&input.path, input.text().to_string());
     let expansion = session.expand(file);
     let origins = session.origins();

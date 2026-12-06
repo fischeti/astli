@@ -214,6 +214,20 @@ main {
   flex: 1;
 }
 
+.bar select {
+  font: inherit;
+  font-family: var(--mono);
+  color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.refused {
+  margin: 8px;
+  color: var(--error);
+}
+
 .bar label {
   display: flex;
   align-items: center;
