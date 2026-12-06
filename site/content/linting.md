@@ -74,6 +74,7 @@ Some rules need to know whether a name is used anywhere in the design, what a pa
 - `inferred-latch`: a variable an `always_comb` or `always @*` assigns on some paths and not on another, so that it keeps its old value in a latch. The message names one such path.
 - `unconnected-input`: an input or inout an instance leaves out of its connections, so it floats. A port with a default value, or one written `.port()` to leave it open on purpose, is not reported, nor is an output.
 - `shadowed-declaration`: a declaration hiding one of the same name around it, or one a wildcard import brings in.
+- `implicit-net`: a name nothing declares, connected to a port or assigned with `assign`, which declares a one-bit net, as a misspelling does. Under `` `default_nettype none `` it declares nothing, and [`astli check`](checking.md) reports it instead.
 
 With `--top`, or without it in a package with [`[top.NAME]`](reference/manifest.md#topname) tables, which a plain run then builds from, each under its own defines, these rules report only on the files the tops reach. Style rules still read every file.
 

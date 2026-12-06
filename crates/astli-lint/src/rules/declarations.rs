@@ -1,5 +1,6 @@
 //! Declarations, and what the `=` in one means.
 
+use astli_sema::{Member, SymbolKind};
 use astli_syntax::SyntaxKind::{
     ATTRIBUTES, AUTOMATIC_KW, BLOCK, CHECKER_DECL, CLASS_DECL, COLON_COLON, CONST_KW,
     FUNCTION_DECL, FUNCTION_KW, GENVAR_KW, INTERFACE_DECL, MODULE_DECL, PACKAGE_DECL,
@@ -9,8 +10,33 @@ use astli_syntax::ast::{AstNode, VarDecl};
 use astli_syntax::{SyntaxNode, significant_tokens};
 use rowan::{NodeOrToken, TextRange};
 
-use crate::rule::Cx;
+use crate::rule::{Cx, DesignCx};
 use crate::rules::generate::scope;
+use crate::rules::unused::declared;
+
+/// A name nothing declares, connected to a port or assigned continuously,
+/// declares a one-bit net: legal, and almost always a misspelling or a
+/// declaration forgotten. Reported where it declares the net, its first
+/// use, unless a macro wrote it, which its user can change only in the
+/// macro. Nor where `check` reports the name already: under
+/// `` `default_nettype none ``, where it declares nothing, and where a
+/// declaration below in the same scope declares it a second time.
+pub(crate) fn implicit_net(cx: &mut DesignCx) {
+    let design = cx.design();
+    let hir = cx.hir();
+    let nets = declared(cx, |kind| matches!(kind, SymbolKind::Net(_)));
+    for symbol in nets.into_iter().filter(|&it| design.is_implicit(it)) {
+        let net = design.symbol(symbol);
+        let name = &net.name;
+        let redeclared = (hir[net.scope].members.iter())
+            .any(|member| matches!(member, Member::Declare(it) if hir[*it].name.text == name.text));
+        if redeclared || cx.written_by_macro(name.span) {
+            continue;
+        }
+        let message = format!("`{}` is declared implicitly, as a one-bit net", name.text);
+        cx.report(cx.diagnostic(name.span, message));
+    }
+}
 
 /// A variable's `=` in a design element sets its value once, before time
 /// starts, and nothing drives it after: simulation keeps the value, and

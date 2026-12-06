@@ -94,6 +94,13 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "implicit-net",
+        group: Group::Suspicious,
+        summary: "a name nothing declares, connected to a port or assigned continuously, which declares a one-bit net",
+        check: Check::Design(declarations::implicit_net),
+        options: &[],
+    },
+    Rule {
         name: "inferred-latch",
         group: Group::Suspicious,
         summary: "a variable an `always_comb` or `always @*` assigns on some paths and not on another, where it keeps its value in a latch",

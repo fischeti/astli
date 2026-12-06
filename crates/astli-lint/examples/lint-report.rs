@@ -395,6 +395,7 @@ fn verilator(code: &str) -> &'static [&'static str] {
         "unused-parameter" => &["UNUSED", "UNUSEDPARAM"],
         "undriven-signal" => &["UNDRIVEN"],
         "unconnected-input" => &["PINMISSING"],
+        "implicit-net" => &["IMPLICIT"],
         "width-expand" => &["WIDTH", "WIDTHEXPAND"],
         "width-trunc" => &["WIDTH", "WIDTHTRUNC"],
         "case-incomplete" => &["CASEINCOMPLETE"],
@@ -415,6 +416,7 @@ fn verilator_messages(code: &str, name: &str) -> Vec<String> {
         "unused-signal" => &["Signal is not used", "Signal is not driven, nor used"],
         "unused-parameter" => &["Parameter is not used"],
         "undriven-signal" => &["Signal is not driven", "Signal is not driven, nor used"],
+        "implicit-net" => &["Signal definition not found, creating implicitly"],
         _ => &[],
     };
     says.iter().map(|say| format!("{say}: '{name}'")).collect()
