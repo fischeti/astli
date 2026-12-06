@@ -4,7 +4,7 @@
 use std::ops::Index;
 use std::sync::{Arc, OnceLock};
 
-use astli_syntax::SyntaxKind::PACKAGE_KW;
+use astli_syntax::SyntaxKind::{INTERFACE_KW, PACKAGE_KW};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::hir::{
@@ -278,6 +278,41 @@ impl Design {
         };
         match self.lookup(file, scope, name, filter) {
             Resolution::Declared(found) => Some(found),
+            _ => None,
+        }
+    }
+
+    /// Whether the port `port` is an interface port, and the interface it
+    /// names: `None` for a generic one, `interface bus`, which takes any.
+    pub(crate) fn interface_port(&self, port: SymbolRef) -> Option<Option<SymbolRef>> {
+        let SymbolKind::Port(Port {
+            ty:
+                Type {
+                    kind: TypeKind::Named(named),
+                    ..
+                },
+            ..
+        }) = self.symbol(port).kind
+        else {
+            return None;
+        };
+        let hir = &self[port.file];
+        // `bus_if.mp bus` names the interface `bus_if`.
+        let named = match hir[named].kind {
+            ExprKind::Member { base, .. } => base,
+            _ => named,
+        };
+        if let ExprKind::Keyword(INTERFACE_KW) = hir[named].kind {
+            return Some(None);
+        }
+        match self.names(port.file).expr(named) {
+            Some(Resolution::Declared(at)) => match self.symbol(at).kind {
+                SymbolKind::Definition {
+                    keyword: INTERFACE_KW,
+                    ..
+                } => Some(Some(at)),
+                _ => None,
+            },
             _ => None,
         }
     }

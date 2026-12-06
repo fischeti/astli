@@ -1141,6 +1141,24 @@ fn instantiated(
     let here = &design[symbol.file];
     wrong.extend(mixed("port", here, &instance.connections));
     ports.given(&instance.connections, name.span, &mut wrong);
+    // Unconnected, an interface port's members name nothing, and a `ref`
+    // port refers to nothing.
+    for (port, _) in bind::unconnected(design, symbol).unwrap_or_default() {
+        let interface = design.interface_port(port).is_some();
+        let reference = matches!(
+            &design.symbol(port).kind,
+            SymbolKind::Port(Port {
+                direction: Some(REF_KW),
+                ..
+            })
+        );
+        if interface || reference {
+            let port = &design.symbol(port).name.text;
+            let diagnostic =
+                diagnostics::port_not_connected(interface, &definition.text, port, name.span);
+            wrong.push(diagnostic);
+        }
+    }
     let parameters = Takes {
         what: "parameter",
         definition: &definition.text,
