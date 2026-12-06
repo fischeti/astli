@@ -719,6 +719,40 @@ impl Design {
         }
     }
 
+    /// The modport the declaration of `at` names, `bus_if.mp bus`, of the
+    /// interface it names: an interface port's, or a virtual interface's.
+    pub(crate) fn modport_of(&self, at: SymbolRef) -> Option<SymbolRef> {
+        if self.is_implicit(at) {
+            return None;
+        }
+        let (SymbolKind::Port(Port { ty, .. }) | SymbolKind::Variable(Data { ty, .. })) =
+            &self.symbol(at).kind
+        else {
+            return None;
+        };
+        let TypeKind::Named(named) = ty.kind else {
+            return None;
+        };
+        let ExprKind::Member { base, name } = &self[at.file][named].kind else {
+            return None;
+        };
+        let Some(Resolution::Declared(interface)) = self.names(at.file).expr(*base) else {
+            return None;
+        };
+        let SymbolKind::Definition {
+            keyword: INTERFACE_KW,
+            scope,
+            ..
+        } = self.symbol(interface).kind
+        else {
+            return None;
+        };
+        let file = interface.file;
+        let symbol = self.declared(file, scope, &name.text)?;
+        matches!(self[file][symbol].kind, SymbolKind::Modport(_))
+            .then_some(SymbolRef { file, symbol })
+    }
+
     /// The symbol `name` declares directly in `scope` of `file`.
     pub(crate) fn declared(&self, file: FileId, scope: ScopeId, name: &str) -> Option<SymbolId> {
         self.tables[file.index()][scope.index()].get(name).copied()

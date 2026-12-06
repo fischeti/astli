@@ -6,7 +6,8 @@ use astli_text::{Diagnostic, Severity, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::Arc;
 
-use crate::access::{Access, Driver, Write, accesses_and_unwritable};
+use crate::access::{Access, Driver, Write, accesses_and_writes};
+use crate::bind::Bound;
 use crate::built::{Built, Fate};
 use crate::design::{BindTarget, Design, FileId, SymbolRef};
 use crate::elab::{BodyId, ChildKind, Elaboration};
@@ -115,6 +116,10 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
             found.push(diagnostic);
         }
     }
+    let (accesses, unassignable, members) = accesses_and_writes(design, file, names);
+    let declared = |port| design.modport_of(port);
+    let written = (&accesses[..], &members[..]);
+    through_modports(elaboration, file, built, written, declared, &mut found);
     for (id, [first, second]) in names.ambiguous() {
         let ExprKind::Name(name) = &hir[*id].kind else {
             continue;
@@ -384,7 +389,6 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
             found.push(diagnostic);
         }
     }
-    let (accesses, unassignable) = accesses_and_unwritable(design, file, names);
     for target in unassignable {
         if let Some(&generated) = writers.get(&target.driver) {
             let what = match hir[target.expr].kind {
@@ -461,6 +465,101 @@ pub fn check_built(elaboration: &Elaboration, built: &Built) -> Vec<(FileId, Dia
     found.extend(typing::built(built, elaboration, false));
     found.extend(elaboration_tasks(elaboration, built));
     found.extend(unset_parameters(elaboration, built));
+    found.extend(connected_modports(elaboration, built));
+    found
+}
+
+/// What each definition in what is built reaches through an interface
+/// port that the modport its connection selects does not allow, where the
+/// port names none: `.bus(u.mp)`, or a port of the instance's parent that
+/// names one. A port connected so once is judged by that modport, whatever
+/// else connects it elsewhere.
+fn connected_modports(elaboration: &Elaboration, built: &Built) -> Vec<(FileId, Diagnostic)> {
+    let design = elaboration.design();
+    let mut found = Vec::new();
+    let mut judged = FxHashSet::default();
+    // Each file's accesses, and how its members that name no symbol are
+    // written, made for the first port of it a connection restricts.
+    type Written = (Vec<Access>, Vec<(Span, Write)>);
+    let mut written: FxHashMap<FileId, Written> = FxHashMap::default();
+    for frame in built.frames() {
+        let hir = &design[frame.file];
+        let names = design.names(frame.file);
+        let instances = hir[frame.scope]
+            .members
+            .iter()
+            .flat_map(|member| match member {
+                Member::Declare(symbol) => std::slice::from_ref(symbol),
+                Member::Bind(bind) => &hir[*bind].instances,
+                _ => &[],
+            });
+        for &symbol in instances {
+            let at = SymbolRef {
+                file: frame.file,
+                symbol,
+            };
+            let Some(definition) = design.instantiated(at) else {
+                continue;
+            };
+            for (port, bound) in bind::connections(design, at) {
+                let port = SymbolRef {
+                    file: definition.file,
+                    symbol: port,
+                };
+                let Some(Some(interface)) = design.interface_port(port) else {
+                    continue;
+                };
+                if design.modport_of(port).is_some() {
+                    continue;
+                }
+                let selected = match bound {
+                    Bound::Expr(expr) => match names.expr(expr) {
+                        Some(Resolution::Declared(modport))
+                            if matches!(design.symbol(modport).kind, SymbolKind::Modport(_)) =>
+                        {
+                            Some(modport)
+                        }
+                        _ => match names.expr(crate::resolve::selected(hir, expr).0) {
+                            Some(Resolution::Declared(given)) => design.modport_of(given),
+                            _ => None,
+                        },
+                    },
+                    Bound::Name(Resolution::Declared(given), _) => design.modport_of(given),
+                    Bound::Name(..) => None,
+                };
+                // A modport of another interface than the port names is
+                // connected in error, and restricts nothing.
+                let Some(modport) = selected.filter(|modport| {
+                    let theirs = &design[modport.file];
+                    modport.file == interface.file
+                        && theirs[theirs[modport.symbol].scope].owner == Some(interface.symbol)
+                }) else {
+                    continue;
+                };
+                if !judged.insert((port, modport)) {
+                    continue;
+                }
+                let file = port.file;
+                let (accesses, members) = written.entry(file).or_insert_with(|| {
+                    let (accesses, _, members) =
+                        accesses_and_writes(design, file, design.names(file));
+                    (accesses, members)
+                });
+                let restricts = |it| (it == port).then_some(modport);
+                let written = (&accesses[..], &members[..]);
+                let mut theirs = Vec::new();
+                through_modports(
+                    elaboration,
+                    file,
+                    Some(built),
+                    written,
+                    restricts,
+                    &mut theirs,
+                );
+                found.extend(theirs.into_iter().map(|diagnostic| (file, diagnostic)));
+            }
+        }
+    }
     found
 }
 
@@ -942,6 +1041,120 @@ fn own_part(elaboration: &Elaboration, file: FileId, access: &Access) -> bool {
             ExprKind::Name(_) | ExprKind::Scoped { .. } => return true,
             _ => return false,
         }
+    }
+}
+
+/// What `file` reaches through a port, or a virtual interface, that its
+/// modport does not allow, the modport `restricts` gives it: a signal or a
+/// subroutine the interface declares and the modport does not list, and a
+/// write to what it lists as an input, among those `written` holds, the
+/// file's accesses and how its members that name no symbol are written. A
+/// parameter, a type and whatever else a modport cannot list is reached all
+/// the same. One in a generate block that may not be built is a warning,
+/// and one in a block never built is not told.
+fn through_modports(
+    elaboration: &Elaboration,
+    file: FileId,
+    built: Option<&Built>,
+    written: (&[Access], &[(Span, Write)]),
+    restricts: impl Fn(SymbolRef) -> Option<SymbolRef>,
+    found: &mut Vec<Diagnostic>,
+) {
+    let design = elaboration.design();
+    let hir = &design[file];
+    let names = design.names(file);
+    // How each member written is, by where its name stands; few files
+    // hold a port of a modport, so it is made for the first.
+    let writes = std::cell::OnceCell::new();
+    let writes = || {
+        writes.get_or_init(|| {
+            let (accesses, members) = written;
+            let through = (accesses.iter())
+                .filter(|access| access.base.is_some() && access.certain)
+                .filter_map(|access| Some((access.at, access.write?)));
+            through
+                .chain(members.iter().copied())
+                .collect::<FxHashMap<Span, Write>>()
+        })
+    };
+    for &(id, scope) in names.ported() {
+        let ExprKind::Member { base, name } = &hir[id].kind else {
+            continue;
+        };
+        let (head, _) = crate::resolve::selected(hir, *base);
+        let Some(Resolution::Declared(port)) = names.expr(head) else {
+            continue;
+        };
+        let Some(modport) = restricts(port) else {
+            continue;
+        };
+        let theirs = &design[modport.file];
+        let SymbolKind::Modport(items) = &theirs[modport.symbol].kind else {
+            continue;
+        };
+        let interface = theirs[modport.symbol].scope;
+        let generated = match hir.enclosing(scope, ScopeKind::Generate) {
+            None => Generated::No,
+            Some(block) => fate(design, file, block, built),
+        };
+        if generated == Generated::Never {
+            continue;
+        }
+        // What the interface declares by that name; a modport expression's
+        // entry is none of it.
+        let member = match names.expr(id) {
+            Some(Resolution::Declared(member)) => Some(member),
+            _ => None,
+        };
+        let modport = &theirs[modport.symbol].name.text;
+        let listed = items.iter().find(|item| item.name.text == name.text);
+        let diagnostic = match (listed, member) {
+            // What the interface leaves opaque may hold another entry.
+            (None, Some(member)) if !theirs[interface].opaque => {
+                let kept = matches!(
+                    design.symbol(member).kind,
+                    SymbolKind::Net(_)
+                        | SymbolKind::Variable(_)
+                        | SymbolKind::Port(_)
+                        | SymbolKind::Subroutine { .. }
+                        | SymbolKind::Clocking(_)
+                );
+                let Some(owner) = theirs[interface].owner.filter(|_| kept) else {
+                    continue;
+                };
+                let interface = &theirs[owner].name.text;
+                diagnostics::not_in_modport(interface, modport, &name.text, name.span)
+            }
+            (Some(item), _) if item.direction == INPUT_KW => {
+                let writes = match writes().get(&name.span) {
+                    Some(Write::Assign | Write::Argument | Write::Connection) => true,
+                    // A member of it written is part of it where it holds
+                    // only bits, rather than something it reaches.
+                    Some(Write::Through) => member.is_some_and(|member| {
+                        let body = elaboration.body_at(member.file, interface);
+                        matches!(design.symbol(member).kind, SymbolKind::Net(_))
+                            || (!design.is_implicit(member)
+                                && matches!(
+                                    elaboration.type_of(body, member.symbol),
+                                    Ty::Packed(_)
+                                ))
+                    }),
+                    _ => false,
+                };
+                if !writes {
+                    continue;
+                }
+                diagnostics::assigned_modport_input(modport, &name.text, name.span)
+            }
+            _ => continue,
+        };
+        found.push(match generated {
+            Generated::Maybe => Diagnostic {
+                severity: Severity::Warning,
+                ..diagnostic
+            },
+            _ => diagnostic,
+        });
     }
 }
 

@@ -34,6 +34,7 @@ pub const NOT_IN_STRUCT: Code = Code("not-in-struct");
 /// virtual interface, where the interface declares no `name` and nothing
 /// in it may.
 pub const NOT_IN_INTERFACE: Code = Code("not-in-interface");
+pub const NOT_IN_MODPORT: Code = Code("not-in-modport");
 
 /// A name two wildcard imports of one scope provide different
 /// declarations of.
@@ -250,6 +251,27 @@ pub(crate) fn not_in_interface(interface: &str, name: &str, at: Span) -> Diagnos
         NOT_IN_INTERFACE,
         at,
         format!("interface `{interface}` declares no `{name}`"),
+    )
+}
+
+/// `name`, which `interface` declares, reached through a port its modport
+/// `modport` restricts.
+pub(crate) fn not_in_modport(interface: &str, modport: &str, name: &str, at: Span) -> Diagnostic {
+    Diagnostic::error(
+        NOT_IN_MODPORT,
+        at,
+        format!("modport `{modport}` of `{interface}` lists no `{name}`"),
+    )
+    .note("a port of a modport reaches only the signals and subroutines the modport lists")
+}
+
+/// A write through a port to `name`, which its modport `modport` lists as
+/// an input.
+pub(crate) fn assigned_modport_input(modport: &str, name: &str, at: Span) -> Diagnostic {
+    Diagnostic::error(
+        ASSIGNED_INPUT,
+        at,
+        format!("`{name}` is an input of modport `{modport}`, which nothing writes through it"),
     )
 }
 

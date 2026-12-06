@@ -1,0 +1,3 @@
+12:12: error[assigned-input] `req` is an input of modport `dev`, which nothing writes through it
+12:20: error[not-in-modport] modport `dev` of `bus_if` lists no `other`
+20:12: error[assigned-input] `ack` is an input of modport `host`, which nothing writes through it

@@ -419,6 +419,20 @@ is resolved, and its body is not typed. **Revisit when** `check` is to
 report what a compiler rejects in such a body, or a call through the port
 needs the definition. **Where** `astli-sema/src/lower.rs`
 
+### A modport restricts only where sema knows which one
+
+What a port reaches is held to its modport ([S76](sema.md#decisions))
+where its declaration names one, or its connection selects one by name
+or passes on a port that names one. A generic port's, `interface.mp bus`,
+is not, as its members resolve nowhere; nor is a port whose modport comes
+down through two instances, the parent's port naming none either. A
+modport expression listed as an `output` is not held to be assignable, a
+member written of an input that is an unpacked struct is not told, and an
+import's prototype is not compared with the subroutine's declaration.
+**Revisit when** a body keeps the modport its port is given, which costs
+a body per modport, or a design is found that a compiler rejects for one
+of these. **Where** `astli-sema/src/check.rs`
+
 ### A clocking block's signal is found only beside it
 
 `cb.name` resolves to what the block names it for only in the block's own

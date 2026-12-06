@@ -30,7 +30,7 @@
 //! or on the instance tree, which elaboration builds.
 
 use astli_syntax::SyntaxKind::{
-    COVERPOINT_KW, INTERFACE_KW, LOCAL_KW, PACKAGE_KW, SUPER_KW, THIS_KW,
+    COVERPOINT_KW, EXPORT_KW, INTERFACE_KW, LOCAL_KW, PACKAGE_KW, SUPER_KW, THIS_KW,
 };
 use astli_text::Span;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -84,6 +84,9 @@ pub struct Names {
     /// Each `a.b` left unresolved, a struct's member or a method of a value,
     /// and the scope it stands in, whose body its type is found in.
     members: Vec<(ExprId, ScopeId)>,
+    /// Each `a.b` whose `a` a modport may restrict, and the scope it stands
+    /// in.
+    ported: Vec<(ExprId, ScopeId)>,
     /// Each declaration of a name its scope has declared implicitly above
     /// it, and that first use.
     redeclared: Vec<(SymbolId, ExprId)>,
@@ -126,6 +129,13 @@ impl Names {
     /// Each `a.b` that names no symbol, and the scope it stands in.
     pub(crate) fn members(&self) -> &[(ExprId, ScopeId)] {
         &self.members
+    }
+
+    /// Each `a.b` whose `a` a modport may restrict, and the scope it stands
+    /// in: a port, or a variable whose type names a modport, or an element
+    /// of an array of either.
+    pub(crate) fn ported(&self) -> &[(ExprId, ScopeId)] {
+        &self.ported
     }
 
     /// Each declaration of a name its scope has declared implicitly, as a
@@ -267,6 +277,7 @@ impl<'d> Resolver<'d> {
                 wildcards: FxHashMap::default(),
                 early: Vec::new(),
                 members: Vec::new(),
+                ported: Vec::new(),
                 redeclared: Vec::new(),
                 ambiguous: Vec::new(),
                 implicit: Vec::new(),
@@ -819,7 +830,13 @@ impl<'d> Resolver<'d> {
             }
             SymbolKind::Modport(items) => {
                 for item in items {
-                    self.expr(scope, item.value);
+                    // What a modport exports, a module using it defines,
+                    // and the interface need not declare.
+                    let place = match item.direction {
+                        EXPORT_KW => Place::Head,
+                        _ => Place::Value,
+                    };
+                    self.expr_at(scope, item.value, place);
                 }
             }
             SymbolKind::Clocking(clocking) => {
@@ -1141,6 +1158,22 @@ impl<'d> Resolver<'d> {
                 match self.hierarchical(*base, &name.text) {
                     Some(found) => self.names.exprs[expr.index()] = Some(found),
                     None => self.names.members.push((expr, scope)),
+                }
+                // Through a port, which a connection may give a modport, or
+                // a virtual interface declared with one, `bus_if.mp`.
+                if let Some(Resolution::Declared(at)) = self.names.expr(selected(hir, *base).0) {
+                    let restricted = match &self.symbol_at(at).kind {
+                        SymbolKind::Port(_) => true,
+                        SymbolKind::Variable(Data { ty, .. }) => matches!(ty.kind,
+                        TypeKind::Named(named) if matches!(
+                            self.design[at.file][named].kind,
+                            ExprKind::Member { .. }
+                        )),
+                        _ => false,
+                    };
+                    if restricted {
+                        self.names.ported.push((expr, scope));
+                    }
                 }
             }
             ExprKind::Scoped { base, name } => self.scoped(scope, expr, *base, name),

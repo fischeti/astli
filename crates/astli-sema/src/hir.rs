@@ -506,7 +506,8 @@ pub struct With {
 }
 
 /// One entry of a modport: a signal its users read or drive, by direction;
-/// or a clocking block, by `CLOCKING_KW`.
+/// a clocking block, by `CLOCKING_KW`; or a subroutine they call, by
+/// `IMPORT_KW`, or define, by `EXPORT_KW`.
 #[derive(Debug, Clone)]
 pub struct ModportItem {
     pub direction: SyntaxKind,
