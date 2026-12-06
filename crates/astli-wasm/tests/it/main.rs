@@ -489,15 +489,200 @@ fn elab_builds_from_the_first_candidate() {
         Stage::Elab,
         "",
         expect![[r#"
-        {
-          "refused": null,
-          "top": "top",
-          "tops": [
-            "top",
-            "twice"
-          ],
-          "tree": "top\n  u_leaf: leaf #(N = 32'sd4)\n  u_missing: missing, declared nowhere\n  g[0]\n    u: leaf #(N = 32'sd1)\n  g[1]\n    u: leaf #(N = 32'sd2)\n"
-        }
-    "#]],
+            {
+              "design": {
+                "bodies": [
+                  {
+                    "children": [
+                      {
+                        "at": {
+                          "end": 74,
+                          "path": "top.sv",
+                          "start": 68
+                        },
+                        "body": 1,
+                        "connections": [
+                          {
+                            "port": "o",
+                            "text": "q"
+                          }
+                        ],
+                        "definition": "leaf",
+                        "dims": [],
+                        "kind": "instance",
+                        "name": "u_leaf"
+                      },
+                      {
+                        "at": {
+                          "end": 120,
+                          "path": "top.sv",
+                          "start": 111
+                        },
+                        "definition": "missing",
+                        "kind": "missing",
+                        "name": "u_missing"
+                      },
+                      {
+                        "children": [
+                          {
+                            "at": {
+                              "end": 191,
+                              "path": "top.sv",
+                              "start": 190
+                            },
+                            "body": 2,
+                            "connections": [],
+                            "definition": "leaf",
+                            "dims": [],
+                            "kind": "instance",
+                            "name": "u"
+                          }
+                        ],
+                        "kind": "block",
+                        "name": "g[0]"
+                      },
+                      {
+                        "children": [
+                          {
+                            "at": {
+                              "end": 191,
+                              "path": "top.sv",
+                              "start": 190
+                            },
+                            "body": 3,
+                            "connections": [],
+                            "definition": "leaf",
+                            "dims": [],
+                            "kind": "instance",
+                            "name": "u"
+                          }
+                        ],
+                        "kind": "block",
+                        "name": "g[1]"
+                      }
+                    ],
+                    "definition": {
+                      "at": {
+                        "end": 30,
+                        "path": "top.sv",
+                        "start": 27
+                      },
+                      "extern": false,
+                      "keyword": "module",
+                      "name": "top",
+                      "parameters": [],
+                      "ports": []
+                    }
+                  },
+                  {
+                    "children": [],
+                    "definition": {
+                      "at": {
+                        "end": 11,
+                        "path": "leaf.sv",
+                        "start": 7
+                      },
+                      "extern": false,
+                      "keyword": "module",
+                      "name": "leaf",
+                      "parameters": [
+                        {
+                          "default": false,
+                          "kind": "value",
+                          "local": false,
+                          "name": "N",
+                          "type": "bit signed [31:0]",
+                          "value": "32'sd4"
+                        }
+                      ],
+                      "ports": [
+                        {
+                          "direction": "output",
+                          "interface": false,
+                          "name": "o",
+                          "type": "logic [3:0]",
+                          "width": 4
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "children": [],
+                    "definition": {
+                      "at": {
+                        "end": 11,
+                        "path": "leaf.sv",
+                        "start": 7
+                      },
+                      "extern": false,
+                      "keyword": "module",
+                      "name": "leaf",
+                      "parameters": [
+                        {
+                          "default": true,
+                          "kind": "value",
+                          "local": false,
+                          "name": "N",
+                          "type": "bit signed [31:0]",
+                          "value": "32'sd1"
+                        }
+                      ],
+                      "ports": [
+                        {
+                          "direction": "output",
+                          "interface": false,
+                          "name": "o",
+                          "type": "logic [3:0]",
+                          "width": 4
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "children": [],
+                    "definition": {
+                      "at": {
+                        "end": 11,
+                        "path": "leaf.sv",
+                        "start": 7
+                      },
+                      "extern": false,
+                      "keyword": "module",
+                      "name": "leaf",
+                      "parameters": [
+                        {
+                          "default": false,
+                          "kind": "value",
+                          "local": false,
+                          "name": "N",
+                          "type": "bit signed [31:0]",
+                          "value": "32'sd2"
+                        }
+                      ],
+                      "ports": [
+                        {
+                          "direction": "output",
+                          "interface": false,
+                          "name": "o",
+                          "type": "logic [3:0]",
+                          "width": 4
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "tops": [
+                  0
+                ]
+              },
+              "refused": null,
+              "top": "top",
+              "tops": [
+                "top",
+                "twice"
+              ],
+              "tree": "top\n  u_leaf: leaf #(N = 32'sd4)\n  u_missing: missing, declared nowhere\n  g[0]\n    u: leaf #(N = 32'sd1)\n  g[1]\n    u: leaf #(N = 32'sd2)\n"
+            }
+        "#]],
     );
 }

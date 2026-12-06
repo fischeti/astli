@@ -87,7 +87,67 @@ export type Checked = FromTop;
 
 export interface Elaborated extends FromTop {
   tree: string;
+  /// The bodies the tree builds, null without a tree.
+  design: Outline | null;
 }
+
+/// Each body the top builds once, which an instance names by its place in
+/// `bodies`, as `astli elab --json` writes them.
+export interface Outline {
+  tops: number[];
+  bodies: Body[];
+}
+
+export interface Body {
+  /// Null for a body that is no definition's.
+  definition: {
+    name: string;
+    keyword: string;
+    at: Place | null;
+    extern: boolean;
+    parameters: Parameter[];
+    ports: Port[];
+  } | null;
+  children: Child[];
+}
+
+export interface Parameter {
+  name: string;
+  local: boolean;
+  kind: "type" | "value";
+  /// A value's type; null for a type parameter.
+  type: string | null;
+  /// The value, or the type a type parameter names; null where astli
+  /// cannot evaluate it.
+  value: string | null;
+  /// Whether it is the value the definition's defaults give it.
+  default: boolean;
+}
+
+export interface Port {
+  name: string;
+  direction: string | null;
+  /// The type, or for an interface port the interface as written.
+  type: string | null;
+  width: number | null;
+  interface: boolean;
+}
+
+export type Child = { name: string } & (
+  | {
+      kind: "instance";
+      definition: string;
+      /// Null past the depth astli walks.
+      body: number | null;
+      dims: [number, number][] | null;
+      at: Place | null;
+      connections: { port: string; text: string | null }[];
+    }
+  | { kind: "missing"; definition: string; at: Place | null }
+  | { kind: "gate"; gate: string; at: Place | null }
+  | { kind: "block"; children: Child[] }
+  | { kind: "undecided" }
+);
 
 /// A panic in the module, which is a bug in astli. The module may not be
 /// called again after one.
