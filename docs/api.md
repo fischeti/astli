@@ -382,6 +382,7 @@ elaboration.connections(instance);            // Vec<(SymbolId, Bound)>: each po
 elaboration.overrides(instance);              // Vec<(SymbolId, ExprId)>: each parameter overridden, and with what
 elaboration.interface_port(port);             // Option<Option<SymbolRef>>: the interface an interface port names
 elaboration.dump(top);                        // the tree as `astli elab` prints it
+let hierarchy = Hierarchy::new(&elaboration, &[top]);  // the tree as data: each body once, its parameters and ports
 blocks.enter(block);                          // bool: whether a walk keeping `blocks` may enter one more generate block
 ```
 
@@ -442,6 +443,14 @@ is the walk's, and what one walk sees does not depend on another. Instances whos
 share a body, so a walk is cheap where the tree is wide. A walk over a
 body's members finds an instance's body with `child` rather than by
 searching `children`.
+
+`Hierarchy` is that walk done once, as data: each body the tops build,
+numbered as the walk first finds it, with its definition's parameters
+and their values, its ports and their types, and its children, an
+instance naming its body by number. It is what `elab --json` writes and
+what the explorer shows of the tree, each rendering it its own way, so
+sema holds no JSON. Its places are spans of the design's files, which
+the caller resolves against the origins it holds.
 
 Arguments are given to formals by one function, `bind`, for a call's
 arguments, an instance's overrides and its connections alike: what a
