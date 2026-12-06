@@ -47,6 +47,7 @@ impl Lower<'_> {
                     self.match_types(condition, None);
                 }
                 StmtKind::If {
+                    qualifier: stmt.qualifier().map(|it| it.kind()),
                     matched,
                     condition,
                     then_branch: stmt.then_branch().and_then(|item| self.body(guarded, item)),
@@ -227,6 +228,7 @@ impl Lower<'_> {
             }
             ast::Item::Implication(implication) => match implication.condition() {
                 Some(condition) => StmtKind::If {
+                    qualifier: None,
                     matched: None,
                     condition: self.expr_of(scope, condition),
                     then_branch: implication.item().and_then(|item| self.body(scope, item)),

@@ -456,12 +456,17 @@ impl Printer<'_> {
                 }
             }
             StmtKind::If {
+                qualifier,
                 condition,
                 then_branch,
                 else_branch,
                 ..
             } => {
-                self.line(format_args!("if ({})", self.expr(*condition)));
+                let qualifier = match qualifier {
+                    Some(qualifier) => format!("{} ", spelling(*qualifier)),
+                    None => String::new(),
+                };
+                self.line(format_args!("{qualifier}if ({})", self.expr(*condition)));
                 self.branch(*then_branch);
                 if let Some(else_branch) = else_branch {
                     self.line("else");

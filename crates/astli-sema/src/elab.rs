@@ -143,6 +143,8 @@ pub struct Elaboration {
     /// it asks for the body's children while they are being built: that
     /// cycle finds none.
     children: Memo<BodyId, Arc<[Child]>>,
+    /// The generate blocks each body builds, apart from its instances.
+    blocks: Memo<BodyId, Arc<[BodyId]>>,
     /// The `defparam`s and chosen `bind`s on their way down through each
     /// body.
     deferred: Memo<BodyId, Arc<[Deferred]>>,
@@ -337,6 +339,7 @@ impl Elaboration {
             instances: Shards::default(),
             held: Memo::default(),
             children: Memo::default(),
+            blocks: Memo::default(),
             deferred: Memo::default(),
             absolute: OnceLock::new(),
             tops: Shards::default(),

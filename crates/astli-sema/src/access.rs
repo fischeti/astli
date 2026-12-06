@@ -867,7 +867,7 @@ fn terminals(gate: SyntaxKind, count: usize) -> Vec<Mode> {
 /// Whether the system task or function `name` may write its argument at
 /// `index`. `$random`'s seed is written, as a distribution's is, but
 /// `$urandom`'s only read.
-fn system_writes(name: &str, index: usize) -> bool {
+pub(crate) fn system_writes(name: &str, index: usize) -> bool {
     match name {
         "$fscanf" | "$sscanf" => index >= 2,
         "$readmemb" | "$readmemh" | "$value$plusargs" => index == 1,

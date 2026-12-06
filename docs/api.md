@@ -359,6 +359,8 @@ let coverage = elaboration.coverage(body, stmt)?;  // Option<Coverage>: which va
 coverage.unmatched();                         // Option<CaseValue>: a value no item matches, `default` aside
 coverage.items()[i].as_ref()?.contains(value); // bool: whether item `i` matches the value at an index
 elaboration.body_at(file, scope);             // BodyId: the defaults what a scope holds is evaluated at
+elaboration.unassigned(body, process.body);   // Vec<Unassigned>: each variable a path through a process leaves unassigned
+elaboration.blocks(body);                     // Arc<[BodyId]>: the generate blocks a body builds, its instances aside
 
 let top = elaboration.top("soc_top")?;        // Option<BodyId>, a definition at its defaults
 let set = [("Depth", TopSetting::Literal("16".into()))];  // the text of a literal, as `-G` takes it
@@ -399,6 +401,15 @@ since a set of indices is all a rule asks of them: which no item matches,
 and which two items share. `unmatched` is the question asked most, by
 every reader that needs to know whether a `case` with no `default` leaves
 a path, so it is one call.
+
+An `Unassigned` is a variable, the bits its path leaves unassigned, where
+sema can place them, and the path, each `Branch` an arm of an `if`, an item
+of a `case`, or a value no item matches, by statement, for a rule to word
+and point at. `read_kept` says whether the process reads a bit it kept:
+whether anything else does is the rule's to ask, from accesses, so the
+answer stays one process's. `blocks` gives the generate blocks a walk that
+stays inside one definition needs, without elaborating its instances, as
+`children` would.
 
 A top's parameters are set by name, as a simulator's `-G` names them,
 not by `SymbolId`, since a driver has names from a command line or an

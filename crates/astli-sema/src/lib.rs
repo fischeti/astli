@@ -57,6 +57,7 @@ mod display;
 mod drivers;
 mod elab;
 mod hir;
+mod latch;
 mod lower;
 mod resolve;
 mod sites;
@@ -82,6 +83,7 @@ pub use hir::{
     Scope, ScopeId, ScopeKind, Stmt, StmtId, StmtKind, Symbol, SymbolId, SymbolKind, Timing, Type,
     TypeKind, With,
 };
+pub use latch::{Branch, Unassigned};
 pub use lower::lower;
 pub use resolve::{Names, Resolution, Searched};
 pub use sites::{Site, SiteKind, Sites};

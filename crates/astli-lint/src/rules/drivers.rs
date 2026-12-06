@@ -103,21 +103,8 @@ pub(crate) fn undriven_signal(cx: &mut DesignCx) {
         if missed.is_empty() {
             continue;
         }
-        let mut parts = Vec::new();
-        for part in &missed {
-            named(name.text.to_string(), &ty, part.clone(), &mut parts);
-        }
-        let what = match parts.split_last() {
-            Some((last, [])) => format!("{last} is"),
-            Some((last, rest)) if rest.len() < 4 => {
-                format!("{} and {last} are", rest.join(", "))
-            }
-            Some((_, rest)) => format!(
-                "{} and {} more parts of it are",
-                rest[..3].join(", "),
-                parts.len() - 3
-            ),
-            None => continue,
+        let Some(what) = described(&name.text, &ty, &missed) else {
+            continue;
         };
         let message = match output {
             true => format!("{what} never driven"),
@@ -168,6 +155,25 @@ fn missing(mut needed: Vec<Range<u64>>, have: &[Range<u64>]) -> Vec<Range<u64>> 
         }
     }
     merged
+}
+
+/// The bits `missed` of `name`, of type `ty`, as the selects and members
+/// that name them, with the verb that agrees: "`a[7:4]` is", "`a[1]` and
+/// `a[3]` are".
+pub(super) fn described(name: &str, ty: &Ty, missed: &[Range<u64>]) -> Option<String> {
+    let mut parts = Vec::new();
+    for part in missed {
+        named(name.to_string(), ty, part.clone(), &mut parts);
+    }
+    Some(match parts.split_last()? {
+        (last, []) => format!("{last} is"),
+        (last, rest) if rest.len() < 4 => format!("{} and {last} are", rest.join(", ")),
+        (_, rest) => format!(
+            "{} and {} more parts of it are",
+            rest[..3].join(", "),
+            parts.len() - 3
+        ),
+    })
 }
 
 /// The bits `part` of `name`, of type `ty`, as the selects and members
