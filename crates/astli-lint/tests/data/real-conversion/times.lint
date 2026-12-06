@@ -1,0 +1,3 @@
+10:34: [real-conversion] `1.5ns` is a real, and is rounded to an integer for `Half`
+11:35: [real-conversion] `100ps` is a real, and is rounded to an integer for `Short`
+13:16: [real-conversion] `250ps` is a real, and is rounded to an integer for parameter `Delay` of `sub`

@@ -190,7 +190,9 @@ only given them). The driver builds no more than the enabled rules ask for.
   under a default no top builds, as `sram_ctrl`'s single RAM instance
   against the 32 `prim_ram_1p_scr` computes from its depth. A constant
   counts by its value ([S29](#decisions)), so `count + 1` and `Width - 1`
-  are not among them.
+  are not among them. Over the corpus and the benchmarks, `real-conversion`
+  finds 12, each a real given to a `time` in a testbench, such as
+  `$realtime()` or `CLK_PERIOD * 0.1`.
 
 - **Constants:** `scripts/consts-oracle.py` compares the value of each
   parameter and enum member with `slang`'s, through `pyslang`, each

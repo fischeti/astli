@@ -1,6 +1,7 @@
 //! Widths that differ where the standard extends or truncates without a
 //! word: an assignment's sides, a port and its connection, a comparison's
-//! operands, in what the tops build.
+//! operands, in what the tops build; and a real rounded where it is given
+//! to an integral target.
 
 use astli_sema::{
     Arg, Bits, BodyId, Bound, Built, Conversion, ConversionKind, Elaboration, ExprId, ExprKind,
@@ -12,7 +13,8 @@ use astli_text::Span;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
-/// Two widths that differ where one is extended or truncated to the other.
+/// Two widths that differ where one is extended or truncated to the other,
+/// or a real rounded where it is given to an integral target.
 #[derive(Debug, Clone)]
 pub struct Width {
     pub file: FileId,
@@ -23,8 +25,7 @@ pub struct Width {
     /// What it is taken to: the left side, the connection again, the wider
     /// operand.
     pub target: Span,
-    pub source_width: u32,
-    pub target_width: u32,
+    pub change: Change,
     /// Where in the tree it is built, the first place if several build it.
     pub path: Box<str>,
 }
@@ -57,10 +58,24 @@ pub enum WidthKind {
     },
 }
 
-impl Width {
-    /// Whether the source loses bits, rather than gains them.
-    pub fn truncates(&self) -> bool {
-        self.source_width > self.target_width
+/// What becomes of the source as it is given to the target.
+#[derive(Debug, Clone, Copy)]
+pub enum Change {
+    /// Taken from its width to the target's, which differ.
+    Resized { source: u32, target: u32 },
+    /// A real rounded to the nearest integer.
+    Rounded,
+}
+
+impl Change {
+    /// Whether the source gains bits.
+    pub fn extends(self) -> bool {
+        matches!(self, Change::Resized { source, target } if source < target)
+    }
+
+    /// Whether the source loses bits.
+    pub fn truncates(self) -> bool {
+        matches!(self, Change::Resized { source, target } if source > target)
     }
 }
 
@@ -222,25 +237,48 @@ impl Walk<'_> {
         value: ExprId,
         extends: bool,
     ) {
-        let (Some(target_width), Some(range)) = (target.width(), self.range(frame, value)) else {
-            return;
+        let change = if matches!(target, Ty::Packed(_)) && self.rounded(frame, value) {
+            Change::Rounded
+        } else {
+            match self.resized(frame, target, value) {
+                Some(change) if extends || change.truncates() => change,
+                _ => return,
+            }
         };
-        let Some(source_width) = outside(range, target_width) else {
-            return;
-        };
-        if !extends && source_width <= target_width {
-            return;
-        }
         let hir = &self.elaboration.design()[frame.file];
         self.report(Width {
             file: frame.file,
             kind,
             source: hir[value].span,
             target: at,
-            source_width,
-            target_width,
+            change,
             path: frame.path.clone(),
         });
+    }
+
+    /// How `value` is taken to `target`'s width, if it is outside the
+    /// widths it may be taken at.
+    fn resized(&self, frame: &Frame, target: &Ty, value: ExprId) -> Option<Change> {
+        let target = target.width()?;
+        let source = outside(self.range(frame, value)?, target)?;
+        Some(Change::Resized { source, target })
+    }
+
+    /// Whether `expr` is a real that an integral target rounds. A `$floor`
+    /// or `$ceil` has rounded it already, and a constant whose value is a
+    /// whole number loses nothing.
+    fn rounded(&self, frame: &Frame, expr: ExprId) -> bool {
+        if !matches!(self.walked.expr_type(expr), Ty::Real { .. }) {
+            return false;
+        }
+        let hir = &self.elaboration.design()[frame.file];
+        if let ExprKind::Call { callee, .. } = &hir[expr].kind
+            && let ExprKind::System(name) = &hir[*callee].kind
+            && matches!(&**name, "$floor" | "$ceil")
+        {
+            return false;
+        }
+        !matches!(self.walked.eval(expr), Value::Real(real) if real.fract() == 0.0)
     }
 
     /// The widths `expr` may be taken at without a word. `None` if it is
@@ -443,8 +481,10 @@ impl Walk<'_> {
             kind: WidthKind::Compare,
             source: hir[source].span,
             target: hir[target].span,
-            source_width: narrow,
-            target_width: wide,
+            change: Change::Resized {
+                source: narrow,
+                target: wide,
+            },
             path: frame.path.clone(),
         });
     }
@@ -462,31 +502,47 @@ impl Walk<'_> {
     ) {
         let elaboration = self.elaboration;
         let design = elaboration.design();
-        let Some(port_width) = elaboration.type_of(body, port).width() else {
-            return;
-        };
+        let port_type = elaboration.type_of(body, port);
         // A name, `.name` or by `.*`, is resolved where the instance
         // stands.
-        let (range, at) = match connection {
-            Bound::Expr(expr) => (self.range(frame, expr), design[frame.file][expr].span),
+        let (range, at, connected) = match connection {
+            Bound::Expr(expr) => (
+                self.range(frame, expr),
+                design[frame.file][expr].span,
+                self.walked.expr_type(expr),
+            ),
             Bound::Name(Resolution::Declared(found), span) => {
-                let width = elaboration.symbol_type(frame.body, found).width();
-                (width.map(Range::of), span)
+                let connected = elaboration.symbol_type(frame.body, found);
+                (connected.width().map(Range::of), span, connected)
             }
             Bound::Name(..) => return,
         };
-        let Some(range) = range else {
-            return;
-        };
         // An input takes its connection's value, and an output gives the
         // port's to it.
-        let (source_width, target_width) = match output {
-            false => match outside(range, port_width) {
-                Some(source_width) => (source_width, port_width),
-                None => return,
+        let rounded = match (connection, output) {
+            (Bound::Expr(expr), false) => {
+                matches!(port_type, Ty::Packed(_)) && self.rounded(frame, expr)
+            }
+            (_, true) => matches!(port_type, Ty::Real { .. }) && matches!(connected, Ty::Packed(_)),
+            _ => false,
+        };
+        let change = match (port_type.width(), range) {
+            _ if rounded => Change::Rounded,
+            (Some(port_width), Some(range)) => match output {
+                false => match outside(range, port_width) {
+                    Some(source) => Change::Resized {
+                        source,
+                        target: port_width,
+                    },
+                    None => return,
+                },
+                true if range.own != port_width => Change::Resized {
+                    source: port_width,
+                    target: range.own,
+                },
+                true => return,
             },
-            true if range.own != port_width => (port_width, range.own),
-            true => return,
+            _ => return,
         };
         self.report(Width {
             file: frame.file,
@@ -497,8 +553,7 @@ impl Walk<'_> {
             },
             source: at,
             target: at,
-            source_width,
-            target_width,
+            change,
             path: frame.path.clone(),
         });
     }
