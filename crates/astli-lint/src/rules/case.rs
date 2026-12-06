@@ -311,7 +311,7 @@ fn labels_span(cx: &DesignCx, labels: &[ExprId]) -> Span {
 
 /// A value as a label would match it: a member by its name, a number in
 /// binary, or past 8 bits in hexadecimal.
-fn spelled_value(cx: &DesignCx, value: &CaseValue) -> String {
+pub(super) fn spelled_value(cx: &DesignCx, value: &CaseValue) -> String {
     match value {
         CaseValue::Member(member) => cx.design().symbol(*member).name.text.to_string(),
         CaseValue::Bits(bits) => {

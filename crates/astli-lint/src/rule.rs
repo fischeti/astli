@@ -78,6 +78,13 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "inferred-latch",
+        group: Group::Suspicious,
+        summary: "a variable an `always_comb` or `always @*` assigns on some paths and not on another, where it keeps its value in a latch",
+        check: Check::Design(procedural::inferred_latch),
+        options: &[],
+    },
+    Rule {
         name: "undriven-signal",
         group: Group::Suspicious,
         summary: "a signal of a module, interface or program read and never written, or an output never driven",

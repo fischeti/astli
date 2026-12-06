@@ -1,0 +1,4 @@
+18:3: [inferred-latch] `a_o` is not assigned when ``READY(en_i)` is false (assign a value before the first branch, or on every path)
+22:3: [inferred-latch] `b_o` is not assigned when ``SET(b_o)` is false (assign a value before the first branch, or on every path)
+26:3: [inferred-latch] `c_o` is not assigned when ``PICK(en_i, sel_i)` is `1'b0` (assign a value before the first branch, or on every path)
+32:3: [inferred-latch] `e_o` is not assigned when `d_i` matches ``ONE` and `en_i` is false (assign a value before the first branch, or on every path)

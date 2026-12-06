@@ -748,6 +748,9 @@ pub enum StmtKind {
     },
     /// Also a constraint's implication, `a -> b`, with no `else`.
     If {
+        /// `UNIQUE_KW`, `UNIQUE0_KW` or `PRIORITY_KW`, of the first `if` of
+        /// a chain of `else if`s, which speaks for the whole chain.
+        qualifier: Option<SyntaxKind>,
         /// The [`ScopeKind::Match`] the condition and `then_branch` stand
         /// in, if the condition's patterns declare a variable.
         matched: Option<ScopeId>,

@@ -225,10 +225,27 @@ impl Elaboration {
             .get(body, Arc::new([]), || self.build_children(body))
     }
 
+    /// The generate blocks `body` builds, each with its own body: what
+    /// [`children`](Self::children) lists but its instances, for a walk
+    /// that stays inside one definition, which need not elaborate them. The
+    /// bodies are not those `children` gives the same blocks.
+    pub fn blocks(&self, body: BodyId) -> Arc<[BodyId]> {
+        self.blocks.get(body, Arc::new([]), || {
+            let mut children = Vec::new();
+            self.collect(self.cx(body), self.scope(body).1, &mut children, false);
+            (children.iter())
+                .filter_map(|child| match child.kind {
+                    ChildKind::Block { body } => Some(body),
+                    _ => None,
+                })
+                .collect()
+        })
+    }
+
     fn build_children(&self, body: BodyId) -> Arc<[Child]> {
         let mut children = Vec::new();
         let (file, scope) = self.scope(body);
-        self.collect(self.cx(body), scope, &mut children);
+        self.collect(self.cx(body), scope, &mut children, true);
         // What a `bind` adds stands at the end of a definition's body.
         let hir = &self.design[file];
         if let Some(owner) = hir[scope].owner
@@ -669,8 +686,9 @@ impl Elaboration {
         body
     }
 
-    /// Collects what `scope`, built in `cx`'s body, holds.
-    fn collect(&self, cx: Cx<'static>, scope: ScopeId, children: &mut Vec<Child>) {
+    /// Collects what `scope`, built in `cx`'s body, holds: its generate
+    /// blocks, and its instances where `instances`.
+    fn collect(&self, cx: Cx<'static>, scope: ScopeId, children: &mut Vec<Child>, instances: bool) {
         let hir = &self.design[cx.file];
         // An unnamed generate block is named for its construct's place.
         let mut constructs = 0;
@@ -694,7 +712,7 @@ impl Elaboration {
         for member in &hir[scope].members {
             match member {
                 // An unnamed instance has no place in the tree.
-                Member::Declare(symbol) if hir[*symbol].name.text.is_empty() => {}
+                Member::Declare(symbol) if !instances || hir[*symbol].name.text.is_empty() => {}
                 Member::Declare(symbol) => match &hir[*symbol].kind {
                     SymbolKind::Instance(Instance { gate: Some(_), .. }) => children.push(Child {
                         name: hir[*symbol].name.text.clone(),

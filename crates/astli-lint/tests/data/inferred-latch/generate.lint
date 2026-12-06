@@ -1,0 +1,1 @@
+16:5: [inferred-latch] `b_o[0]` is not assigned when `en_i` is false (assign a value before the first branch, or on every path)

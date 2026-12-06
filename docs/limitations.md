@@ -328,6 +328,25 @@ genvar gives may match anything. **Revisit when** a design's bug hides in
 a wider `case`: a set of patterns, rather than of values, would count it.
 **Where** `astli-sema/src/elab/coverage.rs`
 
+### `inferred-latch` sees one process, at the defaults
+
+The walk ([S31](sema.md#decisions)) follows each path through one
+process's statements. A variable a subroutine the process calls writes
+from inside, or one that subroutine calls, is taken as assigned on every
+path, wherever the call stands. Conditions are not related to each other,
+so a path no input can take, such as `a` true and then `a` false, may be
+the one named. A write through a select sema cannot evaluate assigns all
+of its variable, so a part it misses goes unfound. Only what the
+definition's defaults build is judged: a generate branch they do not
+build, or that sema cannot decide, is skipped, and a loop's block is
+judged in its first iteration alone. A variable the process reads only
+after assigning it, and nothing else reads, is taken for a temporary, so a
+latch whose value nothing reads is not reported either: an interface's
+member, too, that only a module outside the design given reads.
+**Revisit when** a latch hides in a later iteration or behind a call on
+another path, or a path no input takes is reported in real code.
+**Where** `astli-sema/src/latch.rs`, `astli-lint/src/rules/procedural.rs`
+
 ### `always-ff-registers-only` judges a reset and an enable by their shape
 
 Nothing says which signal is a reset or an enable, so a condition of one

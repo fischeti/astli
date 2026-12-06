@@ -836,6 +836,7 @@ impl<'d> Resolver<'d> {
                 condition,
                 then_branch,
                 else_branch,
+                ..
             } => {
                 let guarded = matched.unwrap_or(scope);
                 self.expr(guarded, *condition);

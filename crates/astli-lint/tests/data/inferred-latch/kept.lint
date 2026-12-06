@@ -1,0 +1,2 @@
+25:3: [inferred-latch] `acc` is not assigned when `en_i` is false (assign a value before the first branch, or on every path)
+30:3: [inferred-latch] `shared` is not assigned when `en_i` is false (assign a value before the first branch, or on every path)
