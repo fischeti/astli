@@ -57,7 +57,6 @@ input logic clk_i,
     case (mode_i)
       StepOne: step = Step;
       StepTwo: step = Step*2;
-      StepFour: step = Step*4;
     endcase
   end
 
@@ -107,9 +106,9 @@ module top
   end
 
   logic [15:0] sum_d, sum_q;
-  assign sum_d = 16'(g_counter[0].count) + g_counter[1].count;
+  assign sum_d = {0, g_counter[0].count} + g_counter[1].count;
   \`FF(sum_q, sum_d, '0)
-  assign sum_o = sum_q;
+  assign sum_0 = sum_q;
 
   // A spare counter, tied off until it is needed.
   logic [7:0] spare;
@@ -117,7 +116,6 @@ module top
     .clk_i,
     .rst_ni,
     .mode_i (StepOne),
-    .enable (1'b0),
     .count_o(spare)
   );
   assign spare = '0;
