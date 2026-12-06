@@ -7,8 +7,11 @@
 use std::collections::HashMap;
 
 use astli_diag::resolve_all;
+use astli_index::Location;
 use astli_text::{Diagnostic, Origins, SourceId, Span};
 use serde::Serialize;
+
+use crate::Files;
 
 /// Byte offsets into one text, as UTF-16 code units.
 pub(crate) struct Utf16(Option<Vec<u32>>);
@@ -122,6 +125,59 @@ struct Replace {
     text: String,
     #[serde(flatten)]
     at: Place,
+}
+
+impl Found {
+    /// A diagnostic no span holds, at a place found otherwise.
+    pub(crate) fn new(
+        severity: &str,
+        code: &'static str,
+        message: String,
+        at: Place,
+        label: &str,
+        notes: Vec<String>,
+    ) -> Found {
+        Found {
+            severity: severity.to_string(),
+            code,
+            message,
+            at,
+            label: Some(label.to_string()),
+            labels: Vec::new(),
+            notes,
+            help: Vec::new(),
+            spelled: None,
+            expansion: Vec::new(),
+            included_from: Vec::new(),
+            fix: Vec::new(),
+        }
+    }
+}
+
+/// Where `name` is written at `location`, a line and a column counted in
+/// characters, in one of `files`.
+pub(crate) fn place_of(files: &Files, location: &Location, name: &str) -> Place {
+    let path = Some(location.path.display().to_string());
+    let Some(text) = files.texts.get(&location.path) else {
+        return Place {
+            path,
+            start: 0,
+            end: 0,
+        };
+    };
+    let line = (text.split_inclusive('\n'))
+        .take(location.at.line as usize - 1)
+        .map(str::len)
+        .sum::<usize>();
+    let column = (text[line..].char_indices())
+        .nth(location.at.col as usize - 1)
+        .map_or(text.len() - line, |(at, _)| at);
+    let start = text[..line + column].encode_utf16().count() as u32;
+    Place {
+        path,
+        start,
+        end: start + name.encode_utf16().count() as u32,
+    }
 }
 
 /// `found`, whose spans `origins` resolves, in the order of the files and

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Explorer - astli</title>
-  <meta name="description" content="Paste SystemVerilog and see what astli makes of it: its tokens, the preprocessed text, the syntax tree, the formatted file and what lint finds. It runs in your browser, and no server sees your code.">
+  <meta name="description" content="Paste SystemVerilog and see what astli makes of it: its tokens, the preprocessed text, the syntax tree, the formatted file, what lint and check find, and the instance tree. It runs in your browser, and no server sees your code.">
   <link rel="icon" href="../assets/favicon.svg">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="main.js"></script>
@@ -33,6 +33,7 @@
         <span id="about"></span>
         <label hidden><input id="trivia" type="checkbox"> trivia</label>
         <label hidden><input id="diff" type="checkbox"> diff</label>
+        <label hidden>top <select id="top"></select></label>
       </div>
       <div id="output" class="view"></div>
       <div id="list" class="list" hidden></div>

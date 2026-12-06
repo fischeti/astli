@@ -15,7 +15,7 @@ import { link, linked, type Saved, store, stored } from "./share";
 /// The command's version the page was built from, which `site.sh` defines.
 declare const ASTLI_VERSION: string;
 
-type Stage = "tokens" | "preprocess" | "tree" | "format" | "lint";
+type Stage = "tokens" | "preprocess" | "tree" | "format" | "lint" | "check" | "elab";
 
 const STAGES: { id: Stage; title: string; about: string }[] = [
   { id: "tokens", title: "Tokens", about: "What the lexer reads, as `astli lex` prints it." },
@@ -23,6 +23,8 @@ const STAGES: { id: Stage; title: string; about: string }[] = [
   { id: "tree", title: "Tree", about: "The syntax tree of the file as written, which the formatter and the lint rules read." },
   { id: "format", title: "Formatted", about: "The file as `astli fmt` writes it, with no `astli.toml`." },
   { id: "lint", title: "Lint", about: "What `astli lint` finds in the file on its own, at the rules' default levels." },
+  { id: "check", title: "Check", about: "What `astli check` finds in the design every .sv and .v file makes, from the top if one is chosen." },
+  { id: "elab", title: "Elab", about: "The instance tree `astli elab` prints from the top." },
 ];
 
 const EXAMPLE: Saved = {
@@ -54,6 +56,25 @@ module counter (
 endmodule
 `,
     },
+    {
+      path: "top.sv",
+      text: `\`include "defs.svh"
+
+module top (
+  input logic clk_i, rst_ni
+);
+  for (genvar i = 0; i < 2; i++) begin : g_counter
+    logic [\`WIDTH-1:0] count;
+    counter u_counter (
+      .clk_i,
+      .rst_ni,
+      .mode_i (2'(i)),
+      .count_o(count)
+    );
+  end
+endmodule
+`,
+    },
     { path: "defs.svh", text: "`define WIDTH 8\n" },
   ],
 };
@@ -68,6 +89,7 @@ const listPane = $("list");
 const problemsPane = $("problems");
 const triviaToggle = $<HTMLInputElement>("trivia");
 const diffToggle = $<HTMLInputElement>("diff");
+const topChoice = $<HTMLSelectElement>("top");
 const notice = $("notice");
 
 // What the page holds: each file's editor state, by path in tab order, the
@@ -75,6 +97,9 @@ const notice = $("notice");
 const states = new Map<string, EditorState>();
 let active = "";
 let stage: Stage = "lint";
+/// The top a design's stage elaborates from; empty for none, which `elab`
+/// takes as the first candidate.
+let top = "";
 
 const editor = new EditorView({ parent: $("editor") });
 const shown = output(outputPane, clickedOutput);
@@ -99,7 +124,7 @@ function files(): File[] {
 }
 
 function saved(): Saved {
-  return { astli: ASTLI_VERSION, files: files(), file: active, tab: stage };
+  return { astli: ASTLI_VERSION, files: files(), file: active, tab: stage, top };
 }
 
 function open(session: Saved): void {
@@ -109,6 +134,7 @@ function open(session: Saved): void {
   }
   active = session.file;
   stage = STAGES.some((it) => it.id === session.tab) ? (session.tab as Stage) : "lint";
+  top = session.top ?? "";
   editor.setState(states.get(active)!);
   drawTabs();
   run();
@@ -165,6 +191,7 @@ function drawTabs(): void {
   about.textContent = STAGES.find((it) => it.id === stage)!.about.replace(/`/g, "");
   triviaToggle.parentElement!.hidden = stage !== "tokens" && stage !== "tree";
   diffToggle.parentElement!.hidden = stage !== "format";
+  topChoice.parentElement!.hidden = stage !== "check" && stage !== "elab";
 }
 
 function button(text: string, title: string, onclick: () => void): HTMLButtonElement {
@@ -376,7 +403,44 @@ function render(given: File[], lexed: astli.Tokens, trivia: Set<string>): Diagno
       listPane.replaceChildren(...entries(linted.diagnostics, "Nothing to report."));
       return linted.diagnostics;
     }
+    case "check": {
+      const checked = astli.check(given, top);
+      offerTops(checked, "no top: every unit");
+      showList(true);
+      listPane.replaceChildren(
+        ...(checked.refused
+          ? [element("p", "refused", checked.refused)]
+          : entries(checked.diagnostics, "Nothing to report.")),
+      );
+      return checked.diagnostics;
+    }
+    case "elab": {
+      const elaborated = astli.elab(given, top);
+      offerTops(elaborated, null);
+      show(shown, elaborated.refused ?? elaborated.tree.trimEnd());
+      return elaborated.diagnostics;
+    }
   }
+}
+
+/// Offers the candidate tops a design's stage found, and the one chosen,
+/// with `none` for elaborating from no top, where the stage allows it.
+function offerTops(found: astli.FromTop, none: string | null): void {
+  const names = [...found.tops];
+  if (found.top && !names.includes(found.top)) {
+    names.unshift(found.top);
+  }
+  const option = (value: string, text: string) => {
+    const it = document.createElement("option");
+    it.value = value;
+    it.textContent = text;
+    return it;
+  };
+  topChoice.replaceChildren(
+    ...(none !== null ? [option("", none)] : []),
+    ...names.map((name) => option(name, name)),
+  );
+  topChoice.value = found.top ?? "";
 }
 
 /// Lines of a listing, each added where the last ended.
@@ -502,7 +566,7 @@ function rowAt(at: number): Row | undefined {
 }
 
 function followCursor(): void {
-  if (stage === "lint" || rows.length === 0) {
+  if (rows.length === 0) {
     return;
   }
   const cursor = editor.state.selection.main.head;
@@ -549,6 +613,10 @@ $("share").onclick = async () => {
 
 triviaToggle.onchange = run;
 diffToggle.onchange = run;
+topChoice.onchange = () => {
+  top = topChoice.value;
+  run();
+};
 
 function say(text: string): void {
   notice.textContent = text;

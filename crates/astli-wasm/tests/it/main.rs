@@ -363,3 +363,141 @@ fn input_that_is_not_files_fails() {
     expect!["other.sv: no such file among the files"]
         .assert_eq(&refused(&files(&[("top.sv", "")]), "other.sv"));
 }
+
+/// A design of two units, a header, and a unit that only declares a name
+/// another declares too.
+const DESIGN: &[(&str, &str)] = &[
+    (
+        "top.sv",
+        "`include \"defs.svh\"
+module top;
+  logic [`W-1:0] q;
+  leaf #(.N(4)) u_leaf (.o(q));
+  assign q = '0;
+  missing u_missing ();
+  for (genvar i = 0; i < 2; i++) begin : g
+    leaf #(.N(i + 1)) u (.o());
+  end
+endmodule
+",
+    ),
+    (
+        "leaf.sv",
+        "module leaf #(parameter int N = 1) (output logic [3:0] o);
+  assign o = N;
+  assign o = undeclared_x;
+endmodule
+module twice; endmodule
+",
+    ),
+    ("other.sv", "module twice; endmodule\n"),
+    ("defs.svh", "`define W 4\n"),
+];
+
+/// What a design's stage returns with each diagnostic on a line, as
+/// `--diag short` writes it but at an offset: the rest of the shape is the
+/// file stages' to check.
+fn check_design(stage: Stage, top: &str, expected: Expect) {
+    let json = call(stage, &files(DESIGN), top).unwrap();
+    let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let found = value
+        .as_object_mut()
+        .unwrap()
+        .remove("diagnostics")
+        .unwrap();
+    let lines: Vec<String> = (found.as_array().unwrap().iter())
+        .map(|it| {
+            format!(
+                "{}@{}: {}[{}]: {}",
+                it["path"].as_str().unwrap(),
+                it["start"],
+                it["severity"].as_str().unwrap(),
+                it["code"].as_str().unwrap(),
+                it["message"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    let rest = serde_json::to_string_pretty(&value).unwrap();
+    expected.assert_eq(&format!("{rest}\n{}", lines.join("\n")));
+}
+
+#[test]
+fn check_reads_every_unit_without_a_top() {
+    check_design(
+        Stage::Check,
+        "",
+        expect![[r#"
+        {
+          "refused": null,
+          "top": null,
+          "tops": [
+            "top",
+            "twice"
+          ]
+        }
+        leaf.sv@119: warning[declared-twice]: `twice` is declared 2 times and used nowhere
+        top.sv@93: warning[multiple-drivers]: `q` is driven by instance `u_leaf` and by a continuous assignment
+        top.sv@103: error[unknown-definition]: no module, interface or program is called `missing`
+        leaf.sv@84: warning[multiple-drivers]: `o` is driven by a continuous assignment and by a continuous assignment
+        leaf.sv@88: error[undeclared-name]: `undeclared_x` is not declared"#]],
+    );
+}
+
+#[test]
+fn check_from_a_top_reports_what_it_reaches() {
+    check_design(
+        Stage::Check,
+        "top",
+        expect![[r#"
+        {
+          "refused": null,
+          "top": "top",
+          "tops": [
+            "top",
+            "twice"
+          ]
+        }
+        leaf.sv@119: warning[declared-twice]: `twice` is declared 2 times and used nowhere
+        top.sv@93: error[multiple-drivers]: `q` is driven by instance `u_leaf` and by a continuous assignment
+        top.sv@103: error[unknown-definition]: no module, interface or program is called `missing`
+        leaf.sv@84: error[multiple-drivers]: `o` is driven by a continuous assignment and by a continuous assignment
+        leaf.sv@88: error[undeclared-name]: `undeclared_x` is not declared"#]],
+    );
+}
+
+#[test]
+fn check_refuses_a_top_nothing_declares() {
+    check_design(
+        Stage::Check,
+        "nope",
+        expect![[r#"
+        {
+          "refused": "no file declares the top `nope`",
+          "top": "nope",
+          "tops": [
+            "top",
+            "twice"
+          ]
+        }
+    "#]],
+    );
+}
+
+#[test]
+fn elab_builds_from_the_first_candidate() {
+    check_design(
+        Stage::Elab,
+        "",
+        expect![[r#"
+        {
+          "refused": null,
+          "top": "top",
+          "tops": [
+            "top",
+            "twice"
+          ],
+          "tree": "top\n  u_leaf: leaf #(N = 32'sd4)\n  u_missing: missing, declared nowhere\n  g[0]\n    u: leaf #(N = 32'sd1)\n  g[1]\n    u: leaf #(N = 32'sd2)\n"
+        }
+    "#]],
+    );
+}
