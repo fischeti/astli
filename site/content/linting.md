@@ -24,7 +24,7 @@ Every rule belongs to a group, which gives it its default level:
 
 | Group | Default | What it holds |
 | :--- | :---: | :--- |
-| `correctness` | `deny` | Definite bugs, such as a blocking assignment in `always_ff`, or a `case` item listed twice. |
+| `correctness` | `deny` | Definite bugs, such as a blocking assignment in `always_ff` or in an `always` that waits for edges, a variable written with both `=` and `<=` in one block, or a `case` item listed twice. |
 | `suspicious` | `warn` | Legal code that is usually a mistake, such as `always @*`, or a `case` whose items leave a value unmatched. |
 | `lowrisc` | `warn` | The conventions of the [lowRISC style guide](https://github.com/lowRISC/style-guides/blob/master/VerilogCodingStyle.md): naming, layout, and a `default` item in a `case`. |
 | `restriction` | `allow` | Policies a project may choose, such as one module per file, or `begin`/`end` around every body. |

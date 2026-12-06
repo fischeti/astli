@@ -1,0 +1,7 @@
+17:5: [mixed-assignment] `r` is written with `<=` after it was written with `=` in one block
+24:5: [mixed-assignment] `s` is written with `=` after it was written with `<=` in one block
+29:5: [mixed-assignment] `t` is written with `<=` after it was written with `=` in one block
+34:6: [mixed-assignment] `u` is written with `<=` after it was written with `=` in one block
+36:5: [mixed-assignment] `mem` is written with `<=` after it was written with `=` in one block
+38:5: [mixed-assignment] `v` is written with `<=` after it was written with `=` in one block
+43:19: [mixed-assignment] `w` is written with `=` after it was written with `<=` in one block

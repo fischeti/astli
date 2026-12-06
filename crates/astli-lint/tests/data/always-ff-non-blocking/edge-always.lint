@@ -1,0 +1,6 @@
+16:31: [always-ff-non-blocking] blocking assignment in an edge-triggered `always` (use `<=`)
+20:15: [always-ff-non-blocking] blocking assignment in an edge-triggered `always` (use `<=`)
+23:15: [always-ff-non-blocking] blocking assignment in an edge-triggered `always` (use `<=`)
+24:14: [always-ff-non-blocking] blocking assignment in an edge-triggered `always` (use `<=`)
+29:49: [always-ff-non-blocking] blocking assignment in an edge-triggered `always` (use `<=`)
+30:39: [always-ff-non-blocking] blocking assignment in an edge-triggered `always` (use `<=`)

@@ -5,9 +5,9 @@ use astli_sema::{
     SymbolRef, Timing,
 };
 use astli_syntax::SyntaxKind::{
-    ALWAYS_COMB_KW, ALWAYS_FF_KW, ALWAYS_KW, AT, BEGIN_KW, COMMA, DELAY_CONTROL, EDGE_KW,
-    EVENT_CONTROL, IDENT, L_PAREN, LT_EQ, MINUS_MINUS, NEGEDGE_KW, OR_KW, PAREN_EXPR, PLUS_PLUS,
-    POSEDGE_KW, PROCEDURAL_BLOCK, R_PAREN, STAR, WAIT_ORDER_STMT, WAIT_STMT,
+    ALWAYS_COMB_KW, ALWAYS_FF_KW, ALWAYS_KW, ALWAYS_LATCH_KW, AT, BEGIN_KW, COMMA, DELAY_CONTROL,
+    EDGE_KW, EVENT_CONTROL, IDENT, L_PAREN, LT_EQ, MINUS_MINUS, NEGEDGE_KW, OR_KW, PAREN_EXPR,
+    PLUS_PLUS, POSEDGE_KW, PROCEDURAL_BLOCK, R_PAREN, STAR, WAIT_ORDER_STMT, WAIT_STMT,
 };
 use astli_syntax::ast::{
     Assignment, AstNode, Block, Declarator, DisableStmt, EventControl, Expr, ExprStmt, LabeledStmt,
@@ -15,6 +15,7 @@ use astli_syntax::ast::{
 };
 use astli_syntax::{SyntaxKind, SyntaxNode, SyntaxToken, significant_tokens};
 use astli_text::Span;
+use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::case::spelled_value;
@@ -26,18 +27,85 @@ use crate::rule::{Cx, DesignCx};
 /// reads races with that process: which value it sees depends on the order
 /// the simulator runs them in. A variable declared inside the block is read
 /// by no other process, so it may be assigned either way.
+///
+/// An `always` that waits for edges is sequential logic as `always_ff` is,
+/// whichever keyword says so.
 pub(crate) fn always_ff_non_blocking(cx: &mut Cx) {
-    for block in blocks(cx, ALWAYS_FF_KW) {
+    for block in cx.nodes::<ProceduralBlock>() {
+        let in_what = match block.keyword().map(|it| it.kind()) {
+            Some(ALWAYS_FF_KW) => "`always_ff`",
+            Some(ALWAYS_KW) if edge_triggered(&block) => "an edge-triggered `always`",
+            _ => continue,
+        };
         let locals = declared(block.syntax());
         for (op, target) in writes(block.syntax()) {
             if op.kind() == LT_EQ || target.is_some_and(|target| local(&target, &locals)) {
                 continue;
             }
             let diagnostic = cx
-                .diagnostic(op.text_range(), "blocking assignment in `always_ff`")
+                .diagnostic(op.text_range(), format!("blocking assignment in {in_what}"))
                 .pointing("use `<=`")
                 .note("another process reading this variable sees the old or the new value, depending on the order the two run in");
             cx.report(diagnostic);
+        }
+    }
+}
+
+/// A variable written with `=` and with `<=` in one block is written at two
+/// times: the blocking write at once, the non-blocking one after the block.
+/// A read between or after them sees the one or the other, and the later
+/// write in the text is not always the one that wins. A part of a variable
+/// is the variable, but a member of it is not.
+///
+/// An `initial` block, and an `always` that waits again inside, are left
+/// out: a testbench sets a signal up with `=` and drives it with `<=` after
+/// each clock edge, and the wait between them keeps the two apart.
+pub(crate) fn mixed_assignment(cx: &mut Cx) {
+    let always = [ALWAYS_KW, ALWAYS_FF_KW, ALWAYS_COMB_KW, ALWAYS_LATCH_KW];
+    for block in cx.nodes::<ProceduralBlock>() {
+        let Some(body) = block.body().filter(|_| {
+            block
+                .keyword()
+                .is_some_and(|it| always.contains(&it.kind()))
+        }) else {
+            continue;
+        };
+        let leading = (body.syntax().first_child()).filter(|it| it.kind() == EVENT_CONTROL);
+        if waits_again(body.syntax(), leading.as_ref()) {
+            continue;
+        }
+        // Each variable written, with how it was first and where.
+        let mut first: FxHashMap<String, (bool, TextRange)> = FxHashMap::default();
+        let mut reported = FxHashSet::default();
+        for (op, target) in writes(block.syntax()) {
+            let non_blocking = op.kind() == LT_EQ;
+            let mut names = Vec::new();
+            if let Some(target) = target {
+                roots(&target, &mut names);
+            }
+            for name in names {
+                let (before, at) = *first
+                    .entry(name.text().to_string())
+                    .or_insert((non_blocking, name.text_range()));
+                if before == non_blocking || !reported.insert(name.text().to_string()) {
+                    continue;
+                }
+                let (now, earlier) = match non_blocking {
+                    true => ("`<=`", "`=`"),
+                    false => ("`=`", "`<=`"),
+                };
+                let diagnostic = cx
+                    .diagnostic(
+                        name.text_range(),
+                        format!(
+                            "`{}` is written with {now} after it was written with {earlier} in one block",
+                            name.text()
+                        ),
+                    )
+                    .label(cx.span(at), format!("written with {earlier} here"))
+                    .note("the two writes take effect at different times, so what a read sees depends on where it stands");
+                cx.report(diagnostic);
+            }
         }
     }
 }
@@ -90,14 +158,7 @@ pub(crate) fn always_comb(cx: &mut Cx) {
 /// testbench's may, cannot be `always_ff`, and is left alone.
 pub(crate) fn always_ff(cx: &mut Cx) {
     for block in blocks(cx, ALWAYS_KW) {
-        let Some(body) = block.body() else {
-            continue;
-        };
-        let control = body.syntax().first_child().and_then(EventControl::cast);
-        let sequential = control.is_some_and(|control| {
-            edges(&control) && !waits_again(body.syntax(), control.syntax())
-        });
-        let Some(keyword) = block.keyword().filter(|_| sequential) else {
+        let Some(keyword) = block.keyword().filter(|_| edge_triggered(&block)) else {
             continue;
         };
         let diagnostic = cx
@@ -108,6 +169,17 @@ pub(crate) fn always_ff(cx: &mut Cx) {
             .pointing("write `always_ff`");
         cx.report(diagnostic);
     }
+}
+
+/// Whether the `always` block waits for edges, and only once.
+fn edge_triggered(block: &ProceduralBlock) -> bool {
+    let Some(body) = block.body() else {
+        return false;
+    };
+    let control = body.syntax().first_child().and_then(EventControl::cast);
+    control.is_some_and(|control| {
+        edges(&control) && !waits_again(body.syntax(), Some(control.syntax()))
+    })
 }
 
 /// Whether `control` waits for edges alone: each event it lists, between
@@ -128,13 +200,13 @@ fn edges(control: &EventControl) -> bool {
 }
 
 /// Whether `body` holds a timing control that blocks, besides the `control`
-/// it starts with: a `wait`, or a delay or event control before a statement
+/// it starts with, if any: a `wait`, or a delay or event control before a statement
 /// or in a blocking assignment. One in a non-blocking assignment only delays
 /// the update, which `always_ff` allows.
-fn waits_again(body: &SyntaxNode, control: &SyntaxNode) -> bool {
+fn waits_again(body: &SyntaxNode, control: Option<&SyntaxNode>) -> bool {
     body.descendants().any(|node| match node.kind() {
         WAIT_STMT | WAIT_ORDER_STMT => true,
-        DELAY_CONTROL | EVENT_CONTROL if node != *control => !(node.ancestors())
+        DELAY_CONTROL | EVENT_CONTROL if Some(&node) != control => !(node.ancestors())
             .find_map(Assignment::cast)
             .and_then(|assignment| assignment.op())
             .is_some_and(|op| op.kind() == LT_EQ),
@@ -181,6 +253,19 @@ fn declared(body: &SyntaxNode) -> FxHashSet<String> {
         .filter_map(|declarator| declarator.name())
         .map(|name| name.text().to_string())
         .collect()
+}
+
+/// The names of the variables `target` writes: those of the name, the part
+/// of one a select reaches, or the concatenation of such. A member is none:
+/// `h.f` writes a field of the object a handle holds, not `h`, and without
+/// types it cannot be told from a struct's.
+fn roots(target: &Expr, names: &mut Vec<SyntaxToken>) {
+    match target {
+        Expr::NameRef(name) => names.extend(name.name()),
+        Expr::IndexExpr(select) => select.base().iter().for_each(|it| roots(it, names)),
+        Expr::ConcatExpr(concat) => concat.exprs().for_each(|it| roots(&it, names)),
+        _ => {}
+    }
 }
 
 /// Whether `target` writes only variables in `locals`: a name, a part of

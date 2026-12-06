@@ -32,7 +32,7 @@ pub static RULES: &[Rule] = &[
     Rule {
         name: "always-ff-non-blocking",
         group: Group::Correctness,
-        summary: "a blocking assignment in `always_ff` to a variable not declared in it",
+        summary: "a blocking assignment in `always_ff` or an edge-triggered `always` to a variable not declared in it",
         check: Check::Tree(procedural::always_ff_non_blocking),
         options: &[],
     },
@@ -41,6 +41,13 @@ pub static RULES: &[Rule] = &[
         group: Group::Correctness,
         summary: "a `case` label written twice, so its second item is never taken",
         check: Check::Tree(case::duplicate_case_item),
+        options: &[],
+    },
+    Rule {
+        name: "mixed-assignment",
+        group: Group::Correctness,
+        summary: "a variable written with `=` and with `<=` in one procedural block",
+        check: Check::Tree(procedural::mixed_assignment),
         options: &[],
     },
     Rule {
