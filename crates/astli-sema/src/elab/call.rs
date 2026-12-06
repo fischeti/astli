@@ -553,8 +553,10 @@ impl Elaboration {
             StmtKind::Case {
                 keyword,
                 inside,
+                matches: false,
                 selector: Some(selector),
                 items,
+                ..
             } => self.case(cx, *keyword, *inside, *selector, items),
             StmtKind::For { header, body } => {
                 self.declare(cx, header.scope);

@@ -14,7 +14,7 @@ module m
         y += i
       foreach (arr[a, b])
         arr[a][b] = 0
-      case (sel)
+      unique case (sel)
         2'b00, 2'b01:
           y = 1
         default:

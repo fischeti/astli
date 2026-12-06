@@ -756,10 +756,14 @@ pub enum StmtKind {
         else_branch: Option<StmtId>,
     },
     Case {
+        /// `UNIQUE_KW`, `UNIQUE0_KW` or `PRIORITY_KW`.
+        qualifier: Option<SyntaxKind>,
         /// `CASE_KW`, `CASEZ_KW`, `CASEX_KW` or `RANDCASE_KW`.
         keyword: SyntaxKind,
         /// `case … inside`, whose labels are a set as `inside`'s.
         inside: bool,
+        /// `case … matches`, whose labels are patterns.
+        matches: bool,
         selector: Option<ExprId>,
         items: Vec<CaseItem>,
     },

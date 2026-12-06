@@ -71,7 +71,8 @@ pub use check::{check, check_built};
 pub use conversions::{Conversion, ConversionKind};
 pub use design::{Design, FileId, SymbolRef};
 pub use elab::{
-    Blocks, BodyId, Child, ChildKind, Elaboration, Operator, TopError, TopSetting, TopValue, Walked,
+    Blocks, BodyId, CaseValue, Child, ChildKind, Coverage, Elaboration, Matched, Operator,
+    TopError, TopSetting, TopValue, Walked,
 };
 pub use hir::{
     Arg, Bind, BindId, Bins, Bounds, CaseItem, Class, Clocking, ClockingSignal, CoverOption,

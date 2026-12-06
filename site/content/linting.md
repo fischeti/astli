@@ -25,8 +25,8 @@ Every rule belongs to a group, which gives it its default level:
 | Group | Default | What it holds |
 | :--- | :---: | :--- |
 | `correctness` | `deny` | Definite bugs, such as a blocking assignment in `always_ff`, or a `case` item listed twice. |
-| `suspicious` | `warn` | Legal code that is usually a mistake, such as `always @*`, or a `case` without a `default`. |
-| `lowrisc` | `warn` | The naming and layout conventions of the [lowRISC style guide](https://github.com/lowRISC/style-guides/blob/master/VerilogCodingStyle.md). |
+| `suspicious` | `warn` | Legal code that is usually a mistake, such as `always @*`, or a `case` whose items leave a value unmatched. |
+| `lowrisc` | `warn` | The conventions of the [lowRISC style guide](https://github.com/lowRISC/style-guides/blob/master/VerilogCodingStyle.md): naming, layout, and a `default` item in a `case`. |
 | `restriction` | `allow` | Policies a project may choose, such as one module per file, or `begin`/`end` around every body. |
 
 A rule that matches a check in [Verible](https://github.com/chipsalliance/verible) has Verible's name. The [lint rule reference](reference/lint-rules.md) lists every rule.
@@ -60,16 +60,19 @@ A fix doesn't change what the code means. It only rewrites the text it has to, s
 
 ## Rules that read the whole design
 
-Some rules need to know whether a name is used anywhere in the design. When any of them is on, `astli lint` reads the whole design, as [`astli check`](checking.md) does:
+Some rules need to know whether a name is used anywhere in the design, or what a parameter's value is. When any of them is on, `astli lint` reads the whole design, as [`astli check`](checking.md) does:
 
 - `unused-signal`: a signal nothing reads or writes.
 - `undriven-signal`: a signal something reads and nothing drives.
 - `unused-parameter`: a parameter its module never uses.
 - `unused-import`: an import nothing uses.
+- `case-incomplete`: a `case` without a `default` whose items leave a value of its selector unmatched, such as a member of its enum.
 
 With `--top`, or without it in a package with [`[top.NAME]`](reference/manifest.md#topname) tables, which a plain run then builds from, each under its own defines, these rules report only on the files the tops reach. Style rules still read every file.
 
-These rules skip a name that contains `unused` (by default; see below), a signal a macro declares, and a signal used through a hierarchical path such as `u_core.valid`. If a name might be declared somewhere `astli` can't see, such as a UVM base class, it counts as used.
+A `case` is judged at its module's parameter defaults, and only where its values are few: an enum's members, or a selector of at most 16 bits. An item whose value `astli` can't work out may match anything, so the `case` isn't reported.
+
+The unused and undriven rules skip a name that contains `unused` (by default; see below), a signal a macro declares, and a signal used through a hierarchical path such as `u_core.valid`. If a name might be declared somewhere `astli` can't see, such as a UVM base class, it counts as used.
 
 A name containing `unused`, in any case, is the lowRISC way to say a signal is meant to be left alone, as in `logic unused_spare;`. A project that marks such names another way sets `ignore` for `unused-signal` and `unused-parameter`:
 
