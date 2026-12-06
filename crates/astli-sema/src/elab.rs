@@ -621,7 +621,11 @@ impl Elaboration {
 
     fn compute_value(&self, cx: Cx, symbol: SymbolId) -> Value {
         let hir = &self.design[cx.file];
-        match &hir[symbol].kind {
+        let at = SymbolRef {
+            file: cx.file,
+            symbol,
+        };
+        match &self.design.symbol(at).kind {
             SymbolKind::Parameter(parameter) if !parameter.is_type => {
                 let ty = self.type_of(cx.body, symbol);
                 if let Some(Given::Literal(given)) = self.given(cx.body, symbol) {
@@ -655,7 +659,11 @@ impl Elaboration {
 
     fn compute_type(&self, cx: Cx, symbol: SymbolId) -> Ty {
         let hir = &self.design[cx.file];
-        match &hir[symbol].kind {
+        let at = SymbolRef {
+            file: cx.file,
+            symbol,
+        };
+        match &self.design.symbol(at).kind {
             // A type parameter's type is the one it names.
             SymbolKind::Parameter(Parameter {
                 is_type: true,
@@ -713,13 +721,7 @@ impl Elaboration {
                     own => own,
                 }
             }
-            SymbolKind::Typedef(ty) => {
-                let at = SymbolRef {
-                    file: cx.file,
-                    symbol,
-                };
-                named(self.resolve_type(cx, ty), &hir[symbol].name.text, at)
-            }
+            SymbolKind::Typedef(ty) => named(self.resolve_type(cx, ty), &hir[symbol].name.text, at),
             SymbolKind::EnumMember { owner, .. } => match hir[*owner].typedef {
                 Some(typedef) => self.type_of(cx.body, typedef),
                 None => self.enum_type(cx, *owner),

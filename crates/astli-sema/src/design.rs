@@ -236,8 +236,23 @@ impl Design {
         (self.files.iter().enumerate()).map(|(i, hir)| (FileId(i as u32), &**hir))
     }
 
+    /// The symbol `at` names: one its file's HIR declares, or a net a name
+    /// declares by its use, which its file's [`Names`] hold.
     pub fn symbol(&self, at: SymbolRef) -> &Symbol {
-        &self[at.file][at.symbol]
+        let hir = &self[at.file];
+        if at.symbol.index() < hir.symbols.len() {
+            return &hir[at.symbol];
+        }
+        // Only a file's names give out one of its implicit nets, so they
+        // are resolved by now.
+        let names = self.names[at.file.index()].get();
+        (names.and_then(|it| it.implicit_net(at.symbol))).expect("a symbol of its file")
+    }
+
+    /// Whether `at` is a net a name declares by its use, which no
+    /// declaration is written for.
+    pub fn is_implicit(&self, at: SymbolRef) -> bool {
+        at.symbol.index() >= self[at.file].symbols.len()
     }
 
     /// The module, interface or program called `name`.
@@ -407,7 +422,8 @@ impl Design {
     /// in, there or above. That is what `symbol` hides.
     pub fn hidden_by(&self, symbol: SymbolRef) -> Option<SymbolRef> {
         let hir = &self[symbol.file];
-        let (name, scope) = (&hir[symbol.symbol].name.text, hir[symbol.symbol].scope);
+        let declared = self.symbol(symbol);
+        let (name, scope) = (&declared.name.text, declared.scope);
         let found = match (
             self.imported(symbol.file, scope, name, 0),
             hir[scope].parent,

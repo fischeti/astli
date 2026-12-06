@@ -55,3 +55,9 @@ endpackage
 module scoped;
   initial nets_pkg::shared = 1'b0;
 endmodule
+
+// A net a name declares by its use is a net too.
+module implicit;
+  old u_old (.q(n), .r());
+  initial n = 1'b0;
+endmodule

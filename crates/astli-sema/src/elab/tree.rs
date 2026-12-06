@@ -1147,7 +1147,7 @@ impl Elaboration {
         let Some(Resolution::Declared(at)) = self.resolution(cx, lhs) else {
             return None;
         };
-        if at.file != cx.file || !matches!(hir[at.symbol].kind, SymbolKind::Genvar(_)) {
+        if at.file != cx.file || !matches!(self.design.symbol(at).kind, SymbolKind::Genvar(_)) {
             return None;
         }
         Some((

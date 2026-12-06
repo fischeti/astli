@@ -12,7 +12,7 @@
 use std::path::Path;
 use std::ptr;
 
-use astli_sema::{Design, ExprId, ExprKind, FileId, Resolution, ScopeKind, Site, SiteKind};
+use astli_sema::{Design, ExprKind, FileId, Resolution, ScopeKind, Site, SiteKind};
 use astli_sema::{SymbolKind, SymbolRef};
 use astli_text::{Origins, Span};
 use lsp_server::{RequestId, ResponseError};
@@ -89,8 +89,6 @@ enum Meaning<'a> {
     /// A definition or a package, by name: several files may declare one,
     /// and each use names the one sema chose.
     Definition(&'a str),
-    /// An implicit net, by its first use.
-    Implicit(FileId, ExprId),
     /// A macro, by a byte of its `` `define `` in the file at the path.
     Macro { offset: u32, path: &'a Path },
 }
@@ -233,11 +231,6 @@ fn meaning<'a>(design: &'a Analysed, unit: &Unit, site: &Site) -> Option<Meaning
         return place(design, symbol.file, declared.name.span);
     }
     match site.kind {
-        SiteKind::Use(expr, Resolution::Implicit(first))
-            if !matches!(sema[unit.file][expr].kind, ExprKind::Loose(_)) =>
-        {
-            Some(Meaning::Implicit(unit.file, first))
-        }
         // A member is found in the body of the definition around it at its
         // defaults, as definition finds it.
         SiteKind::Member { expr, scope } => {
@@ -261,10 +254,14 @@ fn place(design: &Analysed, file: FileId, span: Span) -> Option<Meaning<'_>> {
 
 /// Whether `site` is where what it means is declared: a declaration's
 /// name, a member's in its struct, or an implicit net's first use.
-fn declares(site: &Site) -> bool {
+fn declares(sema: &Design, file: FileId, site: &Site) -> bool {
     match site.kind {
         SiteKind::Declaration(_) | SiteKind::Field => true,
-        SiteKind::Use(expr, Resolution::Implicit(first)) => expr == first,
+        SiteKind::Use(expr, Resolution::Declared(at)) => {
+            at.file == file
+                && sema.is_implicit(at)
+                && sema.symbol(at).name.span == sema[file][expr].span
+        }
         _ => false,
     }
 }
@@ -345,7 +342,10 @@ fn in_unit(
             continue;
         }
         if meaning(design, unit, site).is_some_and(|it| meanings.contains(&it)) {
-            push(site.span, declares(site));
+            push(
+                site.span,
+                declares(design.elaboration.design(), unit.file, site),
+            );
         }
     }
     found

@@ -48,8 +48,6 @@ impl Elaboration {
             ExprKind::System(name) => self.system_type(cx, name, &[]),
             ExprKind::Name(_) | ExprKind::Scoped { .. } => match self.resolution(cx, expr) {
                 Some(Resolution::Declared(at)) => self.type_in(cx, at),
-                // A net its use declares is a scalar one.
-                Some(Resolution::Implicit(_)) => Ty::LOGIC,
                 _ => Ty::Unknown,
             },
             ExprKind::Unary { op, operand } => match op {

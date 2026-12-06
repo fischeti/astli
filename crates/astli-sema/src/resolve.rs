@@ -11,6 +11,12 @@
 //! package exports; `C::name`, `this.name` and `super.name` in the class and
 //! what it inherits, the randomized object's class in a `randomize() with`.
 //!
+//! A name a port's connection or a continuous assignment's target uses,
+//! where nothing in or around its scope declares it above, declares a net
+//! of its scope there. Which names do depends on what other files declare,
+//! so the net is a symbol of the file's [`Names`] rather than of its HIR,
+//! numbered after the HIR's own.
+//!
 //! A name declared in a scope is declared from where its declaration
 //! stands, or a forward typedef of it, to the end of the scope; a name
 //! used above its declaration is looked for around the scope, and refers
@@ -36,11 +42,9 @@ use crate::hir::*;
 /// What a name refers to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Resolution {
-    /// A declaration, in this file or another.
+    /// A declaration, in this file or another, or a net a name declares by
+    /// its use.
     Declared(SymbolRef),
-    /// A net its first use declared, by connecting it to a port or assigning
-    /// it continuously: that first use.
-    Implicit(ExprId),
     /// Maybe declared where sema cannot see: in a region not lowered, in a
     /// package no file declares or two do, up the instance tree.
     Unknown,
@@ -87,6 +91,10 @@ pub struct Names {
     /// declarations of, and the packages of the first two, as the imports
     /// spell them.
     ambiguous: Vec<(ExprId, [Name; 2])>,
+    /// The nets names declare by their use, each named by its first; the
+    /// first is numbered `first_implicit`, after the HIR's symbols.
+    implicit: Vec<Symbol>,
+    first_implicit: u32,
 }
 
 impl Names {
@@ -130,6 +138,19 @@ impl Names {
     /// and the packages of the two imports.
     pub(crate) fn ambiguous(&self) -> &[(ExprId, [Name; 2])] {
         &self.ambiguous
+    }
+
+    /// The nets names of the file declare by their use, each a symbol of
+    /// its scope named by the first.
+    pub fn implicit(&self) -> impl Iterator<Item = (SymbolId, &Symbol)> {
+        (self.implicit.iter().enumerate())
+            .map(|(i, symbol)| (SymbolId(self.first_implicit + i as u32), symbol))
+    }
+
+    /// The net `symbol` is, if a name of the file declares it by its use.
+    pub(crate) fn implicit_net(&self, symbol: SymbolId) -> Option<&Symbol> {
+        let at = symbol.0.checked_sub(self.first_implicit)?;
+        self.implicit.get(at as usize)
     }
 }
 
@@ -199,8 +220,9 @@ pub(crate) struct Resolver<'d> {
     design: &'d Design,
     file: FileId,
     hir: &'d Hir,
-    /// The nets each scope declares implicitly, by their first use.
-    implicit: FxHashMap<ScopeId, FxHashMap<Box<str>, ExprId>>,
+    /// The nets each scope declares implicitly, by their name, and the
+    /// first use of each.
+    implicit: FxHashMap<ScopeId, FxHashMap<Box<str>, (SymbolId, ExprId)>>,
     /// Where the names the walk meets are looked up: a bound instance's in
     /// its target.
     within: Within,
@@ -247,6 +269,8 @@ impl<'d> Resolver<'d> {
                 members: Vec::new(),
                 redeclared: Vec::new(),
                 ambiguous: Vec::new(),
+                implicit: Vec::new(),
+                first_implicit: hir.symbols.len() as u32,
             },
         }
     }
@@ -304,8 +328,8 @@ impl<'d> Resolver<'d> {
         // inside it that finds no declaration refers to it.
         let mut at = Some(scope);
         while let Some(scope) = at {
-            if let Some(&first) = self.implicit.get(&scope).and_then(|nets| nets.get(name)) {
-                return (Resolution::Implicit(first), None);
+            if let Some(&(net, _)) = self.implicit.get(&scope).and_then(|nets| nets.get(name)) {
+                return (self.here(net), None);
             }
             at = self.hir[scope].parent;
         }
@@ -426,7 +450,11 @@ impl<'d> Resolver<'d> {
             return;
         };
         let design = self.design;
-        // Only a package's member is imported.
+        // Only a package's member is imported, and an implicit net of this
+        // file is not the design's to look up until its names are resolved.
+        if design.is_implicit(found) {
+            return;
+        }
         let home = design.symbol(found).scope;
         let package = design[found.file][home]
             .owner
@@ -529,16 +557,65 @@ impl<'d> Resolver<'d> {
                     continue;
                 };
                 if self.undeclared(scope, name) {
+                    let net = self.declare_net(scope, name, hir[first].span);
                     let nets = self.implicit.entry(scope).or_default();
-                    nets.entry(name.clone()).or_insert(first);
+                    nets.insert(name.clone(), (net, first));
                 }
             }
         }
         self.reached[scope.index()] = None;
-        for (name, &first) in self.implicit.get(&scope).into_iter().flatten() {
+        for (name, &(_, first)) in self.implicit.get(&scope).into_iter().flatten() {
             if let Some(symbol) = self.design.declared(self.file, scope, name) {
                 self.names.redeclared.push((symbol, first));
             }
+        }
+    }
+
+    /// Declares a net of `scope` named `name` by its first use, at `at`: a
+    /// scalar of no net type written, which is the default one.
+    fn declare_net(&mut self, scope: ScopeId, name: &str, at: Span) -> SymbolId {
+        let names = &mut self.names;
+        names.implicit.push(Symbol {
+            name: Name {
+                text: name.into(),
+                span: at,
+            },
+            kind: SymbolKind::Net(Data {
+                keyword: None,
+                ty: Type {
+                    kind: TypeKind::Implicit { signing: None },
+                    dims: Vec::new(),
+                    packed: 0,
+                },
+                delay: None,
+                init: None,
+            }),
+            scope,
+        });
+        SymbolId(names.first_implicit + names.implicit.len() as u32 - 1)
+    }
+
+    /// The symbol `at` names. The design holds a net a name of this file
+    /// declares by its use only once the file is resolved, so the walk
+    /// serves it.
+    fn symbol_at(&self, at: SymbolRef) -> &Symbol {
+        match self.names.implicit_net(at.symbol) {
+            Some(net) if at.file == self.file => net,
+            _ => self.design.symbol(at),
+        }
+    }
+
+    /// Whether `at` is a net a name of this file declares by its use: a
+    /// scalar, with no members, of no class.
+    fn is_implicit(&self, at: SymbolRef) -> bool {
+        at.file == self.file && self.names.implicit_net(at.symbol).is_some()
+    }
+
+    /// The class `at` is, or a typedef of names.
+    fn class_at(&self, at: SymbolRef) -> Option<SymbolRef> {
+        match self.is_implicit(at) {
+            true => None,
+            false => self.design.class_at(at),
         }
     }
 
@@ -645,7 +722,7 @@ impl<'d> Resolver<'d> {
                     // An instance a path names is bound into its definition.
                     BindTarget::Instances { definition: None } => match bind.paths.as_slice() {
                         &[path] => match self.names.expr(path) {
-                            Some(Resolution::Declared(at)) => match &design.symbol(at).kind {
+                            Some(Resolution::Declared(at)) => match &self.symbol_at(at).kind {
                                 SymbolKind::Instance(instance) => {
                                     design.definition(&instance.definition.text)
                                 }
@@ -1157,7 +1234,9 @@ impl<'d> Resolver<'d> {
             return object(Some(class));
         }
         object(match self.names.expr(head) {
-            Some(Resolution::Declared(at)) => self.design.class_of(at, selects),
+            Some(Resolution::Declared(at)) if !self.is_implicit(at) => {
+                self.design.class_of(at, selects)
+            }
             _ => None,
         })
     }
@@ -1180,6 +1259,10 @@ impl<'d> Resolver<'d> {
                 _ => None,
             };
         };
+        // A scalar net has no members.
+        if self.is_implicit(at) {
+            return None;
+        }
         let design = self.design;
         let scope = |found: SymbolRef| {
             if design.is_declared_twice(&design.symbol(found).name.text) {
@@ -1266,7 +1349,7 @@ impl<'d> Resolver<'d> {
                 };
                 let at = found;
                 let file = found.file;
-                let found = design.symbol(found);
+                let found = self.symbol_at(found);
                 match &found.kind {
                     SymbolKind::Definition {
                         keyword: INTERFACE_KW,
@@ -1323,12 +1406,12 @@ impl<'d> Resolver<'d> {
                 let found = self.lookup(scope, package);
                 let class = match found {
                     Resolution::Declared(at) => {
-                        !matches!(self.design.symbol(at).kind, SymbolKind::Definition { .. })
+                        !matches!(self.symbol_at(at).kind, SymbolKind::Definition { .. })
                     }
                     _ => false,
                 };
                 let named = match found {
-                    Resolution::Declared(at) => self.design.class_at(at),
+                    Resolution::Declared(at) => self.class_at(at),
                     _ => None,
                 };
                 match (self.design.package(package), named) {
@@ -1358,7 +1441,7 @@ impl<'d> Resolver<'d> {
                     _ => base,
                 };
                 match self.names.expr(head) {
-                    Some(Resolution::Declared(at)) => match self.design.class_at(at) {
+                    Some(Resolution::Declared(at)) => match self.class_at(at) {
                         Some(class) => self.class_member(class, &name.text),
                         None => Resolution::Unknown,
                     },

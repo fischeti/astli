@@ -363,7 +363,10 @@ pub(crate) fn inferred_latch(cx: &mut DesignCx) {
         let callee = access.symbol;
         if access.read
             && callee.file == cx.file
-            && matches!(hir[callee.symbol].kind, SymbolKind::Subroutine { .. })
+            && matches!(
+                cx.design().symbol(callee).kind,
+                SymbolKind::Subroutine { .. }
+            )
         {
             calls
                 .entry(access.driver)

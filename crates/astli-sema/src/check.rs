@@ -812,8 +812,7 @@ fn holds_struct(ty: &Ty) -> bool {
 /// not a variable, as an input or inout is but with `var`, and an output
 /// only with a data type and no net type.
 fn net(design: &Design, at: SymbolRef) -> Option<Option<SyntaxKind>> {
-    let hir = &design[at.file];
-    match &hir[at.symbol].kind {
+    match &design.symbol(at).kind {
         SymbolKind::Net(_) => Some(None),
         SymbolKind::Port(_) => {
             let port = definition_port(design, at)?;
@@ -838,7 +837,7 @@ fn net(design: &Design, at: SymbolRef) -> Option<Option<SyntaxKind>> {
 /// than of a subroutine.
 fn definition_port(design: &Design, at: SymbolRef) -> Option<&Port> {
     let hir = &design[at.file];
-    let SymbolKind::Port(port) = &hir[at.symbol].kind else {
+    let SymbolKind::Port(port) = &design.symbol(at).kind else {
         return None;
     };
     let home = design.symbol(at).scope;
