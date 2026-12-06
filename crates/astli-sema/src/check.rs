@@ -114,6 +114,17 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
             found.push(diagnostic);
         }
     }
+    for (id, [first, second]) in names.ambiguous() {
+        let ExprKind::Name(name) = &hir[*id].kind else {
+            continue;
+        };
+        found.push(diagnostics::ambiguous_import(
+            name,
+            hir[*id].span,
+            first,
+            second,
+        ));
+    }
     for &(symbol, first) in names.redeclared() {
         let declared = &hir[symbol].name;
         found.push(diagnostics::declared_twice(

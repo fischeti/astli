@@ -83,6 +83,10 @@ pub struct Names {
     /// Each declaration of a name its scope has declared implicitly above
     /// it, and that first use.
     redeclared: Vec<(SymbolId, ExprId)>,
+    /// Each name two wildcard imports of one scope provide different
+    /// declarations of, and the packages of the first two, as the imports
+    /// spell them.
+    ambiguous: Vec<(ExprId, [Name; 2])>,
 }
 
 impl Names {
@@ -120,6 +124,12 @@ impl Names {
     /// net, by a use above it; and that use.
     pub(crate) fn redeclared(&self) -> &[(SymbolId, ExprId)] {
         &self.redeclared
+    }
+
+    /// Each name two wildcard imports provide different declarations of,
+    /// and the packages of the two imports.
+    pub(crate) fn ambiguous(&self) -> &[(ExprId, [Name; 2])] {
+        &self.ambiguous
     }
 }
 
@@ -236,6 +246,7 @@ impl<'d> Resolver<'d> {
                 early: Vec::new(),
                 members: Vec::new(),
                 redeclared: Vec::new(),
+                ambiguous: Vec::new(),
             },
         }
     }
@@ -402,6 +413,77 @@ impl<'d> Resolver<'d> {
         match found {
             Resolution::Undeclared(_) if CLASS_METHODS.contains(&name) => Resolution::Unknown,
             found => found,
+        }
+    }
+
+    /// Records `expr`, the name `name` used in `scope`, if it found `found`
+    /// through a wildcard import, and another wildcard import of the same
+    /// scope standing above the use provides another declaration of it. A
+    /// package no file declares, or two do, may provide anything, so an
+    /// import of one keeps the use silent.
+    fn ambiguous(&mut self, scope: ScopeId, expr: ExprId, name: &str, found: Resolution) {
+        let Resolution::Declared(found) = found else {
+            return;
+        };
+        let design = self.design;
+        // Only a package's member is imported.
+        let home = design.symbol(found).scope;
+        let package = design[found.file][home]
+            .owner
+            .map(|it| &design[found.file][it].kind);
+        if !matches!(
+            package,
+            Some(SymbolKind::Definition {
+                keyword: PACKAGE_KW,
+                ..
+            })
+        ) || !matches!(self.within, Within::Written)
+            || self.object.is_some()
+        {
+            return;
+        }
+        let hir = self.hir;
+        let mut at = Some(scope);
+        while let Some(scope) = at {
+            if let Some(symbol) = design.declared(self.file, scope, name)
+                && self.declared_yet(scope, symbol)
+            {
+                return;
+            }
+            let members = &hir[scope].members;
+            let above = self.reached[scope.index()].map_or(members.len(), |it| it as usize);
+            let imports = members[..above].iter().filter_map(|member| match member {
+                Member::Import(import) if !import.export => Some(import),
+                _ => None,
+            });
+            let mut providing: Vec<(&Import, SymbolRef)> = Vec::new();
+            for import in imports {
+                match &import.item {
+                    Some(item) if &*item.text == name => return,
+                    Some(_) => continue,
+                    None => {}
+                }
+                if design.is_ambiguous(&import.package.text) {
+                    return;
+                }
+                match design.member_of(&import.package.text, name, 0) {
+                    Resolution::Declared(at) => providing.push((import, at)),
+                    Resolution::Unknown => return,
+                    _ => {}
+                }
+            }
+            if let Some(&(first, declared)) = providing.first() {
+                if let Some(&(second, _)) = providing.iter().find(|(_, it)| *it != declared) {
+                    let packages = [first.package.clone(), second.package.clone()];
+                    self.names.ambiguous.push((expr, packages));
+                }
+                return;
+            }
+            // A class's inherited members come before the scopes around it.
+            if hir[scope].kind == ScopeKind::Class {
+                return;
+            }
+            at = hir[scope].parent;
         }
     }
 
@@ -938,6 +1020,7 @@ impl<'d> Resolver<'d> {
                 if let Some(symbol) = below {
                     self.names.early.push((hir[expr].span, symbol));
                 }
+                self.ambiguous(scope, expr, name, found);
                 self.names.exprs[expr.index()] = Some(found);
             }
             ExprKind::Name(name) => {
@@ -945,6 +1028,7 @@ impl<'d> Resolver<'d> {
                     Resolution::Undeclared(_) => Resolution::Unknown,
                     found => found,
                 };
+                self.ambiguous(scope, expr, name, found);
                 self.names.exprs[expr.index()] = Some(found);
             }
             ExprKind::Conditional {

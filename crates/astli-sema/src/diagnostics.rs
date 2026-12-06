@@ -4,6 +4,7 @@
 use astli_syntax::SyntaxKind::{self, OUTPUT_KW};
 use astli_text::{Code, Diagnostic, Span};
 
+use crate::hir::Name;
 use crate::types::{Packed, Shape, Ty};
 
 /// A name declared nowhere it could be.
@@ -33,6 +34,10 @@ pub const NOT_IN_STRUCT: Code = Code("not-in-struct");
 /// virtual interface, where the interface declares no `name` and nothing
 /// in it may.
 pub const NOT_IN_INTERFACE: Code = Code("not-in-interface");
+
+/// A name two wildcard imports of one scope provide different
+/// declarations of.
+pub const AMBIGUOUS_IMPORT: Code = Code("ambiguous-import");
 
 /// A connection by name to a port the definition lacks.
 pub const UNKNOWN_PORT: Code = Code("unknown-port");
@@ -187,6 +192,28 @@ pub(crate) fn not_in_class(class: Option<&str>, name: &str, at: Span) -> Diagnos
         at,
         format!("{class} has no member `{name}`, declared or inherited"),
     )
+}
+
+/// `first` and `second` are the packages of the two imports, where the
+/// imports spell them.
+pub(crate) fn ambiguous_import(name: &str, at: Span, first: &Name, second: &Name) -> Diagnostic {
+    Diagnostic::error(
+        AMBIGUOUS_IMPORT,
+        at,
+        format!(
+            "`{name}` is imported from both `{}` and `{}`",
+            first.text, second.text
+        ),
+    )
+    .label(first.span, format!("`{}::*` provides one", first.text))
+    .label(
+        second.span,
+        format!("`{}::*` provides another", second.text),
+    )
+    .help(format!(
+        "import the one meant by name, as `import {}::{name};`, or write `{}::{name}`",
+        first.text, first.text
+    ))
 }
 
 /// `ty` is the typedef naming the struct or union, if one does.
