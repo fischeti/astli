@@ -1,9 +1,13 @@
 //! How an instance connects its ports and parameters.
 
-use astli_syntax::SyntaxKind::{MACRO_CALL, STAR, VERBATIM};
+use astli_sema::{Port, SymbolKind, SymbolRef};
+use astli_syntax::SyntaxKind::{
+    INOUT_KW, INPUT_KW, INTERFACE_KW, MACRO_CALL, MODULE_KW, PROGRAM_KW, STAR, VERBATIM,
+};
 use astli_syntax::ast::{Arg, ArgList, AstNode, Instantiation};
 
-use crate::rule::Cx;
+use super::unused::definition;
+use crate::rule::{Cx, DesignCx};
 
 /// With more than one port, a connection by position depends on the order
 /// the module declares its ports in, and a reordering there silently swaps
@@ -51,6 +55,59 @@ pub(crate) fn forbid_wildcard_connection(cx: &mut Cx) {
             let diagnostic = cx
                 .diagnostic(range, "a `.*` connection")
                 .pointing("connect each port by name, `.port` or `.port(signal)`");
+            cx.report(diagnostic);
+        }
+    }
+}
+
+/// An input or inout of a module, interface or program that an instance
+/// gives nothing, not by position, by name nor by `.*`, floats: a net reads
+/// `z`, a variable its initial value. A port with a default takes it, and
+/// `.b()` or a position left empty says it is left open on purpose; an
+/// output is often left unused on purpose. An instance a macro wrote can be
+/// changed only in the macro.
+pub(crate) fn unconnected_input(cx: &mut DesignCx) {
+    let design = cx.design();
+    for (id, symbol) in cx.hir().symbols() {
+        let SymbolKind::Instance(instance) = &symbol.kind else {
+            continue;
+        };
+        if instance.gate.is_some() || cx.written_by_macro(symbol.name.span) {
+            continue;
+        }
+        let at = SymbolRef {
+            file: cx.file,
+            symbol: id,
+        };
+        for (port, written) in cx.elaboration.unconnected(at).unwrap_or_default() {
+            let declared = design.symbol(port);
+            let SymbolKind::Port(Port {
+                direction: Some(direction @ (INPUT_KW | INOUT_KW)),
+                default: None,
+                ..
+            }) = declared.kind
+            else {
+                continue;
+            };
+            let owner = definition(&design[port.file], declared.scope);
+            if written || !matches!(owner, Some(MODULE_KW | INTERFACE_KW | PROGRAM_KW)) {
+                continue;
+            }
+            let what = match direction {
+                INPUT_KW => "input",
+                _ => "inout",
+            };
+            let message = format!(
+                "{what} `{}` of `{}` is not connected",
+                declared.name.text, instance.definition.text
+            );
+            let diagnostic = cx
+                .diagnostic(symbol.name.span, message)
+                .note("it floats: a net reads `z`, and a variable its initial value")
+                .help(format!(
+                    "connect it, or write `.{}()` to leave it open on purpose",
+                    declared.name.text
+                ));
             cx.report(diagnostic);
         }
     }

@@ -431,7 +431,7 @@ another file. **Where** `Resolver::hierarchical`
 ### A declaration a macro wrote gets no name lint
 
 Its user can change it only in the macro ([S10](sema.md#decisions)), often
-a library's, so `unused-*` and `undriven-signal` skip it. A macro that declares a signal no one reads goes unreported.
+a library's, so `unused-*` and `undriven-signal` skip it, and `unconnected-input` an instance a macro writes. A macro that declares a signal no one reads, or an instance that leaves an input out, goes unreported.
 **Revisit when** a project asks for the macro's definition to be reported
 once instead. **Where** `astli-lint/src/rules/`
 

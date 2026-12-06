@@ -472,6 +472,15 @@ impl Elaboration {
         bind::connections(&self.design, at)
     }
 
+    /// Each port of its definition the instance `at` gives nothing, not by
+    /// position, by name nor by `.*`, and whether it writes so, `.name()`
+    /// or a position left empty, rather than leaving it out. `None` where
+    /// sema does not know the definition or all of its ports, two files
+    /// declare it, or a connection is one sema does not lower.
+    pub fn unconnected(&self, at: SymbolRef) -> Option<Vec<(SymbolRef, bool)>> {
+        bind::unconnected(&self.design, at)
+    }
+
     /// What each parameter of its definition the instance `at` overrides is
     /// given, in the order written: by position among those that are not
     /// local, or by name.

@@ -60,7 +60,7 @@ A fix doesn't change what the code means. It only rewrites the text it has to, s
 
 ## Rules that read the whole design
 
-Some rules need to know whether a name is used anywhere in the design, or what a parameter's value is. When any of them is on, `astli lint` reads the whole design, as [`astli check`](checking.md) does:
+Some rules need to know whether a name is used anywhere in the design, what a parameter's value is, or which ports the module an instance names declares. When any of them is on, `astli lint` reads the whole design, as [`astli check`](checking.md) does:
 
 - `unused-signal`: a signal nothing reads or writes.
 - `undriven-signal`: a signal something reads and nothing drives.
@@ -69,6 +69,7 @@ Some rules need to know whether a name is used anywhere in the design, or what a
 - `case-incomplete`: a `case` without a `default` whose items leave a value of its selector unmatched, such as a member of its enum.
 - `case-overlap`: a `case` item the items before it already match, or in a `unique` case, one that shares a value with an item before it.
 - `inferred-latch`: a variable an `always_comb` or `always @*` assigns on some paths and not on another, so that it keeps its old value in a latch. The message names one such path.
+- `unconnected-input`: an input or inout an instance leaves out of its connections, so it floats. A port with a default value, or one written `.port()` to leave it open on purpose, is not reported, nor is an output.
 
 With `--top`, or without it in a package with [`[top.NAME]`](reference/manifest.md#topname) tables, which a plain run then builds from, each under its own defines, these rules report only on the files the tops reach. Style rules still read every file.
 
