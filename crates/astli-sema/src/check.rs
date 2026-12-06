@@ -13,6 +13,7 @@ use crate::elab::{BodyId, ChildKind, Elaboration};
 use crate::hir::*;
 use crate::resolve::{Resolution, Searched};
 use crate::types::{Packed, Shape, StructTy, Ty};
+use crate::value::Literal;
 use crate::{bind, diagnostics, drivers, typing};
 
 /// The errors `file` of the design holds, in the order of the file: a name
@@ -147,6 +148,7 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
             }
         }
     }
+    found.extend(unsized_in_concat(elaboration, file));
 
     // A `specparam` named in the value of a parameter that is not one.
     let values: Vec<Span> = (hir.symbols())
@@ -587,6 +589,117 @@ fn redeclared(
     let first = *declared.entry(name.text.clone()).or_insert(symbol);
     (first != symbol && !exempt(first))
         .then(|| diagnostics::declared_twice(&name.text, name.span, hir[first].name.span))
+}
+
+/// Each unsized literal among the operands of a concatenation, or of a
+/// replication's, in `file`, which leaves the concatenation's width to
+/// the tool. An unpacked array's concatenation lists elements, each
+/// unsized as it may be, and is written as a packed one is: only one that
+/// is packed where it stands is looked at, as an operand of an operator or
+/// what is given to something packed.
+fn unsized_in_concat(elaboration: &Elaboration, file: FileId) -> Vec<Diagnostic> {
+    let hir = &elaboration.design()[file];
+    let mut literals = Vec::new();
+    for (id, expr) in hir.exprs() {
+        let ExprKind::Concat(parts) = &expr.kind else {
+            continue;
+        };
+        for &part in parts {
+            if let ExprKind::Literal {
+                value, size: None, ..
+            } = &hir[part].kind
+                && matches!(**value, Literal::Bits(_) | Literal::Fill(_))
+            {
+                literals.push((id, part));
+            }
+        }
+    }
+    if literals.is_empty() {
+        return Vec::new();
+    }
+    let mut parents = FxHashMap::default();
+    for (id, _) in hir.exprs() {
+        hir.expr_children(id, |child| {
+            if let Node::Expr(child) = child {
+                parents.insert(child, id);
+            }
+        });
+    }
+    let mut values = FxHashMap::default();
+    for (id, symbol) in hir.symbols() {
+        if let SymbolKind::Net(Data {
+            init: Some(value), ..
+        })
+        | SymbolKind::Variable(Data {
+            init: Some(value), ..
+        })
+        | SymbolKind::Parameter(Parameter {
+            value: Some(value), ..
+        }) = symbol.kind
+        {
+            values.insert(value, id);
+        }
+    }
+    let names = elaboration.names(file);
+    // Whether what `target` names, past its selects, is packed.
+    let packed_target = |target: ExprId| {
+        let (head, _) = crate::resolve::selected(hir, target);
+        match names.expr(head) {
+            Some(Resolution::Declared(at)) => packed_symbol(elaboration, at),
+            _ => false,
+        }
+    };
+    let packed = |concat: ExprId| {
+        let mut at = concat;
+        loop {
+            let Some(&parent) = parents.get(&at) else {
+                return (values.get(&at))
+                    .is_some_and(|&symbol| packed_symbol(elaboration, SymbolRef { file, symbol }));
+            };
+            match &hir[parent].kind {
+                ExprKind::Concat(_) | ExprKind::Replication { .. } => at = parent,
+                ExprKind::Conditional { condition, .. } if *condition == at => return true,
+                ExprKind::Conditional { .. } => at = parent,
+                ExprKind::Assign { lhs, rhs, .. } => return *rhs == at && packed_target(*lhs),
+                ExprKind::Unary { .. } => return true,
+                // Two unpacked arrays may be compared.
+                ExprKind::Binary { op, .. } => {
+                    return !matches!(op, EQ_EQ | BANG_EQ | EQ_EQ_EQ | BANG_EQ_EQ);
+                }
+                _ => return false,
+            }
+        }
+    };
+    let mut found = Vec::new();
+    for (concat, literal) in literals {
+        if packed(concat) {
+            found.push(diagnostics::unsized_concat(hir[literal].span));
+        }
+    }
+    found
+}
+
+/// Whether `at`, a net, a variable or a parameter, is of a packed type at
+/// its definition's defaults, and not one a type parameter names, which an
+/// override may make unpacked.
+fn packed_symbol(elaboration: &Elaboration, at: SymbolRef) -> bool {
+    let design = elaboration.design();
+    let symbol = design.symbol(at);
+    let (SymbolKind::Net(Data { ty, .. })
+    | SymbolKind::Variable(Data { ty, .. })
+    | SymbolKind::Port(Port { ty, .. })
+    | SymbolKind::Parameter(Parameter { ty, .. })) = &symbol.kind
+    else {
+        return false;
+    };
+    if let TypeKind::Named(name) = ty.kind
+        && let Some(Resolution::Declared(named)) = design.names(at.file).expr(name)
+        && let SymbolKind::Parameter(Parameter { is_type: true, .. }) = design.symbol(named).kind
+    {
+        return false;
+    }
+    let body = elaboration.body_at(at.file, symbol.scope);
+    matches!(elaboration.type_of(body, at.symbol), Ty::Packed(_))
 }
 
 /// The struct or union `base`, written in `scope` of `file`, is at the

@@ -1,0 +1,6 @@
+12:37: warning[unsized-concat] an unsized literal cannot be part of a concatenation
+14:28: warning[unsized-concat] an unsized literal cannot be part of a concatenation
+19:18: warning[unsized-concat] an unsized literal cannot be part of a concatenation
+20:17: warning[unsized-concat] an unsized literal cannot be part of a concatenation
+21:19: warning[unsized-concat] an unsized literal cannot be part of a concatenation
+23:30: warning[unsized-concat] an unsized literal cannot be part of a concatenation
