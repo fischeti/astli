@@ -51,6 +51,17 @@ pub const TOO_MANY_PORTS: Code = Code("too-many-ports");
 /// More overrides by position than the definition has parameters.
 pub const TOO_MANY_PARAMETERS: Code = Code("too-many-parameters");
 
+/// More arguments by position than the subroutine called has formals; the
+/// preprocessor's code for a macro's.
+pub const TOO_MANY_ARGUMENTS: Code = Code("too-many-arguments");
+
+/// A call giving no value to a formal without a default; the
+/// preprocessor's code for a macro's.
+pub const MISSING_ARGUMENT: Code = Code("missing-argument");
+
+/// An argument by name the subroutine called has no formal for.
+pub const UNKNOWN_ARGUMENT: Code = Code("unknown-argument");
+
 /// An override of a local parameter, which cannot be overridden.
 pub const LOCAL_PARAMETER: Code = Code("local-parameter");
 
@@ -58,7 +69,8 @@ pub const LOCAL_PARAMETER: Code = Code("local-parameter");
 /// without a value for.
 pub const UNSET_PARAMETER: Code = Code("unset-parameter");
 
-/// A port connected twice, or a parameter overridden twice.
+/// A port connected twice, a parameter overridden twice, or an argument
+/// given twice.
 pub const CONNECTED_TWICE: Code = Code("connected-twice");
 
 /// An instance's connections or overrides given both by position and by
@@ -238,10 +250,11 @@ pub(crate) fn not_in_interface(interface: &str, name: &str, at: Span) -> Diagnos
     )
 }
 
-/// `what` is "port" or "parameter".
+/// `what` is "port", "parameter" or "argument".
 pub(crate) fn unknown_connection(what: &str, definition: &str, name: &str, at: Span) -> Diagnostic {
     let code = match what {
         "port" => UNKNOWN_PORT,
+        "argument" => UNKNOWN_ARGUMENT,
         _ => UNKNOWN_PARAMETER,
     };
     Diagnostic::error(code, at, format!("`{definition}` has no {what} `{name}`"))
@@ -256,12 +269,22 @@ pub(crate) fn too_many(
 ) -> Diagnostic {
     let code = match what {
         "port" => TOO_MANY_PORTS,
+        "argument" => TOO_MANY_ARGUMENTS,
         _ => TOO_MANY_PARAMETERS,
     };
     Diagnostic::error(
         code,
         at,
         format!("{given} {what}s given by position, and `{definition}` has {has}"),
+    )
+}
+
+/// No label points at `formal`, which may be declared in another file.
+pub(crate) fn missing_argument(subroutine: &str, formal: &str, at: Span) -> Diagnostic {
+    Diagnostic::error(
+        MISSING_ARGUMENT,
+        at,
+        format!("`{subroutine}` is called with no value for `{formal}`, which has no default"),
     )
 }
 
