@@ -14,6 +14,8 @@ What [`astli check`](../checking.md) reports. Each diagnostic is something IEEE 
 | `unknown-package` | An explicit `import pkg::*` or qualified `pkg::item` reference targeting a package that does not exist. |
 | `not-in-package` | A scoped reference `pkg::item` where `pkg` exists, but contains no declaration named `item`. (Note: symbols imported into a package are private to it unless explicitly re-exported). |
 | `not-in-class` | A member reference (`C::item`, `this.item`, `super.item`, or `handle.item`) where the class hierarchy is known, but does not declare `item`. Classes extending undeclared base types (such as external UVM classes) are skipped to prevent false positives. |
+| `not-in-struct` | A member reference `s.item` where `s` is a struct or union that has no member `item`. A struct with a member whose type `check` cannot see, one from a package two files declare, and one in a module whose type parameter defaults to a struct, which an override may replace, are skipped. |
+| `not-in-interface` | A member reference `bus.item` through an interface instance, an interface port, or a virtual interface, where the interface declares no `item`. An interface with a generate block without a label, or code `check` cannot see, is skipped, and so is a generic `interface` port. |
 | `unknown-port` | A named port connection (`.port_name(...)`) targeting a port that does not exist on the module definition. |
 | `unknown-parameter` | A named parameter override (`#( .PARAM_NAME(...) )`) targeting a parameter that does not exist on the module definition. |
 | `too-many-ports` | A positional port connection list providing more arguments than the total number of ports defined on the module. |

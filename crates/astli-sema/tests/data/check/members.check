@@ -1,0 +1,11 @@
+12:12: error[not-in-interface] interface `bus_if` declares no `reqq`
+28:11: error[not-in-struct] struct `req_t` has no member `addrr`
+29:11: error[not-in-struct] union `u_t` has no member `c`
+30:12: error[not-in-interface] interface `bus_if` declares no `ackk`
+31:13: error[not-in-interface] interface `bus_if` declares no `reqq`
+32:31: error[not-in-struct] struct `req_t` has no member `vldd`
+32:40: error[not-in-struct] struct `beat_t` has no member `lastt`
+33:27: error[not-in-struct] struct `req_t` has no member `valid`
+47:20: error[unknown-package] no package is called `unknown_pkg`
+68:28: error[not-in-struct] struct `cfg_t` has no member `enn`
+78:18: warning[not-in-struct] struct `ctrl_t` has no member `wr_data`

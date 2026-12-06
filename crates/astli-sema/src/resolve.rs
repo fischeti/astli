@@ -60,6 +60,9 @@ pub enum Searched {
     /// A class's members, declared or inherited: of the class before `::`,
     /// of the one a handle holds, or of the one `this` or `super` is in.
     Class(SymbolRef),
+    /// An interface's members, the interface named: through an instance
+    /// of it, an interface port or a virtual interface.
+    Interface(SymbolRef),
 }
 
 /// What the names one file uses refer to.
@@ -1078,7 +1081,8 @@ impl<'d> Resolver<'d> {
     /// a generate block, a definition named from the top, an interface
     /// port or a virtual interface. Its member resolves there, or is
     /// unknown where it is not found, since generate blocks the HIR does
-    /// not name may hold it. A class handle's member is one its class
+    /// not name may hold it; but an interface's is undeclared where nothing
+    /// in it may declare the name. A class handle's member is one its class
     /// declares or inherits. `None` for anything else, such as a struct's
     /// member.
     fn hierarchical(&self, base: ExprId, name: &str) -> Option<Resolution> {
@@ -1107,8 +1111,24 @@ impl<'d> Resolver<'d> {
         if let Some(class) = design.class_of(at, selects) {
             return Some(self.class_member(class, name));
         }
+        let is_interface = |at: SymbolRef| {
+            matches!(
+                design.symbol(at).kind,
+                SymbolKind::Definition {
+                    keyword: INTERFACE_KW,
+                    ..
+                }
+            )
+        };
+        // The interface whose scope the member is looked for in, if it is
+        // one's.
+        let mut interface = None;
         let within = match &design.symbol(at).kind {
-            SymbolKind::Instance(_) => design.instantiated(at).and_then(scope),
+            SymbolKind::Instance(_) => {
+                let definition = design.instantiated(at);
+                interface = definition.filter(|&it| is_interface(it));
+                definition.and_then(scope)
+            }
             SymbolKind::Block(block) => Some((at.file, *block)),
             SymbolKind::Definition { keyword, scope, .. } if *keyword != PACKAGE_KW => {
                 Some((at.file, *scope))
@@ -1166,7 +1186,10 @@ impl<'d> Resolver<'d> {
                     SymbolKind::Definition {
                         keyword: INTERFACE_KW,
                         ..
-                    } => scope(at),
+                    } => {
+                        interface = Some(at);
+                        scope(at)
+                    }
                     SymbolKind::Covergroup(covergroup) => Some((file, covergroup.points)),
                     SymbolKind::Typedef(_)
                     | SymbolKind::Parameter(Parameter { is_type: true, .. }) => return None,
@@ -1180,7 +1203,12 @@ impl<'d> Resolver<'d> {
         };
         Some(match design.declared(file, scope, name) {
             Some(symbol) => Resolution::Declared(SymbolRef { file, symbol }),
-            None => Resolution::Unknown,
+            None => match interface {
+                Some(at) if lacks(design, file, scope, name) => {
+                    Resolution::Undeclared(Searched::Interface(at))
+                }
+                _ => Resolution::Unknown,
+            },
         })
     }
 
@@ -1263,6 +1291,64 @@ impl<'d> Resolver<'d> {
             found => found,
         }
     }
+}
+
+/// Whether nothing in `scope` of `file`, an interface's, may declare `name`,
+/// which it does not declare itself: no region it leaves opaque, no
+/// generate block without a name, whose `genblk` name no table holds, no
+/// `extern` declaration standing in for a body elsewhere, no import, no
+/// modport entry, no net a use declares implicitly, and no instance a
+/// `bind` adds.
+fn lacks(design: &Design, file: FileId, scope: ScopeId, name: &str) -> bool {
+    let hir = &design[file];
+    let interface = &hir[scope];
+    if interface.opaque || design.is_bound_name(name) {
+        return false;
+    }
+    if let Some(owner) = interface.owner
+        && let SymbolKind::Definition {
+            prototype: true, ..
+        } = hir[owner].kind
+    {
+        return false;
+    }
+    if !matches!(
+        design.imported(file, scope, name, 0),
+        Resolution::Undeclared(_)
+    ) {
+        return false;
+    }
+    let unnamed = |body: ScopeId| hir[body].owner.is_none();
+    let mut uses = Vec::new();
+    for member in &interface.members {
+        let found = match member {
+            Member::GenerateIf(arms) | Member::GenerateCase { arms, .. } => {
+                arms.iter().any(|arm| unnamed(arm.body))
+            }
+            Member::GenerateFor { body, .. } | Member::Generate(body) => unnamed(*body),
+            Member::Declare(symbol) => match &hir[*symbol].kind {
+                SymbolKind::Modport(items) => items.iter().any(|item| &*item.name.text == name),
+                SymbolKind::Instance(instance) => {
+                    read(hir, &instance.connections, &mut uses);
+                    false
+                }
+                _ => false,
+            },
+            Member::Assign(assignments) => {
+                for &assignment in assignments {
+                    if let ExprKind::Assign { lhs, .. } = hir[assignment].kind {
+                        assigned(hir, lhs, &mut uses);
+                    }
+                }
+                false
+            }
+            _ => false,
+        };
+        if found {
+            return false;
+        }
+    }
+    !(uses.iter()).any(|&used| matches!(&hir[used].kind, ExprKind::Name(it) if &**it == name))
 }
 
 /// `expr` past the selects of its elements, and how many there are; `None`

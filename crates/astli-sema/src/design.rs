@@ -473,6 +473,12 @@ impl Design {
         self.twice.contains(name)
     }
 
+    /// Whether a `bind` adds an instance called `name`, to whatever it
+    /// binds into.
+    pub(crate) fn is_bound_name(&self, name: &str) -> bool {
+        (self.bound.keys()).any(|&at| &*self.symbol(at).name.text == name)
+    }
+
     /// Whether more than one file declares the package `name`.
     pub fn is_ambiguous(&self, package: &str) -> bool {
         self.ambiguous.contains(package)
