@@ -57,6 +57,13 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "case-overlap",
+        group: Group::Suspicious,
+        summary: "a `case` item every value of which the items before it match, or in a `unique` or `unique0` case, one value of which one before it does",
+        check: Check::Design(case::case_overlap),
+        options: &[],
+    },
+    Rule {
         name: "explicit-static",
         group: Group::Suspicious,
         summary: "a variable in a procedural block or a static routine given a value where it is declared, without `static`",

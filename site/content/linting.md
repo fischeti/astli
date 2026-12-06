@@ -67,10 +67,11 @@ Some rules need to know whether a name is used anywhere in the design, or what a
 - `unused-parameter`: a parameter its module never uses.
 - `unused-import`: an import nothing uses.
 - `case-incomplete`: a `case` without a `default` whose items leave a value of its selector unmatched, such as a member of its enum.
+- `case-overlap`: a `case` item the items before it already match, or in a `unique` case, one that shares a value with an item before it.
 
 With `--top`, or without it in a package with [`[top.NAME]`](reference/manifest.md#topname) tables, which a plain run then builds from, each under its own defines, these rules report only on the files the tops reach. Style rules still read every file.
 
-A `case` is judged at its module's parameter defaults, and only where its values are few: an enum's members, or a selector of at most 16 bits. An item whose value `astli` can't work out may match anything, so the `case` isn't reported.
+A `case` is judged at its module's parameter defaults, and only where its values are few: an enum's members, or a selector of at most 16 bits. An item whose value `astli` can't work out may match anything, so the `case` isn't reported as incomplete, and the item is never found to overlap another.
 
 The unused and undriven rules skip a name that contains `unused` (by default; see below), a signal a macro declares, and a signal used through a hierarchical path such as `u_core.valid`. If a name might be declared somewhere `astli` can't see, such as a UVM base class, it counts as used.
 

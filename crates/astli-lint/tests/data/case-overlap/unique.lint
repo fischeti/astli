@@ -1,0 +1,1 @@
+19:7: [case-overlap] `2'b01` matches this item and one before it in a `unique0` case (overlaps an item before it)

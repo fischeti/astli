@@ -321,7 +321,7 @@ meaning. **Revisit when** someone asks, as a rule of its own.
 
 ### A `case`'s values are counted only where they are few
 
-`case-incomplete` knows which values an item matches
+`case-incomplete` and `case-overlap` know which values an item matches
 for an enum's members and an integral selector of at most 16 bits, one
 value at a time ([S75](sema.md#decisions)). A wider selector, a constant
 one, and a value with an `x` or `z` are not judged, and an item is
