@@ -77,6 +77,9 @@ toml = { version = "1", features = ["preserve_order"] }
 toml_edit = { version = "0.25", default-features = false, features = ["display", "parse"] }
 ungrammar = "1"
 usage-rs = { version = "7", features = ["completions"] }
+# The explorer's module. CI installs the `wasm-bindgen` command at the version
+# `Cargo.lock` holds, which the two must agree on.
+wasm-bindgen = "0.2"
 
 astli-diag = { path = "crates/astli-diag", version = "0.9.0" }
 astli-fmt = { path = "crates/astli-fmt", version = "0.9.0" }

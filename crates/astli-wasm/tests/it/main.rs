@@ -1,0 +1,365 @@
+//! What each stage returns, as the page reads it, for a small input.
+
+use astli_wasm::{Stage, call};
+use expect_test::{Expect, expect};
+
+/// The files `files` names, each a path and its text, as the page sends
+/// them.
+fn files(files: &[(&str, &str)]) -> String {
+    let list: Vec<serde_json::Value> = (files.iter())
+        .map(|(path, text)| serde_json::json!({ "path": path, "text": text }))
+        .collect();
+    serde_json::to_string(&list).unwrap()
+}
+
+/// Checks what `stage` returns for the first of `given`, indented.
+fn check(stage: Stage, given: &[(&str, &str)], expected: Expect) {
+    let json = call(stage, &files(given), given[0].0).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    expected.assert_eq(&serde_json::to_string_pretty(&value).unwrap());
+}
+
+#[test]
+fn tokens_count_utf16() {
+    // `é` is two bytes and one UTF-16 unit, so `wire` starts at 5, not 6.
+    check(
+        Stage::Tokens,
+        &[("top.sv", "// é\nwire")],
+        expect![[r#"
+            {
+              "diagnostics": [],
+              "tokens": [
+                {
+                  "end": 4,
+                  "kind": "LINE_COMMENT",
+                  "start": 0,
+                  "trivia": true
+                },
+                {
+                  "end": 5,
+                  "kind": "WHITESPACE",
+                  "start": 4,
+                  "trivia": true
+                },
+                {
+                  "end": 9,
+                  "kind": "WIRE_KW",
+                  "start": 5,
+                  "trivia": false
+                },
+                {
+                  "end": 9,
+                  "kind": "EOF",
+                  "start": 9,
+                  "trivia": false
+                }
+              ]
+            }"#]],
+    );
+}
+
+#[test]
+fn preprocess_follows_include_by_suffix() {
+    check(
+        Stage::Preprocess,
+        &[
+            ("top.sv", "`include \"defs.svh\"\n`W"),
+            ("inc/defs.svh", "`define W 8\n"),
+        ],
+        expect![[r#"
+            {
+              "diagnostics": [],
+              "skipped": [],
+              "text": "\n\n8",
+              "tokens": [
+                {
+                  "end": 1,
+                  "from": {
+                    "end": 12,
+                    "path": "inc/defs.svh",
+                    "start": 11
+                  },
+                  "kind": "WHITESPACE",
+                  "spelled": null,
+                  "start": 0
+                },
+                {
+                  "end": 2,
+                  "from": {
+                    "end": 20,
+                    "path": "top.sv",
+                    "start": 19
+                  },
+                  "kind": "WHITESPACE",
+                  "spelled": null,
+                  "start": 1
+                },
+                {
+                  "end": 3,
+                  "from": {
+                    "end": 22,
+                    "path": "top.sv",
+                    "start": 20
+                  },
+                  "kind": "INT_LITERAL",
+                  "spelled": {
+                    "end": 11,
+                    "path": "inc/defs.svh",
+                    "start": 10
+                  },
+                  "start": 2
+                }
+              ]
+            }"#]],
+    );
+}
+
+#[test]
+fn preprocess_reports_with_the_call() {
+    check(
+        Stage::Preprocess,
+        &[("top.sv", "`define BAD `NOPE\nwire `BAD;\n")],
+        expect![[r#"
+            {
+              "diagnostics": [
+                {
+                  "code": "undefined-macro",
+                  "end": 27,
+                  "expansion": [
+                    {
+                      "end": 27,
+                      "macro": "`BAD",
+                      "path": "top.sv",
+                      "start": 23
+                    }
+                  ],
+                  "fix": [],
+                  "help": [],
+                  "included_from": [],
+                  "label": "not defined here",
+                  "labels": [],
+                  "message": "`NOPE is not defined",
+                  "notes": [
+                    "the reference stands as written"
+                  ],
+                  "path": "top.sv",
+                  "severity": "error",
+                  "spelled": {
+                    "end": 17,
+                    "path": "top.sv",
+                    "start": 12
+                  },
+                  "start": 23
+                }
+              ],
+              "skipped": [],
+              "text": "\nwire `NOPE;\n",
+              "tokens": [
+                {
+                  "end": 1,
+                  "from": {
+                    "end": 18,
+                    "path": "top.sv",
+                    "start": 17
+                  },
+                  "kind": "WHITESPACE",
+                  "spelled": null,
+                  "start": 0
+                },
+                {
+                  "end": 5,
+                  "from": {
+                    "end": 22,
+                    "path": "top.sv",
+                    "start": 18
+                  },
+                  "kind": "WIRE_KW",
+                  "spelled": null,
+                  "start": 1
+                },
+                {
+                  "end": 6,
+                  "from": {
+                    "end": 23,
+                    "path": "top.sv",
+                    "start": 22
+                  },
+                  "kind": "WHITESPACE",
+                  "spelled": null,
+                  "start": 5
+                },
+                {
+                  "end": 11,
+                  "from": {
+                    "end": 27,
+                    "path": "top.sv",
+                    "start": 23
+                  },
+                  "kind": "TICK_IDENT",
+                  "spelled": {
+                    "end": 17,
+                    "path": "top.sv",
+                    "start": 12
+                  },
+                  "start": 6
+                },
+                {
+                  "end": 12,
+                  "from": {
+                    "end": 28,
+                    "path": "top.sv",
+                    "start": 27
+                  },
+                  "kind": "SEMICOLON",
+                  "spelled": null,
+                  "start": 11
+                },
+                {
+                  "end": 13,
+                  "from": {
+                    "end": 29,
+                    "path": "top.sv",
+                    "start": 28
+                  },
+                  "kind": "WHITESPACE",
+                  "spelled": null,
+                  "start": 12
+                }
+              ]
+            }"#]],
+    );
+}
+
+#[test]
+fn tree_nests_tokens_in_nodes() {
+    check(
+        Stage::Tree,
+        &[("top.sv", "module m;\nendmodule\n")],
+        expect![[r#"
+        {
+          "diagnostics": [],
+          "root": {
+            "children": [
+              {
+                "children": [
+                  {
+                    "end": 6,
+                    "kind": "MODULE_KW",
+                    "start": 0
+                  },
+                  {
+                    "end": 7,
+                    "kind": "WHITESPACE",
+                    "start": 6
+                  },
+                  {
+                    "end": 8,
+                    "kind": "IDENT",
+                    "start": 7
+                  },
+                  {
+                    "end": 9,
+                    "kind": "SEMICOLON",
+                    "start": 8
+                  },
+                  {
+                    "end": 10,
+                    "kind": "WHITESPACE",
+                    "start": 9
+                  },
+                  {
+                    "end": 19,
+                    "kind": "ENDMODULE_KW",
+                    "start": 10
+                  }
+                ],
+                "end": 19,
+                "kind": "MODULE_DECL",
+                "start": 0
+              },
+              {
+                "end": 20,
+                "kind": "WHITESPACE",
+                "start": 19
+              }
+            ],
+            "end": 20,
+            "kind": "SOURCE_FILE",
+            "start": 0
+          }
+        }"#]],
+    );
+}
+
+#[test]
+fn format_writes_the_file() {
+    check(
+        Stage::Format,
+        &[("top.sv", "module m;wire w;endmodule\n")],
+        expect![[r#"
+            {
+              "diagnostics": [],
+              "refusal": null,
+              "text": "module m;\n  wire w;\nendmodule\n"
+            }"#]],
+    );
+}
+
+#[test]
+fn lint_names_each_rule() {
+    check(
+        Stage::Lint,
+        &[(
+            "top.sv",
+            "module m;\n  always_comb begin\n    case (s)\n      0: y = 1;\n    endcase\n  end\nendmodule\n",
+        )],
+        expect![[r#"
+            {
+              "diagnostics": [
+                {
+                  "code": "module-filename",
+                  "end": 8,
+                  "expansion": [],
+                  "fix": [],
+                  "help": [],
+                  "included_from": [],
+                  "label": "rename the file or the module",
+                  "labels": [],
+                  "message": "no module is named `top`, as the file is",
+                  "notes": [],
+                  "path": "top.sv",
+                  "severity": "warning",
+                  "spelled": null,
+                  "start": 7
+                },
+                {
+                  "code": "case-missing-default",
+                  "end": 38,
+                  "expansion": [],
+                  "fix": [],
+                  "help": [],
+                  "included_from": [],
+                  "label": "add `default:`, or make it `unique case` if no other value occurs",
+                  "labels": [],
+                  "message": "`case` without a `default` item",
+                  "notes": [
+                    "a value no item matches leaves what the `case` assigns unchanged, which in combinational logic is a latch"
+                  ],
+                  "path": "top.sv",
+                  "severity": "warning",
+                  "spelled": null,
+                  "start": 34
+                }
+              ]
+            }"#]],
+    );
+}
+
+#[test]
+fn input_that_is_not_files_fails() {
+    let refused = |files: &str, file: &str| call(Stage::Tree, files, file).unwrap_err();
+    expect!["the files: invalid type: map, expected a sequence at line 1 column 0"]
+        .assert_eq(&refused("{}", "top.sv"));
+    expect!["other.sv: no such file among the files"]
+        .assert_eq(&refused(&files(&[("top.sv", "")]), "other.sv"));
+}

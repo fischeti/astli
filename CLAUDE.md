@@ -51,7 +51,9 @@ formatter.
   library crate as a module but `astli-package`, `astli-resolve` and
   `astli-lsp`, which serve the driver and promise others no API.
   `astli-cli` — the driver, a binary named `astli`, one subcommand per
-  stage. `astli-testing` — what the tests and examples share: the corpus
+  stage. `astli-wasm` — the single-file stages behind `wasm-bindgen`, the
+  module the explorer page loads; never published, and CI runs it in Node
+  through `tests/node.mjs`. `astli-testing` — what the tests and examples share: the corpus
   walker, the snapshot loop, a temporary directory. A dev-dependency only,
   never published.
 - `scripts/fetch-corpus.sh` — populates the gitignored `corpus/` and
