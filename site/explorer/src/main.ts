@@ -387,6 +387,35 @@ function run(): void {
   }
 }
 
+/// The colours of `tokens`, of `text`, by line, each from its line's start;
+/// a token over several lines is cut at each line's end.
+function byLine(text: string, tokens: astli.Token[]): Mark[][] {
+  const starts = [0];
+  for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) {
+    starts.push(at + 1);
+  }
+  const lines: Mark[][] = starts.map(() => []);
+  let line = 0;
+  for (const { kind, start, end } of tokens) {
+    const style = tokenClass(kind);
+    if (!style) {
+      continue;
+    }
+    while (line + 1 < starts.length && starts[line + 1] <= start) {
+      line++;
+    }
+    for (let at = line; at < starts.length && starts[at] < Math.max(end, start + 1); at++) {
+      const lineEnd = at + 1 < starts.length ? starts[at + 1] - 1 : text.length;
+      const from = Math.max(start, starts[at]);
+      const to = Math.min(end, lineEnd);
+      if (from < to) {
+        lines[at].push({ from: from - starts[at], to: to - starts[at], class: style });
+      }
+    }
+  }
+  return lines;
+}
+
 function marked(kind: string, from: number, to: number): Mark[] {
   const style = tokenClass(kind);
   return style ? [{ from, to, class: style }] : [];
@@ -457,14 +486,29 @@ function render(given: File[], lexed: astli.Tokens, trivia: Set<string>): Diagno
         point(editor, [{ from: refusal.start, to: Math.min(refusal.start + 1, text.length), class: "pointed" }]);
         return formatted.diagnostics;
       }
+      // The output is lexed as the file it would be, for its colours.
+      const output = given.map((it) => (it.path === active ? { ...it, text: formatted.text! } : it));
+      const relexed = astli.tokens(output, active).tokens;
       const lines = diffToggle.checked ? diff(text, formatted.text) : null;
       if (lines) {
         show(shown, lines.map((it) => `${it.sign} ${it.text}`).join("\n"));
         const styles = new Map<number, string>();
         lines.forEach((it, at) => it.sign !== " " && styles.set(at + 1, it.sign === "+" ? "added" : "removed"));
         styleLines(shown, styles);
+        // Each row is coloured as the line it shows is, after its sign.
+        const before = byLine(text, lexed.tokens);
+        const after = byLine(formatted.text, relexed);
+        const marks: Mark[] = [];
+        let at = 0;
+        for (const line of lines) {
+          const own = (line.sign === "+" ? after : before)[line.line] ?? [];
+          marks.push(...own.map((it) => ({ ...it, from: it.from + at + 2, to: it.to + at + 2 })));
+          at += line.text.length + 3;
+        }
+        colour(shown, marks);
       } else {
         show(shown, formatted.text);
+        colour(shown, relexed.flatMap(({ kind, start, end }) => marked(kind, start, end)));
       }
       return formatted.diagnostics;
     }
