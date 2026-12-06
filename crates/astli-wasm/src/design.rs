@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use astli_index::{Index, Summary};
-use astli_parse::parse_expanded;
+use astli_lint::{Config, Linter, Waivers};
+use astli_parse::{NOT_PARSED, parse_expanded};
 use astli_preproc::Session;
 use astli_sema::{
     BodyEntry, Built, ChildEntry, Connected, Design, Elaboration, EntryKind, FileId, Hierarchy,
@@ -26,6 +27,7 @@ use crate::position::{Found, Place, Places, diagnostics, place_of};
 
 /// One unit, expanded, parsed and lowered.
 struct Unit {
+    path: PathBuf,
     hir: Arc<Hir>,
     origins: Origins,
     summary: Summary,
@@ -72,11 +74,33 @@ fn lowered(files: &Files, path: &PathBuf) -> Unit {
     found.extend(parsed.diagnostics.iter().cloned());
     let summary = Summary::new(session.origins(), file, &parsed);
     Unit {
+        path: path.clone(),
         hir: Arc::new(lower(&parsed)),
         origins: session.into_origins(),
         summary,
         found,
     }
+}
+
+/// What the rules that read the design find in the unit at `path`, at
+/// their default levels and with no top, as `astli lint` does: no width
+/// rule, which reads what a top builds. Before them, what its expansion
+/// left a compiler unable to read, which the file as written only warns
+/// of. `None` if `path` is no unit, as a header is not.
+pub(crate) fn linted(files: &Files, path: &Path, waivers: &Waivers) -> Option<Vec<Found>> {
+    let (units, _) = units(files);
+    let at = units.iter().position(|unit| unit.path == path)?;
+    let elaboration = Elaboration::new(design(&units));
+    let file = (elaboration.design().files().nth(at)).map(|(file, _)| file)?;
+    let config = Config::default();
+    let linter = Linter::new(&elaboration, None, [&config]);
+    let unit = &units[at];
+    let mut found: Vec<Diagnostic> = (unit.found.iter())
+        .filter(|it| it.code == NOT_PARSED)
+        .cloned()
+        .collect();
+    found.extend(linter.lint(file, &unit.origins, waivers, &config));
+    Some(diagnostics(&unit.origins, &found))
 }
 
 /// The modules and programs no unit uses, which could be tops, in the

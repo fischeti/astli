@@ -64,8 +64,9 @@ pub fn format_file(files: &str, file: &str) -> Result<String, JsError> {
     exported(Stage::Format, files, file)
 }
 
-/// What `astli lint` finds in the file with no `astli.toml`: the rules that
-/// read a file's tree, at their default levels.
+/// What `astli lint` finds in the file with no `astli.toml`, at the rules'
+/// default levels: those that read its tree, and for a unit those that
+/// read the design the files make.
 #[wasm_bindgen(js_name = lint)]
 pub fn lint_file(files: &str, file: &str) -> Result<String, JsError> {
     exported(Stage::Lint, files, file)
@@ -389,7 +390,8 @@ fn formatted(input: &Input) -> Formatted {
 #[derive(Serialize)]
 struct Linted {
     /// The rules' findings, each `code` a rule's name, among what the
-    /// parser and the file's waivers say.
+    /// parser and the file's waivers say, the design rules' among the tree
+    /// rules'.
     diagnostics: Vec<Found>,
 }
 
@@ -400,7 +402,9 @@ fn linted(input: &Input) -> Linted {
     let (waivers, invalid) = Waivers::read(&tree);
     found.extend(invalid);
     found.extend(lint(&tree, &waivers, &Config::default()));
-    Linted {
-        diagnostics: diagnostics(tree.origins(), &found),
-    }
+    let mut diagnostics = diagnostics(tree.origins(), &found);
+    diagnostics.extend(design::linted(&input.files, &input.path, &waivers).unwrap_or_default());
+    // In the order of the file, as the command reports what both found.
+    diagnostics.sort_by_key(Found::start);
+    Linted { diagnostics }
 }
