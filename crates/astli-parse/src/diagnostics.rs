@@ -35,6 +35,10 @@ pub const PARAMETER_PORT_ATTRIBUTE: Code = Code("attribute-on-parameter-port");
 /// Diagnostic code emitted for a case item's values with no `:` after them.
 pub const CASE_ITEM_WITHOUT_COLON: Code = Code("case-item-without-colon");
 
+/// Diagnostic code emitted for a label at the end of a construct that is not
+/// its name.
+pub const END_LABEL_MISMATCH: Code = Code("end-label-mismatch");
+
 /// Creates a diagnostic for a run of tokens from `first` to `last` that was
 /// not parsed.
 ///
@@ -149,6 +153,30 @@ pub(crate) fn case_item_without_colon(at: Span) -> Diagnostic {
     )
     .pointing("expected `:` before this")
     .note("only `default` may go without one")
+}
+
+/// Creates a diagnostic for the label `label` after the end of a construct
+/// named `name` at `of`.
+pub(crate) fn end_label_mismatch(at: Span, label: &str, name: &str, of: Span) -> Diagnostic {
+    Diagnostic::error(
+        END_LABEL_MISMATCH,
+        at,
+        format!("the end label `{label}` is not the name `{name}`"),
+    )
+    .pointing(format!("expected `{name}`"))
+    .label(of, "named here")
+}
+
+/// Creates a diagnostic for the label `label` after the end of a block that
+/// has no name.
+pub(crate) fn end_label_of_unnamed(at: Span, label: &str) -> Diagnostic {
+    Diagnostic::error(
+        END_LABEL_MISMATCH,
+        at,
+        format!("the end label `{label}` names a block that has no name"),
+    )
+    .pointing("no name to match")
+    .help("name the block after its opening keyword, or drop the label")
 }
 
 #[cfg(test)]

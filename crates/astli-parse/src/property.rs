@@ -13,7 +13,7 @@ use super::expr::{self, expr};
 use super::source::Tokens;
 use super::stmt::{assignment, condition, timing_control};
 use super::verbatim::{Context, verbatim};
-use super::{Parser, Scope, Snapshot, any, entries};
+use super::{Opening, Parser, Scope, Snapshot, any, entries};
 use astli_syntax::{SyntaxKind, SyntaxKind::*};
 
 /// Returns `true` if an `assert`, `assume`, `cover`, `restrict` or `expect`
@@ -95,7 +95,7 @@ pub(super) fn declaration_of<T: Tokens>(
     if !matches!(parser.kind(0), IDENT | ESCAPED_IDENT) {
         return parser.decline(marker, before);
     }
-    parser.bump();
+    let name = parser.named();
     if parser.at(L_PAREN) {
         super::item::formal_list(parser);
     }
@@ -109,7 +109,7 @@ pub(super) fn declaration_of<T: Tokens>(
         return parser.decline(marker, before);
     }
     parser.bump();
-    parser.label();
+    parser.closing_label(&name);
     Some(parser.complete(marker, kind))
 }
 
@@ -125,9 +125,10 @@ pub(super) fn clocking<T: Tokens>(
         parser.bump();
     }
     parser.bump();
-    if matches!(parser.kind(0), IDENT | ESCAPED_IDENT) {
-        parser.bump();
-    }
+    let name = match parser.kind(0) {
+        IDENT | ESCAPED_IDENT => parser.named(),
+        _ => Opening::Unknown,
+    };
     if semicolon(parser) {
         return Some(parser.complete(marker, CLOCKING_DECL));
     }
@@ -143,7 +144,7 @@ pub(super) fn clocking<T: Tokens>(
         return parser.decline(marker, before);
     }
     parser.bump();
-    parser.label();
+    parser.closing_label(&name);
     Some(parser.complete(marker, CLOCKING_DECL))
 }
 
