@@ -1,8 +1,9 @@
-// The module as the page calls it: built with `wasm-bindgen --target
-// nodejs` into the directory the first argument names, and each export run
-// over each SystemVerilog file under the directories after it.
+// The module as the page calls it: built with `wasm-bindgen --target web`
+// into the directory the first argument names, as `scripts/explorer.sh`
+// builds it, and each export run over each SystemVerilog file under the
+// directories after it.
 //
-//     node crates/astli-wasm/tests/node.mjs <pkg> <dir>...
+//     node crates/astli-wasm/tests/node.mjs site/explorer/pkg <dir>...
 //
 // What each stage says is the native tests' to check; this holds the
 // boundary to what they cannot see: that the exports are there and return
@@ -11,12 +12,13 @@
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 const [pkg, ...dirs] = process.argv.slice(2);
-const astli = createRequire(import.meta.url)(resolve(pkg, "astli_wasm.js"));
+const astli = await import(pathToFileURL(resolve(pkg, "astli_wasm.js")).href);
+astli.initSync({ module: readFileSync(resolve(pkg, "astli_wasm_bg.wasm")) });
 
 const STAGES = {
   tokens: "tokens",
