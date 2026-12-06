@@ -194,6 +194,17 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
         }
     }
 
+    // A call's arguments, by position before those by name. A system
+    // call's are its own to say.
+    for (_, expr) in hir.exprs() {
+        let ExprKind::Call { callee, args } = &expr.kind else {
+            continue;
+        };
+        if !matches!(hir[*callee].kind, ExprKind::System(_)) {
+            found.extend(mixed("argument", hir, args));
+        }
+    }
+
     // Where each procedure stands, whose writes of a net are errors, and
     // each expression that must be constant.
     let mut procedures = FxHashMap::default();
@@ -1114,6 +1125,8 @@ fn instantiated(
         known: *ports_known,
     };
     let mut wrong = Vec::new();
+    let here = &design[symbol.file];
+    wrong.extend(mixed("port", here, &instance.connections));
     ports.given(&instance.connections, name.span, &mut wrong);
     let parameters = Takes {
         what: "parameter",
@@ -1125,6 +1138,7 @@ fn instantiated(
     };
     // What a UDP's instance gives in `#( … )` is its delay.
     if *keyword != PRIMITIVE_KW {
+        wrong.extend(mixed("parameter", here, &instance.parameters));
         parameters.given(&instance.parameters, definition.span, &mut wrong);
     }
     // The standard makes it an error once the instance is built, which an
@@ -1202,6 +1216,37 @@ impl Takes<'_> {
             }
         }
     }
+}
+
+/// Where `args`, written in `hir`, mix arguments by position and by name as
+/// the standard does not allow: an instance gives its `what`, "port" or
+/// "parameter", all one way, `.*` by name, and a call gives its arguments
+/// by position first. Reported at the first argument out of place. A
+/// position left empty, as a trailing comma leaves one, gives nothing
+/// either way, so is neither kind; a list holding what is not lowered may
+/// hold either, so is not judged.
+fn mixed(what: &'static str, hir: &Hir, args: &[Arg]) -> Option<Diagnostic> {
+    // Where each argument is written, and whether by name.
+    let mut kinds = Vec::new();
+    for arg in args {
+        let kind = match arg {
+            Arg::Positional(None) => continue,
+            Arg::Positional(Some(value)) => match hir[*value].kind {
+                ExprKind::Opaque(_) => return None,
+                _ => (hir[*value].span, false),
+            },
+            Arg::Named { name, .. } | Arg::Implicit { name, .. } => (name.span, true),
+            Arg::Wildcard(at) => (*at, true),
+        };
+        kinds.push(kind);
+    }
+    let named = match what {
+        "argument" => true,
+        _ => kinds.first()?.1,
+    };
+    let first = kinds.iter().position(|&(_, by_name)| by_name == named)?;
+    let &(at, _) = (kinds[first..].iter()).find(|&&(_, by_name)| by_name != named)?;
+    Some(diagnostics::mixed_arguments(what, at, kinds[first]))
 }
 
 /// Whether the paths of `bind` are one, which names an instance.

@@ -1,0 +1,6 @@
+9:29: error[mixed-arguments] ports connected both by position and by name
+10:31: error[mixed-arguments] ports connected both by position and by name
+11:23: error[mixed-arguments] ports connected both by position and by name
+14:13: error[mixed-arguments] parameters overridden both by position and by name
+24:18: error[mixed-arguments] an argument given by position after one given by name
+36:23: warning[mixed-arguments] ports connected both by position and by name
