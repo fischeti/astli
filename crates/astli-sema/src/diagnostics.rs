@@ -53,6 +53,10 @@ pub const DECLARED_TWICE: Code = Code("declared-twice");
 /// A net written by a procedure, which only a variable may be.
 pub const PROCEDURAL_NET_ASSIGNMENT: Code = Code("procedural-net-assignment");
 
+/// A write to what is declared an input, which only what it is connected to
+/// drives.
+pub const ASSIGNED_INPUT: Code = Code("assigned-input");
+
 /// A `return` with a value where the subroutine returns none, without one
 /// where it returns one, or inside a `fork`.
 pub const INVALID_RETURN: Code = Code("invalid-return");
@@ -258,6 +262,19 @@ pub(crate) fn procedural_net_assignment(
         )),
         // What an input or inout is connected to drives it.
         Some(_) => found,
+    }
+}
+
+/// `declared` is where the input is declared, if in the file `at` is.
+pub(crate) fn assigned_input(name: &str, at: Span, declared: Option<Span>) -> Diagnostic {
+    let found = Diagnostic::error(
+        ASSIGNED_INPUT,
+        at,
+        format!("`{name}` is an input, which only what it is connected to drives"),
+    );
+    match declared {
+        Some(declared) => found.label(declared, "declared as an input here"),
+        None => found,
     }
 }
 

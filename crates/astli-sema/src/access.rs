@@ -63,6 +63,9 @@ pub enum Write {
     /// A connection to an instance's `ref` port, which shares the variable
     /// with the instance rather than driving it.
     Reference,
+    /// An argument given to a subroutine's `ref` formal, which shares it
+    /// with the subroutine, and through which the subroutine may write it.
+    Shared,
     /// A declaration's initialiser; a `foreach`'s loop variables, which it
     /// gives each index.
     Init,
@@ -774,7 +777,10 @@ fn direction(kind: &SymbolKind, how: Write) -> Mode {
     match port.direction {
         Some(INPUT_KW) => READ,
         Some(OUTPUT_KW) => write(how),
+        // A `const ref` only reads what it shares.
+        Some(REF_KW) if port.keyword == Some(CONST_KW) => READ,
         Some(REF_KW) if how == Write::Connection => both(Write::Reference),
+        Some(REF_KW) => both(Write::Shared),
         Some(_) => both(how),
         // An interface port, which may carry either way.
         None => guess(how),
@@ -804,14 +810,13 @@ fn terminals(gate: SyntaxKind, count: usize) -> Vec<Mode> {
 }
 
 /// Whether the system task or function `name` may write its argument at
-/// `index`.
+/// `index`. `$random`'s seed is written, as a distribution's is, but
+/// `$urandom`'s only read.
 fn system_writes(name: &str, index: usize) -> bool {
     match name {
         "$fscanf" | "$sscanf" => index >= 2,
         "$readmemb" | "$readmemh" | "$value$plusargs" => index == 1,
-        "$fread" | "$fgets" | "$cast" | "$swrite" | "$sformat" | "$random" | "$urandom" => {
-            index == 0
-        }
+        "$fread" | "$fgets" | "$cast" | "$swrite" | "$sformat" | "$random" => index == 0,
         name => name.starts_with("$dist_") && index == 0,
     }
 }

@@ -1,0 +1,9 @@
+31:5: error[assigned-input] `a` is an input, which only what it is connected to drives
+32:5: error[assigned-input] `v` is an input, which only what it is connected to drives
+33:5: error[assigned-input] `p` is an input, which only what it is connected to drives
+36:10: error[assigned-input] `v` is an input, which only what it is connected to drives
+38:19: error[assigned-input] `a` is an input, which only what it is connected to drives
+40:9: error[assigned-input] `v` is an input, which only what it is connected to drives
+41:5: error[assigned-input] `v` is an input, which only what it is connected to drives
+52:5: error[assigned-input] `a` is an input, which only what it is connected to drives
+60:12: warning[assigned-input] `a` is an input, which only what it is connected to drives

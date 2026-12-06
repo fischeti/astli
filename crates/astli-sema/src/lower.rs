@@ -1304,7 +1304,12 @@ impl Lower<'_> {
             // A non-ANSI port's type is declared apart from its direction.
             if let Some(port) = self.port_named(scope, &name.text) {
                 if let SymbolKind::Port(port) = &mut self.hir.symbols[port.index()].kind {
-                    port.keyword = keyword.or(port.keyword);
+                    // A variable's declaration makes the port one, as `var`
+                    // does.
+                    port.keyword = match keyword {
+                        Some(kind) if kind.is_net_type() => Some(kind),
+                        _ => Some(VAR_KW),
+                    };
                     port.ty = ty;
                     port.default = init.or(port.default);
                 }
@@ -1464,6 +1469,7 @@ impl Lower<'_> {
                 match token.kind() {
                     INPUT_KW | OUTPUT_KW | INOUT_KW | REF_KW => direction = Some(token.kind()),
                     VAR_KW => keyword = Some(VAR_KW),
+                    CONST_KW => keyword = Some(CONST_KW),
                     SEQUENCE_KW | PROPERTY_KW => formal = Some(token.kind()),
                     kind if kind.is_net_type() => keyword = Some(kind),
                     INTERFACE_KW => {
@@ -1560,7 +1566,7 @@ impl Lower<'_> {
         let keyword = (decl.syntax().children_with_tokens())
             .filter_map(|element| element.into_token())
             .map(|token| token.kind())
-            .find(|&kind| kind == VAR_KW || kind.is_net_type());
+            .find(|&kind| kind == CONST_KW || kind == VAR_KW || kind.is_net_type());
         let ty = self.data_type(scope, decl.data_type());
         for declarator in decl.declarators() {
             let Some(name) = declarator.name() else {

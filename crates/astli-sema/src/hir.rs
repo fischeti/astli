@@ -548,7 +548,9 @@ pub struct ClockingSignal {
 pub struct Port {
     /// `None` in a non-ANSI port list until the body declares it.
     pub direction: Option<SyntaxKind>,
-    /// A net type or `var` written before its type.
+    /// A net type or `var` written before its type, `var` too for a
+    /// non-ANSI port its body declares a variable, or the `const` of a
+    /// `const ref`.
     pub keyword: Option<SyntaxKind>,
     pub ty: Type,
     /// A default value, or an ANSI output's initialiser.
