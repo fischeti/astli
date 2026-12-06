@@ -85,6 +85,13 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "unconnected-input",
+        group: Group::Suspicious,
+        summary: "an input or inout an instance leaves unconnected, without a default or `.port()`",
+        check: Check::Design(instances::unconnected_input),
+        options: &[],
+    },
+    Rule {
         name: "undriven-signal",
         group: Group::Suspicious,
         summary: "a signal of a module, interface or program read and never written, or an output never driven",

@@ -441,7 +441,9 @@ formal is given is a `Bound`, an expression or what the name of a `.name`
 or a `.*` refers to, with the span the name is written at, so a rule
 reporting on a connection needs no binding of its own. `connections` and
 `overrides` are `bind` over an instance's ports and the parameters it may
-override.
+override, and `unconnected` the ports it gives nothing, each saying
+whether the instance writes it so, `.b()`, or leaves it out: `check`
+reads it for an interface or `ref` port, and a lint rule for an input.
 
 ## Formatting
 

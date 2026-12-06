@@ -390,6 +390,7 @@ fn verilator(code: &str) -> &'static [&'static str] {
         "unused-signal" => &["UNUSED", "UNUSEDSIGNAL"],
         "unused-parameter" => &["UNUSED", "UNUSEDPARAM"],
         "undriven-signal" => &["UNDRIVEN"],
+        "unconnected-input" => &["PINMISSING"],
         "width-expand" => &["WIDTH", "WIDTHEXPAND"],
         "width-trunc" => &["WIDTH", "WIDTHTRUNC"],
         "case-incomplete" => &["CASEINCOMPLETE"],
