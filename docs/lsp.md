@@ -344,11 +344,16 @@ not read a nested answer at all.
 A fold covers a definition's or a subroutine's body from the line its header
 ends on, a parameter or port list, an instance's connections, a block, a
 `case`, a `generate` region, an enum's or a struct's body, each branch of a
-conditional, a `` `define `` over several lines, and a run of `//` lines or a
-`/* */` over several, as a comment. One closed by a token of its own at the
-start of its last line, `endmodule`, `end`, `)`, ends at that token; for a
-client that folds whole lines only, on the line before it, so the closer
-stays in view.
+conditional, a `` `define `` over several lines, and a run of `//` lines or
+a `/* */` over several, as a comment. A group of ports, parameters,
+connections, items or statements that a blank line sets apart, as the
+formatter aligns it, folds as a region when it opens with a comment on lines
+of its own: from that heading, which stays in view to name the group, to the
+group's last line. A comment between two items of one group heads nothing,
+so a fold never cuts a group the formatter keeps whole. One closed by a
+token of its own at the start of its last line, `endmodule`, `end`, `)`,
+ends at that token; for a client that folds whole lines only, on the line
+before it, so the closer stays in view.
 
 ## Workspace symbols
 

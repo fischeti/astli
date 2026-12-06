@@ -8,6 +8,7 @@
 18-19: 1: begin : g_one
 24-27: generate
 25-26: if (N > 2) begin : g_big
+30-49 region: // Processes are named by the label of the block they run, or by their
 30-31 comment: // Processes are named by the label of the block they run, or by their
 32-38: always_ff @(posedge clk or negedge rst_n) begin : p_count
 34-35: if (!rst_n) begin

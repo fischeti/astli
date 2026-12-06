@@ -1,0 +1,17 @@
+1-2 comment: // A group a blank line sets apart folds when a comment heads it, from the
+3-6: module bridge #(
+4-6 region: // Widths
+7-26: ) (
+8-10 region: // Clocks and resets
+12-18 region: // AXI write address
+12-13 comment: // AXI write address
+21-25: `ifdef DEBUG
+23-25 region: // Debug
+27-55: );
+28-30 region: // State
+36-39 region: // Sequential logic
+37-38: always_ff @(posedge clk_i) begin
+41-46: always_comb begin
+42-44 region: // Defaults
+49-54: child u_child (
+50-52 region: // Inputs

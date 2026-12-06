@@ -1,0 +1,19 @@
+module bridge 3:1-56:10 name 3:8-3:14
+  constant AddrWidth (parameter int) 5:3-5:31 name 5:17-5:26
+  constant DataWidth (parameter int) 6:3-6:31 name 6:17-6:26
+  property clk_i (input logic) 9:3-9:20 name 9:15-9:20
+  property rst_ni (input logic) 10:3-10:21 name 10:15-10:21
+  property awaddr_i (input logic [AddrWidth-1:0]) 14:3-14:40 name 14:32-14:40
+  property awvalid_i (input logic) 15:3-15:41 name 15:32-15:41
+  property awready_o (output logic) 16:3-16:41 name 16:32-16:41
+  property wdata_i (input logic [DataWidth-1:0]) 18:3-18:39 name 18:32-18:39
+  property irq_o (output logic) 20:3-20:21 name 20:16-20:21
+  property trace_o (output logic) 24:3-24:23 name 24:16-24:23
+  property halted_o (output logic) 25:3-25:24 name 25:16-25:24
+  variable busy_q (logic) 29:3-29:24 name 29:9-29:15
+  variable busy_d (logic) 29:3-29:24 name 29:17-29:23
+  variable done_q (logic) 30:3-30:16 name 30:9-30:15
+  variable idle (logic) 34:3-34:14 name 34:9-34:13
+  event always_ff 37:3-39:6 name 37:3-37:12
+  event always_comb 41:3-47:6 name 41:3-41:14
+  object u_child (child) 49:3-55:5 name 49:9-49:16
