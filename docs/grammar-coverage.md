@@ -49,6 +49,11 @@ wherever it stands. The `[~]`s are entries in [`limitations.md`](limitations.md)
 - [x] `extern` modules, interfaces and programs, and `(.*)` for their ports;
       `extern forkjoin task`
 - [x] `bind`, into a module, the instances listed after `:`, or a path
+- [x] An end label that is not the name it closes is an error, at the
+      label: after a design element, routine, class, covergroup,
+      property, sequence or clocking block, a `begin` or `fork`, or a
+      generate block, whose name may come before its `begin`; so is a label
+      after an unnamed block. A name that is a macro call is not compared
 
 ## Declarations (A.2)
 

@@ -17,7 +17,7 @@ use super::event::{Completed, Marker};
 use super::expr::{attributes, delay_value, expr, foreach_array, lvalue, min_typ_max, value_range};
 use super::source::Tokens;
 use super::verbatim::{Context, rest_as_verbatim, verbatim};
-use super::{Parser, Scope, Snapshot, any, entries, preprocessor};
+use super::{Opening, Parser, Scope, Snapshot, any, entries, preprocessor};
 use astli_syntax::{SyntaxKind, SyntaxKind::*};
 
 /// Parses a statement at the cursor, falling back to verbatim recovery if no rule matches.
@@ -46,8 +46,7 @@ pub(super) fn statement_at<T: Tokens>(
     before: Snapshot,
 ) -> Option<Completed> {
     match parser.kind(0) {
-        BEGIN_KW => block(parser, marker),
-        FORK_KW => block(parser, marker),
+        BEGIN_KW | FORK_KW => block(parser, marker, Opening::Unnamed),
 
         UNIQUE_KW | UNIQUE0_KW | PRIORITY_KW => {
             parser.bump();
@@ -136,9 +135,15 @@ pub(super) fn statement_at<T: Tokens>(
         }
 
         IDENT | ESCAPED_IDENT if parser.kind(1) == COLON => {
+            let label = parser.named();
             parser.bump();
-            parser.bump();
-            any(parser);
+            // The label names the block, as a name after `begin` would.
+            if matches!(parser.kind(0), BEGIN_KW | FORK_KW) && !parser.too_deep() {
+                let block_marker = parser.start();
+                block(parser, block_marker, label);
+            } else {
+                any(parser);
+            }
             Some(parser.complete(marker, LABELED_STMT))
         }
 
@@ -159,16 +164,22 @@ pub(super) fn statement_at<T: Tokens>(
 }
 
 /// Parses a `begin` … `end` or `fork` … `join` block statement.
-fn block<T: Tokens>(parser: &mut Parser<T>, marker: Marker) -> Option<Completed> {
+///
+/// A label before the keyword, `label`, names the block unless it has a name
+/// of its own.
+fn block<T: Tokens>(parser: &mut Parser<T>, marker: Marker, label: Opening) -> Option<Completed> {
     let closers = delimiters::closers(parser.kind(0));
     parser.bump();
-    parser.label();
+    let name = match parser.block_name() {
+        Opening::Unnamed => label,
+        named => named,
+    };
 
     entries(parser, parser.scope, closers);
 
     if closers.contains(&parser.kind(0)) {
         parser.bump();
-        parser.label();
+        parser.closing_label(&name);
     }
     Some(parser.complete(marker, BLOCK))
 }

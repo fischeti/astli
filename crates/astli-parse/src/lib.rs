@@ -495,6 +495,65 @@ impl<T: Tokens> Parser<T> {
         }
     }
 
+    /// Takes the name a construct gives, as [`Parser::name`] does, and says
+    /// what it was, for the label that closes the construct to match.
+    pub fn named(&mut self) -> Opening {
+        if self.at(TICK_IDENT) {
+            preprocessor::any(self);
+            return Opening::Unknown;
+        }
+        if !is_name(self.kind(0)) {
+            return Opening::Unknown;
+        }
+        // `\foo ` and `foo` are one identifier.
+        let text = self.text(0);
+        let text = text
+            .strip_prefix('\\')
+            .unwrap_or(text)
+            .trim_end()
+            .to_string();
+        let opening = match self.span() {
+            Some(at) => Opening::Named(text, at),
+            None => Opening::Unknown,
+        };
+        self.bump();
+        opening
+    }
+
+    /// Takes the `: name` after `begin` or `fork`.
+    pub fn block_name(&mut self) -> Opening {
+        match (self.at(COLON), is_name(self.kind(1))) {
+            (false, _) => Opening::Unnamed,
+            (true, true) => {
+                self.bump();
+                self.named()
+            }
+            // What follows may be a macro call, which only its expansion
+            // can say the name of.
+            (true, false) => Opening::Unknown,
+        }
+    }
+
+    /// Takes the `: name` label of a closing keyword, if one is at the
+    /// cursor, and reports it if it is not the name `opening` gave.
+    pub fn closing_label(&mut self, opening: &Opening) {
+        if !(self.at(COLON) && is_name(self.kind(1))) {
+            return;
+        }
+        self.bump();
+        let Opening::Named(label, at) = self.named() else {
+            return;
+        };
+        let diagnostic = match opening {
+            Opening::Named(name, of) if *name != label => {
+                diagnostics::end_label_mismatch(at, &label, name, *of)
+            }
+            Opening::Unnamed => diagnostics::end_label_of_unnamed(at, &label),
+            _ => return,
+        };
+        self.events.report(diagnostic);
+    }
+
     /// Takes a `: name` label, as a block or a closing keyword has, if one
     /// is at the cursor.
     pub fn label(&mut self) {
@@ -517,6 +576,17 @@ impl<T: Tokens> Parser<T> {
             diagnostics,
         }
     }
+}
+
+/// What a construct was called where it opened, which the label at its end
+/// has to say again.
+pub(crate) enum Opening {
+    /// An identifier, and where it stands.
+    Named(String, Span),
+    /// A block with no name, which takes no label.
+    Unnamed,
+    /// A name only an expansion can spell, or none the parser could take.
+    Unknown,
 }
 
 /// Whether `kind` may be a name a declaration gives: `new` names a

@@ -294,13 +294,11 @@ and `$psprintf` in `invalid-system-task-function` have fixes that keep the
 meaning and are not written yet. **Revisit when** someone asks for one.
 **Where** `astli-lint/src/rules/`
 
-### Rules that need more than the raw tree are left out
+### A rule that needs more than the raw tree is left out
 
 `macro-string-concatenation` reads a `` `define ``'s body, which the tree
 keeps as tokens and never parses, and which a design rule sees only as what
-each call expands to. `mismatched-labels` checks what the standard makes an
-error, so it belongs to the parser, which does not compare an end label with
-its name. **Revisit when** a project asks for either.
+each call expands to. **Revisit when** a project asks.
 
 ### Only an asynchronous reset is known
 
