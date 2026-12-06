@@ -3,7 +3,9 @@
 //! A body folds from the line it opens on to the one its closer is on,
 //! `endmodule`, `end`, `)`, which stays in view. Each branch of a
 //! conditional folds on its own, since the tree keeps every one. A run of
-//! comment lines and a `` `define `` written over several lines fold too.
+//! comment lines and a `` `define `` written over several lines fold too,
+//! and so does a group of items a blank line sets apart that opens with a
+//! comment, the heading that names it.
 //! Nothing inside a `VERBATIM` region or a macro call's arguments does.
 
 use astli_syntax::{SyntaxKind::*, SyntaxNode, SyntaxToken, first_significant, last_significant};
@@ -73,12 +75,25 @@ impl Folds<'_> {
                     let opens = (child.children_with_tokens())
                         .filter_map(NodeOrToken::into_token)
                         .find(|it| it.kind() == SEMICOLON);
+                    if let Some(opens) = &opens {
+                        let after = opens.text_range().end();
+                        let items = child
+                            .children()
+                            .filter(|it| it.text_range().start() >= after);
+                        self.groups(items);
+                    }
                     self.body(&child, opens);
                 }
-                BLOCK | CASE_STMT | GENERATE_REGION | SPECIFY_BLOCK | UDP_TABLE
-                | CONSTRAINT_BLOCK | PARAM_PORT_LIST | PORT_LIST | ENUM_TYPE | STRUCT_TYPE
-                | UNION_TYPE | CONDITIONAL_BRANCH => self.body(&child, None),
-                ARG_LIST if node.kind() == INSTANCE => self.body(&child, None),
+                BLOCK | GENERATE_REGION | PARAM_PORT_LIST | PORT_LIST | CONDITIONAL_BRANCH => {
+                    self.groups(child.children());
+                    self.body(&child, None);
+                }
+                CASE_STMT | SPECIFY_BLOCK | UDP_TABLE | CONSTRAINT_BLOCK | ENUM_TYPE
+                | STRUCT_TYPE | UNION_TYPE => self.body(&child, None),
+                ARG_LIST if node.kind() == INSTANCE => {
+                    self.groups(child.children());
+                    self.body(&child, None);
+                }
                 DIRECTIVE if first_significant(&child).is_some_and(|it| it.text() == "`define") => {
                     self.body(&child, None);
                 }
@@ -125,6 +140,68 @@ impl Folds<'_> {
         let token = node.token_at_offset(start).right_biased()?;
         std::iter::successors(Some(token), SyntaxToken::next_token)
             .find(|it| !it.kind().is_trivia())
+    }
+
+    /// The groups of `items`, the ports, connections, declarations or
+    /// statements of one list or body, that fold.
+    ///
+    /// A group starts at the first item and at each item after a blank
+    /// line, as the formatter aligns them, and folds if it opens with a
+    /// comment on lines of its own right above its first item: from that
+    /// comment to the group's last line, so that folded, the heading stays
+    /// in view and names what it hides.
+    fn groups(&mut self, items: impl Iterator<Item = SyntaxNode>) {
+        // The line of the open group's heading and the last line of its items.
+        let mut open: Option<(u32, u32)> = None;
+        for (at, item) in items.enumerate() {
+            let (blank, heading) = self.heading(&item);
+            if at == 0 || blank {
+                self.group(open.take());
+                open = heading.map(|line| (line, line));
+            }
+            if let (Some((_, end)), Some(last)) = (&mut open, last_significant(&item)) {
+                *end = self.line(last.text_range().end());
+            }
+        }
+        self.group(open);
+    }
+
+    /// Whether a blank line is before `item`, and the line of the comment
+    /// that heads it: the first after the last blank line, if it starts a
+    /// line rather than ending the one before, and the item starts the line
+    /// after the last.
+    fn heading(&self, item: &SyntaxNode) -> (bool, Option<u32>) {
+        let start = item.text_range().start();
+        let line_start = self.buffer.lines.start(self.line(start) as usize);
+        let mut at_line_start = line_start.map(TextSize::from) == Some(start);
+        let (mut blank, mut heading) = (false, None);
+        let tokens = (item.descendants_with_tokens()).filter_map(NodeOrToken::into_token);
+        for token in tokens.take_while(|it| it.kind().is_trivia()) {
+            match token.kind() {
+                WHITESPACE => {
+                    let newlines = token.text().matches('\n').count();
+                    if newlines > 1 {
+                        blank = true;
+                        heading = None;
+                    }
+                    at_line_start |= newlines > 0;
+                }
+                _ => {
+                    if heading.is_none() && at_line_start {
+                        heading = Some(self.line(token.text_range().start()));
+                    }
+                    at_line_start = false;
+                }
+            }
+        }
+        // A comment on the item's own first line names nothing apart from it.
+        (blank, heading.filter(|_| at_line_start))
+    }
+
+    fn group(&mut self, group: Option<(u32, u32)>) {
+        if let Some((start, end)) = group {
+            self.push(start, end, None, Some(FoldingRangeKind::Region));
+        }
     }
 
     /// The comments that fold: a run of `//` lines, each with nothing but
