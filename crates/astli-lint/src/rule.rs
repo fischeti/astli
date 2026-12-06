@@ -85,6 +85,13 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "real-conversion",
+        group: Group::Suspicious,
+        summary: "a real rounded to an integral target, port or argument, in what `--top` builds",
+        check: Check::Built(widths::real_conversion),
+        options: &[],
+    },
+    Rule {
         name: "unconnected-input",
         group: Group::Suspicious,
         summary: "an input or inout an instance leaves unconnected, without a default or `.port()`",

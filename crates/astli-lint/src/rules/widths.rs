@@ -1,25 +1,31 @@
 //! Widths that differ where the standard extends or truncates without a
 //! word, in what the tops build: an assignment's sides, a port and its
 //! connection, a comparison's operands. Verilator's `WIDTHEXPAND` and
-//! `WIDTHTRUNC`.
+//! `WIDTHTRUNC`. And a real rounded where it is given to an integral
+//! target, Verilator's `REALCVT`.
 
 use crate::rule::DesignCx;
-use crate::widths::{Width, WidthKind};
+use crate::widths::{Change, Width, WidthKind};
 
 /// A value extended to a wider target, port or operand.
 pub(crate) fn width_expand(cx: &mut DesignCx) {
-    report(cx, false);
+    report(cx, Change::extends);
 }
 
 /// A value truncated to a narrower target or port.
 pub(crate) fn width_trunc(cx: &mut DesignCx) {
-    report(cx, true);
+    report(cx, Change::truncates);
 }
 
-fn report(cx: &mut DesignCx, truncates: bool) {
+/// A real rounded to an integral target or port.
+pub(crate) fn real_conversion(cx: &mut DesignCx) {
+    report(cx, |change| matches!(change, Change::Rounded));
+}
+
+fn report(cx: &mut DesignCx, which: fn(Change) -> bool) {
     for width in cx.widths {
         // A macro's user can change it only in the macro.
-        if width.truncates() != truncates || cx.origins.placed_by(width.source.src_id).is_some() {
+        if !which(width.change) || cx.origins.placed_by(width.source.src_id).is_some() {
             continue;
         }
         let message = message(cx, width);
@@ -31,39 +37,40 @@ fn report(cx: &mut DesignCx, truncates: bool) {
 }
 
 fn message(cx: &DesignCx, width: &Width) -> String {
-    let done = if width.truncates() {
-        "truncated"
-    } else {
-        "extended"
-    };
-    let (source, target) = (width.source_width, width.target_width);
+    let (subject, object) = sides(cx, width);
+    match width.change {
+        Change::Resized { source, target } => {
+            let done = if source > target {
+                "truncated"
+            } else {
+                "extended"
+            };
+            format!("{subject} is {source} bits wide, and is {done} to the {target} of {object}")
+        }
+        Change::Rounded => {
+            format!("{subject} is a real, and is rounded to an integer for {object}")
+        }
+    }
+}
+
+/// What is given, and what it is given to, as a message names them.
+fn sides(cx: &DesignCx, width: &Width) -> (String, String) {
     let text = |span| quoted(cx.origins.slice(span));
+    let source = text(width.source);
     match &width.kind {
-        WidthKind::Assign => format!(
-            "{} is {source} bits wide, and is {done} to the {target} of {}",
-            text(width.source),
-            text(width.target)
+        WidthKind::Assign => (source, text(width.target)),
+        WidthKind::Compare => (
+            source,
+            format!("{}, which it is compared with", text(width.target)),
         ),
-        WidthKind::Compare => format!(
-            "{} is {source} bits wide, and is {done} to the {target} of {}, which it is compared with",
-            text(width.source),
-            text(width.target)
-        ),
-        WidthKind::Return { function } => format!(
-            "{} is {source} bits wide, and is {done} to the {target} of what `{function}` returns",
-            text(width.source)
-        ),
-        WidthKind::Argument { formal, subroutine } => format!(
-            "{} is {source} bits wide, and is {done} to the {target} of argument `{formal}` of `{subroutine}`",
-            text(width.source)
-        ),
+        WidthKind::Return { function } => (source, format!("what `{function}` returns")),
+        WidthKind::Argument { formal, subroutine } => {
+            (source, format!("argument `{formal}` of `{subroutine}`"))
+        }
         WidthKind::Override {
             parameter,
             definition,
-        } => format!(
-            "{} is {source} bits wide, and is {done} to the {target} of parameter `{parameter}` of `{definition}`",
-            text(width.source)
-        ),
+        } => (source, format!("parameter `{parameter}` of `{definition}`")),
         WidthKind::Connection {
             port,
             definition,
@@ -74,13 +81,10 @@ fn message(cx: &DesignCx, width: &Width) -> String {
                 "*" => format!("`{port}`, connected by `.*`,"),
                 text => quoted(text),
             };
+            let port = format!("port `{port}` of `{definition}`");
             match output {
-                false => format!(
-                    "{connected} is {source} bits wide, and is {done} to the {target} of port `{port}` of `{definition}`"
-                ),
-                true => format!(
-                    "port `{port}` of `{definition}` is {source} bits wide, and is {done} to the {target} of {connected}"
-                ),
+                false => (connected, port),
+                true => (port, connected),
             }
         }
     }

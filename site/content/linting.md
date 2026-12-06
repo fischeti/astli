@@ -109,6 +109,8 @@ Some code is left alone on purpose:
 - A concatenation that catches the carry, as in `{carry, sum} = a + b`.
 - A sized left shift into a wider destination.
 
+`real-conversion`, which needs a top too, reports a `real`, `shortreal` or `realtime` given to an integral target in the same places, which rounds it to the nearest integer. A time literal is a `realtime` in its time unit, so `localparam int Delay = 1.5ns;` is reported. A cast such as `int'(r)` or `$rtoi(r)`, `$floor` and `$ceil`, and a constant whose value is a whole number, such as `1e6` or `2ns`, are left alone.
+
 ## Waivers
 
 `(* astli_allow *)` waives rules for the construct it is attached to and everything inside it:
