@@ -319,6 +319,17 @@ lowRISC's guide forbids `foo_1`, since synthesis names a bus's nets that way;
 verible's rule of the same name does not check it, and astli keeps the name's
 meaning. **Revisit when** someone asks, as a rule of its own.
 
+### A `case`'s values are counted only where they are few
+
+`case-incomplete` knows which values an item matches
+for an enum's members and an integral selector of at most 16 bits, one
+value at a time ([S75](sema.md#decisions)). A wider selector, a constant
+one, and a value with an `x` or `z` are not judged, and an item is
+matched as the definition's defaults evaluate its labels, so a label a
+genvar gives may match anything. **Revisit when** a design's bug hides in
+a wider `case`: a set of patterns, rather than of values, would count it.
+**Where** `astli-sema/src/elab/coverage.rs`
+
 ### `always-ff-registers-only` judges a reset and an enable by their shape
 
 Nothing says which signal is a reset or an enable, so a condition of one

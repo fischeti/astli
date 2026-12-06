@@ -392,6 +392,7 @@ fn verilator(code: &str) -> &'static [&'static str] {
         "undriven-signal" => &["UNDRIVEN"],
         "width-expand" => &["WIDTH", "WIDTHEXPAND"],
         "width-trunc" => &["WIDTH", "WIDTHTRUNC"],
+        "case-incomplete" => &["CASEINCOMPLETE"],
         _ => &[],
     }
 }

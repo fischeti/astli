@@ -1,0 +1,2 @@
+14:12: [case-incomplete] no item of this `casez` matches `4'b0000` (add an item for it, or `default:`)
+18:12: [case-incomplete] no item of this `casez` matches `4'b0000` (add an item for it, or `default:`)

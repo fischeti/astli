@@ -50,10 +50,10 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
-        name: "case-missing-default",
+        name: "case-incomplete",
         group: Group::Suspicious,
-        summary: "a `case` with no `default` item that is not `unique` or `unique0`",
-        check: Check::Tree(case::case_missing_default),
+        summary: "a `case` with no `default` whose items leave a member of its enum, or a value of its selector of at most 16 bits, unmatched",
+        check: Check::Design(case::case_incomplete),
         options: &[],
     },
     Rule {
@@ -124,6 +124,13 @@ pub static RULES: &[Rule] = &[
         group: Group::Lowrisc,
         summary: "an edge-triggered `always` where `always_ff` would say what it is",
         check: Check::Tree(procedural::always_ff),
+        options: &[],
+    },
+    Rule {
+        name: "case-missing-default",
+        group: Group::Lowrisc,
+        summary: "a `case` with no `default` item that is not `unique` or `unique0`",
+        check: Check::Tree(case::case_missing_default),
         options: &[],
     },
     Rule {

@@ -86,8 +86,10 @@ impl Lower<'_> {
                     });
                 }
                 StmtKind::Case {
+                    qualifier: stmt.qualifier().map(|it| it.kind()),
                     keyword,
                     inside: stmt.inside_token().is_some(),
+                    matches: stmt.matches_token().is_some(),
                     selector,
                     items,
                 }

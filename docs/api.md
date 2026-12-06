@@ -355,6 +355,9 @@ elaboration.symbol_type(body, symbol_ref);    // Ty of a declaration the body se
 elaboration.names(file);                      // &Names, the design's
 elaboration.reach(body, access.place?);       // Option<Range<u64>>: the bits a select names
 elaboration.member(body, expr);               // Option<MemberTy>: the struct member `a.b` names
+let coverage = elaboration.coverage(body, stmt)?;  // Option<Coverage>: which values each item of a `case` matches
+coverage.unmatched();                         // Option<CaseValue>: a value no item matches, `default` aside
+coverage.items()[i].as_ref()?.contains(value); // bool: whether item `i` matches the value at an index
 elaboration.body_at(file, scope);             // BodyId: the defaults what a scope holds is evaluated at
 
 let top = elaboration.top("soc_top")?;        // Option<BodyId>, a definition at its defaults
@@ -386,6 +389,16 @@ member's file and span, an enum's members as symbols. Two of one shape
 declared apart are different types. A handle's `ClassTy` is its class's
 `SymbolRef`, every specialization of a parameterized class the one class,
 and `Ty::Null` is `null`'s.
+
+A `Coverage` counts a `case`'s selector values by index, an enum's
+members in order or an integral type's values from 0, and `value` turns
+an index back into a `CaseValue`, a member's `SymbolRef` or `Bits`; each
+item's `Matched` is a set of indices, `partial` where a label sema cannot
+evaluate may match more. The values are counted rather than described,
+since a set of indices is all a rule asks of them: which no item matches,
+and which two items share. `unmatched` is the question asked most, by
+every reader that needs to know whether a `case` with no `default` leaves
+a path, so it is one call.
 
 A top's parameters are set by name, as a simulator's `-G` names them,
 not by `SymbolId`, since a driver has names from a command line or an
