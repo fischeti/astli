@@ -4,6 +4,7 @@
 use astli_syntax::SyntaxKind::{self, *};
 use astli_text::{Diagnostic, Severity, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::Arc;
 
 use crate::access::{Access, Driver, Write, accesses_and_unwritable};
 use crate::built::{Built, Fate};
@@ -11,6 +12,7 @@ use crate::design::{BindTarget, Design, FileId, SymbolRef};
 use crate::elab::{BodyId, ChildKind, Elaboration};
 use crate::hir::*;
 use crate::resolve::{Resolution, Searched};
+use crate::types::{Packed, Shape, StructTy, Ty};
 use crate::{bind, diagnostics, drivers, typing};
 
 /// The errors `file` of the design holds, in the order of the file: a name
@@ -79,7 +81,36 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                 };
                 found.push(diagnostics::not_in_class(class, &name.text, name.span));
             }
+            (ExprKind::Member { name, .. }, Searched::Interface(at)) => {
+                let interface = &design.symbol(at).name.text;
+                found.push(diagnostics::not_in_interface(
+                    interface, &name.text, name.span,
+                ));
+            }
             _ => {}
+        }
+    }
+    // A compiler judges a member only in what it builds, so one in a
+    // generate block that may not be built is a warning, and one in a block
+    // never built is not told.
+    for &(id, scope) in names.members() {
+        let generated = match hir.enclosing(scope, ScopeKind::Generate) {
+            None => Generated::No,
+            Some(block) => fate(design, file, block, built),
+        };
+        if generated == Generated::Never {
+            continue;
+        }
+        if let ExprKind::Member { base, name } = &hir[id].kind
+            && let Some(ty) = known_struct(elaboration, file, scope, *base)
+            && !ty.members.iter().any(|member| member.name == name.text)
+        {
+            let mut diagnostic =
+                diagnostics::not_in_struct(ty.union, ty.name.as_deref(), &name.text, name.span);
+            if generated == Generated::Maybe {
+                diagnostic.severity = Severity::Warning;
+            }
+            found.push(diagnostic);
         }
     }
     for &(symbol, first) in names.redeclared() {
@@ -527,6 +558,76 @@ fn redeclared(
     let first = *declared.entry(name.text.clone()).or_insert(symbol);
     (first != symbol && !exempt(first))
         .then(|| diagnostics::declared_twice(&name.text, name.span, hir[first].name.span))
+}
+
+/// The struct or union `base`, written in `scope` of `file`, is at the
+/// definition's defaults, where every member is known and it is the one
+/// any parameters give it: `None` for anything else. A member whose type
+/// sema cannot see may stand for one a build has, a package two files
+/// declare may declare the struct another way, and where a type
+/// parameter's default holds a struct, an override may give another.
+fn known_struct(
+    elaboration: &Elaboration,
+    file: FileId,
+    scope: ScopeId,
+    base: ExprId,
+) -> Option<Arc<StructTy>> {
+    let design = elaboration.design();
+    let hir = &design[file];
+    let body = elaboration.body_at(file, scope);
+    let ty = match elaboration.expr_type(body, base) {
+        Ty::Struct(ty)
+        | Ty::Packed(Packed {
+            shape: Shape::Struct(ty),
+            ..
+        }) => ty,
+        _ => return None,
+    };
+    if ty.members.iter().any(|member| member.ty == Ty::Unknown) {
+        return None;
+    }
+    if let Some(typedef) = ty.typedef {
+        let declared = &design[typedef.file];
+        let home = declared.enclosing(design.symbol(typedef).scope, ScopeKind::Definition);
+        let package = home.and_then(|it| declared[it].owner);
+        if package.is_some_and(|it| design.is_ambiguous(&declared[it].name.text)) {
+            return None;
+        }
+    }
+    let definition = hir.enclosing(scope, ScopeKind::Definition);
+    if let Some(SymbolKind::Definition { overridable, .. }) = definition
+        .and_then(|it| hir[it].owner)
+        .map(|it| &hir[it].kind)
+    {
+        let overridden = overridable.iter().any(|&parameter| {
+            matches!(
+                hir[parameter].kind,
+                SymbolKind::Parameter(Parameter { is_type: true, .. })
+            ) && holds_struct(&elaboration.type_of(body, parameter))
+        });
+        if overridden {
+            return None;
+        }
+    }
+    Some(ty)
+}
+
+/// Whether `ty` is a struct or union, or an array of them.
+fn holds_struct(ty: &Ty) -> bool {
+    fn packed(ty: &Packed) -> bool {
+        match &ty.shape {
+            Shape::Struct(_) => true,
+            Shape::Array { element, .. } => packed(element),
+            _ => false,
+        }
+    }
+    match ty {
+        Ty::Packed(ty) => packed(ty),
+        Ty::Struct(_) => true,
+        Ty::Array(array) => holds_struct(&array.element),
+        Ty::Dynamic(array) => holds_struct(&array.element),
+        _ => false,
+    }
 }
 
 /// Whether `at` is a net, and if so the direction of the port it is: a net

@@ -25,6 +25,15 @@ pub const NOT_IN_PACKAGE: Code = Code("not-in-package");
 /// it extends are known and none declares `name`.
 pub const NOT_IN_CLASS: Code = Code("not-in-class");
 
+/// `s.name`, where `s` is a struct or union whose members sema knows and
+/// none is `name`.
+pub const NOT_IN_STRUCT: Code = Code("not-in-struct");
+
+/// `bus.name`, through an interface instance, an interface port or a
+/// virtual interface, where the interface declares no `name` and nothing
+/// in it may.
+pub const NOT_IN_INTERFACE: Code = Code("not-in-interface");
+
 /// A connection by name to a port the definition lacks.
 pub const UNKNOWN_PORT: Code = Code("unknown-port");
 
@@ -171,6 +180,24 @@ pub(crate) fn not_in_class(class: Option<&str>, name: &str, at: Span) -> Diagnos
         NOT_IN_CLASS,
         at,
         format!("{class} has no member `{name}`, declared or inherited"),
+    )
+}
+
+/// `ty` is the typedef naming the struct or union, if one does.
+pub(crate) fn not_in_struct(union: bool, ty: Option<&str>, name: &str, at: Span) -> Diagnostic {
+    let what = if union { "union" } else { "struct" };
+    let ty = match ty {
+        Some(ty) => format!("{what} `{ty}`"),
+        None => format!("the {what}"),
+    };
+    Diagnostic::error(NOT_IN_STRUCT, at, format!("{ty} has no member `{name}`"))
+}
+
+pub(crate) fn not_in_interface(interface: &str, name: &str, at: Span) -> Diagnostic {
+    Diagnostic::error(
+        NOT_IN_INTERFACE,
+        at,
+        format!("interface `{interface}` declares no `{name}`"),
     )
 }
 
