@@ -1,0 +1,2 @@
+5:14: [select-out-of-range] bit 3 of `v` is outside its range, [1:0]
+10:26: [select-out-of-range] bit 2 of `v` is outside its range, [1:0]

@@ -63,6 +63,7 @@
 
 mod config;
 mod nodes;
+mod operations;
 mod options;
 mod rule;
 mod rules;
@@ -81,9 +82,49 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use nodes::Nodes;
+use operations::Operations;
 use options::Options;
 use rule::{Check, Cx, DesignCx};
-use widths::{BuiltFindings, widths};
+use widths::BuiltFindings;
+
+/// What the built rules read of each file in what `built` builds: what the
+/// width rules do if `widths`, and what the others do of its operations if
+/// `operations`. Typing a body is most of what either costs, so one walk
+/// of each serves both.
+fn walk(
+    elaboration: &Elaboration,
+    built: &Built,
+    widths: bool,
+    operations: bool,
+) -> (Option<Vec<BuiltFindings>>, Option<Vec<Operations>>) {
+    if !widths && !operations {
+        return (None, None);
+    }
+    // Each frame is walked on its own, so they are walked apart.
+    let (found, operated): (Vec<_>, Vec<_>) = (built.frames().par_iter())
+        .map(|frame| {
+            let walked = elaboration.walk(frame.body);
+            let mut widths = widths.then(|| widths::Walk::new(elaboration, &walked));
+            let mut operations =
+                operations.then(|| operations::Walk::new(elaboration, frame, &walked));
+            if let Some(walk) = &mut widths {
+                elaboration.conversions(frame, &walked, |it| walk.conversion(frame, it));
+            }
+            if let Some(walk) = &mut operations {
+                elaboration.operations(frame, &walked, |operation| walk.operation(operation));
+            }
+            (
+                widths.map(widths::Walk::finish),
+                operations.map(operations::Walk::finish),
+            )
+        })
+        .unzip();
+    let files = elaboration.design().files().count();
+    (
+        widths.then(|| widths::by_file(elaboration, found.into_iter().flatten())),
+        operations.then(|| operations::by_file(files, operated.into_iter().flatten())),
+    )
+}
 
 /// What the rules `config` leaves on find in `tree` that its `waivers` do
 /// not cover, in the order of the file.
@@ -206,15 +247,25 @@ pub struct Linter<'d> {
     /// Each name any file accesses as a member of a path that does not
     /// resolve, `up.name`, which may be one through the instance tree.
     members: FxHashSet<Box<str>>,
-    /// What the built rules read of each file, in what the tops build;
-    /// `None` without them.
-    findings: Option<Vec<BuiltFindings>>,
+    /// What the width rules read of each file, in what the tops build;
+    /// `None` without them, or with no such rule on.
+    widths: Option<Vec<BuiltFindings>>,
+    /// What the other built rules read of each file's operations, in what
+    /// the tops build; `None` without them, or with no such rule on.
+    operations: Option<Vec<Operations>>,
 }
 
 impl<'d> Linter<'d> {
     /// The linter of `elaboration`, whose built rules read what `built`
-    /// builds of it, and without it run not at all.
-    pub fn new(elaboration: &'d Elaboration, built: Option<&Built>) -> Linter<'d> {
+    /// builds of it, and without it run not at all. Of those rules it runs
+    /// the ones any of `configs` leaves on, which are to be the levels
+    /// [`Linter::lint`] is then given: what a built rule reads is most of
+    /// what the linter costs, so it is not read for a rule no file runs.
+    pub fn new<'c>(
+        elaboration: &'d Elaboration,
+        built: Option<&Built>,
+        configs: impl IntoIterator<Item = &'c Config>,
+    ) -> Linter<'d> {
         let design = elaboration.design();
         let ids: Vec<FileId> = design.files().map(|(file, _)| file).collect();
         let files: Vec<Vec<Access>> = (ids.par_iter())
@@ -248,14 +299,23 @@ impl<'d> Linter<'d> {
                 }
             }
         }
-        let findings = built.map(|built| widths(elaboration, built));
+        let (mut widths, mut operations) = (false, false);
+        for config in configs {
+            widths |= config.any(|rule| matches!(rule.check, Check::Widths(_)));
+            operations |= config.any(|rule| matches!(rule.check, Check::Operations(_)));
+        }
+        let (widths, operations) = match built {
+            Some(built) => walk(elaboration, built, widths, operations),
+            None => (None, None),
+        };
         Linter {
             elaboration,
             files,
             remote,
             spelled,
             members,
-            findings,
+            widths,
+            operations,
         }
     }
 
@@ -289,7 +349,9 @@ impl<'d> Linter<'d> {
     ) -> Vec<Diagnostic> {
         let names = self.elaboration.design().names(file);
         let accesses = &self.files[file.index()];
-        let findings = (self.findings.as_ref()).map(|findings| &findings[file.index()]);
+        let widths = self.widths.as_ref().map(|it| &it[file.index()]);
+        let operations = self.operations.as_ref().map(|it| &it[file.index()]);
+        let none = Operations::default();
         let mut found = Vec::new();
         run(
             config,
@@ -299,7 +361,8 @@ impl<'d> Linter<'d> {
             |options, severity, found| {
                 let check = match options.rule.check {
                     Check::Design(check) => check,
-                    Check::Built(check) if findings.is_some() => check,
+                    Check::Widths(check) if widths.is_some() => check,
+                    Check::Operations(check) if operations.is_some() => check,
                     _ => return,
                 };
                 check(&mut DesignCx {
@@ -309,8 +372,9 @@ impl<'d> Linter<'d> {
                     names,
                     accesses,
                     elaboration: self.elaboration,
-                    widths: findings.map_or(&[], |it| &it.widths),
-                    decided: findings.map_or(&[], |it| &it.decided),
+                    widths: widths.map_or(&[], |it| &it.widths),
+                    decided: widths.map_or(&[], |it| &it.decided),
+                    operations: operations.unwrap_or(&none),
                     options,
                     severity,
                     found,

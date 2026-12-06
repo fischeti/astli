@@ -118,6 +118,12 @@ Two more rules read the widths a top builds, and report what has the same result
 
 Neither rule reports what a branch the parameters rule out holds, in a generate `if`, a procedural `if` or a `?:`.
 
+## Select checks
+
+`select-out-of-range` reports a bit-select, part-select or index with constant bounds that reaches outside the range of the vector or array it selects from, as in `v[W]` for a `logic [W-1:0] v`. The standard reads such a select as `x` and drops a write to it, so it is legal, but it is almost always an off-by-one. Like the width checks, it needs a top, and names the instance path where the range is too small.
+
+A select a constant condition guards is left alone, as in `I < N ? v[I] : '0` or `if (I < N)` in a generate loop, and so is a select whose index isn't a constant. A constant index outside an unpacked array of constants is an error that [`astli check`](checking.md) reports instead.
+
 ## Waivers
 
 `(* astli_allow *)` waives rules for the construct it is attached to and everything inside it:

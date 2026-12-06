@@ -14,6 +14,7 @@ pub(crate) mod preproc;
 pub(crate) mod procedural;
 pub(crate) mod registers;
 pub(crate) mod resets;
+pub(crate) mod selects;
 pub(crate) mod tokens;
 pub(crate) mod types;
 pub(crate) mod unused;

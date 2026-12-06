@@ -270,6 +270,30 @@ impl Walked<'_> {
             _ => None,
         }
     }
+
+    /// The lowest and highest index a select reaches, where they are
+    /// constant: its `index`, or the ends of the part-select `range` makes
+    /// of it with its operator, `:`, `+:` or `-:`.
+    pub fn reaches(
+        &self,
+        index: ExprId,
+        range: Option<(SyntaxKind, ExprId)>,
+    ) -> Option<(i64, i64)> {
+        let constant = |expr: ExprId| self.eval(expr).bits()?.to_i64();
+        let first = constant(index)?;
+        let (a, b) = match range {
+            None => (first, first),
+            Some((COLON, end)) => (first, constant(end)?),
+            Some((PLUS_COLON, width)) => {
+                (first, first.checked_add(constant(width)?.checked_sub(1)?)?)
+            }
+            Some((MINUS_COLON, width)) => {
+                (first.checked_sub(constant(width)?.checked_sub(1)?)?, first)
+            }
+            Some(_) => return None,
+        };
+        Some((a.min(b), a.max(b)))
+    }
 }
 
 /// A run of statements with variables of their own: a constant function's,

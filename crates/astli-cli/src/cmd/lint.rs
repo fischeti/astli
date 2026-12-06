@@ -209,7 +209,8 @@ impl Lint {
         let built = (reported.iter()).any(|&(_, own)| trees[own].levels.needs(Layer::Built))
             && !tops.is_empty();
         let built = built.then(|| Built::new(elaboration, &analysis.bodies()));
-        let linter = Linter::new(elaboration, built.as_ref());
+        let levels = reported.iter().map(|&(_, own)| trees[own].levels);
+        let linter = Linter::new(elaboration, built.as_ref(), levels);
         let mut found: Vec<Vec<Diagnostic>> = (reported.par_iter())
             .map(|&(unit, own)| {
                 let tree = &trees[own];

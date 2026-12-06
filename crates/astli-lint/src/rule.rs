@@ -11,10 +11,11 @@ use astli_text::{Code, Diagnostic, Origins, Severity, Span};
 use rowan::TextRange;
 
 use crate::nodes::Nodes;
+use crate::operations::Operations;
 use crate::options::{OptionKind, Options, RuleOption};
 use crate::rules::{
     begin, case, declarations, drivers, expressions, files, generate, instances, items, names,
-    preproc, procedural, registers, resets, tokens, types, unused, widths,
+    preproc, procedural, registers, resets, selects, tokens, types, unused, widths,
 };
 use crate::widths::{Decided, Width};
 use crate::{Level, Linter};
@@ -67,7 +68,7 @@ pub static RULES: &[Rule] = &[
         name: "constant-comparison",
         group: Group::Suspicious,
         summary: "a comparison whose operands' widths decide its result, or with the same operand on both sides, in what `--top` builds",
-        check: Check::Built(widths::constant_comparison),
+        check: Check::Widths(widths::constant_comparison),
         options: &[],
     },
     Rule {
@@ -95,14 +96,21 @@ pub static RULES: &[Rule] = &[
         name: "real-conversion",
         group: Group::Suspicious,
         summary: "a real rounded to an integral target, port or argument, in what `--top` builds",
-        check: Check::Built(widths::real_conversion),
+        check: Check::Widths(widths::real_conversion),
+        options: &[],
+    },
+    Rule {
+        name: "select-out-of-range",
+        group: Group::Suspicious,
+        summary: "a constant bit-select, part-select or index outside a vector's or an array's range, in what `--top` builds",
+        check: Check::Operations(selects::select_out_of_range),
         options: &[],
     },
     Rule {
         name: "shift-overflow",
         group: Group::Suspicious,
         summary: "a shift by a constant that moves out every bit its operand is computed at, in what `--top` builds",
-        check: Check::Built(widths::shift_overflow),
+        check: Check::Widths(widths::shift_overflow),
         options: &[],
     },
     Rule {
@@ -151,14 +159,14 @@ pub static RULES: &[Rule] = &[
         name: "width-expand",
         group: Group::Suspicious,
         summary: "a value extended to a wider target, port or operand, in what `--top` builds",
-        check: Check::Built(widths::width_expand),
+        check: Check::Widths(widths::width_expand),
         options: &[],
     },
     Rule {
         name: "width-trunc",
         group: Group::Suspicious,
         summary: "a value truncated to a narrower target or port, in what `--top` builds",
-        check: Check::Built(widths::width_trunc),
+        check: Check::Widths(widths::width_trunc),
         options: &[],
     },
     Rule {
@@ -539,7 +547,7 @@ impl Rule {
         match self.check {
             Check::Tree(_) => Layer::Tree,
             Check::Design(_) => Layer::Design,
-            Check::Built(_) => Layer::Built,
+            Check::Widths(_) | Check::Operations(_) => Layer::Built,
         }
     }
 }
@@ -560,7 +568,11 @@ pub enum Layer {
 pub(crate) enum Check {
     Tree(fn(&mut Cx)),
     Design(fn(&mut DesignCx)),
-    Built(fn(&mut DesignCx)),
+    /// A built rule, which reads the widths that differ in what the tops
+    /// build.
+    Widths(fn(&mut DesignCx)),
+    /// A built rule, which reads the operations of what the tops build.
+    Operations(fn(&mut DesignCx)),
 }
 
 impl fmt::Debug for Rule {
@@ -642,6 +654,9 @@ pub(crate) struct DesignCx<'a, 'd> {
     /// The comparisons and shifts in the file whose widths decide their
     /// result, in what the tops build; none without them.
     pub decided: &'a [Decided],
+    /// What the built rules read of the file's operations, in what the
+    /// tops build; nothing without them.
+    pub operations: &'a Operations,
     /// The rule, and the values of its options.
     pub options: Options<'a>,
     pub severity: Severity,

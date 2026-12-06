@@ -300,7 +300,11 @@ fn design(units: &[(&Path, &str)], build: &Build, top: Option<&str>, config: &Co
         })
         .filter_map(|(file, symbol, _)| elaboration.body(SymbolRef { file, symbol }))
         .collect();
-    let linter = Linter::new(&elaboration, Some(&Built::new(&elaboration, &tops)));
+    let linter = Linter::new(
+        &elaboration,
+        Some(&Built::new(&elaboration, &tops)),
+        [config],
+    );
     let mut hits = Vec::new();
     for ((file, _), (waivers, origins)) in design.files().zip(&lowered) {
         for found in linter.lint(file, origins, waivers, config) {
@@ -398,6 +402,7 @@ fn verilator(code: &str) -> &'static [&'static str] {
         "inferred-latch" => &["LATCH"],
         "real-conversion" => &["REALCVT"],
         "constant-comparison" => &["CMPCONST", "UNSIGNED"],
+        "select-out-of-range" => &["SELRANGE"],
         _ => &[],
     }
 }

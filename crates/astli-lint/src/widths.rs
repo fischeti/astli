@@ -4,13 +4,12 @@
 //! to an integral target.
 
 use astli_sema::{
-    Arg, Bits, BodyId, Bound, Built, Conversion, ConversionKind, Elaboration, ExprId, ExprKind,
-    FileId, Frame, Literal, Operator, Parameter, Resolution, ScopeKind, SymbolId, SymbolKind,
-    SymbolRef, Ty, TypeKind, Value, Walked,
+    Arg, Bits, BodyId, Bound, Conversion, ConversionKind, Elaboration, ExprId, ExprKind, FileId,
+    Frame, Literal, Operator, Parameter, Resolution, ScopeKind, SymbolId, SymbolKind, SymbolRef,
+    Ty, TypeKind, Value, Walked,
 };
 use astli_syntax::SyntaxKind::{self, *};
 use astli_text::Span;
-use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
 /// Two widths that differ where one is extended or truncated to the other,
@@ -125,29 +124,13 @@ pub struct BuiltFindings {
     pub decided: Vec<Decided>,
 }
 
-/// Each place in what `built` builds where two widths differ, once however
-/// many bodies build it: an assignment, a port connection, a comparison. A
-/// constant needs only the bits of its value and takes any wider width but
-/// for a literal written with a size, a sum may take its carry, and what
-/// sema cannot size is silent. And each comparison and shift whose widths
-/// decide its result, by file.
-pub fn widths(elaboration: &Elaboration, built: &Built) -> Vec<BuiltFindings> {
-    // Each frame is sized on its own, so they are walked apart.
-    let walked: Vec<(Vec<Width>, Vec<Decided>)> = (built.frames().par_iter())
-        .map(|frame| {
-            let walked = elaboration.walk(frame.body);
-            let mut walk = Walk {
-                elaboration,
-                walked: &walked,
-                found: Vec::new(),
-                decided: Vec::new(),
-            };
-            elaboration.conversions(frame, &walked, |conversion| {
-                walk.conversion(frame, conversion)
-            });
-            (walk.found, walk.decided)
-        })
-        .collect();
+/// What the width rules read of each file, of what [`Walk`] found in each
+/// frame: each place where two widths differ, once however many bodies
+/// build it, and each comparison and shift whose widths decide its result.
+pub(crate) fn by_file(
+    elaboration: &Elaboration,
+    walked: impl Iterator<Item = (Vec<Width>, Vec<Decided>)>,
+) -> Vec<BuiltFindings> {
     let files = elaboration.design().files().count();
     let mut found = vec![BuiltFindings::default(); files];
     let mut seen = FxHashSet::default();
@@ -175,18 +158,38 @@ pub fn widths(elaboration: &Elaboration, built: &Built) -> Vec<BuiltFindings> {
     found
 }
 
-struct Walk<'a> {
+/// The widths that differ in one frame, among the conversions it is given:
+/// an assignment, a port connection, a comparison. A constant needs only
+/// the bits of its value and takes any wider width but for a literal
+/// written with a size, a sum may take its carry, and what sema cannot size
+/// is silent. And each comparison and shift whose widths decide its result.
+pub(crate) struct Walk<'a> {
     elaboration: &'a Elaboration,
     walked: &'a Walked<'a>,
     found: Vec<Width>,
     decided: Vec<Decided>,
 }
 
-impl Walk<'_> {
+impl<'a> Walk<'a> {
+    /// A walk of the frame `walked` is of, which keeps its types and values.
+    pub(crate) fn new(elaboration: &'a Elaboration, walked: &'a Walked<'a>) -> Walk<'a> {
+        Walk {
+            elaboration,
+            walked,
+            found: Vec::new(),
+            decided: Vec::new(),
+        }
+    }
+
+    /// What it found, for [`by_file`].
+    pub(crate) fn finish(self) -> (Vec<Width>, Vec<Decided>) {
+        (self.found, self.decided)
+    }
+
     /// The widths of `conversion` in `frame`, if they differ. Nothing in a
     /// class is sized, nor what a branch a constant condition rules out
     /// holds, as the widths it is written for are other parameters'.
-    fn conversion(&mut self, frame: &Frame, conversion: Conversion) {
+    pub(crate) fn conversion(&mut self, frame: &Frame, conversion: Conversion) {
         if conversion.in_class || conversion.unevaluated {
             return;
         }

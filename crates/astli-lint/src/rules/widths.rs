@@ -147,7 +147,7 @@ fn sides(cx: &DesignCx, width: &Width) -> (String, String) {
 }
 
 /// `text` in backquotes, or a phrase standing for it if it is long.
-fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
     if text.len() > 40 || text.contains('\n') {
         return "the expression".to_string();
     }

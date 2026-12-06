@@ -241,7 +241,11 @@ fn of_design(
         // The built rules read what the tops build only where a file's
         // levels leave one of them on, as `lint` reads it.
         let built_rules = linted.iter().any(|it| it.needs(Layer::Built));
-        Linter::new(elaboration, built.filter(|_| built_rules))
+        Linter::new(
+            elaboration,
+            built.filter(|_| built_rules),
+            linted.iter().copied(),
+        )
     });
     (needed.par_iter())
         .map(|unit| {
