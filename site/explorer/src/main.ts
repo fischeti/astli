@@ -34,51 +34,117 @@ const EXAMPLE: Saved = {
   files: [
     {
       path: "counter.sv",
-      text: `\`include "defs.svh"
+      text: `\`include "registers.svh"
 
-module counter #(
-  parameter int unsigned Width = \`WIDTH
+// Counts up by the step its mode picks, while enabled.
+module counter
+  import counter_pkg::*;
+#(
+  parameter int unsigned Width = 8,
+  parameter Step = 1
 ) (
-  input logic clk_i, rst_ni,
-  input logic [1:0] mode_i,
-  output logic [Width-1:0] count_o
+input logic clk_i,
+  input   logic rst_ni,
+  input step_e mode_i,
+  input logic enable,
+    output logic [Width-1:0] count_o
 );
-  logic [Width-1:0] step;
-  always_comb begin
+  logic [Width-1:0] count_d, count_q;
+  reg [Width-1:0] step;
+  logic overflow;
+
+  always @* begin
     case (mode_i)
-      2'd0: step = 1;
-      2'd1: step = 2;
+      StepOne: step = Step;
+      StepTwo: step = Step*2;
+      StepFour: step = Step*4;
     endcase
   end
 
-  always_ff @(posedge clk_i or negedge rst_ni) begin
-    if (!rst_ni) count_o <= '0;
-    else count_o <= count_o + step;
+  always_comb
+  begin
+    count_d = count_q;
+    overflow = 1'b0;
+    if(enable) {overflow,count_d} = count_q+step;
   end
+
+  \`FF(count_q, count_d, '0)
+
+  assign count_o = count_q;
 endmodule
 `,
     },
     {
       path: "top.sv",
-      text: `\`include "defs.svh"
+      text: `\`include "registers.svh"
 
-module top (
-  input logic clk_i, rst_ni
+module top
+  import counter_pkg::*;
+#(
+  parameter int unsigned NumCounters = 3
+) (
+  input  logic        clk_i,
+  input  logic        rst_ni,
+  output logic [15:0] sum_o
 );
+  if (NumCounters > 2) begin : g_check
+    $warning("only the first two of %0d counters are summed", NumCounters);
+  end
+
   for (genvar i = 0; i < 2; i++) begin : g_counter
-    localparam int unsigned Width = \`WIDTH * (i + 1);
+    localparam int unsigned Width = 8 * (i + 1);
     logic [Width-1:0] count;
-    counter #(.Width(Width)) u_counter (
+    counter #(
+      .Width(Width),
+      .Step (i + 1)
+    ) u_counter (
       .clk_i,
       .rst_ni,
-      .mode_i (2'(i)),
+      .mode_i (i),
+      .enable (1'b1),
       .count_o(count)
     );
   end
+
+  logic [15:0] sum_d, sum_q;
+  assign sum_d = 16'(g_counter[0].count) + g_counter[1].count;
+  \`FF(sum_q, sum_d, '0)
+  assign sum_o = sum_q;
+
+  // A spare counter, tied off until it is needed.
+  logic [7:0] spare;
+  counter u_spare (
+    .clk_i,
+    .rst_ni,
+    .mode_i (StepOne),
+    .enable (1'b0),
+    .count_o(spare)
+  );
+  assign spare = '0;
 endmodule
 `,
     },
-    { path: "defs.svh", text: "`define WIDTH 8\n" },
+    {
+      path: "counter_pkg.sv",
+      text: `package counter_pkg;
+  typedef enum logic [1:0] {
+    StepOne,
+    StepTwo,
+    StepFour
+  } step_e;
+endpackage
+`,
+    },
+    {
+      path: "registers.svh",
+      text: `// A flip-flop with an asynchronous active-low reset, written once.
+\`define FF(q, d, reset_value, clk = clk_i, rst_n = rst_ni) \\
+  always_ff @(posedge (clk) or negedge (rst_n)) begin      \\
+    if (!(rst_n)) (q) <= (reset_value);                    \\
+    else (q) <= (d);                                       \\
+  end
+`,
+    },
   ],
 };
 
