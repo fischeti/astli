@@ -73,6 +73,9 @@ pub const UNSET_PARAMETER: Code = Code("unset-parameter");
 /// given twice.
 pub const CONNECTED_TWICE: Code = Code("connected-twice");
 
+/// An interface or `ref` port an instance leaves unconnected.
+pub const PORT_NOT_CONNECTED: Code = Code("port-not-connected");
+
 /// An instance's connections or overrides given both by position and by
 /// name, or a call's argument by position after one by name.
 pub const MIXED_ARGUMENTS: Code = Code("mixed-arguments");
@@ -327,6 +330,32 @@ pub(crate) fn connected_twice(what: &str, name: &str, at: Span, first: Span) -> 
         format!("{what} `{name}` is given twice"),
     )
     .label(first, "first here")
+}
+
+/// `interface` says whether the port is an interface port, or else a `ref`
+/// one. No label points at the port, which may be declared in another file.
+pub(crate) fn port_not_connected(
+    interface: bool,
+    definition: &str,
+    port: &str,
+    at: Span,
+) -> Diagnostic {
+    let (kind, note) = match interface {
+        true => (
+            "interface port",
+            "an interface port must be connected to an interface instance",
+        ),
+        false => (
+            "`ref` port",
+            "a `ref` port refers to the variable connected to it, so must be given one",
+        ),
+    };
+    Diagnostic::error(
+        PORT_NOT_CONNECTED,
+        at,
+        format!("{kind} `{port}` of `{definition}` is not connected"),
+    )
+    .note(note)
 }
 
 /// `what` is "port", "parameter" or "argument"; `first` is where the

@@ -885,36 +885,7 @@ impl Elaboration {
     /// Whether the port `port` is an interface port, and the interface it
     /// names: `None` for a generic one, `interface bus`, which takes any.
     pub fn interface_port(&self, port: SymbolRef) -> Option<Option<SymbolRef>> {
-        let SymbolKind::Port(Port {
-            ty:
-                Type {
-                    kind: TypeKind::Named(named),
-                    ..
-                },
-            ..
-        }) = self.design.symbol(port).kind
-        else {
-            return None;
-        };
-        let hir = &self.design[port.file];
-        // `bus_if.mp bus` names the interface `bus_if`.
-        let named = match hir[named].kind {
-            ExprKind::Member { base, .. } => base,
-            _ => named,
-        };
-        if let ExprKind::Keyword(INTERFACE_KW) = hir[named].kind {
-            return Some(None);
-        }
-        match self.design.names(port.file).expr(named) {
-            Some(Resolution::Declared(at)) => match self.design.symbol(at).kind {
-                SymbolKind::Definition {
-                    keyword: INTERFACE_KW,
-                    ..
-                } => Some(Some(at)),
-                _ => None,
-            },
-            _ => None,
-        }
+        self.design.interface_port(port)
     }
 
     /// The body of the interface instance `expr`, written in `cx`, names:

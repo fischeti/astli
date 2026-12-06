@@ -1,0 +1,1 @@
+12:7: error[port-not-connected] interface port `b` of `s` is not connected
