@@ -22,8 +22,8 @@ use crate::{bind, diagnostics, drivers, typing};
 /// not be written, a `return` or a
 /// wait where it may not stand, a variable driven
 /// twice, a value whose type does not convert to where it is given, an
-/// operand its operator does not take, a hierarchical name where a constant
-/// is needed.
+/// operand its operator does not take, a hierarchical name, a net or a
+/// variable where a constant is needed.
 ///
 /// It reports only what it is sure of. Whatever sema cannot see into, it
 /// says nothing about. Given what the tops build, an instance in a generate
@@ -250,6 +250,9 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                         }
                         _ => {}
                     }
+                    let mut bounds = Vec::new();
+                    declared_bounds(hir, &hir[*symbol].kind, &mut bounds);
+                    constants.extend(bounds.into_iter().map(|expr| (expr, generated)));
                     if let Some(mut diagnostic) = redeclared(hir, *symbol, &mut declared) {
                         if generated == Generated::Maybe {
                             diagnostic.severity = Severity::Warning;
@@ -303,6 +306,32 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
             .find(|(at, _)| hir[*at].span.contains(expr.span));
         if let Some(&(_, generated)) = constant {
             let mut diagnostic = diagnostics::not_constant(&name.text, expr.span);
+            if generated == Generated::Maybe {
+                diagnostic.severity = Severity::Warning;
+            }
+            found.push(diagnostic);
+        }
+    }
+    // A net, a variable or a port in an expression that must be constant.
+    for &(constant, generated) in &constants {
+        let mut read = Vec::new();
+        constant_reads(hir, constant, &mut read);
+        for id in read {
+            let Some(Resolution::Declared(at)) = names.expr(id) else {
+                continue;
+            };
+            let what = match design.symbol(at).kind {
+                SymbolKind::Net(_) => "a net",
+                SymbolKind::Variable(_) => "a variable",
+                SymbolKind::Port(_) => "a port",
+                _ => continue,
+            };
+            let declared = &design.symbol(at).name;
+            // A span is read against the file the diagnostic is in, or a
+            // header that file includes.
+            let place = (at.file == file).then_some(declared.span);
+            let mut diagnostic =
+                diagnostics::not_constant_value(&declared.text, what, hir[id].span, place);
             if generated == Generated::Maybe {
                 diagnostic.severity = Severity::Warning;
             }
@@ -782,6 +811,81 @@ fn through_hierarchy(design: &Design, file: FileId, expr: ExprId) -> bool {
         SymbolKind::Block(_) => true,
         SymbolKind::Definition { keyword, .. } => keyword != PACKAGE_KW,
         _ => false,
+    }
+}
+
+/// The bounds of each dimension a declaration of `kind` writes, which must
+/// be constant: of its type, the members of a struct in it and the base of
+/// an enum, or of an array of instances.
+fn declared_bounds(hir: &Hir, kind: &SymbolKind, bounds: &mut Vec<ExprId>) {
+    fn of_type(hir: &Hir, ty: &Type, bounds: &mut Vec<ExprId>) {
+        match &ty.kind {
+            TypeKind::Struct { fields, .. } => {
+                for field in fields {
+                    of_type(hir, &field.ty, bounds);
+                }
+            }
+            TypeKind::Enum(id) => of_type(hir, &hir[*id].base, bounds),
+            _ => {}
+        }
+        dims(&ty.dims, bounds);
+    }
+    fn dims(dims: &[Dim], bounds: &mut Vec<ExprId>) {
+        for dim in dims {
+            match dim {
+                Dim::Range(left, right) => bounds.extend([*left, *right]),
+                Dim::Single(size) => bounds.push(*size),
+                Dim::Empty | Dim::Wildcard => {}
+            }
+        }
+    }
+    match kind {
+        SymbolKind::Typedef(written)
+        | SymbolKind::Port(Port { ty: written, .. })
+        | SymbolKind::Parameter(Parameter { ty: written, .. })
+        | SymbolKind::Net(Data { ty: written, .. })
+        | SymbolKind::Variable(Data { ty: written, .. }) => of_type(hir, written, bounds),
+        SymbolKind::Instance(instance) => dims(&instance.dims, bounds),
+        _ => {}
+    }
+}
+
+/// The names `expr`, an expression that must be constant, reads the value
+/// of. Not the base of a member, which may be an interface port's or have
+/// a method that asks only its type, nor what a query of a type or its
+/// dimensions asks about, nor a pattern's key, which names a member.
+fn constant_reads(hir: &Hir, expr: ExprId, read: &mut Vec<ExprId>) {
+    const QUERIES: &[&str] = &[
+        "$bits",
+        "$size",
+        "$left",
+        "$right",
+        "$low",
+        "$high",
+        "$increment",
+        "$dimensions",
+        "$unpacked_dimensions",
+        "$typename",
+        "$isunbounded",
+    ];
+    match &hir[expr].kind {
+        ExprKind::Name(_) | ExprKind::Scoped { .. } => read.push(expr),
+        ExprKind::Member { .. } | ExprKind::Type(_) => {}
+        ExprKind::Call { callee, .. } if matches!(&hir[*callee].kind, ExprKind::System(name) if QUERIES.contains(&&**name)) =>
+            {}
+        ExprKind::Pattern { ty, items } => {
+            if let Some(ty) = ty {
+                constant_reads(hir, *ty, read);
+            }
+            for item in items {
+                constant_reads(hir, item.value, read);
+            }
+        }
+        _ => hir.expr_children(expr, |child| {
+            if let Node::Expr(child) = child {
+                constant_reads(hir, child, read);
+            }
+        }),
     }
 }
 
