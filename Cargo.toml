@@ -99,6 +99,11 @@ astli-text = { path = "crates/astli-text", version = "0.9.0" }
 [workspace.lints.rustdoc]
 all = "deny"
 
+# What is released: about 5% faster and a third smaller than thin LTO, for a
+# build some two and a half times as long, which only the release pays.
+# Panics still unwind, since the language server catches them to survive a
+# request that fails.
 [profile.dist]
 inherits = "release"
-lto = "thin"
+lto = "fat"
+codegen-units = 1
