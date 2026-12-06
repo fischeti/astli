@@ -111,16 +111,18 @@ pub(crate) struct Unwritable {
 
 /// Every access in `file`, in the order of the HIR's walk.
 pub fn accesses(design: &Design, file: FileId, names: &Names) -> Vec<Access> {
-    accesses_and_unwritable(design, file, names).0
+    accesses_and_writes(design, file, names).0
 }
 
-/// Every access in `file`, as [`accesses`] gives them, and every write the
-/// same walk finds to what no write can reach.
-pub(crate) fn accesses_and_unwritable(
+/// Every access in `file`, as [`accesses`] gives them, every write the
+/// same walk finds to what no write can reach, and how each `a.b` that
+/// names no symbol is written, by where `b` stands: a struct's member, or
+/// a modport expression's entry.
+pub(crate) fn accesses_and_writes(
     design: &Design,
     file: FileId,
     names: &Names,
-) -> (Vec<Access>, Vec<Unwritable>) {
+) -> (Vec<Access>, Vec<Unwritable>, Vec<(Span, Write)>) {
     let mut walk = Walk {
         design,
         file,
@@ -130,9 +132,10 @@ pub(crate) fn accesses_and_unwritable(
         within: None,
         found: Vec::new(),
         unwritable: Vec::new(),
+        members: Vec::new(),
     };
     walk.scope(walk.hir.root());
-    (walk.found, walk.unwritable)
+    (walk.found, walk.unwritable, walk.members)
 }
 
 /// How an expression is used: read, written, or both.
@@ -198,6 +201,7 @@ struct Walk<'d> {
     within: Option<SymbolId>,
     found: Vec<Access>,
     unwritable: Vec<Unwritable>,
+    members: Vec<(Span, Write)>,
 }
 
 impl Walk<'_> {
@@ -368,7 +372,7 @@ impl Walk<'_> {
             SymbolKind::Modport(items) => {
                 for item in items {
                     let mode = match item.direction {
-                        INPUT_KW => MAYBE_READ,
+                        INPUT_KW | IMPORT_KW | EXPORT_KW => MAYBE_READ,
                         OUTPUT_KW => MAYBE_WRITE,
                         CLOCKING_KW => READ,
                         _ => guess(Write::Other),
@@ -708,6 +712,8 @@ impl Walk<'_> {
                 // interface is a symbol of its own, accessed from here.
                 if let found @ Some(Resolution::Declared(_)) = self.names.expr(expr) {
                     self.access_part(found, name.span, mode, whole, place, Some(*base));
+                } else if let Some(write) = mode.write.filter(|_| mode.certain) {
+                    self.members.push((name.span, write));
                 }
                 let through = Mode {
                     write: mode.write.map(|_| Write::Through),

@@ -1178,6 +1178,30 @@ impl Lower<'_> {
         let mut items = Vec::new();
         let mut direction = None;
         for child in list.syntax().children() {
+            // `import f` or `export task t()`: the subroutine's name, the
+            // prototype after it saying again what its declaration does.
+            if child.kind() == MODPORT_METHOD {
+                let mut tokens =
+                    (child.children_with_tokens()).filter_map(SyntaxElement::into_token);
+                let written = tokens.clone().map(|token| token.kind());
+                direction = (written.clone())
+                    .find(|kind| matches!(kind, IMPORT_KW | EXPORT_KW))
+                    .or(direction);
+                let name = tokens.find(|token| matches!(token.kind(), IDENT | ESCAPED_IDENT));
+                let (Some(direction @ (IMPORT_KW | EXPORT_KW)), Some(name)) = (direction, name)
+                else {
+                    self.opaque_member(scope, &child);
+                    continue;
+                };
+                let name = self.name(&name);
+                let value = self.expr(ExprKind::Name(name.text.clone()), name.span);
+                items.push(ModportItem {
+                    direction,
+                    name,
+                    value,
+                });
+                continue;
+            }
             let Some(port) = ast::Port::cast(child.clone()) else {
                 self.opaque_member(scope, &child);
                 continue;
