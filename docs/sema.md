@@ -192,7 +192,13 @@ only given them). The driver builds no more than the enabled rules ask for.
   counts by its value ([S29](#decisions)), so `count + 1` and `Width - 1`
   are not among them. Over the corpus and the benchmarks, `real-conversion`
   finds 12, each a real given to a `time` in a testbench, such as
-  `$realtime()` or `CLK_PERIOD * 0.1`.
+  `$realtime()` or `CLK_PERIOD * 0.1`; `constant-comparison` 39, among
+  them `>= 0` on an unsigned address, an index compared with a count its
+  width cannot reach, and `fifo_v3`'s pointer against `FifoDepth[..] - 1`,
+  which at a power-of-two depth is 32 bits wide and never equal; and
+  `shift-overflow` 8, as Ara's 64-bit stride shifted by `NrLanes * ELEN`.
+  One rests on a name two wildcard imports give, which sema takes from
+  the first.
 
 - **Constants:** `scripts/consts-oracle.py` compares the value of each
   parameter and enum member with `slang`'s, through `pyslang`, each

@@ -1,0 +1,5 @@
+11:12: [constant-comparison] `a >= 0` is always true, as it compares unsigned
+12:12: [constant-comparison] `a < 0` is always false, as it compares unsigned
+13:12: [constant-comparison] `0 <= a` is always true, as it compares unsigned
+14:12: [constant-comparison] `0 > a` is always false, as it compares unsigned
+15:12: [constant-comparison] `s >= 1'b0` is always true, as it compares unsigned

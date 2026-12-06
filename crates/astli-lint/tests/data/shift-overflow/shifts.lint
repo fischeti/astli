@@ -1,0 +1,8 @@
+17:9: [shift-overflow] `a << 9` is computed at 8 bits, and shifts all of them out
+18:9: [shift-overflow] `a << 8` is computed at 8 bits, and shifts all of them out
+21:9: [shift-overflow] `s >>> 8` is computed at 8 bits, and shifts all of them out
+23:17: [shift-overflow] `a << 8` is computed at 8 bits, and shifts all of them out
+24:16: [shift-overflow] `a >> 8` is computed at 8 bits, and shifts all of them out
+25:13: [shift-overflow] `a << 4` is computed at 4 bits, and shifts all of them out
+28:5: [shift-overflow] `n <<= 4` is computed at 4 bits, and shifts all of them out
+30:9: [shift-overflow] `1 << 32` is computed at 32 bits, and shifts all of them out

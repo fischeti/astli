@@ -550,6 +550,21 @@ reported on its own, as Verilator would; neither is an instance array's
 connection, which may be split across its elements. **Revisit when** a
 design's bug hides in one. **Where** `astli-lint/src/widths.rs`
 
+### A comparison or a shift is decided only where its width is plain
+
+`shift-overflow` sizes a shift where it takes the width of what it is
+given to or compared with, through arithmetic and `?:`; one in a
+concatenation, an index, a condition or a call's argument is computed at a
+width of its own, and is not sized. `constant-comparison` holds a constant
+only against a signal, a select, a member, a concatenation, a call or a
+cast, whose width bounds its value: `a + 1` may carry past its own in a
+wider comparison. It compares an unsigned operand only with a literal 0,
+as a parameter that is 0 at one instance's values is often the first of
+a list, as a base address is; and it takes two operands for the same only
+if each is one signal, or a member or a select of it by the same
+constants. **Revisit when** a design's bug hides in one. **Where**
+`astli-lint/src/widths.rs`
+
 ### Associative arrays, bounded queues and unpacked unions have no value
 
 Their type is unknown, and so is a constant computed from one

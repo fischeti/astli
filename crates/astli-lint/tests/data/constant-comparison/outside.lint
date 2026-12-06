@@ -1,0 +1,11 @@
+16:12: [constant-comparison] `a == 16` is always false: `16` is outside what the 4 unsigned bits of `a` hold
+17:12: [constant-comparison] `a != 16` is always true: `16` is outside what the 4 unsigned bits of `a` hold
+18:12: [constant-comparison] `a < 16` is always true: `16` is outside what the 4 unsigned bits of `a` hold
+19:12: [constant-comparison] `a >= 16` is always false: `16` is outside what the 4 unsigned bits of `a` hold
+20:12: [constant-comparison] `16 > a` is always true: `16` is outside what the 4 unsigned bits of `a` hold
+21:12: [constant-comparison] `s == -9` is always false: `-9` is outside what the 4 signed bits of `s` hold
+22:12: [constant-comparison] `s > -9` is always true: `-9` is outside what the 4 signed bits of `s` hold
+23:12: [constant-comparison] `s < 8` is always true: `8` is outside what the 4 signed bits of `s` hold
+24:12: [constant-comparison] `a == -1` is always false: `-1` is outside what the 4 unsigned bits of `a` hold
+25:12: [constant-comparison] `a[1:0] == 3'd4` is always false: `3'd4` is outside what the 2 unsigned bits of `a[1:0]` hold
+26:13: [constant-comparison] `{a, a} == Big` is always false: `Big` is outside what the 8 unsigned bits of `{a, a}` hold

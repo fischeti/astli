@@ -16,7 +16,7 @@ use crate::rules::{
     begin, case, declarations, drivers, expressions, files, generate, instances, items, names,
     preproc, procedural, registers, resets, tokens, types, unused, widths,
 };
-use crate::widths::Width;
+use crate::widths::{Decided, Width};
 use crate::{Level, Linter};
 
 /// Every rule, in the order `--list` prints them: by group, then by name.
@@ -64,6 +64,13 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "constant-comparison",
+        group: Group::Suspicious,
+        summary: "a comparison whose operands' widths decide its result, or with the same operand on both sides, in what `--top` builds",
+        check: Check::Built(widths::constant_comparison),
+        options: &[],
+    },
+    Rule {
         name: "explicit-static",
         group: Group::Suspicious,
         summary: "a variable in a procedural block or a static routine given a value where it is declared, without `static`",
@@ -89,6 +96,13 @@ pub static RULES: &[Rule] = &[
         group: Group::Suspicious,
         summary: "a real rounded to an integral target, port or argument, in what `--top` builds",
         check: Check::Built(widths::real_conversion),
+        options: &[],
+    },
+    Rule {
+        name: "shift-overflow",
+        group: Group::Suspicious,
+        summary: "a shift by a constant that moves out every bit its operand is computed at, in what `--top` builds",
+        check: Check::Built(widths::shift_overflow),
         options: &[],
     },
     Rule {
@@ -625,6 +639,9 @@ pub(crate) struct DesignCx<'a, 'd> {
     /// The widths that differ in the file, in what the tops build; none
     /// without them.
     pub widths: &'a [Width],
+    /// The comparisons and shifts in the file whose widths decide their
+    /// result, in what the tops build; none without them.
+    pub decided: &'a [Decided],
     /// The rule, and the values of its options.
     pub options: Options<'a>,
     pub severity: Severity,
