@@ -6,6 +6,8 @@ export interface Line {
   /// `" "` unchanged, `"-"` only in the input, `"+"` only in the output.
   sign: " " | "-" | "+";
   text: string;
+  /// Which line it is of the input, or for `"+"` of the output, from 0.
+  line: number;
 }
 
 /// Lines times lines past which no diff is attempted.
@@ -35,13 +37,16 @@ export function diff(before: string, after: string): Line[] | null {
   let j = 0;
   while (i < a.length || j < b.length) {
     if (i < a.length && j < b.length && a[i] === b[j]) {
-      lines.push({ sign: " ", text: a[i++] });
+      lines.push({ sign: " ", text: a[i], line: i });
+      i++;
       j++;
     } else if (i < a.length && (j === b.length || common[(i + 1) * width + j] >= common[i * width + j + 1])) {
       // A line removed before the one that replaces it, as a diff reads.
-      lines.push({ sign: "-", text: a[i++] });
+      lines.push({ sign: "-", text: a[i], line: i });
+      i++;
     } else {
-      lines.push({ sign: "+", text: b[j++] });
+      lines.push({ sign: "+", text: b[j], line: j });
+      j++;
     }
   }
   return lines;
