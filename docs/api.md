@@ -381,7 +381,7 @@ blocks.enter(block);                          // bool: whether a walk keeping `b
 
 An `Elaboration` computes each answer when first asked and keeps it, so a
 query takes `&self` and one elaboration serves a whole design. It is
-`Sync`: threads share it and run its queries at once, each answer computed once or, when two ask at the same time, by both. An expression's own type and value are not kept, as most are asked once; a walk that asks at every level of an expression asks a `Walked` instead, which keeps them for one body and one thread. `conversions` walks one frame of a `Built` and gives each place a value is given to something of a type, or two are compared, with what it stands in, which is what typing checks and the width rules size; `operations` walks it again for each operator, select, edge and enum member, which typing checks too and the select rule reads. A body is where values are computed, addressed by `BodyId`. A
+`Sync`: threads share it and run its queries at once, each answer computed once or, when two ask at the same time, by both. An expression's own type and value are not kept, as most are asked once; a walk that asks at every level of an expression asks a `Walked` instead, which keeps them for one body and one thread. `conversions` walks one frame of a `Built` and gives each place a value is given to something of a type, or two are compared, with what it stands in, which is what typing checks and the width rules size; `operations` walks it again for each operator, select, edge and enum member, which typing checks too and the select and signedness rules read. A body is where values are computed, addressed by `BodyId`. A
 `Value` is `Unknown` where sema cannot evaluate, which is not the `x` a
 `Bits` may hold: `Bits` is an integral value of any width with four states
 a bit, and carries the standard's operators. A `Ty` is structural: a
@@ -485,8 +485,8 @@ returns one, reading and writing no file, so the server fixes a buffer
 with it. `RULES` lists every rule with its
 `Group`, which sets its default level, so `--list` is read off it, and the
 `RuleOption`s it takes. An option's values are strings, as configuration
-writes them, so a driver reading `astli.toml` needs to know no option's
-kind, and `astli-lint` no `serde`. A rule
+writes them, a flag's `true` or `false` too, so a driver reading
+`astli.toml` needs to know no option's kind, and `astli-lint` no `serde`. A rule
 reports through `SyntaxTree::span`, which gives a node's range in the file.
 
 ```rust

@@ -1,0 +1,6 @@
+17:26: [mixed-signedness] unsigned `b` is given to `d`, signed and as wide, so its top bit becomes the sign
+20:12: [mixed-signedness] unsigned `b` is given to what `f` returns, signed and as wide, so its top bit becomes the sign
+22:14: [mixed-signedness] unsigned `b` is given to `y`, signed and as wide, so its top bit becomes the sign
+26:17: [mixed-signedness] unsigned `b` is given to port `i` of `sub`, signed and as wide, so its top bit becomes the sign
+26:24: [mixed-signedness] unsigned port `o` of `sub` is given to `e`, signed and as wide, so its top bit becomes the sign
+27:16: [mixed-signedness] unsigned `b` is given to argument `x` of `f`, signed and as wide, so its top bit becomes the sign

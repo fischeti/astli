@@ -124,6 +124,19 @@ Neither rule reports what a branch the parameters rule out holds, in a generate 
 
 A select a constant condition guards is left alone, as in `I < N ? v[I] : '0` or `if (I < N)` in a generate loop, and so is a select whose index isn't a constant. A constant index outside an unpacked array of constants is an error that [`astli check`](checking.md) reports instead.
 
+## Signedness checks
+
+`mixed-signedness` reports an operator whose operands differ in signedness, as in `a < b` for a signed `a` and an unsigned `b`. An expression is signed only if all its operands are, so `a` is read as unsigned: `-1 < 0` is false, and where `a` is widened, it is extended with zeros rather than its sign. Like the width checks, it needs a top.
+
+It reports an ordering such as `<`, a division or a remainder, which reads a negative `a` as a large number, and any other operator, `==` included, or `?:` only where `a` is widened into bits that are kept, as in `a + b` given to a wider target. A signed constant that is not negative, such as `a < 3`, reads the same either way and is left alone, and so is a loop's counter, a count such as `q.size()`, and a fill such as `'1`.
+
+An unsigned value given to a signed target of the same width, as in `y = b`, turns its top bit into the sign. That is often deliberate, so it is reported only with the `conversions` option:
+
+```toml
+[lint.rules.mixed-signedness]
+conversions = true
+```
+
 ## Waivers
 
 `(* astli_allow *)` waives rules for the construct it is attached to and everything inside it:
