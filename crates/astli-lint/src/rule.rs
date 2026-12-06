@@ -135,6 +135,13 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "unknown-system-name",
+        group: Group::Suspicious,
+        summary: "a system task or function the standard does not name, as a misspelt `$display`",
+        check: Check::Tree(tokens::unknown_system_name),
+        options: &[ALLOW],
+    },
+    Rule {
         name: "unused-import",
         group: Group::Suspicious,
         summary: "an import nothing in the file uses",
@@ -536,6 +543,23 @@ const IGNORE: RuleOption = RuleOption {
     kind: OptionKind::Ignored,
     default: &["*unused*"],
     summary: "the patterns of the names it never reports, matched ignoring case",
+};
+
+/// The system names a project adds to what the standard has: a simulator's,
+/// a waveform dumper's or a PLI library's. The default holds the dumpers',
+/// and the transaction recording UVM calls on Questa.
+const ALLOW: RuleOption = RuleOption {
+    key: "allow",
+    kind: OptionKind::Names,
+    default: &[
+        "$fsdb*",
+        "$vcdplus*",
+        "$wlf*",
+        "$shm_*",
+        "$*_transaction",
+        "$add_attribute",
+    ],
+    summary: "the names, each spelled out or with a `*` for the rest, that it never reports",
 };
 
 /// The patterns a naming rule holds a name to.
