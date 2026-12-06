@@ -1,4 +1,5 @@
-//! What is declared and never used: signals, parameters, imports.
+//! What is declared and never used: signals, parameters, types,
+//! subroutines, genvars, imports.
 //!
 //! Only in a module, interface or program: what a package declares is for
 //! whatever imports it. A name the rule's `ignore` patterns match, by
@@ -6,8 +7,12 @@
 //! `unused_` signals that silence other tools do. A declaration a macro
 //! wrote can be changed only in the macro, so it is not reported.
 
-use astli_sema::{Design, Hir, Member, Resolution, ScopeId, ScopeKind, SymbolKind, SymbolRef};
-use astli_syntax::SyntaxKind::{self, INPUT_KW, INTERFACE_KW, MODULE_KW, PACKAGE_KW, PROGRAM_KW};
+use astli_sema::{
+    Design, Hir, Member, Resolution, ScopeId, ScopeKind, SymbolKind, SymbolRef, TypeKind,
+};
+use astli_syntax::SyntaxKind::{
+    self, INPUT_KW, INTERFACE_KW, MODULE_KW, PACKAGE_KW, PROGRAM_KW, TASK_KW,
+};
 use rustc_hash::FxHashSet;
 
 use crate::rule::DesignCx;
@@ -40,6 +45,108 @@ pub(crate) fn unused_parameter(cx: &mut DesignCx) {
             let message = format!("parameter `{}` is never used", name.text);
             cx.report(cx.diagnostic(name.span, message));
         }
+    }
+}
+
+/// A typedef, or an enum, struct or union type one declares, that no name
+/// uses. An enum is used by its members as well: a type written once to name
+/// constants is no leftover.
+///
+/// A type an included file declares is not reported: a header of types is
+/// shared by its includers, and one that does not use all of it is no
+/// leftover.
+pub(crate) fn unused_type(cx: &mut DesignCx) {
+    let named = named(cx);
+    let hir = cx.hir();
+    for symbol in declared(cx, |kind| matches!(kind, SymbolKind::Typedef(_))) {
+        let SymbolKind::Typedef(ty) = &hir[symbol.symbol].kind else {
+            continue;
+        };
+        let members = match ty.kind {
+            TypeKind::Enum(id) => hir[id].members.as_slice(),
+            _ => &[],
+        };
+        let used = |symbol| named.contains(&symbol) || cx.linter.named_elsewhere(symbol);
+        let mut members = members.iter().map(|&member| SymbolRef {
+            file: cx.file,
+            symbol: member,
+        });
+        if used(symbol) || members.any(used) || in_header(cx, symbol) || excused(cx, symbol) {
+            continue;
+        }
+        let name = &hir[symbol.symbol].name;
+        let message = format!("type `{}` is never used", name.text);
+        cx.report(cx.diagnostic(name.span, message));
+    }
+}
+
+/// A function or task that nothing calls, names, or exports through a
+/// modport or DPI.
+///
+/// One an included file declares is not reported: a header of helpers is
+/// shared by its includers, and one that does not call all of them is no
+/// leftover.
+pub(crate) fn unused_subroutine(cx: &mut DesignCx) {
+    let named = named(cx);
+    let hir = cx.hir();
+    // A DPI `export` declares the name again, without a body, in the scope
+    // of the subroutine it exports.
+    let exported: FxHashSet<(ScopeId, &str)> = (hir.symbols())
+        .filter(|(_, symbol)| {
+            matches!(
+                symbol.kind,
+                SymbolKind::Subroutine {
+                    prototype: true,
+                    ..
+                }
+            )
+        })
+        .map(|(_, symbol)| (symbol.scope, &*symbol.name.text))
+        .collect();
+    let wanted = |kind: &SymbolKind| {
+        matches!(
+            kind,
+            SymbolKind::Subroutine {
+                prototype: false,
+                ..
+            }
+        )
+    };
+    for symbol in declared(cx, wanted) {
+        let SymbolKind::Subroutine { keyword, .. } = hir[symbol.symbol].kind else {
+            continue;
+        };
+        let name = &hir[symbol.symbol].name;
+        if named.contains(&symbol)
+            || cx.linter.named_elsewhere(symbol)
+            || exported.contains(&(hir[symbol.symbol].scope, &*name.text))
+            || in_header(cx, symbol)
+            || excused(cx, symbol)
+        {
+            continue;
+        }
+        let what = match keyword {
+            TASK_KW => "task",
+            _ => "function",
+        };
+        let message = format!("{what} `{}` is never called", name.text);
+        cx.report(cx.diagnostic(name.span, message));
+    }
+}
+
+/// A `genvar` that no loop header uses. One a loop declares in its header
+/// is that loop's.
+pub(crate) fn unused_genvar(cx: &mut DesignCx) {
+    let accessed: FxHashSet<SymbolRef> = cx.accesses.iter().map(|access| access.symbol).collect();
+    let wanted = |kind: &SymbolKind| matches!(kind, SymbolKind::Genvar(None));
+    for symbol in declared(cx, wanted) {
+        let remote = cx.linter.remote(symbol);
+        if accessed.contains(&symbol) || remote.0 || remote.1 || excused(cx, symbol) {
+            continue;
+        }
+        let name = &cx.hir()[symbol.symbol].name;
+        let message = format!("genvar `{}` is never used", name.text);
+        cx.report(cx.diagnostic(name.span, message));
     }
 }
 
@@ -90,6 +197,18 @@ pub(crate) fn unused_import(cx: &mut DesignCx) {
             }
         }
     }
+}
+
+/// The symbols a name in the file resolves to, however it is used: a type
+/// by a declaration, a subroutine by a call.
+fn named(cx: &DesignCx) -> FxHashSet<SymbolRef> {
+    let ids = cx.hir().exprs().map(|(id, _)| id);
+    (ids.filter_map(|id| cx.names.expr(id)))
+        .filter_map(|resolution| match resolution {
+            Resolution::Declared(symbol) => Some(symbol),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The symbols of the file something reads.
@@ -152,6 +271,13 @@ fn excused(cx: &DesignCx, symbol: SymbolRef) -> bool {
     let name = &cx.hir()[symbol.symbol].name;
     (cx.options.patterns("ignore").iter()).any(|it| it.matches_ignoring_case(&name.text))
         || unseen(cx, symbol)
+}
+
+/// Whether `symbol`'s name is written in an included file rather than the
+/// one linted.
+fn in_header(cx: &DesignCx, symbol: SymbolRef) -> bool {
+    let at = cx.hir()[symbol.symbol].name.span;
+    cx.origins.included_from(at.src_id).is_some()
 }
 
 /// Whether `symbol` may be read or written where resolution does not

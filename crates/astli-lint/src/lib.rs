@@ -253,6 +253,8 @@ pub struct Linter<'d> {
     /// Each name any file accesses as a member of a path that does not
     /// resolve, `up.name`, which may be one through the instance tree.
     members: FxHashSet<Box<str>>,
+    /// Each symbol a name in a file other than its own resolves to.
+    named_elsewhere: FxHashSet<SymbolRef>,
     /// What the width rules read of each file, in what the tops build;
     /// `None` without them, or with no such rule on.
     widths: Option<Vec<BuiltFindings>>,
@@ -287,9 +289,15 @@ impl<'d> Linter<'d> {
         }
         let mut spelled: FxHashMap<Box<str>, Option<FileId>> = FxHashMap::default();
         let mut members = FxHashSet::default();
+        let mut named_elsewhere = FxHashSet::default();
         for (file, hir) in design.files() {
             let names = design.names(file);
             for (id, expr) in hir.exprs() {
+                if let Some(Resolution::Declared(symbol)) = names.expr(id)
+                    && symbol.file != file
+                {
+                    named_elsewhere.insert(symbol);
+                }
                 if let astli_sema::ExprKind::Member { name, .. } = &expr.kind
                     && names.expr(id) == Some(Resolution::Unknown)
                 {
@@ -320,6 +328,7 @@ impl<'d> Linter<'d> {
             remote,
             spelled,
             members,
+            named_elsewhere,
             widths,
             operations,
         }
@@ -335,6 +344,12 @@ impl<'d> Linter<'d> {
                 .spelled
                 .get(name)
                 .is_some_and(|first| *first != Some(file))
+    }
+
+    /// Whether a name in a file other than `symbol`'s resolves to it, as
+    /// `bus.name` does to what an interface declares.
+    pub(crate) fn named_elsewhere(&self, symbol: SymbolRef) -> bool {
+        self.named_elsewhere.contains(&symbol)
     }
 
     /// Whether a file other than `symbol`'s reads it, and whether one

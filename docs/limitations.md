@@ -520,6 +520,18 @@ quiet, though only one of them brings it into scope. Accesses do not record
 which import a name resolved through. **Revisit when** a file with two
 modules importing one package shows it.
 
+### `unused-type` and `unused-subroutine` leave out what a header declares
+
+A typedef or a function an included file declares is not reported, though
+no includer uses it: a header of types or helpers is shared, and one module
+not using all of it is how it is meant to be used, where reporting it once
+per includer would only repeat the header's own span. A header's declaration
+no includer uses at all goes unreported with them. `unused-signal`,
+`unused-parameter` and `unused-genvar` do report one. **Revisit when** a
+declaration used by no includer of its header is worth the repeats, once
+findings are merged across the files that include one.
+**Where** `astli-lint/src/rules/unused.rs`
+
 ### A select is compared only where it evaluates
 
 A write to `x[i]` by a genvar is placed per iteration in what `--top`

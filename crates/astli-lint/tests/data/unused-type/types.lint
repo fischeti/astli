@@ -1,0 +1,4 @@
+15:23: [unused-type] type `spare_t` is never used
+17:41: [unused-type] type `color_e` is never used
+21:38: [unused-type] type `lone_t` is never used
+45:25: [unused-type] type `spare_local_t` is never used

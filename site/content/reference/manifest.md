@@ -270,7 +270,7 @@ inout  = ["io_*"]
 | `case` | the `*-name-style` rules | Casings the name's body may take: `lower_snake_case`, `ALL_CAPS`, `CamelCase`, `camelCase`. |
 | `patterns` | the `*-name-style` rules, `generate-label-prefix` | Patterns the name must match, each with at least one `*`; what the name holds from the first `*` to the last is its body. |
 | `input`, `output`, `inout` | `port-name-suffix` | Patterns a port of that direction must match. |
-| `ignore` | `unused-signal`, `unused-parameter` | Patterns of names never reported, matched ignoring case. An empty list reports every name. |
+| `ignore` | `unused-signal`, `unused-parameter`, `unused-type`, `unused-subroutine`, `unused-genvar` | Patterns of names never reported, matched ignoring case. An empty list reports every name. |
 | `allow` | `unknown-system-name` | System task and function names never reported, each spelled out or a pattern with a `*`, matched exactly. An empty list reports every name the standard does not have. |
 
 See [Naming styles](../linting.md#naming-styles) for each rule's defaults.
