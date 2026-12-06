@@ -24,7 +24,7 @@ const STAGES: { id: Stage; title: string; about: string }[] = [
   { id: "format", title: "Formatted", about: "The file as `astli fmt` writes it, with no `astli.toml`." },
   { id: "lint", title: "Lint", about: "What `astli lint` finds in the file on its own, at the rules' default levels." },
   { id: "check", title: "Check", about: "What `astli check` finds in the design every .sv and .v file makes, from the top if one is chosen." },
-  { id: "elab", title: "Elab", about: "The instance tree `astli elab` prints from the top." },
+  { id: "elab", title: "Elab", about: "The instance tree `astli elab` prints from the top; with values, each instance's parameters and ports." },
 ];
 
 const EXAMPLE: Saved = {
@@ -36,12 +36,14 @@ const EXAMPLE: Saved = {
       path: "counter.sv",
       text: `\`include "defs.svh"
 
-module counter (
+module counter #(
+  parameter int unsigned Width = \`WIDTH
+) (
   input logic clk_i, rst_ni,
   input logic [1:0] mode_i,
-  output logic [\`WIDTH-1:0] count_o
+  output logic [Width-1:0] count_o
 );
-  logic [\`WIDTH-1:0] step;
+  logic [Width-1:0] step;
   always_comb begin
     case (mode_i)
       2'd0: step = 1;
@@ -64,8 +66,9 @@ module top (
   input logic clk_i, rst_ni
 );
   for (genvar i = 0; i < 2; i++) begin : g_counter
-    logic [\`WIDTH-1:0] count;
-    counter u_counter (
+    localparam int unsigned Width = \`WIDTH * (i + 1);
+    logic [Width-1:0] count;
+    counter #(.Width(Width)) u_counter (
       .clk_i,
       .rst_ni,
       .mode_i (2'(i)),
@@ -89,6 +92,7 @@ const listPane = $("list");
 const problemsPane = $("problems");
 const triviaToggle = $<HTMLInputElement>("trivia");
 const diffToggle = $<HTMLInputElement>("diff");
+const valuesToggle = $<HTMLInputElement>("values");
 const topChoice = $<HTMLSelectElement>("top");
 const notice = $("notice");
 
@@ -191,6 +195,7 @@ function drawTabs(): void {
   about.textContent = STAGES.find((it) => it.id === stage)!.about.replace(/`/g, "");
   triviaToggle.parentElement!.hidden = stage !== "tokens" && stage !== "tree";
   diffToggle.parentElement!.hidden = stage !== "format";
+  valuesToggle.parentElement!.hidden = stage !== "elab";
   topChoice.parentElement!.hidden = stage !== "check" && stage !== "elab";
 }
 
@@ -417,10 +422,74 @@ function render(given: File[], lexed: astli.Tokens, trivia: Set<string>): Diagno
     case "elab": {
       const elaborated = astli.elab(given, top);
       offerTops(elaborated, null);
-      show(shown, elaborated.refused ?? elaborated.tree.trimEnd());
+      if (elaborated.design && valuesToggle.checked) {
+        show(shown, outline(elaborated.design));
+      } else {
+        show(shown, elaborated.refused ?? elaborated.tree.trimEnd());
+      }
       return elaborated.diagnostics;
     }
   }
+}
+
+/// The tree `design` makes, each instance with its body's parameters and
+/// ports beneath it; a row for each instance points at where it is written.
+function outline(design: astli.Outline): string {
+  const lines = new Listing();
+  const line = (depth: number, text: string, at: Place | null = null) => {
+    const start = lines.add(`${"  ".repeat(depth)}${text}`);
+    if (at) {
+      rows.push({ at: start, source: at });
+    }
+  };
+  const body = (id: number, depth: number) => {
+    const { definition, children } = design.bodies[id];
+    for (const it of definition?.parameters ?? []) {
+      const keyword = it.local ? "localparam" : "parameter";
+      const type = it.kind === "type" ? "type" : it.type;
+      const note = it.default ? "" : "  // overridden";
+      line(depth, `${keyword} ${type} ${it.name} = ${it.value ?? "?"}${note}`);
+    }
+    for (const it of definition?.ports ?? []) {
+      line(depth, [it.direction, it.type ?? "?", it.name].filter(Boolean).join(" "));
+    }
+    walk(children, depth);
+  };
+  const walk = (children: astli.Child[], depth: number) => {
+    for (const child of children) {
+      switch (child.kind) {
+        case "instance": {
+          const dims = child.dims ? child.dims.map(([l, r]) => ` [${l}:${r}]`).join("") : " [?]";
+          line(depth, `${child.name}: ${child.definition}${dims}`, child.at);
+          if (child.body === null) {
+            line(depth + 1, "...");
+          } else {
+            body(child.body, depth + 1);
+          }
+          break;
+        }
+        case "missing":
+          line(depth, `${child.name}: ${child.definition}, declared nowhere`, child.at);
+          break;
+        case "gate":
+          line(depth, `${child.name}: ${child.gate}`, child.at);
+          break;
+        case "block":
+          line(depth, child.name);
+          walk(child.children, depth + 1);
+          break;
+        case "undecided":
+          line(depth, `${child.name}, undecided`);
+          break;
+      }
+    }
+  };
+  for (const top of design.tops) {
+    const definition = design.bodies[top].definition;
+    line(0, definition?.name ?? "$unit", definition?.at ?? null);
+    body(top, 1);
+  }
+  return lines.text();
 }
 
 /// Offers the candidate tops a design's stage found, and the one chosen,
@@ -613,6 +682,7 @@ $("share").onclick = async () => {
 
 triviaToggle.onchange = run;
 diffToggle.onchange = run;
+valuesToggle.onchange = run;
 topChoice.onchange = () => {
   top = topChoice.value;
   run();
