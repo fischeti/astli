@@ -322,7 +322,7 @@ fn brought<'a>(cx: &DesignCx<'a, '_>) -> FxHashSet<(&'a str, &'a str)> {
 }
 
 /// The package `symbol` is declared in, if it is a package's member.
-fn package_of(design: &Design, symbol: SymbolRef) -> Option<&str> {
+pub(super) fn package_of(design: &Design, symbol: SymbolRef) -> Option<&str> {
     let hir = &design[symbol.file];
     let package = hir[hir[symbol.symbol].scope].owner?;
     match hir[package].kind {

@@ -402,6 +402,26 @@ impl Design {
         }
     }
 
+    /// What the name of `symbol` refers to around the scope that declares
+    /// it: a declaration in a scope above, or what a wildcard import brings
+    /// in, there or above. That is what `symbol` hides.
+    pub fn hidden_by(&self, symbol: SymbolRef) -> Option<SymbolRef> {
+        let hir = &self[symbol.file];
+        let (name, scope) = (&hir[symbol.symbol].name.text, hir[symbol.symbol].scope);
+        let found = match (
+            self.imported(symbol.file, scope, name, 0),
+            hir[scope].parent,
+        ) {
+            (found @ Resolution::Declared(_), _) => found,
+            (_, Some(parent)) => self.lookup(symbol.file, parent, name, Filter::default()),
+            _ => return None,
+        };
+        match found {
+            Resolution::Declared(found) => Some(found),
+            _ => None,
+        }
+    }
+
     pub fn package(&self, name: &str) -> Option<SymbolRef> {
         self.packages.get(name).copied()
     }

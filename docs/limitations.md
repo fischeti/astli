@@ -532,6 +532,16 @@ declaration used by no includer of its header is worth the repeats, once
 findings are merged across the files that include one.
 **Where** `astli-lint/src/rules/unused.rs`
 
+### `shadowed-declaration` compares signals, and only above
+
+Only a net, variable, parameter or genvar is compared: a variable named as
+a typedef, a subroutine or an instance around it hides that too, and goes
+unreported. A name the enclosing scope declares below the inner one is not
+yet there to be hidden, so it is not reported either, though a use after the
+inner scope ends means the outer one. **Revisit when** a hidden type or
+subroutine, or a name declared below, turns up in code that enables the
+rule. **Where** `astli-lint/src/rules/shadows.rs`
+
 ### A select is compared only where it evaluates
 
 A write to `x[i]` by a genvar is placed per iteration in what `--top`

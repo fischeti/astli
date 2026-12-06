@@ -1,0 +1,8 @@
+17:17: [shadowed-declaration] `tmp` hides the declaration of `tmp` around it
+22:17: [shadowed-declaration] `other` hides the declaration of `other` around it
+25:19: [shadowed-declaration] `other` hides the declaration of `other` around it
+31:14: [shadowed-declaration] `count` hides the declaration of `count` around it
+37:17: [shadowed-declaration] `tmp` hides the declaration of `tmp` around it
+39:20: [shadowed-declaration] `Width` hides the declaration of `Width` around it
+44:19: [shadowed-declaration] `tmp` hides the declaration of `tmp` around it
+49:17: [shadowed-declaration] `tmp` hides the declaration of `tmp` around it
