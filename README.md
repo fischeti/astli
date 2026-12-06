@@ -264,6 +264,7 @@ cargo run -- parse top.sv --quiet
 | `crates/astli-lsp` | The language server's loop, behind `astli lsp` |
 | `crates/astli` | Top-level library re-exporting the library crates |
 | `crates/astli-cli` | The main command-line executable (`astli`) |
+| `crates/astli-wasm` | The stages as a WebAssembly module, for the explorer page (never published) |
 | `crates/astli-testing` | Test helpers the crates share: the corpus walker and the snapshot loop (never published) |
 | `editors/vscode` | The VS Code extension, bundling the binary |
 | `editors/zed` | The Zed extension, which starts `astli lsp` |

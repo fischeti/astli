@@ -179,6 +179,28 @@ jobs:
           curl --proto '=https' --tlsv1.2 -LsSf "https://github.com/axodotdev/cargo-dist/releases/download/v$version/cargo-dist-installer.sh" | sh
       - run: dist generate --check
 
+  # The explorer's module, built for the browser and run in Node over every
+  # SystemVerilog file the repository holds, which no native test can do:
+  # the exports, and a stack deep enough for what the parser recurses on.
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --no-self-update --target wasm32-unknown-unknown && rustup default stable
+      - uses: Swatinem/rust-cache@v2.9.3
+      # The command reads what the crate's `wasm-bindgen` wrote, and the two
+      # must be one version: the one Cargo.lock holds.
+      - id: bindgen
+        run: echo "version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2.90.10
+        with:
+          tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+      - run: cargo build -p astli-wasm --target wasm32-unknown-unknown --release
+      - run: wasm-bindgen --target nodejs --out-dir target/explorer target/wasm32-unknown-unknown/release/astli_wasm.wasm
+      - run: node crates/astli-wasm/tests/node.mjs target/explorer crates
+
   # The VS Code extension, packaged as the release packages it, without a
   # binary, so that a break shows before a release tries to publish it.
   vscode:
