@@ -202,7 +202,9 @@ it, with every flag that changed the build or the run and `--trace`, quoted
 for a shell; run that rather than `astli run`. A filter matching no test is an error.
 Quote a name holding `[`, which zsh globs. `[test] timeout` (seconds) bounds
 every run of the package; there is no `[test.NAME]`; `[test] seeds` is
-`--seeds` for every run.
+`--seeds` for every run. `[test] features` (own, or `dep/feature`) are on for
+every test, whichever command builds it, and off for every other top, so a
+synthesis top's table needs no `features = []`.
 `astli test -- +verilator+quiet` passes what follows `--` to every run, and
 the repeat command carries it. Under several
 seeds a run is shown as `<test> seed <N>`, and its repeat command carries

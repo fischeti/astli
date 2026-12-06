@@ -1,8 +1,6 @@
 [package]
 name = "tcdm_interface"
 dev = ["test/**"]
-# Its own testbenches use its test drivers.
-dev-features = ["test"]
 
 [dependencies]
 axi = { git = "https://github.com/colluca/axi.git", rev = "multicast" }
@@ -13,3 +11,7 @@ reqrsp_interface = { git = "https://github.com/pulp-platform/reqrsp_interface.gi
 # Its test drivers, which other blocks' testbenches use too.
 [features]
 test = { sources = ["src/tcdm_test.sv"] }
+
+# Its own testbenches use its test drivers.
+[test]
+features = ["test"]

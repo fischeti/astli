@@ -9,7 +9,7 @@ use serde::de::IgnoredAny;
 use toml::Spanned;
 use toml::de::{DeTable, Deserializer};
 
-use crate::build::{BuildSection, ProfileSection};
+use crate::build::{BuildSection, ProfileSection, TestSection};
 use crate::features::{self, Feature};
 use crate::requirement::{AstliEntry, Requirement, Source, bender_dependencies};
 use crate::walk::{literal, patterns};
@@ -68,10 +68,11 @@ pub struct Manifest {
     /// which the package's own runs enable too unless a top's table names
     /// its own.
     pub default_features: Vec<String>,
-    /// What only the package's own runs enable, `[package] dev-features`:
+    /// What the package's tests are built with besides, `[test] features`:
     /// each of its own features by name alone, or a dependency's as the
-    /// dependency's name and the feature. A dependent never enables them.
-    pub dev_features: Vec<(String, Option<String>)>,
+    /// dependency's name and the feature. Read only at a root, as `[test]`
+    /// is, so a dependent never enables them.
+    pub test_features: Vec<(String, Option<String>)>,
     /// What it requires of each package it depends on, by name: its
     /// `[dependencies]`, or without that table, what its `Bender.yml` lists.
     pub dependencies: BTreeMap<String, Requirement>,
@@ -114,7 +115,7 @@ impl Default for Manifest {
             dev: Vec::new(),
             features: BTreeMap::new(),
             default_features: Vec::new(),
-            dev_features: Vec::new(),
+            test_features: Vec::new(),
             dependencies: BTreeMap::new(),
             dev_dependencies: BTreeMap::new(),
             overrides: BTreeMap::new(),
@@ -191,8 +192,8 @@ impl Manifest {
         }
         brought_checked(&features, &dependencies).map_err(Malformed::Astli)?;
         let section = design.section;
-        let dev_features = dev_features_read(
-            &section.dev_features,
+        let test_features = test_features_read(
+            &design.test_features,
             &features,
             &dependencies,
             &dev_dependencies,
@@ -206,7 +207,7 @@ impl Manifest {
             dev: section.dev,
             features,
             default_features,
-            dev_features,
+            test_features,
             dependencies,
             dev_dependencies,
             overrides: design.overrides,
@@ -386,6 +387,7 @@ impl Root {
             overrides,
             fmt: toml::Table::new(),
             lint: toml::Table::new(),
+            test_features: test.features,
         });
         let mut package = Package::read_design(path, design)?;
         // A style is no design's, so a virtual root's is read too: its
@@ -412,7 +414,10 @@ impl Root {
             profiles: profile.read(),
             tests: match is_virtual {
                 true => Tests::default(),
-                false => test,
+                false => Tests {
+                    timeout: test.timeout,
+                    seeds: test.seeds,
+                },
             },
         };
         for (name, top) in &tables.tops {
@@ -482,6 +487,8 @@ struct Design {
     overrides: BTreeMap<String, Vec<String>>,
     fmt: toml::Table,
     lint: toml::Table,
+    /// `[test] features`, which only a root reads.
+    test_features: Vec<String>,
 }
 
 impl Package {
@@ -700,9 +707,9 @@ fn brought_checked(
     Ok(())
 }
 
-/// `[package] dev-features` as `written`, each one of the package's own
+/// `[test] features` as `written`, each one of the package's own
 /// `features`, or `dependency/feature` of a dependency either table lists.
-fn dev_features_read(
+fn test_features_read(
     written: &[String],
     features: &BTreeMap<String, Feature>,
     dependencies: &BTreeMap<String, Requirement>,
@@ -711,7 +718,7 @@ fn dev_features_read(
     let wrong = |asked: &str, why: String| {
         format!(
             "{}: {} {why}",
-            mark::code("package.dev-features"),
+            mark::code("test.features"),
             mark::name(asked)
         )
     };
@@ -807,7 +814,7 @@ struct File {
     resolve: Resolve,
     described: BTreeMap<String, described::Written>,
     top: BTreeMap<String, Top>,
-    test: Tests,
+    test: TestSection,
     build: BuildSection,
     profile: ProfileSection,
     /// `None` when not written, since an empty table still makes a
@@ -857,6 +864,7 @@ impl DependencyFile {
             overrides: self.overrides,
             fmt: self.fmt,
             lint: self.lint,
+            test_features: Vec::new(),
         })
     }
 }
@@ -886,7 +894,6 @@ struct Section {
     include_dirs: Option<Vec<PathBuf>>,
     exclude: Vec<String>,
     dev: Vec<String>,
-    dev_features: Vec<String>,
     default_top: Option<String>,
 }
 
@@ -898,7 +905,6 @@ impl Default for Section {
             include_dirs: None,
             exclude: Vec::new(),
             dev: Vec::new(),
-            dev_features: Vec::new(),
             default_top: None,
         }
     }

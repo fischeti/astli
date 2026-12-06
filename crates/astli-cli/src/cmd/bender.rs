@@ -503,15 +503,15 @@ impl<'a> Targets<'a> {
 
     /// The target under which `feature` builds: none for a default one,
     /// since bender has no defaults and so builds them always, and its own
-    /// or `dev`'s for one of `dev-features`, which the package's own builds
+    /// or `dev`'s for one of `[test] features`, which the package's tests
     /// enable.
     fn of_feature(&self, feature: &str) -> Option<String> {
         let manifest = &self.package.manifest;
         if manifest.default_features.iter().any(|it| it == feature) {
             return None;
         }
-        let dev = (manifest.dev_features.iter()).any(|(it, of)| it == feature && of.is_none());
-        Some(match dev {
+        let test = (manifest.test_features.iter()).any(|(it, of)| it == feature && of.is_none());
+        Some(match test {
             true => format!("any({feature}, {})", self.dev),
             false => feature.to_string(),
         })
@@ -577,11 +577,11 @@ impl<'a> Targets<'a> {
             }
         }
         // One the requirement passes always needs no target.
-        let dev = (self.package.manifest.dev_features.iter())
+        let test = (self.package.manifest.test_features.iter())
             .filter(|(it, _)| it == dependency)
             .filter_map(|(_, enabled)| enabled.as_ref())
             .filter(|enabled| !requirement.features.contains(enabled));
-        for enabled in dev {
+        for enabled in test {
             passed.push(format!(
                 "{{ target: {}, pass: {} }}",
                 quoted(self.dev),

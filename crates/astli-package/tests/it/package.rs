@@ -910,8 +910,8 @@ fn a_malformed_feature_is_refused() {
     let key = refusal(&fixture, "[features]\nvip = { source = [\"vip\"] }\n");
     let outside = refusal(&fixture, "[features]\nvip = { include-dirs = [\"..\"] }\n");
     let pattern = refusal(&fixture, "[features]\nvip = { sources = [\"vip/[a\"] }\n");
-    let dev = refusal(&fixture, "[package]\ndev-features = [\"vip\"]\n");
-    let unlisted = refusal(&fixture, "[package]\ndev-features = [\"cells/vip\"]\n");
+    let test = refusal(&fixture, "[test]\nfeatures = [\"vip\"]\n");
+    let unlisted = refusal(&fixture, "[test]\nfeatures = [\"cells/vip\"]\n");
     let top = refusal(
         &fixture,
         "[features]\nvip = {}\n[top.tb]\nfeatures = [\"asic\"]\n",
@@ -922,8 +922,8 @@ fn a_malformed_feature_is_refused() {
         "{default}"
     );
     assert!(
-        dev.contains("`package.dev-features`: `vip` is not a feature"),
-        "{dev}"
+        test.contains("`test.features`: `vip` is not a feature"),
+        "{test}"
     );
     assert!(
         unlisted.contains("names `cells`, which neither `dependencies` nor"),
@@ -1062,7 +1062,9 @@ fn design(fixture: &Fixture, root: &str, cells: &str) -> (Package, Dependencies)
     let dependencies = Dependencies {
         packages: vec![dependency("cells", &[]), dependency("axi", &["cells"])],
     };
-    (at("root"), dependencies)
+    // Read as a root, so that its `[test]` is too.
+    let root = Root::at(&fixture.path().join("root")).expect("a root");
+    (root.package, dependencies)
 }
 
 const CELLS: &str = "[package]\nname = \"cells\"\n[features]\nasic = {}\nsim = {}\nfpga = {}\n";
@@ -1097,6 +1099,7 @@ fn the_command_line_selects_only_the_roots_own() {
     let selection = |features: &[&str]| Selection {
         base: Base::None,
         features: features.iter().map(|it| it.to_string()).collect(),
+        tests: false,
     };
 
     let (root, mut dependencies) = design(&fixture, root, CELLS);
@@ -1121,31 +1124,32 @@ fn the_command_line_selects_only_the_roots_own() {
 }
 
 #[test]
-fn dev_features_are_the_roots_own_runs_alone_and_go_with_the_defaults() {
-    let fixture = Fixture::new("select-dev");
-    let root = "[package]\ndev-features = [\"own\", \"cells/fpga\"]\n\
-                [features]\nown = {}\nmore = {}\n\
-                [dependencies]\ncells = { path = '../cells' }\n";
-    let from = |base: Base| Selection {
-        base,
-        features: Vec::new(),
-    };
-    let select = |root: &str, cells: &str, base: Base| {
+fn test_features_are_the_roots_tests_alone_and_go_with_the_defaults() {
+    let fixture = Fixture::new("select-test");
+    let root = "[features]\nown = {}\nmore = {}\n\
+                [dependencies]\ncells = { path = '../cells' }\n\
+                [test]\nfeatures = [\"own\", \"cells/fpga\"]\n";
+    let select = |root: &str, cells: &str, base: Base, tests: bool| {
         let (root, mut dependencies) = design(&fixture, root, cells);
-        let own = dependencies
-            .select(&root, &from(base))
-            .expect("a selection");
+        let selection = Selection {
+            base,
+            features: Vec::new(),
+            tests,
+        };
+        let own = dependencies.select(&root, &selection).expect("a selection");
         let cells = enabled(&dependencies.packages[0].walk).join(" ");
         (own.into_iter().collect::<Vec<_>>().join(" "), cells)
     };
 
-    let defaults = select(root, CELLS, Base::Default);
-    let none = select(root, CELLS, Base::None);
-    // A dependency's own are its runs', never a dependent's.
-    let cells = CELLS.replace("[features]", "dev-features = [\"fpga\"]\n[features]");
-    let as_dependency = select("", &cells, Base::Default);
+    let tests = select(root, CELLS, Base::Default, true);
+    let no_test = select(root, CELLS, Base::Default, false);
+    let none = select(root, CELLS, Base::None, false);
+    // A dependency's are its own tests', never a dependent's.
+    let cells = format!("{CELLS}[test]\nfeatures = [\"fpga\"]\n");
+    let as_dependency = select("", &cells, Base::Default, true);
 
-    assert_eq!(defaults, ("own".to_string(), "asic fpga sim".to_string()));
+    assert_eq!(tests, ("own".to_string(), "asic fpga sim".to_string()));
+    assert_eq!(no_test, (String::new(), "asic sim".to_string()));
     // Off with the defaults, as a dependent turning them off gets the root.
     assert_eq!(none, (String::new(), "asic sim".to_string()));
     assert_eq!(as_dependency.1, "asic sim");
@@ -1159,6 +1163,7 @@ fn a_feature_nobody_declares_or_a_package_not_in_the_design_is_refused() {
         let selection = Selection {
             base: Base::Default,
             features: features.iter().map(|it| it.to_string()).collect(),
+            tests: true,
         };
         let err = dependencies.select(&root, &selection).expect_err("refused");
         err.to_string()
@@ -1513,10 +1518,12 @@ fn a_dependency_a_feature_names_alone_is_in_the_design_only_with_it() {
     let every = Selection {
         base: Base::All,
         features: Vec::new(),
+        tests: true,
     };
     let without = Selection {
         base: Base::None,
         features: Vec::new(),
+        tests: false,
     };
     let found = ["models", "cells", "verif"];
 
