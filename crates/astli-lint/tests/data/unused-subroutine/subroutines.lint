@@ -1,0 +1,3 @@
+8:34: [unused-subroutine] function `next_state` is never called
+16:18: [unused-subroutine] task `spare_task` is never called
+28:27: [unused-subroutine] function `nobody_calls_me` is never called

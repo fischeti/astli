@@ -65,6 +65,9 @@ Some rules need to know whether a name is used anywhere in the design, what a pa
 - `unused-signal`: a signal nothing reads or writes.
 - `undriven-signal`: a signal something reads and nothing drives.
 - `unused-parameter`: a parameter its module never uses.
+- `unused-type`: a typedef, or the enum, struct or union it names, that no name uses. An enum with a member that is read is used.
+- `unused-subroutine`: a function or task nothing calls, or exports through a modport or DPI.
+- `unused-genvar`: a `genvar` declared apart from its loop, which no loop uses.
 - `unused-import`: an import nothing uses.
 - `case-incomplete`: a `case` without a `default` whose items leave a value of its selector unmatched, such as a member of its enum.
 - `case-overlap`: a `case` item the items before it already match, or in a `unique` case, one that shares a value with an item before it.
@@ -79,7 +82,7 @@ A `case` is judged at its module's parameter defaults, and only where its values
 
 The unused and undriven rules skip a name that contains `unused` (by default; see below), a signal a macro declares, and a signal used through a hierarchical path such as `u_core.valid`. If a name might be declared somewhere `astli` can't see, such as a UVM base class, it counts as used.
 
-A name containing `unused`, in any case, is the lowRISC way to say a signal is meant to be left alone, as in `logic unused_spare;`. A project that marks such names another way sets `ignore` for `unused-signal` and `unused-parameter`:
+A name containing `unused`, in any case, is the lowRISC way to say a signal is meant to be left alone, as in `logic unused_spare;`. A project that marks such names another way sets `ignore` for these rules, each of which takes it:
 
 ```toml
 [lint.rules.unused-signal]
@@ -88,6 +91,10 @@ ignore = ["*_nc", "dummy_*", "*unused*"]
 [lint.rules.unused-parameter]
 ignore = ["*unused*", "Dummy*"]
 ```
+
+`unused-type`, `unused-subroutine` and `unused-genvar` take it the same way.
+
+`unused-type` and `unused-subroutine` leave out what an included file declares. A header of types or helpers is shared by the modules that include it, and one that does not use all of it is how such a header is meant to be used.
 
 Each entry is a [pattern](#naming-styles), matched ignoring case. Your list replaces the default `["*unused*"]`, so list `*unused*` too if you want to keep it, and `ignore = []` skips no name.
 

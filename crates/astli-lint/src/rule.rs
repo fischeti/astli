@@ -149,6 +149,13 @@ pub static RULES: &[Rule] = &[
         options: &[ALLOW],
     },
     Rule {
+        name: "unused-genvar",
+        group: Group::Suspicious,
+        summary: "a `genvar` of a module, interface or program that no loop header uses",
+        check: Check::Design(unused::unused_genvar),
+        options: &[IGNORE],
+    },
+    Rule {
         name: "unused-import",
         group: Group::Suspicious,
         summary: "an import nothing in the file uses",
@@ -167,6 +174,20 @@ pub static RULES: &[Rule] = &[
         group: Group::Suspicious,
         summary: "a net, variable or input of a module, interface or program nothing reads",
         check: Check::Design(unused::unused_signal),
+        options: &[IGNORE],
+    },
+    Rule {
+        name: "unused-subroutine",
+        group: Group::Suspicious,
+        summary: "a function or task of a module, interface or program nothing calls",
+        check: Check::Design(unused::unused_subroutine),
+        options: &[IGNORE],
+    },
+    Rule {
+        name: "unused-type",
+        group: Group::Suspicious,
+        summary: "a typedef of a module, interface or program, or the type it declares, that no name uses",
+        check: Check::Design(unused::unused_type),
         options: &[IGNORE],
     },
     Rule {
