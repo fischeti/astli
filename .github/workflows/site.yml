@@ -35,7 +35,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: false
-      - uses: taiki-e/install-action@v2.90.10
+      - uses: taiki-e/install-action@v2.90.11
         with:
           tool: cargo-binstall
       - run: cargo binstall --no-confirm usage-cli
@@ -43,7 +43,7 @@ jobs:
       # holds of the crate, which the two must agree on.
       - id: bindgen
         run: echo "version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')" >> "$GITHUB_OUTPUT"
-      - uses: taiki-e/install-action@v2.90.10
+      - uses: taiki-e/install-action@v2.90.11
         with:
           tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
       - run: scripts/site.sh
