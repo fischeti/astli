@@ -99,9 +99,10 @@ pub const INCOMPATIBLE_TYPE: Code = Code("incompatible-type");
 /// An operator given an operand of a type it does not take.
 pub const INVALID_OPERAND: Code = Code("invalid-operand");
 
-/// A hierarchical name where a constant is needed: a parameter's value or
-/// override, a generate condition, a generate `case`'s selector or labels,
-/// a generate loop's header.
+/// A hierarchical name, or a net, a variable or a port, where a constant is
+/// needed: a parameter's value or override, a generate condition, a
+/// generate `case`'s selector or labels, a generate loop's header, a
+/// declaration's dimension.
 pub const NOT_CONSTANT: Code = Code("not-constant");
 
 /// An elaboration-time `$fatal` or `$error` in what the tops build.
@@ -333,6 +334,26 @@ pub(crate) fn not_constant(name: &str, at: Span) -> Diagnostic {
     )
     .pointing("a hierarchical name")
     .note("the hierarchy is built from the constants, so they cannot read it")
+}
+
+/// `what` is "a net", "a variable" or "a port".
+/// `declared` is where it is declared, if that is in the file `at` is in.
+pub(crate) fn not_constant_value(
+    name: &str,
+    what: &str,
+    at: Span,
+    declared: Option<Span>,
+) -> Diagnostic {
+    let found = Diagnostic::error(
+        NOT_CONSTANT,
+        at,
+        format!("`{name}` is {what}, so is not a constant"),
+    );
+    let found = match declared {
+        Some(declared) => found.label(declared, "declared here"),
+        None => found,
+    };
+    found.note("a constant is computed while elaborating, before any value is driven")
 }
 
 pub(crate) fn empty_select(width: i64, at: Span) -> Diagnostic {
