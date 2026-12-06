@@ -105,6 +105,11 @@ pub const INVALID_OPERAND: Code = Code("invalid-operand");
 /// declaration's dimension.
 pub const NOT_CONSTANT: Code = Code("not-constant");
 
+/// An unsized literal, `1` or `'1`, among the operands of a packed
+/// concatenation or replication, each of which must have a size; a
+/// warning.
+pub const UNSIZED_CONCAT: Code = Code("unsized-concat");
+
 /// An elaboration-time `$fatal` or `$error` in what the tops build.
 pub const ELABORATION_ERROR: Code = Code("elaboration-error");
 
@@ -354,6 +359,19 @@ pub(crate) fn not_constant_value(
         None => found,
     };
     found.note("a constant is computed while elaborating, before any value is driven")
+}
+
+/// A warning, though the standard makes it an error: simulators take it,
+/// and real code relies on `{'0, x}`.
+pub(crate) fn unsized_concat(at: Span) -> Diagnostic {
+    Diagnostic::warning(
+        UNSIZED_CONCAT,
+        at,
+        "an unsized literal cannot be part of a concatenation",
+    )
+    .pointing("no width written")
+    .note("a concatenation is as wide as its operands, so each must have a width")
+    .help("write the width meant, as `1'b1`")
 }
 
 pub(crate) fn empty_select(width: i64, at: Span) -> Diagnostic {
