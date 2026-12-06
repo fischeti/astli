@@ -7,3 +7,21 @@
 41:5: error[assigned-input] `v` is an input, which only what it is connected to drives
 52:5: error[assigned-input] `a` is an input, which only what it is connected to drives
 60:12: warning[assigned-input] `a` is an input, which only what it is connected to drives
+97:5: error[assigned-constant] `r` is a `const ref` argument, which cannot be written
+103:11: error[assigned-constant] `c` is a `const` variable, which cannot be written
+104:5: error[assigned-constant] `Shared` is a local parameter, which cannot be written
+105:5: error[assigned-constant] `P` is a local parameter, which cannot be written
+106:5: error[assigned-constant] `Q` is a parameter, which cannot be written
+107:5: error[assigned-constant] `S` is a `specparam`, which cannot be written
+108:5: error[assigned-constant] `On` is an enum member, which cannot be written
+109:5: error[assigned-constant] `c` is a `const` variable, which cannot be written
+110:5: error[assigned-constant] `c` is a `const` variable, which cannot be written
+112:10: error[assigned-constant] `P` is a local parameter, which cannot be written
+113:10: error[assigned-constant] `Q` is a parameter, which cannot be written
+114:10: error[assigned-constant] `S` is a `specparam`, which cannot be written
+115:10: error[assigned-constant] `Off` is an enum member, which cannot be written
+116:10: error[assigned-constant] `i` is a genvar, which cannot be written
+117:10: error[assigned-constant] `d` is a `const` variable, which cannot be written
+126:5: error[assigned-constant] `max_size` is a `const` variable, which cannot be written
+129:5: error[assigned-constant] `size` is a `const` variable, which cannot be written
+130:5: error[assigned-constant] `Limit` is a `const` variable, which cannot be written
