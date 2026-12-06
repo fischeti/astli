@@ -1,8 +1,6 @@
 [package]
 name = "mem_interface"
 dev = ["test/**"]
-# Its own testbenches use its test drivers.
-dev-features = ["test"]
 
 [dependencies]
 common_cells = { git = "https://github.com/pulp-platform/common_cells.git", version = "2.0.0-beta.3" }
@@ -11,3 +9,7 @@ core_ips = { git = "https://github.com/pulp-platform/core_ips.git", version = "0
 # Its test drivers, which other blocks' testbenches use too.
 [features]
 test = { sources = ["src/mem_test.sv"] }
+
+# Its own testbenches use its test drivers.
+[test]
+features = ["test"]

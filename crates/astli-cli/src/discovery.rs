@@ -221,6 +221,7 @@ impl Plan {
         let selection = Selection {
             base: Base::All,
             features: Vec::new(),
+            tests: true,
         };
         self.selecting(selection, run)
     }
@@ -233,7 +234,8 @@ impl Plan {
         let Some(again) = &self.again else {
             return Ok(self);
         };
-        let selection = (again.features).for_tops(!chosen.replaced, &chosen.features);
+        let selection =
+            (again.features).for_tops(!chosen.replaced, &chosen.features, chosen.holds_tests());
         self.selecting(selection, run)
     }
 
@@ -244,7 +246,11 @@ impl Plan {
             return Ok(self);
         };
         let package = &root.package;
-        if selection.own(package) == again.selection.own(package) {
+        // A dependency's test features are not the root's own, so they are
+        // compared apart.
+        if selection.own(package) == again.selection.own(package)
+            && selection.test_features(package) == again.selection.test_features(package)
+        {
             return Ok(self);
         }
         let again = Again {

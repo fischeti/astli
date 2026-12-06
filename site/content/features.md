@@ -40,7 +40,7 @@ astli files --all-features
 
 ### Choosing between alternatives
 
-A [`[top.NAME]`](reference/manifest.md#topname) table can name the features its top is built with, in place of `default` and [`dev-features`](#features-for-your-own-tests). Keep the alternatives in one package and give each a table:
+A [`[top.NAME]`](reference/manifest.md#topname) table can name the features its top is built with, in place of `default`. Keep the alternatives in one package and give each a table:
 
 ```toml
 [features]
@@ -61,18 +61,20 @@ features = ["asic"]          # the macros' wrappers, and not the models
 
 ### Features for your own tests
 
-Your testbenches may need what a dependent should only get by asking: test drivers you ship for other blocks' testbenches, or a library's VIP. Name them in `dev-features`, which only runs in your own package enable, along with `default`:
+Your testbenches may need what a dependent should only get by asking: test drivers you ship for other blocks' testbenches, or a library's VIP. Name them in `[test] features`, which your [tests](testing.md) are built with besides `default`:
 
 ```toml
 [package]
 dev = ["test/**"]
-dev-features = ["test", "axi/vip"]   # your own feature, and a dependency's
 
 [features]
 test = { sources = ["src/mem_test.sv"] }   # still a dependent's to ask for
+
+[test]
+features = ["test", "axi/vip"]   # your own feature, and a dependency's
 ```
 
-A package depending on yours never enables them. They go with the defaults: `--no-features` turns them off too, building your package as a dependent that turns the defaults off gets it, and a `[top.NAME]` table that names its features replaces them, so a synthesis top can leave out what only the testbenches want.
+A package depending on yours never enables them. They are on for a module marked `(* astli_test *)`, whichever command builds it and whatever its `[top.NAME]` table names, and for a run of every file, such as `astli check` in a package without tables, which builds the tests among the rest. Any other top is built without them, so a synthesis or formal top needs nothing in its table to leave out what only the tests want. `--no-features` turns them off too, building your package as a dependent that turns the defaults off gets it. A bench that needs them but is not a test, one you only `astli run`, names them in its table's `features`.
 
 ### Configuring dependency features
 

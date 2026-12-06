@@ -99,7 +99,10 @@ A `[test]` table holds what applies to every test of the package:
 [test]
 timeout = 120           # seconds, for every run
 seeds = 4               # random seeds each point runs under
+features = ["vip"]      # what every test is built with besides the defaults
 ```
+
+`features` are those only your tests need, such as test drivers or a dependency's VIP: they are on for a test whichever command builds it, and off for every other top. See [Features for your own tests](features.md#features-for-your-own-tests).
 
 A `[top.NAME]` table of the test's name is for a test that needs defines. Defines are applied before a file is parsed and hold for the whole build, so no attribute in the test's source can carry them. The test is then built under the table: its `defines`, and its `params` for a parameter no sweep names. Tests whose tables define the same are checked together, and the others apart.
 

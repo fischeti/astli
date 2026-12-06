@@ -239,7 +239,7 @@ pub fn loaded(run: &Run, here: Here) -> Result<(Here, Loaded)> {
     let manifest = &mut here.package.package.manifest;
     manifest.dependencies.clear();
     manifest.dev_dependencies.clear();
-    manifest.dev_features.clear();
+    manifest.test_features.clear();
     for feature in manifest.features.values_mut() {
         feature.dependencies.clear();
     }

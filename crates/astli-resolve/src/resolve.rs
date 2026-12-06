@@ -1379,14 +1379,14 @@ impl DependencyProvider for Provider<'_> {
                             None,
                         )?;
                     }
-                    // A dependency's feature its own runs enable, of either
+                    // A dependency's feature its tests enable, of either
                     // table.
-                    let dev = (root.manifest.dev_features.iter())
+                    let tests = (root.manifest.test_features.iter())
                         .filter(|(_, also)| also.is_some())
                         .map(|(name, also)| {
                             let requirement = (root.manifest.dependencies.get(name))
                                 .or_else(|| root.manifest.dev_dependencies.get(name))
-                                .expect("a dev feature's dependency is listed");
+                                .expect("a test feature's dependency is listed");
                             (name, requirement, also.as_deref())
                         });
                     let brought = (root.manifest.features.values())
@@ -1394,7 +1394,7 @@ impl DependencyProvider for Provider<'_> {
                         .map(|(name, also)| {
                             (name, &root.manifest.dependencies[name], also.as_deref())
                         });
-                    for (name, requirement, also) in brought.chain(dev) {
+                    for (name, requirement, also) in brought.chain(tests) {
                         self.require(
                             state,
                             &mut own,
