@@ -50,7 +50,7 @@ test("each stage returns JSON with its diagnostics", () => {
     { path: "inc/defs.svh", text: "`define W 8\n" },
   ]);
   for (const [stage, [key, design]] of Object.entries(STAGES)) {
-    const result = JSON.parse(astli[stage](files, design ? "" : "top.sv"));
+    const result = JSON.parse(astli[stage](files, design ? "" : "top.sv", ""));
     assert.ok(key in result, `${stage} has no \`${key}\``);
     assert.deepEqual(result.diagnostics.filter((it) => it.severity === "error"), [], stage);
   }
@@ -68,7 +68,7 @@ test("no file traps the module", () => {
       const files = JSON.stringify([{ path, text: readFileSync(path, "utf8") }]);
       for (const [stage, [, design]] of Object.entries(STAGES)) {
         try {
-          JSON.parse(astli[stage](files, design ? "" : path));
+          JSON.parse(astli[stage](files, design ? "" : path, ""));
         } catch (err) {
           const panic = astli.panic_message();
           assert.fail(`${stage} ${path}: ${panic ?? err}`);

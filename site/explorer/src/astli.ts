@@ -69,9 +69,6 @@ export interface Formatted {
   diagnostics: Diagnostic[];
 }
 
-export interface Linted {
-  diagnostics: Diagnostic[];
-}
 
 /// What a design's stage says besides its result: the modules and programs
 /// no unit uses, which could be tops, the top it elaborated from, and why
@@ -84,6 +81,7 @@ export interface FromTop {
 }
 
 export type Checked = FromTop;
+export type Linted = FromTop;
 
 export interface Elaborated extends FromTop {
   tree: string;
@@ -160,12 +158,12 @@ export async function load(): Promise<void> {
 }
 
 /// Calls `stage`, turning a trap into a [`Panic`] with what panicked.
-function call<T>(stage: (files: string, name: string) => string, files: File[], file: string): T {
+function call<T>(stage: (files: string, ...names: string[]) => string, files: File[], ...names: string[]): T {
   if (broken) {
     throw broken;
   }
   try {
-    return JSON.parse(stage(JSON.stringify(files), file));
+    return JSON.parse(stage(JSON.stringify(files), ...names));
   } catch (err) {
     if (err instanceof WebAssembly.RuntimeError) {
       broken = new Panic(wasm.panic_message() ?? String(err));
@@ -180,7 +178,8 @@ export const preprocess = (files: File[], file: string) =>
   call<Preprocessed>(wasm.preprocess, files, file);
 export const tree = (files: File[], file: string) => call<Tree>(wasm.tree, files, file);
 export const format = (files: File[], file: string) => call<Formatted>(wasm.format, files, file);
-export const lint = (files: File[], file: string) => call<Linted>(wasm.lint, files, file);
-/// A design's stages take the top to elaborate from, empty for none.
+/// The stages that read the design take the top to elaborate from, empty
+/// for none.
+export const lint = (files: File[], file: string, top: string) => call<Linted>(wasm.lint, files, file, top);
 export const check = (files: File[], top: string) => call<Checked>(wasm.check, files, top);
 export const elab = (files: File[], top: string) => call<Elaborated>(wasm.elab, files, top);

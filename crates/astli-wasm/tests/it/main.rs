@@ -14,7 +14,7 @@ fn files(files: &[(&str, &str)]) -> String {
 
 /// Checks what `stage` returns for the first of `given`, indented.
 fn check(stage: Stage, given: &[(&str, &str)], expected: Expect) {
-    let json = call(stage, &files(given), given[0].0).unwrap();
+    let json = call(stage, &files(given), given[0].0, "").unwrap();
     let value: serde_json::Value = serde_json::from_str(&json).unwrap();
     expected.assert_eq(&serde_json::to_string_pretty(&value).unwrap());
 }
@@ -350,6 +350,11 @@ fn lint_names_each_rule() {
                   "spelled": null,
                   "start": 34
                 }
+              ],
+              "refused": null,
+              "top": null,
+              "tops": [
+                "m"
               ]
             }"#]],
     );
@@ -357,7 +362,7 @@ fn lint_names_each_rule() {
 
 #[test]
 fn input_that_is_not_files_fails() {
-    let refused = |files: &str, file: &str| call(Stage::Tree, files, file).unwrap_err();
+    let refused = |files: &str, file: &str| call(Stage::Tree, files, file, "").unwrap_err();
     expect!["the files: invalid type: map, expected a sequence at line 1 column 0"]
         .assert_eq(&refused("{}", "top.sv"));
     expect!["other.sv: no such file among the files"]
@@ -394,11 +399,16 @@ module twice; endmodule
     ("defs.svh", "`define W 4\n"),
 ];
 
-/// What a design's stage returns with each diagnostic on a line, as
-/// `--diag short` writes it but at an offset: the rest of the shape is the
-/// file stages' to check.
-fn check_design(stage: Stage, top: &str, expected: Expect) {
-    let json = call(stage, &files(DESIGN), top).unwrap();
+/// What a stage returns of `file` in the design from `top`, with each
+/// diagnostic on a line, as `--diag short` writes it but at an offset: the
+/// rest of the shape is the file stages' to check.
+fn check_design(stage: Stage, file: &str, top: &str, expected: Expect) {
+    check_in(DESIGN, stage, file, top, expected);
+}
+
+/// [`check_design`] of the design `given` makes.
+fn check_in(given: &[(&str, &str)], stage: Stage, file: &str, top: &str, expected: Expect) {
+    let json = call(stage, &files(given), file, top).unwrap();
     let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
     let found = value
         .as_object_mut()
@@ -426,6 +436,7 @@ fn check_reads_every_unit_without_a_top() {
     check_design(
         Stage::Check,
         "",
+        "",
         expect![[r#"
         {
           "refused": null,
@@ -447,6 +458,7 @@ fn check_reads_every_unit_without_a_top() {
 fn check_from_a_top_reports_what_it_reaches() {
     check_design(
         Stage::Check,
+        "",
         "top",
         expect![[r#"
         {
@@ -469,6 +481,7 @@ fn check_from_a_top_reports_what_it_reaches() {
 fn check_refuses_a_top_nothing_declares() {
     check_design(
         Stage::Check,
+        "",
         "nope",
         expect![[r#"
         {
@@ -487,6 +500,7 @@ fn check_refuses_a_top_nothing_declares() {
 fn elab_builds_from_the_first_candidate() {
     check_design(
         Stage::Elab,
+        "",
         "",
         expect![[r#"
             {
@@ -692,9 +706,129 @@ fn lint_reads_the_design_a_unit_is_in() {
     check_design(
         Stage::Lint,
         "top.sv",
+        "",
         expect![[r#"
-        {}
-        top.sv@49: warning[unused-signal]: signal `q` is never read
-        top.sv@166: warning[generate-label-prefix]: generate block `g` does not start with `gen_` or `g_`"#]],
+            {
+              "refused": null,
+              "top": null,
+              "tops": [
+                "top",
+                "twice"
+              ]
+            }
+            top.sv@49: warning[unused-signal]: signal `q` is never read
+            top.sv@166: warning[generate-label-prefix]: generate block `g` does not start with `gen_` or `g_`"#]],
+    );
+}
+
+/// A top that builds a module at a width its default does not, and a
+/// module no top builds.
+const BUILT: &[(&str, &str)] = &[
+    (
+        "top.sv",
+        "module top (input logic [15:0] a_i, output logic [3:0] y_o);
+  narrow #(.W(16)) u_narrow (.a_i, .y_o);
+endmodule
+",
+    ),
+    (
+        "narrow.sv",
+        "module narrow #(parameter int W = 4) (input logic [W-1:0] a_i, output logic [3:0] y_o);
+  assign y_o = a_i;
+endmodule
+",
+    ),
+    ("spare.sv", "module spare;\n  logic s;\nendmodule\n"),
+];
+
+#[test]
+fn lint_from_a_top_reads_what_it_builds() {
+    check_in(
+        BUILT,
+        Stage::Lint,
+        "narrow.sv",
+        "top",
+        expect![[r#"
+        {
+          "refused": null,
+          "top": "top",
+          "tops": [
+            "top",
+            "spare"
+          ]
+        }
+        narrow.sv@103: warning[width-trunc]: `a_i` is 16 bits wide, and is truncated to the 4 of `y_o`"#]],
+    );
+    check_in(
+        BUILT,
+        Stage::Lint,
+        "narrow.sv",
+        "",
+        expect![[r#"
+        {
+          "refused": null,
+          "top": null,
+          "tops": [
+            "top",
+            "spare"
+          ]
+        }
+    "#]],
+    );
+}
+
+#[test]
+fn lint_from_a_top_judges_only_what_it_reaches() {
+    check_in(
+        BUILT,
+        Stage::Lint,
+        "spare.sv",
+        "top",
+        expect![[r#"
+        {
+          "refused": null,
+          "top": "top",
+          "tops": [
+            "top",
+            "spare"
+          ]
+        }
+    "#]],
+    );
+    check_in(
+        BUILT,
+        Stage::Lint,
+        "spare.sv",
+        "",
+        expect![[r#"
+        {
+          "refused": null,
+          "top": null,
+          "tops": [
+            "top",
+            "spare"
+          ]
+        }
+        spare.sv@22: warning[unused-signal]: signal `s` is never read"#]],
+    );
+}
+
+#[test]
+fn lint_from_an_unknown_top_refuses_the_design() {
+    check_in(
+        BUILT,
+        Stage::Lint,
+        "spare.sv",
+        "nope",
+        expect![[r#"
+        {
+          "refused": "no file declares the top `nope`",
+          "top": "nope",
+          "tops": [
+            "top",
+            "spare"
+          ]
+        }
+    "#]],
     );
 }
