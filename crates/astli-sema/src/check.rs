@@ -19,8 +19,9 @@ use crate::{bind, diagnostics, drivers, typing};
 /// The errors `file` of the design holds, in the order of the file: a name
 /// declared nowhere, or only below its use, or twice in one scope, a
 /// definition or package no file declares, a connection or override its
-/// definition does not take, a net a procedure assigns, a write to what may
-/// not be written, a `return` or a
+/// definition does not take, an argument its subroutine does not take, a
+/// net a procedure assigns, a write to what may not be written, a `return`
+/// or a
 /// wait where it may not stand, a variable driven
 /// twice, a value whose type does not convert to where it is given, an
 /// operand its operator does not take, a hierarchical name, a net or a
@@ -194,14 +195,26 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
         }
     }
 
-    // A call's arguments, by position before those by name. A system
-    // call's are its own to say.
+    // A call's arguments, by position before those by name, and as its
+    // subroutine takes them. A system call's are its own to say. What
+    // `randomize() with` constrains finds names in the object first, so a
+    // call there is not judged.
+    let constrained: Vec<Span> = (hir.exprs())
+        .filter_map(|(_, expr)| match expr.kind {
+            ExprKind::Constrained { constraints, .. } => Some(hir[constraints].span),
+            _ => None,
+        })
+        .collect();
     for (_, expr) in hir.exprs() {
         let ExprKind::Call { callee, args } = &expr.kind else {
             continue;
         };
-        if !matches!(hir[*callee].kind, ExprKind::System(_)) {
-            found.extend(mixed("argument", hir, args));
+        if matches!(hir[*callee].kind, ExprKind::System(_)) {
+            continue;
+        }
+        found.extend(mixed("argument", hir, args));
+        if !constrained.iter().any(|it| it.contains(expr.span)) {
+            called(design, file, *callee, args, &mut found);
         }
     }
 
@@ -1153,8 +1166,80 @@ fn instantiated(
     found.append(&mut wrong);
 }
 
+/// A call's arguments that its subroutine does not take, where sema
+/// resolves it to a function, a task, a class's method or a DPI import.
+fn called(
+    design: &Design,
+    file: FileId,
+    callee: ExprId,
+    args: &[Arg],
+    found: &mut Vec<Diagnostic>,
+) {
+    let hir = &design[file];
+    let (at, by_super) = match &hir[callee].kind {
+        ExprKind::Name(_) => (hir[callee].span, false),
+        ExprKind::Member { base, name } => {
+            let by_super = matches!(hir[*base].kind, ExprKind::Keyword(SUPER_KW));
+            (name.span, by_super)
+        }
+        ExprKind::Scoped { name, .. } => (name.span, false),
+        _ => return,
+    };
+    let Some(Resolution::Declared(subroutine)) = design.names(file).expr(callee) else {
+        return;
+    };
+    let declared = design.symbol(subroutine);
+    let SymbolKind::Subroutine { scope, ports, .. } = &declared.kind else {
+        return;
+    };
+    // `new` alone constructs whatever it is assigned to, not the class
+    // whose constructor the name finds.
+    if &*declared.name.text == "new" && !by_super {
+        return;
+    }
+    if guessed(design, subroutine) {
+        return;
+    }
+    let theirs = &design[subroutine.file];
+    let opaque = |arg: &Arg| matches!(arg, Arg::Positional(Some(value)) if matches!(hir[*value].kind, ExprKind::Opaque(_)));
+    let takes = Takes {
+        what: "argument",
+        definition: &declared.name.text,
+        hir: theirs,
+        formals: ports,
+        local: &|_| false,
+        known: !theirs[*scope].opaque && !args.iter().any(opaque),
+    };
+    takes.given(args, at, found);
+    takes.missing(args, at, found);
+}
+
+/// Whether `at` is declared in a package, module, interface or program that
+/// more than one file declares, so which declaration a compiler keeps, and
+/// what it declares, is a guess.
+fn guessed(design: &Design, at: SymbolRef) -> bool {
+    let hir = &design[at.file];
+    let mut scope = Some(design.symbol(at).scope);
+    while let Some(id) = scope {
+        if let Some(owner) = hir[id].owner
+            && let SymbolKind::Definition { keyword, .. } = hir[owner].kind
+        {
+            let name = &hir[owner].name.text;
+            let twice = match keyword {
+                PACKAGE_KW => design.is_ambiguous(name),
+                _ => design.is_declared_twice(name),
+            };
+            if twice {
+                return true;
+            }
+        }
+        scope = hir[id].parent;
+    }
+    false
+}
+
 /// What a definition takes: its ports, or the parameters an instance may
-/// override.
+/// override; or what a subroutine takes, its arguments.
 struct Takes<'a> {
     what: &'static str,
     definition: &'a str,
@@ -1213,6 +1298,33 @@ impl Takes<'_> {
                 found.push(diagnostics::unknown_connection(
                     self.what, definition, text, name.span,
                 ));
+            }
+        }
+    }
+
+    /// Reports each formal without a default that `args` give no value,
+    /// leaving it out or empty; `at` is where each is reported.
+    fn missing(&self, args: &[Arg], at: Span, found: &mut Vec<Diagnostic>) {
+        if !self.known {
+            return;
+        }
+        let bound = bind::formals(self.hir, self.formals, args);
+        let given: FxHashSet<SymbolId> = (args.iter().zip(bound))
+            .filter(|(arg, _)| match arg {
+                Arg::Positional(value) | Arg::Named { value, .. } => value.is_some(),
+                Arg::Implicit { .. } => true,
+                Arg::Wildcard(_) => false,
+            })
+            .filter_map(|(_, formal)| formal)
+            .collect();
+        for &formal in self.formals {
+            let SymbolKind::Port(port) = &self.hir[formal].kind else {
+                continue;
+            };
+            if port.default.is_none() && !given.contains(&formal) {
+                let name = &self.hir[formal].name;
+                let missing = diagnostics::missing_argument(self.definition, &name.text, at);
+                found.push(missing);
             }
         }
     }

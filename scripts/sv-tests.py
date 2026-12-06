@@ -59,8 +59,6 @@ EXPECTED_TO_FAIL_ELABORATION = {
     "chapter-18/18.9--controlling-constraints-with-constraint_mode_2.sv",
     "chapter-8/8.21--abstract_class_inst.sv",
     "chapter-8/8.25.1--parametrized_class_invalid_scope_resolution.sv",
-    "chapter-8/8.26.4--illegal_forward_def_implements.sv",
-    "chapter-8/8.26.4--illegal_implements_parameter.sv",
     "chapter-8/8.26.5--invalid_interface_instantiation.sv",
     "chapter-8/8.26.6.1--name_conflict_unresolved.sv",
     "chapter-8/8.26.6.2--parameter_type_conflict_unresolved.sv",
