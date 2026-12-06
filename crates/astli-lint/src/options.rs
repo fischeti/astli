@@ -30,6 +30,9 @@ pub enum OptionKind {
     /// Whether a rule lets something through: one value, `true` or
     /// `false`.
     Flag,
+    /// The names a rule accepts, each written out or with a `*` for the rest
+    /// of it, which may be none.
+    Names,
 }
 
 /// An option's value, parsed.
@@ -50,11 +53,18 @@ impl Value {
                 _ => Err("is `true` or `false`".to_string()),
             };
         }
-        if values.is_empty() && kind != OptionKind::Ignored {
+        if values.is_empty() && !matches!(kind, OptionKind::Ignored | OptionKind::Names) {
             return Err("names nothing, so that no name passes".to_string());
         }
         let values = values.iter().map(|it| it.as_ref());
         match kind {
+            OptionKind::Names => values
+                .map(|it| match it.contains('*') {
+                    true => Pattern::parse(it),
+                    false => Ok(Pattern::exact(it)),
+                })
+                .collect::<Result<_, _>>()
+                .map(Value::Patterns),
             OptionKind::Cases => values
                 .map(Case::named)
                 .collect::<Result<_, _>>()
@@ -169,6 +179,22 @@ impl Pattern {
         Ok(Pattern {
             pieces: text.split('*').map(Into::into).collect(),
         })
+    }
+
+    /// The pattern that matches `name` alone.
+    pub(crate) fn exact(name: &str) -> Pattern {
+        Pattern {
+            pieces: Box::new([name.into()]),
+        }
+    }
+
+    /// Whether `name` is the one an [`exact`](Pattern::exact) pattern says,
+    /// or any other pattern's match.
+    pub(crate) fn matches(&self, name: &str) -> bool {
+        match &*self.pieces {
+            [only] => **only == *name,
+            _ => self.stem(name).is_some(),
+        }
     }
 
     /// The stem of `name`, if `name` matches.

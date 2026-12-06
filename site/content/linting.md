@@ -137,6 +137,17 @@ An unsigned value given to a signed target of the same width, as in `y = b`, tur
 conversions = true
 ```
 
+## System task names
+
+`unknown-system-name` reports a system task or function that the standard does not name, such as `$sformtf`, with the nearest name that it does. The standard lets a simulator or a PLI library add names of its own, so the rule knows only those of the standard, plus the waveform dumpers' (`$fsdb*`, `$vcdplus*`, `$wlf*`, `$shm_*`) and the transaction recording that UVM calls on Questa. A project lists what else it uses in `allow`:
+
+```toml
+[lint.rules.unknown-system-name]
+allow = ["$acme_log", "$shm_*"]
+```
+
+Each entry is a name, or a pattern with a `*` for the rest of it. Your list replaces the default, so list the dumpers' names too if you use them, and `allow = []` reports every name the standard does not have. `$psprintf` and `$srandom` are `invalid-system-task-function`'s.
+
 ## Waivers
 
 `(* astli_allow *)` waives rules for the construct it is attached to and everything inside it:
