@@ -1,0 +1,2 @@
+12:7: [case-overlap] `4'b0100` matches this item and one before it in a `unique` case (overlaps an item before it)
+22:7: [case-overlap] the items before this one match every value it does (never taken)

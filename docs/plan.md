@@ -80,6 +80,7 @@ flowchart LR
 | `astli-lsp` | The language server's loop: the protocol, the client's buffers, positions in the negotiated encoding, work handed to the pool, and the snapshot of each open file's design, kept current as buffers change ([`lsp.md`](lsp.md)). Loading a design it asks of the driver, through a trait. |
 | `astli` | The umbrella: each library crate re-exported whole as a module, but `astli-package`, `astli-resolve` and `astli-lsp` ([`api.md`](api.md)). |
 | `astli-cli` | The driver: one subcommand per stage (`lex`, `preprocess`, `parse`, `fmt`, `lint`, `check`, `elab`), `files` and `pickle`, `build` and `run`, the dependency commands, filelists, parallelism, rendering. |
+| `astli-wasm` | The stages behind `wasm-bindgen`, for the explorer page: the page's files in, JSON out, offsets in UTF-16 code units. A file's stages, and `check` and `elab` over the design the files make, assembled from the libraries without the package the command reads. Never published. |
 
 What each crate *exposes* is in [`api.md`](api.md). Corpus-wide research tools
 (`metrics`, `verbatim-report`, `unformatted`, `lint-report`,

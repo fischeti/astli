@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Explorer - astli</title>
+  <meta name="description" content="Paste SystemVerilog and see what astli makes of it: its tokens, the preprocessed text, the syntax tree, the formatted file, what lint and check find, and the instance tree. It runs in your browser, and no server sees your code.">
+  <link rel="icon" href="../assets/favicon.svg">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+  <header>
+    <a class="home" href="../" title="The astli documentation">
+      <img class="light" src="../assets/wordmark-light.svg" alt="astli">
+      <img class="dark" src="../assets/wordmark-dark.svg" alt="astli">
+    </a>
+    <span class="title">Explorer</span>
+    <span id="version" class="version"></span>
+    <span class="spacer"></span>
+    <button id="reset" class="action" title="Replace the files with the example">Example</button>
+    <button id="share" class="action primary" title="Copy a link that holds these files">Share</button>
+  </header>
+  <p id="notice" class="notice" hidden></p>
+  <main>
+    <section class="pane">
+      <nav id="files" class="tabs" aria-label="Files"></nav>
+      <div id="editor" class="view"></div>
+    </section>
+    <section class="pane">
+      <nav id="stages" class="tabs" aria-label="Stages"></nav>
+      <div class="bar">
+        <span id="about"></span>
+        <label hidden><input id="trivia" type="checkbox"> trivia</label>
+        <label hidden><input id="diff" type="checkbox"> diff</label>
+        <label hidden><input id="values" type="checkbox"> values</label>
+        <label hidden>top <select id="top"></select></label>
+      </div>
+      <div id="output" class="view"></div>
+      <div id="list" class="list" hidden></div>
+      <div id="problems" class="list problems" hidden></div>
+    </section>
+  </main>
+</body>
+</html>

@@ -12,7 +12,7 @@ use astli_sema::{BodyId, Elaboration, TopError, TopSetting, TopValue};
 use crate::analysis::{Analysis, Elaborated};
 use crate::discovery::Plan;
 use crate::error::Result;
-use crate::term;
+use crate::{points, term};
 
 /// One top a run elaborates from: a `[top.NAME]` table, or a module no
 /// table names, or a test, or a point of one.
@@ -33,6 +33,9 @@ pub struct Top {
     pub features: Option<Vec<String>>,
     /// Which of the points its test's sweeps give it stands for.
     pub points: Points,
+    /// Whether it is a test, or a point of one, which the package's
+    /// `[test] features` are built for.
+    pub test: bool,
 }
 
 /// Which of the points a test's sweeps give a top stands for, once the
@@ -80,6 +83,7 @@ impl Top {
             params: Vec::new(),
             defines: BTreeMap::new(),
             features: None,
+            test: points != Points::Alone,
             points,
         }
     }
@@ -89,6 +93,7 @@ impl Top {
     fn test(tables: &RootTables, name: &str) -> Top {
         Top {
             points: Points::Every,
+            test: true,
             ..Top::of(tables, name)
         }
     }
@@ -115,12 +120,47 @@ pub struct Chosen {
     pub features: Vec<String>,
 }
 
+/// The modules of a package that are tests, where whether a top is one
+/// changes what it is built with: `None` where the package's `[test]` names
+/// no features, or the files are no package's.
+type Tested = Option<Vec<String>>;
+
+/// The tests of the package `plan` holds, where it has test features: those
+/// of `tests`, if the run has already found them, or else those its files
+/// mark.
+fn tested(plan: &Plan, tests: &[String]) -> Tested {
+    let (root, _) = plan.packages()?;
+    if root.package.manifest.test_features.is_empty() {
+        return None;
+    }
+    Some(match tests.is_empty() {
+        true => points::tests_quietly(plan),
+        false => tests.to_vec(),
+    })
+}
+
+impl Top {
+    /// Whether it builds one of the tests `tested` names, as it is when it
+    /// names one or a point of one.
+    fn mark_tested(&mut self, tested: &Tested) {
+        if let Some(tests) = tested {
+            self.test |= tests.contains(&self.module);
+        }
+    }
+}
+
 impl Chosen {
     /// The tops `asked` names of the files `plan` reads, or without any the
     /// package's `default-top`, else its only table, else none if it has
     /// no table. Files named are no package's, so each top they have is a
     /// module.
     pub fn of(plan: &Plan, asked: &[String]) -> Result<Chosen> {
+        Chosen::of_tested(plan, asked, None)
+    }
+
+    /// The tops [`Chosen::of`] chooses, each a test if `tested` names it,
+    /// or if not given, if the package marks it one.
+    fn of_tested(plan: &Plan, asked: &[String], tested: Option<&Tested>) -> Result<Chosen> {
         let Some((root, _)) = plan.packages() else {
             let tops = asked.iter().map(|name| Top::module(name)).collect();
             return Ok(Chosen::joined(tops).expect("a module defines nothing"));
@@ -139,7 +179,28 @@ impl Chosen {
             }
             (asked, _) => asked,
         };
-        Chosen::joined(asked.iter().map(|name| Top::of(tables, name)).collect())
+        let found;
+        let tested = match tested {
+            Some(tested) => tested,
+            None if asked.is_empty() => &None,
+            None => {
+                found = self::tested(plan, &[]);
+                &found
+            }
+        };
+        let tops = (asked.iter()).map(|name| {
+            let mut top = Top::of(tables, name);
+            top.mark_tested(tested);
+            top
+        });
+        Chosen::joined(tops.collect())
+    }
+
+    /// Whether the design holds a test, which builds it with the package's
+    /// `[test] features`: a top that is one, or with no top, every file,
+    /// the tests among them.
+    pub fn holds_tests(&self) -> bool {
+        self.tops.is_empty() || self.tops.iter().any(|top| top.test)
     }
 
     /// The tops of each design a command checks, each to be built from a
@@ -153,42 +214,49 @@ impl Chosen {
             return Ok(vec![Chosen::of(plan, asked)?]);
         };
         let tables = &root.tables;
+        let tested = tested(plan, tests);
         if asked.is_empty() {
             return Ok(match tables.tops.is_empty() && tests.is_empty() {
                 true => vec![Chosen::default()],
-                false => Chosen::every(tables, tests),
+                false => Chosen::every(tables, tests, &tested),
             });
         }
         // Tops named are one design, which refuses a macro they define two
         // ways, though the tests come beside them.
-        let named = Chosen::of(plan, asked)?;
+        let named = Chosen::of_tested(plan, asked, Some(&tested))?;
         Ok(match tests.is_empty() {
             true => vec![named],
-            false => Chosen::with_tests(tables, &named.tops, tests),
+            false => Chosen::with_tests(tables, &named.tops, tests, &tested),
         })
     }
 
     /// Every point of each of `tests` of `tables`, as [`grouped`] groups
     /// them: what `test` builds.
     pub fn tests(tables: &RootTables, tests: &[String]) -> Vec<Chosen> {
-        grouped(tests.iter().map(|name| Top::test(tables, name)).collect())
+        let tops = tests.iter().map(|name| Top::test(tables, name));
+        grouped(tops.collect(), &None)
     }
 
     /// Every top of `tables` and every point of each of `tests`, as
     /// [`grouped`] groups them; none if it has neither. A top of a test's
     /// name is that test's.
-    fn every(tables: &RootTables, tests: &[String]) -> Vec<Chosen> {
+    fn every(tables: &RootTables, tests: &[String], tested: &Tested) -> Vec<Chosen> {
         let tops = (tables.tops.keys())
             .filter(|name| !tests.contains(name))
             .map(|name| Top::of(tables, name));
         let tests = tests.iter().map(|name| Top::test(tables, name));
-        grouped(tops.chain(tests).collect())
+        grouped(tops.chain(tests).collect(), tested)
     }
 
     /// The tops `named` and every point of each of `tests` of `tables`, as
     /// [`grouped`] groups them. A test named, or a point of one, is left to
     /// its test's points.
-    fn with_tests(tables: &RootTables, named: &[Top], tests: &[String]) -> Vec<Chosen> {
+    fn with_tests(
+        tables: &RootTables,
+        named: &[Top],
+        tests: &[String],
+        tested: &Tested,
+    ) -> Vec<Chosen> {
         let named = (named.iter())
             .filter(|top| {
                 !tests
@@ -197,7 +265,7 @@ impl Chosen {
             })
             .cloned();
         let tests = tests.iter().map(|name| Top::test(tables, name));
-        grouped(named.chain(tests).collect())
+        grouped(named.chain(tests).collect(), tested)
     }
 
     /// `tops`, built together: each defines its macros for every file, so
@@ -446,14 +514,19 @@ fn filtered(_: &str, name: &str, value: &str) -> String {
 /// the order of the first top of each: those that define and enable the
 /// same are built together, as a filelist of them would be, and the rest
 /// apart, since one macro defined two ways, or two features that are
-/// alternatives, cannot be built together.
-fn grouped(tops: Vec<Top>) -> Vec<Chosen> {
+/// alternatives, cannot be built together. Where the package has test
+/// features, as `tested` says, the tests are apart from the other tops,
+/// which are built without them.
+fn grouped(tops: Vec<Top>, tested: &Tested) -> Vec<Chosen> {
     let mut groups: Vec<Vec<Top>> = Vec::new();
-    for top in tops {
-        match groups
-            .iter_mut()
-            .find(|group| group[0].defines == top.defines && group[0].features == top.features)
-        {
+    for mut top in tops {
+        top.mark_tested(tested);
+        let alike = |other: &Top| {
+            other.defines == top.defines
+                && other.features == top.features
+                && (tested.is_none() || other.test == top.test)
+        };
+        match groups.iter_mut().find(|group| alike(&group[0])) {
             Some(group) => group.push(top),
             None => groups.push(vec![top]),
         }

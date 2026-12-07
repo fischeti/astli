@@ -37,7 +37,7 @@ jobs:
       # failure in either.
       - run: rustup toolchain install stable --profile minimal --no-self-update --component rustfmt,clippy && rustup default stable
       - uses: Swatinem/rust-cache@v2.9.3
-      - uses: taiki-e/install-action@v2.90.6
+      - uses: taiki-e/install-action@v2.90.11
         with:
           tool: nextest
       - run: cargo fmt --all -- --check
@@ -59,7 +59,7 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
       - uses: Swatinem/rust-cache@v2.9.3
-      - uses: taiki-e/install-action@v2.90.6
+      - uses: taiki-e/install-action@v2.90.11
         with:
           tool: nextest
       - run: sudo apt-get update && sudo apt-get install -y verilator
@@ -100,7 +100,7 @@ jobs:
       # bring change the features of shared dependencies, so its build of the
       # binary alone would leave this job rebuilding them all.
       - uses: Swatinem/rust-cache@v2.9.3
-      - uses: taiki-e/install-action@v2.90.6
+      - uses: taiki-e/install-action@v2.90.11
         with:
           tool: nextest
       # The key moves with the script, and so with the pin.
@@ -155,7 +155,7 @@ jobs:
         with:
           workspaces: ${{ env.DEV_DRIVE_WORKSPACE }}
           cache-on-failure: true
-      - uses: taiki-e/install-action@v2.90.6
+      - uses: taiki-e/install-action@v2.90.11
         with:
           tool: nextest
       # Every failure at once: one run should be enough to see what differs.
@@ -178,6 +178,28 @@ jobs:
           version=$(sed -n 's/^cargo-dist-version = "\(.*\)"$/\1/p' dist-workspace.toml)
           curl --proto '=https' --tlsv1.2 -LsSf "https://github.com/axodotdev/cargo-dist/releases/download/v$version/cargo-dist-installer.sh" | sh
       - run: dist generate --check
+
+  # The explorer, built as the site builds it: its page type-checked and
+  # bundled, and its module run in Node over every SystemVerilog file the
+  # repository holds, which no native test can do: the exports, and a stack
+  # deep enough for what the parser recurses on.
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --no-self-update --target wasm32-unknown-unknown && rustup default stable
+      - uses: Swatinem/rust-cache@v2.9.3
+      # The command reads what the crate's `wasm-bindgen` wrote, and the two
+      # must be one version: the one Cargo.lock holds.
+      - id: bindgen
+        run: echo "version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2.90.11
+        with:
+          tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+      - run: scripts/explorer.sh
+      - run: node crates/astli-wasm/tests/node.mjs site/explorer/pkg crates
 
   # The VS Code extension, packaged as the release packages it, without a
   # binary, so that a break shows before a release tries to publish it.

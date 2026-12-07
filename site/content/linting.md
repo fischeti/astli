@@ -24,9 +24,9 @@ Every rule belongs to a group, which gives it its default level:
 
 | Group | Default | What it holds |
 | :--- | :---: | :--- |
-| `correctness` | `deny` | Definite bugs, such as a blocking assignment in `always_ff`, or a `case` item listed twice. |
-| `suspicious` | `warn` | Legal code that is usually a mistake, such as `always @*`, or a `case` without a `default`. |
-| `lowrisc` | `warn` | The naming and layout conventions of the [lowRISC style guide](https://github.com/lowRISC/style-guides/blob/master/VerilogCodingStyle.md). |
+| `correctness` | `deny` | Definite bugs, such as a blocking assignment in `always_ff` or in an `always` that waits for edges, a variable written with both `=` and `<=` in one block, or a `case` item listed twice. |
+| `suspicious` | `warn` | Legal code that is usually a mistake, such as `always @*`, or a `case` whose items leave a value unmatched. |
+| `lowrisc` | `warn` | The conventions of the [lowRISC style guide](https://github.com/lowRISC/style-guides/blob/master/VerilogCodingStyle.md): naming, layout, and a `default` item in a `case`. |
 | `restriction` | `allow` | Policies a project may choose, such as one module per file, or `begin`/`end` around every body. |
 
 A rule that matches a check in [Verible](https://github.com/chipsalliance/verible) has Verible's name. The [lint rule reference](reference/lint-rules.md) lists every rule.
@@ -60,18 +60,31 @@ A fix doesn't change what the code means. It only rewrites the text it has to, s
 
 ## Rules that read the whole design
 
-Some rules need to know whether a name is used anywhere in the design. When any of them is on, `astli lint` reads the whole design, as [`astli check`](checking.md) does:
+Some rules need to know whether a name is used anywhere in the design, what a parameter's value is, or which ports the module an instance names declares. When any of them is on, `astli lint` reads the whole design, as [`astli check`](checking.md) does:
 
 - `unused-signal`: a signal nothing reads or writes.
 - `undriven-signal`: a signal something reads and nothing drives.
 - `unused-parameter`: a parameter its module never uses.
+- `unused-type`: a typedef, or the enum, struct or union it names, that no name uses. An enum with a member that is read is used.
+- `unused-subroutine`: a function or task nothing calls, or exports through a modport or DPI.
+- `unused-genvar`: a `genvar` declared apart from its loop, which no loop uses.
 - `unused-import`: an import nothing uses.
+- `case-incomplete`: a `case` without a `default` whose items leave a value of its selector unmatched, such as a member of its enum.
+- `case-overlap`: a `case` item the items before it already match, or in a `unique` case, one that shares a value with an item before it.
+- `inferred-latch`: a variable an `always_comb` or `always @*` assigns on some paths and not on another, so that it keeps its old value in a latch. The message names one such path.
+- `unconnected-input`: an input or inout an instance leaves out of its connections, so it floats. A port with a default value, or one written `.port()` to leave it open on purpose, is not reported, nor is an output.
+- `shadowed-declaration`: a declaration hiding one of the same name around it, or one a wildcard import brings in.
+- `implicit-net`: a name nothing declares, connected to a port or assigned with `assign`, which declares a one-bit net, as a misspelling does. Under `` `default_nettype none `` it declares nothing, and [`astli check`](checking.md) reports it instead.
 
 With `--top`, or without it in a package with [`[top.NAME]`](reference/manifest.md#topname) tables, which a plain run then builds from, each under its own defines, these rules report only on the files the tops reach. Style rules still read every file.
 
-These rules skip a name that contains `unused` (by default; see below), a signal a macro declares, and a signal used through a hierarchical path such as `u_core.valid`. If a name might be declared somewhere `astli` can't see, such as a UVM base class, it counts as used.
+A `case` is judged at its module's parameter defaults, and only where its values are few: an enum's members, or a selector of at most 16 bits. An item whose value `astli` can't work out may match anything, so the `case` isn't reported as incomplete, and the item is never found to overlap another.
 
-A name containing `unused`, in any case, is the lowRISC way to say a signal is meant to be left alone, as in `logic unused_spare;`. A project that marks such names another way sets `ignore` for `unused-signal` and `unused-parameter`:
+`inferred-latch` is quiet wherever it can't be sure a path leaves the variable unassigned. A loop is taken to run, a task call to write its outputs, and a write to a part `astli` can't work out to write all of the variable. A variable a task or function the process calls assigns from inside counts as assigned on every path. A `case` without a `default` leaves a path only for a value no item matches, and a `unique` or `priority` `if` or `case` leaves none. A default assignment at the top of the process silences it. A variable the process only reads after assigning it, and nothing else reads, is a temporary, not a latch. A generate loop's processes are judged in its first iteration.
+
+The unused and undriven rules skip a name that contains `unused` (by default; see below), a signal a macro declares, and a signal used through a hierarchical path such as `u_core.valid`. If a name might be declared somewhere `astli` can't see, such as a UVM base class, it counts as used.
+
+A name containing `unused`, in any case, is the lowRISC way to say a signal is meant to be left alone, as in `logic unused_spare;`. A project that marks such names another way sets `ignore` for these rules, each of which takes it:
 
 ```toml
 [lint.rules.unused-signal]
@@ -80,6 +93,10 @@ ignore = ["*_nc", "dummy_*", "*unused*"]
 [lint.rules.unused-parameter]
 ignore = ["*unused*", "Dummy*"]
 ```
+
+`unused-type`, `unused-subroutine` and `unused-genvar` take it the same way.
+
+`unused-type` and `unused-subroutine` leave out what an included file declares. A header of types or helpers is shared by the modules that include it, and one that does not use all of it is how such a header is meant to be used.
 
 Each entry is a [pattern](#naming-styles), matched ignoring case. Your list replaces the default `["*unused*"]`, so list `*unused*` too if you want to keep it, and `ignore = []` skips no name.
 
@@ -100,6 +117,65 @@ Some code is left alone on purpose:
 - A small literal takes the width of the expression it is in, as in `count <= count + 1` or `data = 0`.
 - A concatenation that catches the carry, as in `{carry, sum} = a + b`.
 - A sized left shift into a wider destination.
+
+`real-conversion`, which needs a top too, reports a `real`, `shortreal` or `realtime` given to an integral target in the same places, which rounds it to the nearest integer. A time literal is a `realtime` in its time unit, so `localparam int Delay = 1.5ns;` is reported. A cast such as `int'(r)` or `$rtoi(r)`, `$floor` and `$ceil`, and a constant whose value is a whole number, such as `1e6` or `2ns`, are left alone.
+
+Two more rules read the widths a top builds, and report what has the same result whatever the signals hold:
+
+- `constant-comparison`: an unsigned value compared with a literal `0` by `>=` or `<`, as in `a >= 0`; a constant outside what the other side's width can hold, as in `a == 16` with a 4-bit `a`; or the same signal on both sides, as in `b == b`. A comparison of two constants, such as two parameters, is left alone, and so is `a >= Base` where a parameter `Base` is 0.
+- `shift-overflow`: a shift by a constant at least as wide as what its operand is computed at, as in `y = a << 8` with an 8-bit `y`, which is always 0. A shift whose amount a parameter sets is reported only in the instances where it shifts every bit out.
+
+Neither rule reports what a branch the parameters rule out holds, in a generate `if`, a procedural `if` or a `?:`.
+
+## Select checks
+
+`select-out-of-range` reports a bit-select, part-select or index with constant bounds that reaches outside the range of the vector or array it selects from, as in `v[W]` for a `logic [W-1:0] v`. The standard reads such a select as `x` and drops a write to it, so it is legal, but it is almost always an off-by-one. Like the width checks, it needs a top, and names the instance path where the range is too small.
+
+A select a constant condition guards is left alone, as in `I < N ? v[I] : '0` or `if (I < N)` in a generate loop, and so is a select whose index isn't a constant. A constant index outside an unpacked array of constants is an error that [`astli check`](checking.md) reports instead.
+
+## Signedness checks
+
+`mixed-signedness` reports an operator whose operands differ in signedness, as in `a < b` for a signed `a` and an unsigned `b`. An expression is signed only if all its operands are, so `a` is read as unsigned: `-1 < 0` is false, and where `a` is widened, it is extended with zeros rather than its sign. Like the width checks, it needs a top.
+
+It reports an ordering such as `<`, a division or a remainder, which reads a negative `a` as a large number, and any other operator, `==` included, or `?:` only where `a` is widened into bits that are kept, as in `a + b` given to a wider target. A signed constant that is not negative, such as `a < 3`, reads the same either way and is left alone, and so is a loop's counter, a count such as `q.size()`, and a fill such as `'1`.
+
+An unsigned value given to a signed target of the same width, as in `y = b`, turns its top bit into the sign. That is often deliberate, so it is reported only with the `conversions` option:
+
+```toml
+[lint.rules.mixed-signedness]
+conversions = true
+```
+
+## Hidden declarations
+
+`shadowed-declaration` reports a net, variable, parameter or genvar named as one a scope around it declares, in the same module, or as one that a wildcard `import pkg::*` brings in. Inside, the name means the inner declaration, so a write meant for the outer one goes to the inner and nothing says so:
+
+```systemverilog
+logic [3:0] tmp;
+always_comb begin
+  logic [3:0] tmp;   // hides the module's tmp
+  tmp = a;
+end
+assign y = tmp;      // never written
+```
+
+A name declared below the inner one is not yet there to be hidden, and a subroutine's formal named as a signal around it is common and mostly harmless, so it is reported only with the `formals` option:
+
+```toml
+[lint.rules.shadowed-declaration]
+formals = true
+```
+
+## System task names
+
+`unknown-system-name` reports a system task or function that the standard does not name, such as `$sformtf`, with the nearest name that it does. The standard lets a simulator or a PLI library add names of its own, so the rule knows only those of the standard, plus the waveform dumpers' (`$fsdb*`, `$vcdplus*`, `$wlf*`, `$shm_*`) and the transaction recording that UVM calls on Questa. A project lists what else it uses in `allow`:
+
+```toml
+[lint.rules.unknown-system-name]
+allow = ["$acme_log", "$shm_*"]
+```
+
+Each entry is a name, or a pattern with a `*` for the rest of it. Your list replaces the default, so list the dumpers' names too if you use them, and `allow = []` reports every name the standard does not have. `$psprintf` and `$srandom` are `invalid-system-task-function`'s.
 
 ## Waivers
 

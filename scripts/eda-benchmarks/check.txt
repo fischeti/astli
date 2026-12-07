@@ -1,16 +1,24 @@
 $ astli check --top ara_synth -F ara/variants/default/filelist.f
+ara/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+ara/main/hardware/src/sldu/sldu.sv:615:73: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 $ astli check --top cheshire_synth -F cheshire/variants/default/filelist.f
+cheshire/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 cheshire/dependencies/cva6/core/cva6.sv:1805:3: error[unknown-definition]: no module, interface or program is called `instr_tracer`
 cheshire/dependencies/opentitan_peripherals/src/spi_host/rtl/spi_host_reg_top.sv:2402:5: warning[multiple-drivers]: `s_reg_win_req` is driven by instance `i_regs` and by a continuous assignment
+cheshire/dependencies/opentitan_peripherals/src/spi_host/rtl/spi_host_reg_top.sv:2403:5: warning[assigned-input]: `rdata` is an input of modport `out`, which nothing writes through it
+cheshire/dependencies/opentitan_peripherals/src/spi_host/rtl/spi_host_reg_top.sv:2403:5: warning[assigned-input]: `error` is an input of modport `out`, which nothing writes through it
+cheshire/dependencies/opentitan_peripherals/src/spi_host/rtl/spi_host_reg_top.sv:2403:5: warning[assigned-input]: `ready` is an input of modport `out`, which nothing writes through it
 cheshire/dependencies/opentitan_peripherals/src/spi_host/rtl/spi_host_reg_top.sv:2417:20: warning[incompatible-type]: a `reg_bus_req_t [1:0]` does not convert to `array [1:0] of reg_bus_req_t`
 cheshire/dependencies/opentitan_peripherals/src/spi_host/rtl/spi_host_reg_top.sv:2418:20: warning[incompatible-type]: a `array [1:0] of reg_bus_rsp_t` does not convert to `reg_bus_rsp_t [1:0]`
 error: 1 of 434 files has errors
 $ astli check --top cv32e40p_core -F cv32e40p/variants/default/filelist.f
 $ astli check --top cva6 -F cva6/variants/default/filelist.f
+cva6/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 cva6/main/core/cva6.sv:1806:3: error[unknown-definition]: no module, interface or program is called `instr_tracer`
 error: 1 of 196 files has errors
 $ astli check --top cvfpu_fp32_fma_synth -F cvfpu/variants/fp32_fma/filelist.f
 $ astli check --top cvfpu_full_synth -F cvfpu/variants/full/filelist.f
+cvfpu/main/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 cvfpu/main/src/fpnew_opgroup_multifmt_slice.sv:83:7: warning[elaboration-warning]: The DivSqrt unit of C910 (instantiated by DivSqrtSel = THMULTI) does not support FP8, FP8alt. Please use the PULP DivSqrt unit when in need of div/sqrt operations on FP8, FP8alt.
 $ astli check --top ibex_minimal_synth -F ibex/variants/minimal/filelist.f
 $ astli check --top ibex_full_synth -F ibex/variants/full/filelist.f
@@ -19,13 +27,23 @@ ibex/main/rtl/ibex_top.sv:757:16: error[multiple-drivers]: `icache_data_alert` i
 error: 1 of 45 files has errors
 $ astli check --top ita -F ita/variants/default/filelist.f
 $ astli check --top mempool_system -F mempool/variants/minpool/filelist.f
+mempool/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+mempool/main/hardware/src/tcdm_adapter.sv:189:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+mempool/main/hardware/src/mempool_system.sv:379:30: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 $ astli check --top mempool_system -F mempool/variants/mempool/filelist.f
+mempool/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+mempool/main/hardware/src/tcdm_adapter.sv:189:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+mempool/main/hardware/src/mempool_system.sv:379:30: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 $ astli check --top mempool_system -F mempool/variants/terapool/filelist.f
+mempool/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+mempool/main/hardware/src/tcdm_adapter.sv:189:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+mempool/main/hardware/src/mempool_system.sv:379:30: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 $ astli check --top NV_nvdla -F nvdla/variants/top/filelist.f
 nvdla/main/outdir/nv_small_256_full/vmod/vlibs/NV_CLK_gate_power.v:23:1: error[unknown-definition]: no module, interface or program is called `nv_assert_no_x`
 nvdla/main/outdir/nv_small_256_full/vmod/vlibs/NV_CLK_gate_power.v:26:1: error[unknown-definition]: no module, interface or program is called `nv_assert_no_x`
 error: 1 of 371 files has errors
 $ astli check --top opope_wrap -F opope/variants/default/filelist.f
+opope/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 $ astli check --top pulp_c910_synth -F pulp_c910/variants/default/filelist.f
 $ astli check --top redmule_synth -F redmule/variants/default/filelist.f
 redmule/main/rtl/redmule_streamer.sv:245:20: error[incompatible-type]: a `bit [31:0]` does not convert to `fp_format_e`
@@ -33,19 +51,47 @@ redmule/main/rtl/redmule_streamer.sv:395:21: error[incompatible-type]: a `bit [3
 error: 1 of 66 files has errors
 $ astli check --top serial_link_synth -F serial_link/variants/default/filelist.f
 $ astli check --top snitch_cluster_wrapper -F snitch_cluster/variants/minimal/filelist.f
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:307:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:314:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:315:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:319:33: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:325:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: error[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
+snitch_cluster/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 error: 1 of 205 files has errors
 $ astli check --top snitch_cluster_default_synth -F snitch_cluster/variants/default/filelist.f
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:307:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:314:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:315:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:319:33: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:325:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: error[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
+snitch_cluster/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 error: 1 of 206 files has errors
 $ astli check --top snitch_cluster_default_synth -F snitch_cluster/variants/default_latch/filelist.f
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:307:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:314:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:315:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:319:33: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:325:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: error[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
+snitch_cluster/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 error: 1 of 206 files has errors
 $ astli check --top snitch_cluster_occamy_synth -F snitch_cluster/variants/occamy/filelist.f
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:307:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:314:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:315:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:319:33: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:325:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: error[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
+snitch_cluster/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 error: 1 of 207 files has errors
 $ astli check --top spatz_cluster_wrapper -F spatz/variants/default/filelist.f
+spatz/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 $ astli check --top spi_host_synth -F spi_host/variants/default/filelist.f
 spi_host/main/src/spi_host/rtl/spi_host_reg_top.sv:2402:5: warning[multiple-drivers]: `s_reg_win_req` is driven by instance `i_regs` and by a continuous assignment
+spi_host/main/src/spi_host/rtl/spi_host_reg_top.sv:2403:5: warning[assigned-input]: `rdata` is an input of modport `out`, which nothing writes through it
+spi_host/main/src/spi_host/rtl/spi_host_reg_top.sv:2403:5: warning[assigned-input]: `error` is an input of modport `out`, which nothing writes through it
+spi_host/main/src/spi_host/rtl/spi_host_reg_top.sv:2403:5: warning[assigned-input]: `ready` is an input of modport `out`, which nothing writes through it
 spi_host/main/src/spi_host/rtl/spi_host_reg_top.sv:2417:20: warning[incompatible-type]: a `reg_bus_req_t [1:0]` does not convert to `array [1:0] of reg_bus_req_t`
 spi_host/main/src/spi_host/rtl/spi_host_reg_top.sv:2418:20: warning[incompatible-type]: a `array [1:0] of reg_bus_rsp_t` does not convert to `reg_bus_rsp_t [1:0]`

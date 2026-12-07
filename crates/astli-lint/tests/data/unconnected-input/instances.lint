@@ -1,0 +1,6 @@
+17:5: [unconnected-input] input `b` of `s` is not connected
+18:5: [unconnected-input] input `b` of `s` is not connected
+18:5: [unconnected-input] inout `d` of `s` is not connected
+21:5: [unconnected-input] input `a` of `s` is not connected
+21:5: [unconnected-input] input `b` of `s` is not connected
+22:5: [unconnected-input] inout `d` of `s` is not connected

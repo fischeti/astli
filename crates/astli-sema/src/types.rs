@@ -186,6 +186,12 @@ impl Ty {
     /// `int`: 32 bits, signed, two states.
     pub const INT: Ty = Ty::Packed(Packed::vector(32, true, false));
 
+    /// Whether an unpacked array of it takes text: an 8-bit integral type
+    /// other than an enum, which takes only its own values.
+    pub(crate) fn is_byte(&self) -> bool {
+        matches!(self, Ty::Packed(packed) if packed.width == 8 && !matches!(packed.shape, Shape::Enum(_)))
+    }
+
     /// `real`.
     pub const REAL: Ty = Ty::Real { short: false };
 

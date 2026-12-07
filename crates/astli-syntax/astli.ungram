@@ -235,23 +235,25 @@ DistItem =
   '...' Expr Expr? op:(':=' | ':') '/'? Expr
 
 // An array method's `with (…)`, or the constraints of `randomize() with`,
-// after the names it may restrict them to.
+// after the names it may restrict them to, `with (x, y) {…}`.
 // In a stream, `with` takes the part of an array to stream, in brackets.
 WithClause =
-  'with' ParenExpr? ConstraintBlock?
+  'with' (ParenExpr | '(' (NameRef (',' NameRef)*)? ')')? ConstraintBlock?
   ('[' Expr (op:(':' | '+:' | '-:') end:Expr)? ']')?
 
 Attributes =
   '(' '*' AttributeSpec (',' AttributeSpec)* '*' ')'
 
 AttributeSpec =
-  name:'IDENT' ('=' Expr)?
+  name:('IDENT' | 'ESCAPED_IDENT') ('=' Expr)?
 
 // ------------------------------------------------------------------- types
 
 // A built-in type, a named one, or one a macro writes, with its parameters
 // and packed dimensions. Each class a scoped name passes through may take
-// parameters too, as in `types #(W)::word_t`.
+// parameters too, as in `types #(W)::word_t`. In a typedef, a dimension
+// before a `.` selects an element of an interface port array,
+// `bus[0].id_t`.
 TypeRef =
   '...' Preproc? ('#' ArgList '...')* Dimension*
 
@@ -259,7 +261,7 @@ EnumType =
   'enum' TypeRef? '{' (EnumVariant (',' EnumVariant)*)? '}'
 
 EnumVariant =
-  name:'IDENT' Dimension? ('=' Expr)?
+  name:('IDENT' | 'ESCAPED_IDENT') Dimension? ('=' Expr)?
 | Preproc
 
 StructType =
@@ -291,8 +293,9 @@ Declarator =
   name:('IDENT' | 'ESCAPED_IDENT') Dimension* ('=' (TypeOrExpr | PropExpr))?
 | Preproc
 
+// A class's may be `local` or `protected`.
 Typedef =
-  'typedef' '...' DataType? Declarator ';'
+  '...' 'typedef' '...' DataType? Declarator ';'
 
 // A type for nets, and the function that resolves several drivers of one.
 NettypeDecl =
@@ -419,14 +422,14 @@ ModportDecl =
   'modport' Modport (',' Modport)* ';'
 
 Modport =
-  name:'IDENT' PortList
+  name:('IDENT' | 'ESCAPED_IDENT') PortList
 
 // A subroutine a modport imports from its interface or exports to it, by
 // name or as a prototype. One without `import` or `export` takes the keyword
 // of the entry before it.
 ModportMethod =
   Attributes* keyword:('import' | 'export')? subroutine:('function' | 'task')? TypeRef?
-  name:'IDENT' PortList?
+  name:('IDENT' | 'ESCAPED_IDENT') PortList?
 
 ImportDecl =
   keyword:('import' | 'export') ('...' | MacroCall)* ';'
@@ -500,7 +503,7 @@ GenerateRegion =
 // method defined outside where it is declared is named `class::name`, or
 // `port.name` for one an interface port's interface exports.
 FunctionDecl =
-  Attributes* '...' 'function' '...' TypeRef? '...'
+  Attributes* '...' 'function' '...' DataType? '...'
   PortList? ';'
   Item*
   'endfunction'? (':' '...')?
@@ -538,7 +541,7 @@ SolveBefore =
 
 // `default clocking name;` makes one declared elsewhere the default.
 ClockingDecl =
-  ('default' | 'global')? 'clocking' name:'IDENT'?
+  ('default' | 'global')? 'clocking' name:('IDENT' | 'ESCAPED_IDENT')?
   (EventControl ';' Item* 'endclocking' (':' 'IDENT')? | ';')
 
 // A direction, each with an edge and a delay it samples or drives at, then
@@ -631,10 +634,10 @@ CovergroupDecl =
   'endgroup' (':' 'IDENT')?
 
 Coverpoint =
-  Attributes* DataType? (label:'IDENT' ':')? 'coverpoint' Expr ('iff' ParenExpr)? (BinsBlock | ';')
+  Attributes* DataType? (label:('IDENT' | 'ESCAPED_IDENT') ':')? 'coverpoint' Expr ('iff' ParenExpr)? (BinsBlock | ';')
 
 Cross =
-  Attributes* (label:'IDENT' ':')? 'cross' Expr (',' Expr)* ('iff' ParenExpr)?
+  Attributes* (label:('IDENT' | 'ESCAPED_IDENT') ':')? 'cross' Expr (',' Expr)* ('iff' ParenExpr)?
   (BinsBlock | ';')
 
 // Bins, and options, which are assignments.
@@ -645,7 +648,7 @@ BinsBlock =
 // condition, transitions, what no other bin counts, or in a cross a
 // selection of other bins.
 Bins =
-  Attributes* 'wildcard'? keyword:('bins' | 'illegal_bins' | 'ignore_bins') name:'IDENT'
+  Attributes* 'wildcard'? keyword:('bins' | 'illegal_bins' | 'ignore_bins') name:('IDENT' | 'ESCAPED_IDENT')
   ('[' Expr? ']')? '='
   (RangeList WithClause? | TransSet (',' TransSet)* | 'default' 'sequence'?
   | Expr ('matches' Expr)?)
@@ -690,7 +693,7 @@ ExprStmt =
   (Assignment | Expr)? ';'
 
 LabeledStmt =
-  label:'IDENT' ':' Item
+  label:('IDENT' | 'ESCAPED_IDENT') ':' Item
 
 // A conditional branch may end after the condition, leaving the statement
 // it guards to follow the `endif`.

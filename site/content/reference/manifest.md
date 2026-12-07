@@ -28,6 +28,7 @@ defines = { FPGA = true, CLK_MHZ = 100 }
 [test]
 timeout = 120
 seeds = 4
+features = ["vip"]
 
 [build]
 simulator = "verilator"
@@ -90,7 +91,6 @@ Defines basic package identity and file discovery boundaries.
 | `include-dirs` | `["include"]` | Header search directories exported to downstream packages depending on this one. |
 | `exclude` | `[]` | Glob patterns of files to ignore (applied in addition to `.gitignore`). |
 | `dev` | `[]` | Glob patterns of internal files (such as testbenches) compiled only when working directly in this package, never by downstream dependents. They name files anywhere below the root, under `sources` or not; a pattern that matches no file is an error. |
-| `dev-features` | `[]` | [Features](../features.md#features-for-your-own-tests) enabled only when working directly in this package, never by dependents: one of its own by name, or a dependency's as `dep/feature`. `--no-features` turns them off, and a `[top.NAME]` table's `features` replace them. |
 | `default-top` | *(optional)* | Default top module or `[top.NAME]` table that `files`, `build`, `run` and `elab` elaborate from when `--top` is omitted. `check` and `lint` check every table instead. |
 
 See [Packages](../packages.md) for details.
@@ -104,22 +104,23 @@ Configures elaboration roots, target-specific preprocessor defines, and paramete
 | `top` | `NAME` | The root module, interface, or program to elaborate from. |
 | `defines` | `{}` | Preprocessor macros defined for every file in the hierarchy, by name. A string or an integer is the macro's body; `true` defines it without one, as `-D NAME` does. |
 | `params` | `{}` | Parameters of the top module, by name. An integer is a number and a string is a SystemVerilog string. A parameter a test sweeps is set by each of its points, and naming it here is an error. |
-| `features` | `default` | The package's own [features](../features.md) the top is built with, in place of `default` and `dev-features`. `--features` on the command line adds to them. |
+| `features` | `default` | The package's own [features](../features.md) the top is built with, in place of `default`. A test gets `[test] features` besides. `--features` on the command line adds to them. |
 
 - **Top resolution**: Passing `--top NAME` selects the `[top.NAME]` table if defined, or falls back to resolving a module named `NAME`. `--top 'tb_fifo[Depth=16]'` selects a point of a [test](../testing.md#sweeping-parameters), under the test's table.
-- **Default tops**: If `--top` is omitted, `check` and `lint` elaborate from every table, and with `--tests` from every point of each test too; with `--top` and `--tests`, from the tops named and every point: tops with the same `defines` and `features` together, and the others apart, each under its own, and a finding several of them meet is reported once. `files`, `build`, `run` and `elab`, which describe one design, use `default-top` if specified in `[package]`, or the table if only one `[top.NAME]` exists, and otherwise ask for `--top`.
+- **Default tops**: If `--top` is omitted, `check` and `lint` elaborate from every table, and with `--tests` from every point of each test too; with `--top` and `--tests`, from the tops named and every point: tops with the same `defines` and `features` together, tests apart from the other tops where `[test] features` names any, and the others apart, each under its own, and a finding several of them meet is reported once. `files`, `build`, `run` and `elab`, which describe one design, use `default-top` if specified in `[package]`, or the table if only one `[top.NAME]` exists, and otherwise ask for `--top`.
 - **Macro precedence**: Command-line `-D` flags override macros defined in manifest tables. If tops named together by `--top` define one macro two ways, it is an error. Their `features` are joined, with the defaults unless every table names its own.
 - **Parameters**: `check`, `lint` and `build` elaborate each top with its own `params`, so two tables can build the same module in different configurations, even in one run. `-G NAME=VALUE` on the command line sets a parameter of every top that declares it, over the tables, and fails only if none does. `astli files` writes no parameters, since a filelist has no form for them that every tool reads.
 - **Root-only**: Only `[top]` tables in the root manifest are evaluated; dependency tops are private to those dependencies.
 
 ## `[test]`
 
-Configures every test `astli test` runs of the package.
+Configures every test of the package: a module marked `(* astli_test *)`.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
 | `timeout` | *(none)* | Seconds a run of a test may take before it is ended and fails. |
 | `seeds` | *(none)* | Random seeds each test runs under, from one build, in place of the one its name gives; `--seeds` overrides it, and `--seed` runs one. |
+| `features` | `[]` | [Features](../features.md#features-for-your-own-tests) every test is built with, whichever command builds it, and never a dependent or another top: one of the package's own by name, or a dependency's as `dep/feature`. A run of every file, without a top, builds the tests among them, and so gets them too. `--no-features` turns them off. |
 
 Each package's `[test]` is its own, a workspace member's too; a virtual root's is not read. See [Testing](../testing.md).
 
@@ -255,7 +256,7 @@ See [Linting](../linting.md#waivers) and [Sharing lint styles](../linting.md#sha
 
 ### `[lint.rules.RULE]`
 
-Sets the options of the rule `RULE`. Each key is an option of that rule, and its value a list of strings that replaces the option's default.
+Sets the options of the rule `RULE`. Each key is an option of that rule, and its value a list of strings that replaces the option's default, or `true` or `false` for an option that is a flag.
 
 ```toml
 [lint.rules.parameter-name-style]
@@ -272,7 +273,9 @@ inout  = ["io_*"]
 | `case` | the `*-name-style` rules | Casings the name's body may take: `lower_snake_case`, `ALL_CAPS`, `CamelCase`, `camelCase`. |
 | `patterns` | the `*-name-style` rules, `generate-label-prefix` | Patterns the name must match, each with at least one `*`; what the name holds from the first `*` to the last is its body. |
 | `input`, `output`, `inout` | `port-name-suffix` | Patterns a port of that direction must match. |
-| `ignore` | `unused-signal`, `unused-parameter` | Patterns of names never reported, matched ignoring case. An empty list reports every name. |
+| `ignore` | `unused-signal`, `unused-parameter`, `unused-type`, `unused-subroutine`, `unused-genvar` | Patterns of names never reported, matched ignoring case. An empty list reports every name. |
+| `formals` | `shadowed-declaration` | `true` to report a function's or task's formal that is named as a signal around it as well. `false` by default. |
+| `allow` | `unknown-system-name` | System task and function names never reported, each spelled out or a pattern with a `*`, matched exactly. An empty list reports every name the standard does not have. |
 
 See [Naming styles](../linting.md#naming-styles) for each rule's defaults.
 

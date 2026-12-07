@@ -1,0 +1,14 @@
+15:9: error[too-many-arguments] 3 arguments given by position, and `f` has 2
+16:9: error[missing-argument] `f` is called with no value for `a`, which has no default
+17:9: error[missing-argument] `f` is called with no value for `a`, which has no default
+18:19: error[unknown-argument] `f` has no argument `c`
+19:19: error[connected-twice] argument `a` is given twice
+20:5: error[missing-argument] `tk` is called with no value for `a`, which has no default
+24:5: error[missing-argument] `out` is called with no value for `o`, which has no default
+56:10: error[missing-argument] `put` is called with no value for `v`, which has no default
+57:11: error[too-many-arguments] 3 arguments given by position, and `put` has 2
+58:23: error[unknown-argument] `put` has no argument `w`
+60:17: error[missing-argument] `get` is called with no value for `at`, which has no default
+61:17: error[missing-argument] `make` is called with no value for `name`, which has no default
+70:15: error[missing-argument] `c_add` is called with no value for `b`, which has no default
+101:9: error[declared-twice] `twice_pkg` is declared twice in one scope

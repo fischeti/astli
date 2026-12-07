@@ -99,18 +99,29 @@ impl Default for Profiles {
     }
 }
 
-/// The `[test]` table: what applies to every test of the package.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+/// The `[test]` table: what applies to every test of the package. Its
+/// `features` are the manifest's
+/// [`test_features`](crate::Manifest::test_features), since resolving reads
+/// them with the rest of the package's features.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Tests {
     /// How long one run of a test may take before it is ended and fails,
     /// written in whole seconds; none by default, since no limit fits every
     /// design.
-    #[serde(deserialize_with = "seconds")]
     pub timeout: Option<Duration>,
     /// How many random seeds each test runs under, in place of the one its
     /// name gives; none by default, so that a rerun is the same run.
     pub seeds: Option<NonZeroU32>,
+}
+
+/// The `[test]` table, as written.
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct TestSection {
+    #[serde(deserialize_with = "seconds")]
+    pub(crate) timeout: Option<Duration>,
+    pub(crate) seeds: Option<NonZeroU32>,
+    pub(crate) features: Vec<String>,
 }
 
 /// A number of seconds, more than none.

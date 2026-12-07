@@ -56,8 +56,11 @@ mod diagnostics;
 mod display;
 mod drivers;
 mod elab;
+mod hierarchy;
 mod hir;
+mod latch;
 mod lower;
+mod operations;
 mod resolve;
 mod sites;
 mod types;
@@ -71,7 +74,12 @@ pub use check::{check, check_built};
 pub use conversions::{Conversion, ConversionKind};
 pub use design::{Design, FileId, SymbolRef};
 pub use elab::{
-    Blocks, BodyId, Child, ChildKind, Elaboration, Operator, TopError, TopSetting, TopValue, Walked,
+    Blocks, BodyId, CaseValue, Child, ChildKind, Coverage, Elaboration, Matched, Operator,
+    TopError, TopSetting, TopValue, Walked,
+};
+pub use hierarchy::{
+    BodyEntry, ChildEntry, Connected, Connection, DefinitionEntry, EntryKind, Hierarchy,
+    ParameterEntry, ParameterValue, PortEntry,
 };
 pub use hir::{
     Arg, Bind, BindId, Bins, Bounds, CaseItem, Class, Clocking, ClockingSignal, CoverOption,
@@ -81,7 +89,9 @@ pub use hir::{
     Scope, ScopeId, ScopeKind, Stmt, StmtId, StmtKind, Symbol, SymbolId, SymbolKind, Timing, Type,
     TypeKind, With,
 };
+pub use latch::{Branch, Unassigned};
 pub use lower::lower;
+pub use operations::{Operation, OperationKind};
 pub use resolve::{Names, Resolution, Searched};
 pub use sites::{Site, SiteKind, Sites};
 pub use types::{ArrayTy, ClassTy, DynamicTy, EnumTy, MemberTy, Packed, Shape, StructTy, Ty};

@@ -1,0 +1,3 @@
+25:3: error[ambiguous-import] `state_e` is imported from both `p` and `q`
+26:14: error[ambiguous-import] `W` is imported from both `p` and `q`
+67:10: error[unknown-package] no package is called `nowhere_pkg`

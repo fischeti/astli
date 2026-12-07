@@ -134,16 +134,13 @@ fn bender_export_writes_the_bender_yml_astli_toml_says() {
 }
 
 #[test]
-fn bender_export_builds_dev_features_under_the_dev_target() {
-    let fixture = exported("bender-export-dev-features");
+fn bender_export_builds_test_features_under_the_dev_target() {
+    let fixture = exported("bender-export-test-features");
     let soc = fixture.path().join("soc");
     let manifest = std::fs::read_to_string(soc.join("astli.toml")).expect("a manifest");
     fixture.file(
         "soc/astli.toml",
-        &manifest.replace(
-            "dev = [\"tb\"]\n",
-            "dev = [\"tb\"]\ndev-features = [\"vip\", \"cells/x\", \"model/fast\"]\n",
-        ),
+        &format!("{manifest}\n[test]\nfeatures = [\"vip\", \"cells/x\", \"model/fast\"]\n"),
     );
     fixture.file(
         "model/astli.toml",
@@ -155,7 +152,7 @@ fn bender_export_builds_dev_features_under_the_dev_target() {
     assert!(output.status.success(), "{}", stderr(&output));
     let written = std::fs::read_to_string(soc.join("Bender.yml")).expect("a Bender.yml");
     // An own feature builds in the package's own builds too, and a
-    // dependency's is passed in them alone.
+    // dependency's is passed in them alone, since bender has no tests.
     for line in [
         "  cells: { path: \"../cells\", pass_targets: [\"x\", { target: \"any(vip, soc_dev)\", pass: \"sim\" }] }\n",
         "  model: { path: \"../model\", target: \"any(vip, soc_dev)\", pass_targets: [{ target: \"soc_dev\", pass: \"fast\" }] }\n",

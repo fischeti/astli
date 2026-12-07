@@ -60,6 +60,12 @@ pub enum Write {
     /// A connection to an instance's port, or a gate's terminal, that
     /// drives it; one whose port is not known.
     Connection,
+    /// A connection to an instance's `ref` port, which shares the variable
+    /// with the instance rather than driving it.
+    Reference,
+    /// An argument given to a subroutine's `ref` formal, which shares it
+    /// with the subroutine, and through which the subroutine may write it.
+    Shared,
     /// A declaration's initialiser; a `foreach`'s loop variables, which it
     /// gives each index.
     Init,
@@ -93,8 +99,30 @@ pub enum Driver {
     Other,
 }
 
+/// A write to an expression no write can reach, where a variable or a net
+/// must stand, or a select, a member or a concatenation of them: a literal,
+/// a call, an operator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Unwritable {
+    pub expr: ExprId,
+    /// What the write is part of.
+    pub driver: Driver,
+}
+
 /// Every access in `file`, in the order of the HIR's walk.
 pub fn accesses(design: &Design, file: FileId, names: &Names) -> Vec<Access> {
+    accesses_and_writes(design, file, names).0
+}
+
+/// Every access in `file`, as [`accesses`] gives them, every write the
+/// same walk finds to what no write can reach, and how each `a.b` that
+/// names no symbol is written, by where `b` stands: a struct's member, or
+/// a modport expression's entry.
+pub(crate) fn accesses_and_writes(
+    design: &Design,
+    file: FileId,
+    names: &Names,
+) -> (Vec<Access>, Vec<Unwritable>, Vec<(Span, Write)>) {
     let mut walk = Walk {
         design,
         file,
@@ -103,9 +131,11 @@ pub fn accesses(design: &Design, file: FileId, names: &Names) -> Vec<Access> {
         driver: Driver::Other,
         within: None,
         found: Vec::new(),
+        unwritable: Vec::new(),
+        members: Vec::new(),
     };
     walk.scope(walk.hir.root());
-    walk.found
+    (walk.found, walk.unwritable, walk.members)
 }
 
 /// How an expression is used: read, written, or both.
@@ -170,6 +200,8 @@ struct Walk<'d> {
     driver: Driver,
     within: Option<SymbolId>,
     found: Vec<Access>,
+    unwritable: Vec<Unwritable>,
+    members: Vec<(Span, Write)>,
 }
 
 impl Walk<'_> {
@@ -340,7 +372,7 @@ impl Walk<'_> {
             SymbolKind::Modport(items) => {
                 for item in items {
                     let mode = match item.direction {
-                        INPUT_KW => MAYBE_READ,
+                        INPUT_KW | IMPORT_KW | EXPORT_KW => MAYBE_READ,
                         OUTPUT_KW => MAYBE_WRITE,
                         CLOCKING_KW => READ,
                         _ => guess(Write::Other),
@@ -633,6 +665,16 @@ impl Walk<'_> {
     fn part(&mut self, expr: ExprId, mode: Mode, place: Option<ExprId>) {
         let hir = self.hir;
         let at = hir[expr].span;
+        // Not what a member is written through, as `f().field` is, whose
+        // member may be an object's.
+        let written = matches!(
+            mode.write,
+            Some(Write::Assign | Write::Argument | Write::Connection | Write::Shared)
+        );
+        if written && mode.certain && !writable(&hir[expr].kind) {
+            let driver = self.driver;
+            self.unwritable.push(Unwritable { expr, driver });
+        }
         let whole = place.is_none();
         let outer = Some(place.unwrap_or(expr));
         match &hir[expr].kind {
@@ -670,6 +712,8 @@ impl Walk<'_> {
                 // interface is a symbol of its own, accessed from here.
                 if let found @ Some(Resolution::Declared(_)) = self.names.expr(expr) {
                     self.access_part(found, name.span, mode, whole, place, Some(*base));
+                } else if let Some(write) = mode.write.filter(|_| mode.certain) {
+                    self.members.push((name.span, write));
                 }
                 let through = Mode {
                     write: mode.write.map(|_| Write::Through),
@@ -754,6 +798,29 @@ impl Walk<'_> {
     }
 }
 
+/// Whether what an expression of `kind` names may be written, if its parts
+/// may: not a literal, a call or an operator. A name may be anything, and
+/// what sema does not see into, too.
+fn writable(kind: &ExprKind) -> bool {
+    !matches!(
+        kind,
+        ExprKind::Literal { .. }
+            | ExprKind::Time { .. }
+            | ExprKind::System(_)
+            | ExprKind::Unary { .. }
+            | ExprKind::Postfix { .. }
+            | ExprKind::Binary { .. }
+            | ExprKind::Conditional { .. }
+            | ExprKind::Call { .. }
+            | ExprKind::Replication { .. }
+            | ExprKind::Cast { .. }
+            | ExprKind::Inside { .. }
+            | ExprKind::Dist { .. }
+            | ExprKind::With { .. }
+            | ExprKind::Constrained { .. }
+    )
+}
+
 /// How each of `args` is used, as the formal of `formals`, declared in
 /// `hir`, it is bound to says; a write is `how`.
 fn modes(hir: &Hir, formals: &[SymbolId], args: &[Arg], how: Write) -> Vec<Mode> {
@@ -771,6 +838,10 @@ fn direction(kind: &SymbolKind, how: Write) -> Mode {
     match port.direction {
         Some(INPUT_KW) => READ,
         Some(OUTPUT_KW) => write(how),
+        // A `const ref` only reads what it shares.
+        Some(REF_KW) if port.keyword == Some(CONST_KW) => READ,
+        Some(REF_KW) if how == Write::Connection => both(Write::Reference),
+        Some(REF_KW) => both(Write::Shared),
         Some(_) => both(how),
         // An interface port, which may carry either way.
         None => guess(how),
@@ -800,14 +871,13 @@ fn terminals(gate: SyntaxKind, count: usize) -> Vec<Mode> {
 }
 
 /// Whether the system task or function `name` may write its argument at
-/// `index`.
-fn system_writes(name: &str, index: usize) -> bool {
+/// `index`. `$random`'s seed is written, as a distribution's is, but
+/// `$urandom`'s only read.
+pub(crate) fn system_writes(name: &str, index: usize) -> bool {
     match name {
         "$fscanf" | "$sscanf" => index >= 2,
         "$readmemb" | "$readmemh" | "$value$plusargs" => index == 1,
-        "$fread" | "$fgets" | "$cast" | "$swrite" | "$sformat" | "$random" | "$urandom" => {
-            index == 0
-        }
+        "$fread" | "$fgets" | "$cast" | "$swrite" | "$sformat" | "$random" => index == 0,
         name => name.starts_with("$dist_") && index == 0,
     }
 }

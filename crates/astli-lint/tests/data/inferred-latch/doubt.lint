@@ -1,0 +1,2 @@
+33:3: [inferred-latch] `c_o` is not assigned when `en_i` is false (assign a value before the first branch, or on every path)
+67:3: [inferred-latch] `h_o` is not assigned when `en_i` is false (assign a value before the first branch, or on every path)

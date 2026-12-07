@@ -11,12 +11,14 @@ use astli_text::{Code, Diagnostic, Origins, Severity, Span};
 use rowan::TextRange;
 
 use crate::nodes::Nodes;
+use crate::operations::Operations;
 use crate::options::{OptionKind, Options, RuleOption};
 use crate::rules::{
     begin, case, declarations, drivers, expressions, files, generate, instances, items, names,
-    preproc, procedural, registers, resets, tokens, types, unused, widths,
+    preproc, procedural, registers, resets, selects, shadows, signedness, tokens, types, unused,
+    widths,
 };
-use crate::widths::Width;
+use crate::widths::{Decided, Width};
 use crate::{Level, Linter};
 
 /// Every rule, in the order `--list` prints them: by group, then by name.
@@ -31,7 +33,7 @@ pub static RULES: &[Rule] = &[
     Rule {
         name: "always-ff-non-blocking",
         group: Group::Correctness,
-        summary: "a blocking assignment in `always_ff` to a variable not declared in it",
+        summary: "a blocking assignment in `always_ff` or an edge-triggered `always` to a variable not declared in it",
         check: Check::Tree(procedural::always_ff_non_blocking),
         options: &[],
     },
@@ -43,6 +45,13 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "mixed-assignment",
+        group: Group::Correctness,
+        summary: "a variable written with `=` and with `<=` in one procedural block",
+        check: Check::Tree(procedural::mixed_assignment),
+        options: &[],
+    },
+    Rule {
         name: "always-comb",
         group: Group::Suspicious,
         summary: "`always @*` where `always_comb` would say what it is",
@@ -50,10 +59,24 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
-        name: "case-missing-default",
+        name: "case-incomplete",
         group: Group::Suspicious,
-        summary: "a `case` with no `default` item that is not `unique` or `unique0`",
-        check: Check::Tree(case::case_missing_default),
+        summary: "a `case` with no `default` whose items leave a member of its enum, or a value of its selector of at most 16 bits, unmatched",
+        check: Check::Design(case::case_incomplete),
+        options: &[],
+    },
+    Rule {
+        name: "case-overlap",
+        group: Group::Suspicious,
+        summary: "a `case` item every value of which the items before it match, or in a `unique` or `unique0` case, one value of which one before it does",
+        check: Check::Design(case::case_overlap),
+        options: &[],
+    },
+    Rule {
+        name: "constant-comparison",
+        group: Group::Suspicious,
+        summary: "a comparison whose operands' widths decide its result, or with the same operand on both sides, in what `--top` builds",
+        check: Check::Widths(widths::constant_comparison),
         options: &[],
     },
     Rule {
@@ -71,11 +94,81 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "implicit-net",
+        group: Group::Suspicious,
+        summary: "a name nothing declares, connected to a port or assigned continuously, which declares a one-bit net",
+        check: Check::Design(declarations::implicit_net),
+        options: &[],
+    },
+    Rule {
+        name: "inferred-latch",
+        group: Group::Suspicious,
+        summary: "a variable an `always_comb` or `always @*` assigns on some paths and not on another, where it keeps its value in a latch",
+        check: Check::Design(procedural::inferred_latch),
+        options: &[],
+    },
+    Rule {
+        name: "mixed-signedness",
+        group: Group::Suspicious,
+        summary: "a binary operator, comparison or `?:` whose operands differ in signedness, so that it reads the signed one as unsigned, in what `--top` builds",
+        check: Check::Operations(signedness::mixed_signedness),
+        options: &[CONVERSIONS],
+    },
+    Rule {
+        name: "real-conversion",
+        group: Group::Suspicious,
+        summary: "a real rounded to an integral target, port or argument, in what `--top` builds",
+        check: Check::Widths(widths::real_conversion),
+        options: &[],
+    },
+    Rule {
+        name: "select-out-of-range",
+        group: Group::Suspicious,
+        summary: "a constant bit-select, part-select or index outside a vector's or an array's range, in what `--top` builds",
+        check: Check::Operations(selects::select_out_of_range),
+        options: &[],
+    },
+    Rule {
+        name: "shadowed-declaration",
+        group: Group::Suspicious,
+        summary: "a net, variable, parameter or genvar named as one a scope around it, or a wildcard import, declares",
+        check: Check::Design(shadows::shadowed_declaration),
+        options: &[FORMALS],
+    },
+    Rule {
+        name: "shift-overflow",
+        group: Group::Suspicious,
+        summary: "a shift by a constant that moves out every bit its operand is computed at, in what `--top` builds",
+        check: Check::Widths(widths::shift_overflow),
+        options: &[],
+    },
+    Rule {
+        name: "unconnected-input",
+        group: Group::Suspicious,
+        summary: "an input or inout an instance leaves unconnected, without a default or `.port()`",
+        check: Check::Design(instances::unconnected_input),
+        options: &[],
+    },
+    Rule {
         name: "undriven-signal",
         group: Group::Suspicious,
         summary: "a signal of a module, interface or program read and never written, or an output never driven",
         check: Check::Design(drivers::undriven_signal),
         options: &[],
+    },
+    Rule {
+        name: "unknown-system-name",
+        group: Group::Suspicious,
+        summary: "a system task or function the standard does not name, as a misspelt `$display`",
+        check: Check::Tree(tokens::unknown_system_name),
+        options: &[ALLOW],
+    },
+    Rule {
+        name: "unused-genvar",
+        group: Group::Suspicious,
+        summary: "a `genvar` of a module, interface or program that no loop header uses",
+        check: Check::Design(unused::unused_genvar),
+        options: &[IGNORE],
     },
     Rule {
         name: "unused-import",
@@ -99,6 +192,20 @@ pub static RULES: &[Rule] = &[
         options: &[IGNORE],
     },
     Rule {
+        name: "unused-subroutine",
+        group: Group::Suspicious,
+        summary: "a function or task of a module, interface or program nothing calls",
+        check: Check::Design(unused::unused_subroutine),
+        options: &[IGNORE],
+    },
+    Rule {
+        name: "unused-type",
+        group: Group::Suspicious,
+        summary: "a typedef of a module, interface or program, or the type it declares, that no name uses",
+        check: Check::Design(unused::unused_type),
+        options: &[IGNORE],
+    },
+    Rule {
         name: "variable-initializer",
         group: Group::Suspicious,
         summary: "a variable in a module or interface given a value where it is declared",
@@ -109,14 +216,14 @@ pub static RULES: &[Rule] = &[
         name: "width-expand",
         group: Group::Suspicious,
         summary: "a value extended to a wider target, port or operand, in what `--top` builds",
-        check: Check::Built(widths::width_expand),
+        check: Check::Widths(widths::width_expand),
         options: &[],
     },
     Rule {
         name: "width-trunc",
         group: Group::Suspicious,
         summary: "a value truncated to a narrower target or port, in what `--top` builds",
-        check: Check::Built(widths::width_trunc),
+        check: Check::Widths(widths::width_trunc),
         options: &[],
     },
     Rule {
@@ -124,6 +231,13 @@ pub static RULES: &[Rule] = &[
         group: Group::Lowrisc,
         summary: "an edge-triggered `always` where `always_ff` would say what it is",
         check: Check::Tree(procedural::always_ff),
+        options: &[],
+    },
+    Rule {
+        name: "case-missing-default",
+        group: Group::Lowrisc,
+        summary: "a `case` with no `default` item that is not `unique` or `unique0`",
+        check: Check::Tree(case::case_missing_default),
         options: &[],
     },
     Rule {
@@ -329,7 +443,7 @@ pub static RULES: &[Rule] = &[
     Rule {
         name: "always-ff-registers-only",
         group: Group::Restriction,
-        summary: "logic in `always_ff` beyond a reset and an enable: an operator, a function call, a `case`, or a condition of more than one signal",
+        summary: "logic in `always_ff` beyond what a flop takes, a reset, a clear and an enable: an operator, a function call, a `case`, a condition of more than one signal or past the enable, a second clear, a mux, or a register loaded twice",
         check: Check::Design(registers::always_ff_registers_only),
         options: &[],
     },
@@ -455,6 +569,16 @@ const fn cases(default: &'static [&'static str]) -> RuleOption {
     }
 }
 
+/// Whether `mixed-signedness` also reports an unsigned value given to a
+/// signed target as wide as it, which RTL does on purpose to read a value's
+/// bits as a signed number.
+const CONVERSIONS: RuleOption = RuleOption {
+    key: "conversions",
+    kind: OptionKind::Flag,
+    default: &["false"],
+    summary: "whether an unsigned value given to a signed target as wide as it is reported too",
+};
+
 /// The names an unused rule never reports. lowRISC marks one so, as
 /// `unused_spare`; in any case, since `Unused` and `UNUSED_` mean the same.
 const IGNORE: RuleOption = RuleOption {
@@ -462,6 +586,31 @@ const IGNORE: RuleOption = RuleOption {
     kind: OptionKind::Ignored,
     default: &["*unused*"],
     summary: "the patterns of the names it never reports, matched ignoring case",
+};
+
+/// Whether a subroutine's formals count among what is reported.
+const FORMALS: RuleOption = RuleOption {
+    key: "formals",
+    kind: OptionKind::Flag,
+    default: &["false"],
+    summary: "whether it also reports a formal of a function or task, which names a signal around it",
+};
+
+/// The system names a project adds to what the standard has: a simulator's,
+/// a waveform dumper's or a PLI library's. The default holds the dumpers',
+/// and the transaction recording UVM calls on Questa.
+const ALLOW: RuleOption = RuleOption {
+    key: "allow",
+    kind: OptionKind::Names,
+    default: &[
+        "$fsdb*",
+        "$vcdplus*",
+        "$wlf*",
+        "$shm_*",
+        "$*_transaction",
+        "$add_attribute",
+    ],
+    summary: "the names, each spelled out or with a `*` for the rest, that it never reports",
 };
 
 /// The patterns a naming rule holds a name to.
@@ -490,7 +639,7 @@ impl Rule {
         match self.check {
             Check::Tree(_) => Layer::Tree,
             Check::Design(_) => Layer::Design,
-            Check::Built(_) => Layer::Built,
+            Check::Widths(_) | Check::Operations(_) => Layer::Built,
         }
     }
 }
@@ -511,7 +660,11 @@ pub enum Layer {
 pub(crate) enum Check {
     Tree(fn(&mut Cx)),
     Design(fn(&mut DesignCx)),
-    Built(fn(&mut DesignCx)),
+    /// A built rule, which reads the widths that differ in what the tops
+    /// build.
+    Widths(fn(&mut DesignCx)),
+    /// A built rule, which reads the operations of what the tops build.
+    Operations(fn(&mut DesignCx)),
 }
 
 impl fmt::Debug for Rule {
@@ -590,6 +743,12 @@ pub(crate) struct DesignCx<'a, 'd> {
     /// The widths that differ in the file, in what the tops build; none
     /// without them.
     pub widths: &'a [Width],
+    /// The comparisons and shifts in the file whose widths decide their
+    /// result, in what the tops build; none without them.
+    pub decided: &'a [Decided],
+    /// What the built rules read of the file's operations, in what the
+    /// tops build; nothing without them.
+    pub operations: &'a Operations,
     /// The rule, and the values of its options.
     pub options: Options<'a>,
     pub severity: Severity,

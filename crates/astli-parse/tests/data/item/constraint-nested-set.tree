@@ -1,0 +1,215 @@
+SOURCE_FILE
+  CLASS_DECL
+    LINE_COMMENT "// Braces hold constraints, rather than a concatenation, if what they start"
+    WHITESPACE "\n"
+    LINE_COMMENT "// with no expression does: a keyword, or braces holding constraints. A set"
+    WHITESPACE "\n"
+    LINE_COMMENT "// may be empty."
+    WHITESPACE "\n"
+    CLASS_KW "class"
+    WHITESPACE " "
+    IDENT "C"
+    SEMICOLON ";"
+    CONSTRAINT_DECL
+      WHITESPACE "\n  "
+      CONSTRAINT_KW "constraint"
+      WHITESPACE " "
+      IDENT "c"
+      CONSTRAINT_BLOCK
+        WHITESPACE " "
+        L_BRACE "{"
+        IF_STMT
+          WHITESPACE " "
+          IF_KW "if"
+          PAREN_EXPR
+            WHITESPACE " "
+            L_PAREN "("
+            NAME_REF
+              IDENT "m"
+            R_PAREN ")"
+          CONSTRAINT_BLOCK
+            WHITESPACE " "
+            L_BRACE "{"
+            FOREACH_STMT
+              WHITESPACE " "
+              FOREACH_KW "foreach"
+              FOREACH_HEADER
+                WHITESPACE " "
+                L_PAREN "("
+                NAME_REF
+                  IDENT "a"
+                L_BRACK "["
+                IDENT "i"
+                R_BRACK "]"
+                R_PAREN ")"
+              CONSTRAINT_BLOCK
+                WHITESPACE " "
+                L_BRACE "{"
+                R_BRACE "}"
+            WHITESPACE " "
+            R_BRACE "}"
+        WHITESPACE " "
+        R_BRACE "}"
+    CONSTRAINT_DECL
+      WHITESPACE "\n  "
+      CONSTRAINT_KW "constraint"
+      WHITESPACE " "
+      IDENT "d"
+      CONSTRAINT_BLOCK
+        WHITESPACE " "
+        L_BRACE "{"
+        IF_STMT
+          WHITESPACE " "
+          IF_KW "if"
+          PAREN_EXPR
+            WHITESPACE " "
+            L_PAREN "("
+            NAME_REF
+              IDENT "m"
+            R_PAREN ")"
+          CONSTRAINT_BLOCK
+            WHITESPACE " "
+            L_BRACE "{"
+            IF_STMT
+              WHITESPACE " "
+              IF_KW "if"
+              PAREN_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                NAME_REF
+                  IDENT "m"
+                R_PAREN ")"
+              CONSTRAINT_BLOCK
+                WHITESPACE " "
+                L_BRACE "{"
+                R_BRACE "}"
+            WHITESPACE " "
+            R_BRACE "}"
+        WHITESPACE " "
+        R_BRACE "}"
+    CONSTRAINT_DECL
+      WHITESPACE "\n  "
+      CONSTRAINT_KW "constraint"
+      WHITESPACE " "
+      IDENT "e"
+      CONSTRAINT_BLOCK
+        WHITESPACE " "
+        L_BRACE "{"
+        IMPLICATION
+          NAME_REF
+            WHITESPACE " "
+            IDENT "x"
+          WHITESPACE " "
+          MINUS_GT "->"
+          CONSTRAINT_BLOCK
+            WHITESPACE " "
+            L_BRACE "{"
+            CONSTRAINT_BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              CONSTRAINT_EXPR
+                WHITESPACE " "
+                SOFT_KW "soft"
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "y"
+                SEMICOLON ";"
+              WHITESPACE " "
+              R_BRACE "}"
+            WHITESPACE " "
+            R_BRACE "}"
+        WHITESPACE " "
+        R_BRACE "}"
+    CONSTRAINT_DECL
+      WHITESPACE "\n  "
+      CONSTRAINT_KW "constraint"
+      WHITESPACE " "
+      IDENT "f"
+      CONSTRAINT_BLOCK
+        WHITESPACE " "
+        L_BRACE "{"
+        IF_STMT
+          WHITESPACE " "
+          IF_KW "if"
+          PAREN_EXPR
+            WHITESPACE " "
+            L_PAREN "("
+            NAME_REF
+              IDENT "m"
+            R_PAREN ")"
+          CONSTRAINT_BLOCK
+            WHITESPACE " "
+            L_BRACE "{"
+            CONSTRAINT_BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              R_BRACE "}"
+            WHITESPACE " "
+            R_BRACE "}"
+          WHITESPACE " "
+          ELSE_KW "else"
+          CONSTRAINT_BLOCK
+            WHITESPACE " "
+            L_BRACE "{"
+            CONSTRAINT_EXPR
+              WHITESPACE " "
+              DISABLE_KW "disable"
+              WHITESPACE " "
+              SOFT_KW "soft"
+              NAME_REF
+                WHITESPACE " "
+                IDENT "z"
+              SEMICOLON ";"
+            WHITESPACE " "
+            R_BRACE "}"
+        WHITESPACE " "
+        R_BRACE "}"
+    CONSTRAINT_DECL
+      WHITESPACE "\n  "
+      CONSTRAINT_KW "constraint"
+      WHITESPACE " "
+      IDENT "g"
+      CONSTRAINT_BLOCK
+        WHITESPACE " "
+        L_BRACE "{"
+        CONSTRAINT_EXPR
+          BIN_EXPR
+            CONCAT_EXPR
+              WHITESPACE " "
+              L_BRACE "{"
+              NAME_REF
+                IDENT "a"
+              COMMA ","
+              NAME_REF
+                WHITESPACE " "
+                IDENT "b"
+              R_BRACE "}"
+            WHITESPACE " "
+            EQ_EQ "=="
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "2"
+              BASED_LITERAL "'b01"
+          SEMICOLON ";"
+        CONSTRAINT_EXPR
+          BIN_EXPR
+            CONCAT_EXPR
+              WHITESPACE " "
+              L_BRACE "{"
+              CONCAT_EXPR
+                L_BRACE "{"
+                NAME_REF
+                  IDENT "a"
+                R_BRACE "}"
+              R_BRACE "}"
+            WHITESPACE " "
+            EQ_EQ "=="
+            NAME_REF
+              WHITESPACE " "
+              IDENT "c"
+          SEMICOLON ";"
+        WHITESPACE " "
+        R_BRACE "}"
+    WHITESPACE "\n"
+    ENDCLASS_KW "endclass"
+  WHITESPACE "\n"

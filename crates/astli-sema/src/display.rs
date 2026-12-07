@@ -456,12 +456,17 @@ impl Printer<'_> {
                 }
             }
             StmtKind::If {
+                qualifier,
                 condition,
                 then_branch,
                 else_branch,
                 ..
             } => {
-                self.line(format_args!("if ({})", self.expr(*condition)));
+                let qualifier = match qualifier {
+                    Some(qualifier) => format!("{} ", spelling(*qualifier)),
+                    None => String::new(),
+                };
+                self.line(format_args!("{qualifier}if ({})", self.expr(*condition)));
                 self.branch(*then_branch);
                 if let Some(else_branch) = else_branch {
                     self.line("else");
@@ -469,17 +474,27 @@ impl Printer<'_> {
                 }
             }
             StmtKind::Case {
+                qualifier,
                 keyword: kw,
                 inside,
+                matches,
                 selector,
                 items,
             } => {
+                let qualifier = match qualifier {
+                    Some(qualifier) => format!("{} ", spelling(*qualifier)),
+                    None => String::new(),
+                };
                 let selector = match selector {
                     Some(selector) => format!(" ({})", self.expr(*selector)),
                     None => String::new(),
                 };
                 let inside = if *inside { " inside" } else { "" };
-                self.line(format_args!("{}{selector}{inside}", spelling(*kw)));
+                let matches = if *matches { " matches" } else { "" };
+                self.line(format_args!(
+                    "{qualifier}{}{selector}{inside}{matches}",
+                    spelling(*kw)
+                ));
                 self.nested(|printer| {
                     for item in items {
                         let labels = match item.labels.as_slice() {

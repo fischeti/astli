@@ -1,0 +1,1 @@
+8:30: [width-trunc] port `y_o` of `sub` is 8 bits wide, and is truncated to the 1 of `narrow`

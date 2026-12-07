@@ -240,7 +240,7 @@ fn subroutine(node: &SyntaxNode, found: &mut Vec<Symbol>) {
     let detail = match task {
         true => Some("task".to_string()),
         false => ast::FunctionDecl::cast(node.clone())
-            .and_then(|it| it.type_ref())
+            .and_then(|it| it.data_type())
             .map(|it| text(it.syntax())),
     };
     let mut children = Vec::new();

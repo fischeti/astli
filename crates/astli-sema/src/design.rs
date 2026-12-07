@@ -4,7 +4,7 @@
 use std::ops::Index;
 use std::sync::{Arc, OnceLock};
 
-use astli_syntax::SyntaxKind::PACKAGE_KW;
+use astli_syntax::SyntaxKind::{INTERFACE_KW, PACKAGE_KW};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::hir::{
@@ -236,8 +236,23 @@ impl Design {
         (self.files.iter().enumerate()).map(|(i, hir)| (FileId(i as u32), &**hir))
     }
 
+    /// The symbol `at` names: one its file's HIR declares, or a net a name
+    /// declares by its use, which its file's [`Names`] hold.
     pub fn symbol(&self, at: SymbolRef) -> &Symbol {
-        &self[at.file][at.symbol]
+        let hir = &self[at.file];
+        if at.symbol.index() < hir.symbols.len() {
+            return &hir[at.symbol];
+        }
+        // Only a file's names give out one of its implicit nets, so they
+        // are resolved by now.
+        let names = self.names[at.file.index()].get();
+        (names.and_then(|it| it.implicit_net(at.symbol))).expect("a symbol of its file")
+    }
+
+    /// Whether `at` is a net a name declares by its use, which no
+    /// declaration is written for.
+    pub fn is_implicit(&self, at: SymbolRef) -> bool {
+        at.symbol.index() >= self[at.file].symbols.len()
     }
 
     /// The module, interface or program called `name`.
@@ -278,6 +293,41 @@ impl Design {
         };
         match self.lookup(file, scope, name, filter) {
             Resolution::Declared(found) => Some(found),
+            _ => None,
+        }
+    }
+
+    /// Whether the port `port` is an interface port, and the interface it
+    /// names: `None` for a generic one, `interface bus`, which takes any.
+    pub(crate) fn interface_port(&self, port: SymbolRef) -> Option<Option<SymbolRef>> {
+        let SymbolKind::Port(Port {
+            ty:
+                Type {
+                    kind: TypeKind::Named(named),
+                    ..
+                },
+            ..
+        }) = self.symbol(port).kind
+        else {
+            return None;
+        };
+        let hir = &self[port.file];
+        // `bus_if.mp bus` names the interface `bus_if`.
+        let named = match hir[named].kind {
+            ExprKind::Member { base, .. } => base,
+            _ => named,
+        };
+        if let ExprKind::Keyword(INTERFACE_KW) = hir[named].kind {
+            return Some(None);
+        }
+        match self.names(port.file).expr(named) {
+            Some(Resolution::Declared(at)) => match self.symbol(at).kind {
+                SymbolKind::Definition {
+                    keyword: INTERFACE_KW,
+                    ..
+                } => Some(Some(at)),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -364,6 +414,27 @@ impl Design {
         match unknown || STD.contains(&name) || self.spelled_opaque(name) {
             true => Resolution::Unknown,
             false => Resolution::Undeclared(Searched::Scopes),
+        }
+    }
+
+    /// What the name of `symbol` refers to around the scope that declares
+    /// it: a declaration in a scope above, or what a wildcard import brings
+    /// in, there or above. That is what `symbol` hides.
+    pub fn hidden_by(&self, symbol: SymbolRef) -> Option<SymbolRef> {
+        let hir = &self[symbol.file];
+        let declared = self.symbol(symbol);
+        let (name, scope) = (&declared.name.text, declared.scope);
+        let found = match (
+            self.imported(symbol.file, scope, name, 0),
+            hir[scope].parent,
+        ) {
+            (found @ Resolution::Declared(_), _) => found,
+            (_, Some(parent)) => self.lookup(symbol.file, parent, name, Filter::default()),
+            _ => return None,
+        };
+        match found {
+            Resolution::Declared(found) => Some(found),
+            _ => None,
         }
     }
 
@@ -471,6 +542,12 @@ impl Design {
     /// `name`, which one a compiler keeps being a guess.
     pub(crate) fn is_declared_twice(&self, name: &str) -> bool {
         self.twice.contains(name)
+    }
+
+    /// Whether a `bind` adds an instance called `name`, to whatever it
+    /// binds into.
+    pub(crate) fn is_bound_name(&self, name: &str) -> bool {
+        (self.bound.keys()).any(|&at| &*self.symbol(at).name.text == name)
     }
 
     /// Whether more than one file declares the package `name`.
@@ -640,6 +717,40 @@ impl Design {
             }
             _ => Base::Unknown,
         }
+    }
+
+    /// The modport the declaration of `at` names, `bus_if.mp bus`, of the
+    /// interface it names: an interface port's, or a virtual interface's.
+    pub(crate) fn modport_of(&self, at: SymbolRef) -> Option<SymbolRef> {
+        if self.is_implicit(at) {
+            return None;
+        }
+        let (SymbolKind::Port(Port { ty, .. }) | SymbolKind::Variable(Data { ty, .. })) =
+            &self.symbol(at).kind
+        else {
+            return None;
+        };
+        let TypeKind::Named(named) = ty.kind else {
+            return None;
+        };
+        let ExprKind::Member { base, name } = &self[at.file][named].kind else {
+            return None;
+        };
+        let Some(Resolution::Declared(interface)) = self.names(at.file).expr(*base) else {
+            return None;
+        };
+        let SymbolKind::Definition {
+            keyword: INTERFACE_KW,
+            scope,
+            ..
+        } = self.symbol(interface).kind
+        else {
+            return None;
+        };
+        let file = interface.file;
+        let symbol = self.declared(file, scope, &name.text)?;
+        matches!(self[file][symbol].kind, SymbolKind::Modport(_))
+            .then_some(SymbolRef { file, symbol })
     }
 
     /// The symbol `name` declares directly in `scope` of `file`.

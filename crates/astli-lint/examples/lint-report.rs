@@ -300,7 +300,11 @@ fn design(units: &[(&Path, &str)], build: &Build, top: Option<&str>, config: &Co
         })
         .filter_map(|(file, symbol, _)| elaboration.body(SymbolRef { file, symbol }))
         .collect();
-    let linter = Linter::new(&elaboration, Some(&Built::new(&elaboration, &tops)));
+    let linter = Linter::new(
+        &elaboration,
+        Some(&Built::new(&elaboration, &tops)),
+        [config],
+    );
     let mut hits = Vec::new();
     for ((file, _), (waivers, origins)) in design.files().zip(&lowered) {
         for found in linter.lint(file, origins, waivers, config) {
@@ -390,8 +394,16 @@ fn verilator(code: &str) -> &'static [&'static str] {
         "unused-signal" => &["UNUSED", "UNUSEDSIGNAL"],
         "unused-parameter" => &["UNUSED", "UNUSEDPARAM"],
         "undriven-signal" => &["UNDRIVEN"],
+        "unconnected-input" => &["PINMISSING"],
+        "implicit-net" => &["IMPLICIT"],
         "width-expand" => &["WIDTH", "WIDTHEXPAND"],
         "width-trunc" => &["WIDTH", "WIDTHTRUNC"],
+        "case-incomplete" => &["CASEINCOMPLETE"],
+        "case-overlap" => &["CASEOVERLAP"],
+        "inferred-latch" => &["LATCH"],
+        "real-conversion" => &["REALCVT"],
+        "constant-comparison" => &["CMPCONST", "UNSIGNED"],
+        "select-out-of-range" => &["SELRANGE"],
         _ => &[],
     }
 }
@@ -404,6 +416,7 @@ fn verilator_messages(code: &str, name: &str) -> Vec<String> {
         "unused-signal" => &["Signal is not used", "Signal is not driven, nor used"],
         "unused-parameter" => &["Parameter is not used"],
         "undriven-signal" => &["Signal is not driven", "Signal is not driven, nor used"],
+        "implicit-net" => &["Signal definition not found, creating implicitly"],
         _ => &[],
     };
     says.iter().map(|say| format!("{say}: '{name}'")).collect()

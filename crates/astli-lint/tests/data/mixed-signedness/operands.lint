@@ -1,0 +1,9 @@
+14:15: [mixed-signedness] `a` is signed and `b` is not, so `<` takes both as unsigned
+16:15: [mixed-signedness] `a` is signed and `8'd3` is not, so `<` takes both as unsigned
+18:15: [mixed-signedness] `-1` is signed and `b` is not, so `>` takes both as unsigned
+19:14: [mixed-signedness] `a` is signed and `b` is not, so `/` takes both as unsigned
+20:15: [mixed-signedness] `a` is signed and `w` is not, so `==` takes both as unsigned
+22:14: [mixed-signedness] `a` is signed and `b` is not, so `+` takes both as unsigned
+23:14: [mixed-signedness] `a` is signed and `b` is not, so `?:` takes both as unsigned
+24:15: [mixed-signedness] `a` is signed and `b` is not, so `+` takes both as unsigned
+26:14: [mixed-signedness] the first arm is signed and `b` is not, so `?:` takes both as unsigned

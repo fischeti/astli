@@ -1,5 +1,6 @@
 //! What a project may set of a rule beyond its level: the styles the
-//! naming rules hold names to, and the names the unused rules leave alone.
+//! naming rules hold names to, the names the unused rules leave alone, and
+//! what a restriction lets through.
 
 use std::fmt;
 
@@ -16,7 +17,7 @@ pub struct RuleOption {
     pub summary: &'static str,
 }
 
-/// What an option holds: a list of one of these.
+/// What an option holds: a list of one of these, or a flag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OptionKind {
     /// The cases a name may be in, any one of them.
@@ -26,6 +27,12 @@ pub enum OptionKind {
     /// The patterns of the names a rule leaves alone, any one of them,
     /// which may be none.
     Ignored,
+    /// Whether a rule lets something through: one value, `true` or
+    /// `false`.
+    Flag,
+    /// The names a rule accepts, each written out or with a `*` for the rest
+    /// of it, which may be none.
+    Names,
 }
 
 /// An option's value, parsed.
@@ -33,16 +40,31 @@ pub enum OptionKind {
 pub(crate) enum Value {
     Cases(Vec<Case>),
     Patterns(Vec<Pattern>),
+    Flag(bool),
 }
 
 impl Value {
     /// `values` as `kind` holds them.
     pub(crate) fn parse<S: AsRef<str>>(kind: OptionKind, values: &[S]) -> Result<Value, String> {
-        if values.is_empty() && kind != OptionKind::Ignored {
+        if kind == OptionKind::Flag {
+            return match values.iter().map(|it| it.as_ref()).collect::<Vec<_>>()[..] {
+                ["true"] => Ok(Value::Flag(true)),
+                ["false"] => Ok(Value::Flag(false)),
+                _ => Err("is `true` or `false`".to_string()),
+            };
+        }
+        if values.is_empty() && !matches!(kind, OptionKind::Ignored | OptionKind::Names) {
             return Err("names nothing, so that no name passes".to_string());
         }
         let values = values.iter().map(|it| it.as_ref());
         match kind {
+            OptionKind::Names => values
+                .map(|it| match it.contains('*') {
+                    true => Pattern::parse(it),
+                    false => Ok(Pattern::exact(it)),
+                })
+                .collect::<Result<_, _>>()
+                .map(Value::Patterns),
             OptionKind::Cases => values
                 .map(Case::named)
                 .collect::<Result<_, _>>()
@@ -50,6 +72,7 @@ impl Value {
             OptionKind::Patterns | OptionKind::Ignored => (values.map(Pattern::parse))
                 .collect::<Result<_, _>>()
                 .map(Value::Patterns),
+            OptionKind::Flag => unreachable!("a flag is parsed above"),
         }
     }
 }
@@ -158,6 +181,22 @@ impl Pattern {
         })
     }
 
+    /// The pattern that matches `name` alone.
+    pub(crate) fn exact(name: &str) -> Pattern {
+        Pattern {
+            pieces: Box::new([name.into()]),
+        }
+    }
+
+    /// Whether `name` is the one an [`exact`](Pattern::exact) pattern says,
+    /// or any other pattern's match.
+    pub(crate) fn matches(&self, name: &str) -> bool {
+        match &*self.pieces {
+            [only] => **only == *name,
+            _ => self.stem(name).is_some(),
+        }
+    }
+
     /// The stem of `name`, if `name` matches.
     pub fn stem<'n>(&self, name: &'n str) -> Option<&'n str> {
         let (first, rest) = self.pieces.split_first()?;
@@ -212,7 +251,15 @@ impl<'a> Options<'a> {
     pub fn patterns(&self, key: &str) -> &'a [Pattern] {
         match self.value(key) {
             Value::Patterns(patterns) => patterns,
-            Value::Cases(_) => panic!("`{key}` of `{}` holds cases", self.rule.name),
+            _ => panic!("`{key}` of `{}` holds no patterns", self.rule.name),
+        }
+    }
+
+    /// Whether the flag `key` is set.
+    pub fn flag(&self, key: &str) -> bool {
+        match self.value(key) {
+            Value::Flag(flag) => *flag,
+            _ => panic!("`{key}` of `{}` is no flag", self.rule.name),
         }
     }
 
@@ -220,7 +267,7 @@ impl<'a> Options<'a> {
     pub fn style(&self) -> Style<'a> {
         let cases: &'a [Case] = match self.value("case") {
             Value::Cases(cases) => cases,
-            Value::Patterns(_) => panic!("`case` of `{}` holds patterns", self.rule.name),
+            _ => panic!("`case` of `{}` holds no cases", self.rule.name),
         };
         Style {
             cases,

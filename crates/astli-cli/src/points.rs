@@ -11,6 +11,7 @@
 //! named for its values in declaration order, `tb_fifo[Depth=16,Mode=Bypass]`.
 
 use std::io::Write;
+use std::path::Path;
 
 use astli_index::Declares;
 use astli_package::mark;
@@ -67,23 +68,7 @@ pub(crate) fn marked(out: &mut impl Write, plan: &Plan, run: &Run) -> Result<Vec
         .filter(|unit| unit.reported)
         .map(|unit| unit.path.clone())
         .collect();
-    let outcome = cmd::each(out, &own, run, None, |_, file| {
-        // A file that does not name the attributes marks nothing, and is
-        // not parsed again.
-        let bytes = std::fs::read(file).map_err(|err| Error::io(file, err))?;
-        if !(bytes.windows(MARK.len())).any(|it| it == MARK.as_bytes()) {
-            return Ok(Vec::new());
-        }
-        // Bytes that are no source, not UTF-8 or a Git LFS pointer, are
-        // read again, to be refused as any read of a source refuses them.
-        let text = match String::from_utf8(bytes) {
-            Ok(text) if !is_lfs_pointer(&text) => text,
-            _ => session::read(file, &Disk)?,
-        };
-        let opened = session::opened(file, text, &astli_preproc::Build::new(), &Disk);
-        let parsed = astli_parse::parse(&opened.session, opened.file, MacroTable::new());
-        Ok(marks(opened.session.origins(), &parsed))
-    })?;
+    let outcome = cmd::each(out, &own, run, None, |_, file| file_marks(file))?;
     // Only a file that could not be read fails here.
     outcome.finish()?;
 
@@ -102,6 +87,42 @@ pub(crate) fn marked(out: &mut impl Write, plan: &Plan, run: &Run) -> Result<Vec
     marked.sort_by(|a, b| a.name.cmp(&b.name));
     marked.dedup_by(|a, b| a.name == b.name);
     Ok(marked)
+}
+
+/// The modules of the package `plan` discovered that are tests, by name,
+/// read as [`marked`] reads them but reporting nothing: a mark on what it
+/// cannot mark, or a file that cannot be read, is for the run that builds
+/// it to report.
+pub(crate) fn tests_quietly(plan: &Plan) -> Vec<String> {
+    let own = (plan.units.iter()).filter(|unit| unit.reported);
+    let mut tests: Vec<String> = own
+        .filter_map(|unit| file_marks(&unit.path).ok())
+        .flatten()
+        .filter(|marks| marks.test.is_some() && marks.declares == Declares::Module)
+        .map(|marks| marks.name)
+        .collect();
+    tests.sort();
+    tests.dedup();
+    tests
+}
+
+/// The marks of the file at `path`, as written.
+fn file_marks(file: &Path) -> Result<Vec<Marks>> {
+    // A file that does not name the attributes marks nothing, and is not
+    // parsed again.
+    let bytes = std::fs::read(file).map_err(|err| Error::io(file, err))?;
+    if !(bytes.windows(MARK.len())).any(|it| it == MARK.as_bytes()) {
+        return Ok(Vec::new());
+    }
+    // Bytes that are no source, not UTF-8 or a Git LFS pointer, are read
+    // again, to be refused as any read of a source refuses them.
+    let text = match String::from_utf8(bytes) {
+        Ok(text) if !is_lfs_pointer(&text) => text,
+        _ => session::read(file, &Disk)?,
+    };
+    let opened = session::opened(file, text, &astli_preproc::Build::new(), &Disk);
+    let parsed = astli_parse::parse(&opened.session, opened.file, MacroTable::new());
+    Ok(marks(opened.session.origins(), &parsed))
 }
 
 /// The names of `marked`.

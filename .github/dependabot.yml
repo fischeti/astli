@@ -73,3 +73,16 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+
+  # The explorer page: CodeMirror, and what bundles it.
+  - package-ecosystem: npm
+    directory: /site/explorer
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+    groups:
+      explorer:
+        patterns: ["*"]

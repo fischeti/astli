@@ -1,0 +1,47 @@
+implicit.sv:14:40 linked
+    implicit net `linked`: 1 bit
+
+implicit.sv:17:10 driven
+    implicit net `driven`: 1 bit
+
+implicit.sv:17:19 linked
+    implicit net `linked`: 1 bit
+
+implicit.sv:19:50 passed
+    implicit net `passed`: 1 bit
+
+implicit.sv:21:25 passed
+    implicit net `passed`: 1 bit
+
+implicit.sv:23:22 from_header
+    implicit net `from_header`: 1 bit
+
+implicit.sv:25:11 carry
+    implicit net `carry`: 1 bit
+
+implicit.sv:25:18 sum
+    implicit net `sum`: 1 bit
+
+implicit.sv:27:23 carry
+    implicit net `carry`: 1 bit
+
+    ---
+
+    input port `d_i`: `logic`
+
+    ```systemverilog
+    input logic d_i
+    ```
+
+implicit.sv:30:31 sum
+    implicit net `sum`: 1 bit
+
+implicit.sv:30:42 lane
+    implicit net `lane`: 1 bit
+
+implicit.sv:32:21 lane
+    implicit net `lane`: 1 bit
+
+implicit.svh:2:40 from_header
+    implicit net `from_header`: 1 bit
+

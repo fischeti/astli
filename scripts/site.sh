@@ -2,7 +2,7 @@
 #
 # Builds the documentation site into site/build/, or previews it with
 # `scripts/site.sh serve`. Needs uv, and the `usage` CLI for the command
-# reference.
+# reference, and what `scripts/explorer.sh` needs for the explorer page.
 #
 # The command and lint rule references come from the CLI itself, so they
 # describe the checked-out `astli`. That is why the site deploys from a
@@ -50,5 +50,7 @@ cargo run --quiet -- lint --list | awk -F '  +' '
         printf "%s", options
     }
 ' >content/reference/lint-rules.md
+
+../scripts/explorer.sh
 
 uv run --locked zensical "${1:-build}"

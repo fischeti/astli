@@ -1,14 +1,15 @@
-16:12: error[incompatible-type] a `logic [1:0]` does not convert to `state_e`
-28:21: error[incompatible-type] a `bit [1:0]` does not convert to `state_e`
-44:9: error[incompatible-type] a `logic [1:0]` does not convert to `state_e`
+17:12: error[incompatible-type] a `logic [1:0]` does not convert to `state_e`
+29:21: error[incompatible-type] a `bit [1:0]` does not convert to `state_e`
 45:9: error[incompatible-type] a `logic [1:0]` does not convert to `state_e`
-47:9: error[incompatible-type] a `logic [7:0]` does not convert to `entry_t`
-49:12: error[incompatible-type] a `array [0:2] of logic [7:0]` does not convert to `array [0:1] of logic [7:0]`
-50:9: error[invalid-operand] `&` does not take a `real`
-51:9: error[invalid-operand] `*` does not take a `string`
-52:11: error[incompatible-type] a `logic [7:0]` does not convert to `string`
-54:14: error[incompatible-type] a `logic [1:0]` does not convert to `state_e`
-55:9: error[incompatible-type] a `logic [1:0]` does not convert to `state_e`
-59:23: error[incompatible-type] a `logic [1:0]` does not convert to `state_e`
-59:34: error[incompatible-type] a `array [0:1] of logic [7:0]` does not convert to `logic [7:0]`
-60:26: error[incompatible-type] a `logic [1:0]` does not convert to `state_e`
+46:9: error[incompatible-type] a `logic [1:0]` does not convert to `state_e`
+48:9: error[incompatible-type] a `logic [7:0]` does not convert to `entry_t`
+50:12: error[incompatible-type] a `array [0:2] of logic [7:0]` does not convert to `array [0:1] of logic [7:0]`
+51:9: error[invalid-operand] `&` does not take a `real`
+52:9: error[invalid-operand] `*` does not take a `string`
+55:11: error[incompatible-type] a `logic [7:0]` does not convert to `string`
+57:14: error[incompatible-type] a `logic [1:0]` does not convert to `state_e`
+58:9: error[incompatible-type] a `logic [1:0]` does not convert to `state_e`
+62:23: error[incompatible-type] a `logic [1:0]` does not convert to `state_e`
+62:34: error[incompatible-type] a `array [0:1] of logic [7:0]` does not convert to `logic [7:0]`
+63:26: error[mixed-arguments] ports connected both by position and by name
+63:26: error[incompatible-type] a `logic [1:0]` does not convert to `state_e`

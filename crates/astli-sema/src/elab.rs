@@ -22,6 +22,7 @@
 //! cycle, a function that runs too long.
 
 mod call;
+mod coverage;
 mod expr;
 mod format;
 mod pattern;
@@ -43,6 +44,7 @@ use crate::hir::*;
 use crate::resolve::{Names, Resolution};
 use crate::types::{ArrayTy, ClassTy, DynamicTy, EnumTy, MemberTy, Packed, Shape, StructTy, Ty};
 use crate::value::{Bits, Literal, Value};
+pub use coverage::{CaseValue, Coverage, Matched};
 pub use expr::Operator;
 use expr::{four_state, literal_type};
 use shared::{Arena, Memo, Shards};
@@ -141,6 +143,8 @@ pub struct Elaboration {
     /// it asks for the body's children while they are being built: that
     /// cycle finds none.
     children: Memo<BodyId, Arc<[Child]>>,
+    /// The generate blocks each body builds, apart from its instances.
+    blocks: Memo<BodyId, Arc<[BodyId]>>,
     /// The `defparam`s and chosen `bind`s on their way down through each
     /// body.
     deferred: Memo<BodyId, Arc<[Deferred]>>,
@@ -266,6 +270,30 @@ impl Walked<'_> {
             _ => None,
         }
     }
+
+    /// The lowest and highest index a select reaches, where they are
+    /// constant: its `index`, or the ends of the part-select `range` makes
+    /// of it with its operator, `:`, `+:` or `-:`.
+    pub fn reaches(
+        &self,
+        index: ExprId,
+        range: Option<(SyntaxKind, ExprId)>,
+    ) -> Option<(i64, i64)> {
+        let constant = |expr: ExprId| self.eval(expr).bits()?.to_i64();
+        let first = constant(index)?;
+        let (a, b) = match range {
+            None => (first, first),
+            Some((COLON, end)) => (first, constant(end)?),
+            Some((PLUS_COLON, width)) => {
+                (first, first.checked_add(constant(width)?.checked_sub(1)?)?)
+            }
+            Some((MINUS_COLON, width)) => {
+                (first.checked_sub(constant(width)?.checked_sub(1)?)?, first)
+            }
+            Some(_) => return None,
+        };
+        Some((a.min(b), a.max(b)))
+    }
 }
 
 /// A run of statements with variables of their own: a constant function's,
@@ -335,6 +363,7 @@ impl Elaboration {
             instances: Shards::default(),
             held: Memo::default(),
             children: Memo::default(),
+            blocks: Memo::default(),
             deferred: Memo::default(),
             absolute: OnceLock::new(),
             tops: Shards::default(),
@@ -467,6 +496,15 @@ impl Elaboration {
         bind::connections(&self.design, at)
     }
 
+    /// Each port of its definition the instance `at` gives nothing, not by
+    /// position, by name nor by `.*`, and whether it writes so, `.name()`
+    /// or a position left empty, rather than leaving it out. `None` where
+    /// sema does not know the definition or all of its ports, two files
+    /// declare it, or a connection is one sema does not lower.
+    pub fn unconnected(&self, at: SymbolRef) -> Option<Vec<(SymbolRef, bool)>> {
+        bind::unconnected(&self.design, at)
+    }
+
     /// What each parameter of its definition the instance `at` overrides is
     /// given, in the order written: by position among those that are not
     /// local, or by name.
@@ -583,7 +621,11 @@ impl Elaboration {
 
     fn compute_value(&self, cx: Cx, symbol: SymbolId) -> Value {
         let hir = &self.design[cx.file];
-        match &hir[symbol].kind {
+        let at = SymbolRef {
+            file: cx.file,
+            symbol,
+        };
+        match &self.design.symbol(at).kind {
             SymbolKind::Parameter(parameter) if !parameter.is_type => {
                 let ty = self.type_of(cx.body, symbol);
                 if let Some(Given::Literal(given)) = self.given(cx.body, symbol) {
@@ -617,7 +659,11 @@ impl Elaboration {
 
     fn compute_type(&self, cx: Cx, symbol: SymbolId) -> Ty {
         let hir = &self.design[cx.file];
-        match &hir[symbol].kind {
+        let at = SymbolRef {
+            file: cx.file,
+            symbol,
+        };
+        match &self.design.symbol(at).kind {
             // A type parameter's type is the one it names.
             SymbolKind::Parameter(Parameter {
                 is_type: true,
@@ -675,13 +721,7 @@ impl Elaboration {
                     own => own,
                 }
             }
-            SymbolKind::Typedef(ty) => {
-                let at = SymbolRef {
-                    file: cx.file,
-                    symbol,
-                };
-                named(self.resolve_type(cx, ty), &hir[symbol].name.text, at)
-            }
+            SymbolKind::Typedef(ty) => named(self.resolve_type(cx, ty), &hir[symbol].name.text, at),
             SymbolKind::EnumMember { owner, .. } => match hir[*owner].typedef {
                 Some(typedef) => self.type_of(cx.body, typedef),
                 None => self.enum_type(cx, *owner),

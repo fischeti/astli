@@ -1,15 +1,20 @@
-//! The items of a `case` statement.
+//! The items of a `case` statement: as written, and the values of its
+//! selector each matches.
 
+use astli_sema::{
+    BodyId, CaseValue, ExprId, Member, Node, ScopeKind, StmtId, StmtKind, SymbolKind,
+};
 use astli_syntax::SyntaxKind::{
-    CONDITIONAL_BRANCH, CONDITIONAL_REGION, DEFAULT_KW, MACRO_CALL, RANDCASE_KW, STRING_LITERAL,
-    UNIQUE_KW, UNIQUE0_KW, VERBATIM,
+    self, CONDITIONAL_BRANCH, CONDITIONAL_REGION, DEFAULT_KW, MACRO_CALL, PRIORITY_KW, RANDCASE_KW,
+    STRING_LITERAL, UNIQUE_KW, UNIQUE0_KW, VERBATIM,
 };
 use astli_syntax::ast::{AstNode, CaseItem, CaseStmt};
 use astli_syntax::{SyntaxNode, SyntaxToken, significant_tokens};
+use astli_text::Span;
 use rowan::TextRange;
 use rustc_hash::FxHashMap;
 
-use crate::rule::Cx;
+use crate::rule::{Cx, DesignCx};
 
 /// A value no item matches leaves every variable the `case` assigns as it
 /// was, which in combinational logic is a latch. A `unique` or `unique0`
@@ -133,4 +138,194 @@ fn spelled(node: &SyntaxNode) -> String {
         }
     }
     text
+}
+
+/// A value no item matches leaves what the `case` assigns unchanged, a
+/// latch in combinational logic, and in a `unique` or `priority` case is a
+/// violation at run time. Only an enum's members, and the values of an
+/// integral selector of at most 16 bits, are counted, at the definition's
+/// defaults; a `case` with an item sema cannot evaluate is not reported.
+pub(crate) fn case_incomplete(cx: &mut DesignCx) {
+    let hir = cx.hir();
+    for (stmt, body) in design_cases(cx) {
+        let StmtKind::Case {
+            qualifier,
+            keyword,
+            selector: Some(selector),
+            items,
+            ..
+        } = &hir[stmt].kind
+        else {
+            continue;
+        };
+        if items.iter().any(|item| item.labels.is_empty()) {
+            continue;
+        }
+        let Some(coverage) = cx.elaboration.coverage(body, stmt) else {
+            continue;
+        };
+        let Some(value) = coverage.unmatched() else {
+            continue;
+        };
+        let note = match qualifier {
+            Some(UNIQUE_KW | PRIORITY_KW) => {
+                "a `unique` or `priority` case that matches no item is a violation at run time"
+            }
+            _ => {
+                "a value no item matches leaves what the `case` assigns unchanged, which in combinational logic is a latch"
+            }
+        };
+        let message = format!(
+            "no item of this `{}` matches `{}`",
+            spelling(*keyword),
+            spelled_value(cx, &value)
+        );
+        let diagnostic = (cx.diagnostic(hir[*selector].span, message))
+            .pointing("add an item for it, or `default:`")
+            .note(note);
+        cx.report(diagnostic);
+    }
+}
+
+/// In a `case` the first item that matches is taken, so one whose every
+/// value the items before it match is never taken. A `unique` or `unique0`
+/// case says no two items match one value, so there a value two share is a
+/// violation at run time; elsewhere an item that overlaps one before it in
+/// part is how a priority encoder is written. An item with a label written
+/// as one before it is `duplicate-case-item`'s, and what sema cannot
+/// evaluate is never found to be matched.
+pub(crate) fn case_overlap(cx: &mut DesignCx) {
+    let hir = cx.hir();
+    for (stmt, body) in design_cases(cx) {
+        let StmtKind::Case {
+            qualifier, items, ..
+        } = &hir[stmt].kind
+        else {
+            continue;
+        };
+        let Some(coverage) = cx.elaboration.coverage(body, stmt) else {
+            continue;
+        };
+        let unique = matches!(qualifier, Some(UNIQUE_KW | UNIQUE0_KW));
+        let mut earlier = vec![false; coverage.len()];
+        let mut written: Vec<String> = Vec::new();
+        for (index, (item, matched)) in items.iter().zip(coverage.items()).enumerate() {
+            let Some(matched) = matched else {
+                continue;
+            };
+            let labels: Vec<String> = (item.labels.iter())
+                .map(|&label| {
+                    let text = cx.origins.slice(hir[label].span);
+                    text.chars().filter(|c| !c.is_whitespace()).collect()
+                })
+                .collect();
+            let duplicate = (labels.iter().enumerate())
+                .any(|(at, label)| written.contains(label) || labels[..at].contains(label));
+            written.extend(labels);
+            let shared = matched.values().find(|&value| earlier[value]);
+            let wholly = !matched.partial && matched.values().all(|value| earlier[value]);
+            for value in matched.values() {
+                earlier[value] = true;
+            }
+            let (Some(shared), false) = (shared, duplicate) else {
+                continue;
+            };
+            let at = labels_span(cx, &item.labels);
+            let diagnostic = match (wholly, unique) {
+                (true, _) => cx
+                    .diagnostic(at, "the items before this one match every value it does")
+                    .pointing("never taken"),
+                (false, true) => {
+                    let value = spelled_value(cx, &coverage.value(shared));
+                    let qualifier = spelling(qualifier.unwrap_or(UNIQUE_KW));
+                    let message = format!(
+                        "`{value}` matches this item and one before it in a `{qualifier}` case"
+                    );
+                    cx.diagnostic(at, message)
+                        .pointing("overlaps an item before it")
+                        .note("a `unique` or `unique0` case is violated at run time by a value two items match")
+                }
+                (false, false) => continue,
+            };
+            // The first item before it to match the value shared.
+            let before = (items[..index].iter().zip(coverage.items()))
+                .find(|(_, it)| it.as_ref().is_some_and(|it| it.contains(shared)));
+            let diagnostic = match before {
+                Some((before, _)) => {
+                    diagnostic.label(labels_span(cx, &before.labels), "also matched here")
+                }
+                None => diagnostic,
+            };
+            cx.report(diagnostic);
+        }
+    }
+}
+
+/// Each `case` statement of the file's processes and subroutines, but a
+/// class's, with the body at whose defaults it is evaluated, in the order
+/// lowered.
+fn design_cases(cx: &DesignCx) -> Vec<(StmtId, BodyId)> {
+    let hir = cx.hir();
+    let mut found = Vec::new();
+    for (scope, it) in hir.scopes() {
+        if hir.enclosing(scope, ScopeKind::Class).is_some() {
+            continue;
+        }
+        let body = cx.elaboration.body_at(cx.file, scope);
+        let mut stack = Vec::new();
+        for member in &it.members {
+            match member {
+                Member::Process(process) => stack.push(process.body),
+                Member::Declare(symbol) => {
+                    if let SymbolKind::Subroutine { body, .. } = &hir[*symbol].kind {
+                        stack.extend(body);
+                    }
+                }
+                _ => {}
+            }
+        }
+        while let Some(stmt) = stack.pop() {
+            if let StmtKind::Case { .. } = hir[stmt].kind {
+                found.push((stmt, body));
+            }
+            hir.stmt_children(stmt, |child| {
+                if let Node::Stmt(child) = child {
+                    stack.push(child);
+                }
+            });
+        }
+    }
+    found.sort_by_key(|(stmt, _)| *stmt);
+    found
+}
+
+/// Where an item's labels are written, from the first to the last.
+fn labels_span(cx: &DesignCx, labels: &[ExprId]) -> Span {
+    let hir = cx.hir();
+    let (first, last) = (hir[labels[0]].span, hir[labels[labels.len() - 1]].span);
+    match first.src_id == last.src_id && first.start <= last.end {
+        true => Span::new(first.src_id, first.start, last.end),
+        false => first,
+    }
+}
+
+/// A value as a label would match it: a member by its name, a number in
+/// binary, or past 8 bits in hexadecimal.
+pub(super) fn spelled_value(cx: &DesignCx, value: &CaseValue) -> String {
+    match value {
+        CaseValue::Member(member) => cx.design().symbol(*member).name.text.to_string(),
+        CaseValue::Bits(bits) => {
+            let width = bits.width() as usize;
+            let raw = bits.to_u64().unwrap_or(0);
+            match width <= 8 {
+                true => format!("{width}'b{raw:0width$b}"),
+                false => format!("{width}'h{raw:0digits$x}", digits = width.div_ceil(4)),
+            }
+        }
+    }
+}
+
+/// `case`, `casez` or `casex`; or a qualifier.
+fn spelling(keyword: SyntaxKind) -> &'static str {
+    keyword.keyword_text().unwrap_or("case")
 }

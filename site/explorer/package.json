@@ -1,0 +1,20 @@
+{
+  "name": "astli-explorer",
+  "private": true,
+  "description": "The explorer page: astli's stages in the browser, through the astli-wasm module",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@codemirror/lint": "^6.9.8",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "codemirror": "^6.0.2"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.0",
+    "typescript": "^7.0.0"
+  }
+}

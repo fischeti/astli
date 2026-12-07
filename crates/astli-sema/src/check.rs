@@ -4,23 +4,29 @@
 use astli_syntax::SyntaxKind::{self, *};
 use astli_text::{Diagnostic, Severity, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::Arc;
 
-use crate::access::{Driver, Write, accesses};
+use crate::access::{Access, Driver, Write, accesses_and_writes};
+use crate::bind::Bound;
 use crate::built::{Built, Fate};
 use crate::design::{BindTarget, Design, FileId, SymbolRef};
 use crate::elab::{BodyId, ChildKind, Elaboration};
 use crate::hir::*;
 use crate::resolve::{Resolution, Searched};
+use crate::types::{Packed, Shape, StructTy, Ty};
+use crate::value::Literal;
 use crate::{bind, diagnostics, drivers, typing};
 
 /// The errors `file` of the design holds, in the order of the file: a name
 /// declared nowhere, or only below its use, or twice in one scope, a
 /// definition or package no file declares, a connection or override its
-/// definition does not take, a net a procedure assigns, a `return` or a
+/// definition does not take, an argument its subroutine does not take, a
+/// net a procedure assigns, a write to what may not be written, a `return`
+/// or a
 /// wait where it may not stand, a variable driven
 /// twice, a value whose type does not convert to where it is given, an
-/// operand its operator does not take, a hierarchical name where a constant
-/// is needed.
+/// operand its operator does not take, a hierarchical name, a net or a
+/// variable where a constant is needed.
 ///
 /// It reports only what it is sure of. Whatever sema cannot see into, it
 /// says nothing about. Given what the tops build, an instance in a generate
@@ -78,8 +84,60 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                 };
                 found.push(diagnostics::not_in_class(class, &name.text, name.span));
             }
+            (ExprKind::Member { name, .. }, Searched::Interface(at)) => {
+                let interface = &design.symbol(at).name.text;
+                found.push(diagnostics::not_in_interface(
+                    interface, &name.text, name.span,
+                ));
+            }
             _ => {}
         }
+    }
+    // A compiler judges a member only in what it builds, so one in a
+    // generate block that may not be built is a warning, and one in a block
+    // never built is not told.
+    for &(id, scope) in names.members() {
+        let generated = match hir.enclosing(scope, ScopeKind::Generate) {
+            None => Generated::No,
+            Some(block) => fate(design, file, block, built),
+        };
+        if generated == Generated::Never {
+            continue;
+        }
+        if let ExprKind::Member { base, name } = &hir[id].kind
+            && let Some(ty) = known_struct(elaboration, file, scope, *base)
+            && !ty.members.iter().any(|member| member.name == name.text)
+        {
+            let mut diagnostic =
+                diagnostics::not_in_struct(ty.union, ty.name.as_deref(), &name.text, name.span);
+            if generated == Generated::Maybe {
+                diagnostic.severity = Severity::Warning;
+            }
+            found.push(diagnostic);
+        }
+    }
+    let (accesses, unassignable, members) = accesses_and_writes(design, file, names);
+    let declared = |port| design.modport_of(port);
+    let written = (&accesses[..], &members[..]);
+    through_modports(elaboration, file, built, written, declared, &mut found);
+    for (id, [first, second]) in names.ambiguous() {
+        let ExprKind::Name(name) = &hir[*id].kind else {
+            continue;
+        };
+        found.push(diagnostics::ambiguous_import(
+            name,
+            hir[*id].span,
+            first,
+            second,
+        ));
+    }
+    for &(symbol, first) in names.redeclared() {
+        let declared = &hir[symbol].name;
+        found.push(diagnostics::declared_twice(
+            &declared.text,
+            declared.span,
+            hir[first].span,
+        ));
     }
     for &(at, symbol) in names.early() {
         let declared = &hir[symbol].name;
@@ -107,6 +165,7 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
             }
         }
     }
+    found.extend(unsized_in_concat(elaboration, file));
 
     // A `specparam` named in the value of a parameter that is not one.
     let values: Vec<Span> = (hir.symbols())
@@ -141,9 +200,35 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
         }
     }
 
+    // A call's arguments, by position before those by name, and as its
+    // subroutine takes them. A system call's are its own to say. What
+    // `randomize() with` constrains finds names in the object first, so a
+    // call there is not judged.
+    let constrained: Vec<Span> = (hir.exprs())
+        .filter_map(|(_, expr)| match expr.kind {
+            ExprKind::Constrained { constraints, .. } => Some(hir[constraints].span),
+            _ => None,
+        })
+        .collect();
+    for (_, expr) in hir.exprs() {
+        let ExprKind::Call { callee, args } = &expr.kind else {
+            continue;
+        };
+        if matches!(hir[*callee].kind, ExprKind::System(_)) {
+            continue;
+        }
+        found.extend(mixed("argument", hir, args));
+        if !constrained.iter().any(|it| it.contains(expr.span)) {
+            called(design, file, *callee, args, &mut found);
+        }
+    }
+
     // Where each procedure stands, whose writes of a net are errors, and
     // each expression that must be constant.
     let mut procedures = FxHashMap::default();
+    // Where each thing that writes stands: a procedure, a continuous
+    // assignment, an instance's connections.
+    let mut writers = FxHashMap::default();
     let mut constants: Vec<(ExprId, Generated)> = Vec::new();
     for (id, scope) in hir.scopes() {
         let generated = match hir.enclosing(id, ScopeKind::Generate) {
@@ -159,6 +244,11 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                 Member::Import(import) => imported(design, import, &mut found),
                 Member::Process(process) => {
                     procedures.insert(Driver::Process(process.body), generated);
+                    writers.insert(Driver::Process(process.body), generated);
+                }
+                Member::Assign(assignments) => {
+                    let drivers = assignments.iter().map(|&it| Driver::Assign(it));
+                    writers.extend(drivers.map(|driver| (driver, generated)));
                 }
                 Member::GenerateIf(arms) => {
                     let conditions = arms.iter().flat_map(|arm| &arm.conditions);
@@ -188,6 +278,7 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                                 symbol: *symbol,
                             };
                             instantiated(design, at, instance, generated, &mut found);
+                            writers.insert(Driver::Instance(*symbol), generated);
                             let overrides =
                                 instance.parameters.iter().filter_map(|arg| match arg {
                                     Arg::Positional(value) | Arg::Named { value, .. } => *value,
@@ -197,9 +288,13 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                         }
                         SymbolKind::Subroutine { .. } => {
                             procedures.insert(Driver::Subroutine(*symbol), generated);
+                            writers.insert(Driver::Subroutine(*symbol), generated);
                         }
                         _ => {}
                     }
+                    let mut bounds = Vec::new();
+                    declared_bounds(hir, &hir[*symbol].kind, &mut bounds);
+                    constants.extend(bounds.into_iter().map(|expr| (expr, generated)));
                     if let Some(mut diagnostic) = redeclared(hir, *symbol, &mut declared) {
                         if generated == Generated::Maybe {
                             diagnostic.severity = Severity::Warning;
@@ -230,6 +325,7 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                         if let SymbolKind::Instance(instance) = &hir[symbol].kind {
                             let at = SymbolRef { file, symbol };
                             instantiated(design, at, instance, generated, &mut found);
+                            writers.insert(Driver::Instance(symbol), generated);
                         }
                     }
                 }
@@ -258,6 +354,32 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
             found.push(diagnostic);
         }
     }
+    // A net, a variable or a port in an expression that must be constant.
+    for &(constant, generated) in &constants {
+        let mut read = Vec::new();
+        constant_reads(hir, constant, &mut read);
+        for id in read {
+            let Some(Resolution::Declared(at)) = names.expr(id) else {
+                continue;
+            };
+            let what = match design.symbol(at).kind {
+                SymbolKind::Net(_) => "a net",
+                SymbolKind::Variable(_) => "a variable",
+                SymbolKind::Port(_) => "a port",
+                _ => continue,
+            };
+            let declared = &design.symbol(at).name;
+            // A span is read against the file the diagnostic is in, or a
+            // header that file includes.
+            let place = (at.file == file).then_some(declared.span);
+            let mut diagnostic =
+                diagnostics::not_constant_value(&declared.text, what, hir[id].span, place);
+            if generated == Generated::Maybe {
+                diagnostic.severity = Severity::Warning;
+            }
+            found.push(diagnostic);
+        }
+    }
 
     for (&driver, &generated) in &procedures {
         for mut diagnostic in crate::control::control(hir, driver) {
@@ -267,7 +389,36 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
             found.push(diagnostic);
         }
     }
-    for access in accesses(design, file, names) {
+    for target in unassignable {
+        if let Some(&generated) = writers.get(&target.driver) {
+            let what = match hir[target.expr].kind {
+                ExprKind::Literal { .. } | ExprKind::Time { .. } => "a literal",
+                ExprKind::Replication { .. } => "a replication",
+                ExprKind::Cast { .. } => "a cast",
+                ExprKind::Unary { .. }
+                | ExprKind::Postfix { .. }
+                | ExprKind::Binary { .. }
+                | ExprKind::Conditional { .. }
+                | ExprKind::Inside { .. }
+                | ExprKind::Dist { .. } => "an operator's result",
+                _ => "a call's result",
+            };
+            let mut diagnostic = diagnostics::not_assignable(what, hir[target.expr].span);
+            if generated == Generated::Maybe {
+                diagnostic.severity = Severity::Warning;
+            }
+            found.push(diagnostic);
+        }
+    }
+    for access in accesses {
+        if let Some(&generated) = writers.get(&access.driver)
+            && let Some(mut diagnostic) = unwritable(elaboration, file, &access)
+        {
+            if generated == Generated::Maybe {
+                diagnostic.severity = Severity::Warning;
+            }
+            found.push(diagnostic);
+        }
         let Some(&generated) = procedures.get(&access.driver) else {
             continue;
         };
@@ -314,6 +465,101 @@ pub fn check_built(elaboration: &Elaboration, built: &Built) -> Vec<(FileId, Dia
     found.extend(typing::built(built, elaboration, false));
     found.extend(elaboration_tasks(elaboration, built));
     found.extend(unset_parameters(elaboration, built));
+    found.extend(connected_modports(elaboration, built));
+    found
+}
+
+/// What each definition in what is built reaches through an interface
+/// port that the modport its connection selects does not allow, where the
+/// port names none: `.bus(u.mp)`, or a port of the instance's parent that
+/// names one. A port connected so once is judged by that modport, whatever
+/// else connects it elsewhere.
+fn connected_modports(elaboration: &Elaboration, built: &Built) -> Vec<(FileId, Diagnostic)> {
+    let design = elaboration.design();
+    let mut found = Vec::new();
+    let mut judged = FxHashSet::default();
+    // Each file's accesses, and how its members that name no symbol are
+    // written, made for the first port of it a connection restricts.
+    type Written = (Vec<Access>, Vec<(Span, Write)>);
+    let mut written: FxHashMap<FileId, Written> = FxHashMap::default();
+    for frame in built.frames() {
+        let hir = &design[frame.file];
+        let names = design.names(frame.file);
+        let instances = hir[frame.scope]
+            .members
+            .iter()
+            .flat_map(|member| match member {
+                Member::Declare(symbol) => std::slice::from_ref(symbol),
+                Member::Bind(bind) => &hir[*bind].instances,
+                _ => &[],
+            });
+        for &symbol in instances {
+            let at = SymbolRef {
+                file: frame.file,
+                symbol,
+            };
+            let Some(definition) = design.instantiated(at) else {
+                continue;
+            };
+            for (port, bound) in bind::connections(design, at) {
+                let port = SymbolRef {
+                    file: definition.file,
+                    symbol: port,
+                };
+                let Some(Some(interface)) = design.interface_port(port) else {
+                    continue;
+                };
+                if design.modport_of(port).is_some() {
+                    continue;
+                }
+                let selected = match bound {
+                    Bound::Expr(expr) => match names.expr(expr) {
+                        Some(Resolution::Declared(modport))
+                            if matches!(design.symbol(modport).kind, SymbolKind::Modport(_)) =>
+                        {
+                            Some(modport)
+                        }
+                        _ => match names.expr(crate::resolve::selected(hir, expr).0) {
+                            Some(Resolution::Declared(given)) => design.modport_of(given),
+                            _ => None,
+                        },
+                    },
+                    Bound::Name(Resolution::Declared(given), _) => design.modport_of(given),
+                    Bound::Name(..) => None,
+                };
+                // A modport of another interface than the port names is
+                // connected in error, and restricts nothing.
+                let Some(modport) = selected.filter(|modport| {
+                    let theirs = &design[modport.file];
+                    modport.file == interface.file
+                        && theirs[theirs[modport.symbol].scope].owner == Some(interface.symbol)
+                }) else {
+                    continue;
+                };
+                if !judged.insert((port, modport)) {
+                    continue;
+                }
+                let file = port.file;
+                let (accesses, members) = written.entry(file).or_insert_with(|| {
+                    let (accesses, _, members) =
+                        accesses_and_writes(design, file, design.names(file));
+                    (accesses, members)
+                });
+                let restricts = |it| (it == port).then_some(modport);
+                let written = (&accesses[..], &members[..]);
+                let mut theirs = Vec::new();
+                through_modports(
+                    elaboration,
+                    file,
+                    Some(built),
+                    written,
+                    restricts,
+                    &mut theirs,
+                );
+                found.extend(theirs.into_iter().map(|diagnostic| (file, diagnostic)));
+            }
+        }
+    }
     found
 }
 
@@ -479,26 +725,196 @@ fn redeclared(
         .then(|| diagnostics::declared_twice(&name.text, name.span, hir[first].name.span))
 }
 
+/// Each unsized literal among the operands of a concatenation, or of a
+/// replication's, in `file`, which leaves the concatenation's width to
+/// the tool. An unpacked array's concatenation lists elements, each
+/// unsized as it may be, and is written as a packed one is: only one that
+/// is packed where it stands is looked at, as an operand of an operator or
+/// what is given to something packed.
+fn unsized_in_concat(elaboration: &Elaboration, file: FileId) -> Vec<Diagnostic> {
+    let hir = &elaboration.design()[file];
+    let mut literals = Vec::new();
+    for (id, expr) in hir.exprs() {
+        let ExprKind::Concat(parts) = &expr.kind else {
+            continue;
+        };
+        for &part in parts {
+            if let ExprKind::Literal {
+                value, size: None, ..
+            } = &hir[part].kind
+                && matches!(**value, Literal::Bits(_) | Literal::Fill(_))
+            {
+                literals.push((id, part));
+            }
+        }
+    }
+    if literals.is_empty() {
+        return Vec::new();
+    }
+    let mut parents = FxHashMap::default();
+    for (id, _) in hir.exprs() {
+        hir.expr_children(id, |child| {
+            if let Node::Expr(child) = child {
+                parents.insert(child, id);
+            }
+        });
+    }
+    let mut values = FxHashMap::default();
+    for (id, symbol) in hir.symbols() {
+        if let SymbolKind::Net(Data {
+            init: Some(value), ..
+        })
+        | SymbolKind::Variable(Data {
+            init: Some(value), ..
+        })
+        | SymbolKind::Parameter(Parameter {
+            value: Some(value), ..
+        }) = symbol.kind
+        {
+            values.insert(value, id);
+        }
+    }
+    let names = elaboration.names(file);
+    // Whether what `target` names, past its selects, is packed.
+    let packed_target = |target: ExprId| {
+        let (head, _) = crate::resolve::selected(hir, target);
+        match names.expr(head) {
+            Some(Resolution::Declared(at)) => packed_symbol(elaboration, at),
+            _ => false,
+        }
+    };
+    let packed = |concat: ExprId| {
+        let mut at = concat;
+        loop {
+            let Some(&parent) = parents.get(&at) else {
+                return (values.get(&at))
+                    .is_some_and(|&symbol| packed_symbol(elaboration, SymbolRef { file, symbol }));
+            };
+            match &hir[parent].kind {
+                ExprKind::Concat(_) | ExprKind::Replication { .. } => at = parent,
+                ExprKind::Conditional { condition, .. } if *condition == at => return true,
+                ExprKind::Conditional { .. } => at = parent,
+                ExprKind::Assign { lhs, rhs, .. } => return *rhs == at && packed_target(*lhs),
+                ExprKind::Unary { .. } => return true,
+                // Two unpacked arrays may be compared.
+                ExprKind::Binary { op, .. } => {
+                    return !matches!(op, EQ_EQ | BANG_EQ | EQ_EQ_EQ | BANG_EQ_EQ);
+                }
+                _ => return false,
+            }
+        }
+    };
+    let mut found = Vec::new();
+    for (concat, literal) in literals {
+        if packed(concat) {
+            found.push(diagnostics::unsized_concat(hir[literal].span));
+        }
+    }
+    found
+}
+
+/// Whether `at`, a net, a variable or a parameter, is of a packed type at
+/// its definition's defaults, and not one a type parameter names, which an
+/// override may make unpacked.
+fn packed_symbol(elaboration: &Elaboration, at: SymbolRef) -> bool {
+    let design = elaboration.design();
+    let symbol = design.symbol(at);
+    let (SymbolKind::Net(Data { ty, .. })
+    | SymbolKind::Variable(Data { ty, .. })
+    | SymbolKind::Port(Port { ty, .. })
+    | SymbolKind::Parameter(Parameter { ty, .. })) = &symbol.kind
+    else {
+        return false;
+    };
+    if let TypeKind::Named(name) = ty.kind
+        && let Some(Resolution::Declared(named)) = design.names(at.file).expr(name)
+        && let SymbolKind::Parameter(Parameter { is_type: true, .. }) = design.symbol(named).kind
+    {
+        return false;
+    }
+    let body = elaboration.body_at(at.file, symbol.scope);
+    matches!(elaboration.type_of(body, at.symbol), Ty::Packed(_))
+}
+
+/// The struct or union `base`, written in `scope` of `file`, is at the
+/// definition's defaults, where every member is known and it is the one
+/// any parameters give it: `None` for anything else. A member whose type
+/// sema cannot see may stand for one a build has, a package two files
+/// declare may declare the struct another way, and where a type
+/// parameter's default holds a struct, an override may give another.
+fn known_struct(
+    elaboration: &Elaboration,
+    file: FileId,
+    scope: ScopeId,
+    base: ExprId,
+) -> Option<Arc<StructTy>> {
+    let design = elaboration.design();
+    let hir = &design[file];
+    let body = elaboration.body_at(file, scope);
+    let ty = match elaboration.expr_type(body, base) {
+        Ty::Struct(ty)
+        | Ty::Packed(Packed {
+            shape: Shape::Struct(ty),
+            ..
+        }) => ty,
+        _ => return None,
+    };
+    if ty.members.iter().any(|member| member.ty == Ty::Unknown) {
+        return None;
+    }
+    if let Some(typedef) = ty.typedef {
+        let declared = &design[typedef.file];
+        let home = declared.enclosing(design.symbol(typedef).scope, ScopeKind::Definition);
+        let package = home.and_then(|it| declared[it].owner);
+        if package.is_some_and(|it| design.is_ambiguous(&declared[it].name.text)) {
+            return None;
+        }
+    }
+    let definition = hir.enclosing(scope, ScopeKind::Definition);
+    if let Some(SymbolKind::Definition { overridable, .. }) = definition
+        .and_then(|it| hir[it].owner)
+        .map(|it| &hir[it].kind)
+    {
+        let overridden = overridable.iter().any(|&parameter| {
+            matches!(
+                hir[parameter].kind,
+                SymbolKind::Parameter(Parameter { is_type: true, .. })
+            ) && holds_struct(&elaboration.type_of(body, parameter))
+        });
+        if overridden {
+            return None;
+        }
+    }
+    Some(ty)
+}
+
+/// Whether `ty` is a struct or union, or an array of them.
+fn holds_struct(ty: &Ty) -> bool {
+    fn packed(ty: &Packed) -> bool {
+        match &ty.shape {
+            Shape::Struct(_) => true,
+            Shape::Array { element, .. } => packed(element),
+            _ => false,
+        }
+    }
+    match ty {
+        Ty::Packed(ty) => packed(ty),
+        Ty::Struct(_) => true,
+        Ty::Array(array) => holds_struct(&array.element),
+        Ty::Dynamic(array) => holds_struct(&array.element),
+        _ => false,
+    }
+}
+
 /// Whether `at` is a net, and if so the direction of the port it is: a net
 /// declared as one, or a port of a module, interface or program that is
 /// not a variable, as an input or inout is but with `var`, and an output
 /// only with a data type and no net type.
 fn net(design: &Design, at: SymbolRef) -> Option<Option<SyntaxKind>> {
-    let hir = &design[at.file];
-    match &hir[at.symbol].kind {
+    match &design.symbol(at).kind {
         SymbolKind::Net(_) => Some(None),
-        SymbolKind::Port(port) => {
-            let home = design.symbol(at).scope;
-            let owner = hir[home]
-                .owner
-                .filter(|_| hir[home].kind == ScopeKind::Definition)?;
-            let SymbolKind::Definition {
-                keyword: MODULE_KW | INTERFACE_KW | PROGRAM_KW,
-                ..
-            } = hir[owner].kind
-            else {
-                return None;
-            };
+        SymbolKind::Port(_) => {
+            let port = definition_port(design, at)?;
             let implicit = matches!(port.ty.kind, TypeKind::Implicit { .. });
             let direction = port.direction?;
             let net = match direction {
@@ -516,6 +932,232 @@ fn net(design: &Design, at: SymbolRef) -> Option<Option<SyntaxKind>> {
     }
 }
 
+/// The port `at` is, if it is one of a module, interface or program rather
+/// than of a subroutine.
+fn definition_port(design: &Design, at: SymbolRef) -> Option<&Port> {
+    let hir = &design[at.file];
+    let SymbolKind::Port(port) = &design.symbol(at).kind else {
+        return None;
+    };
+    let home = design.symbol(at).scope;
+    let owner = hir[home]
+        .owner
+        .filter(|_| hir[home].kind == ScopeKind::Definition)?;
+    match hir[owner].kind {
+        SymbolKind::Definition {
+            keyword: MODULE_KW | INTERFACE_KW | PROGRAM_KW,
+            ..
+        } => Some(port),
+        _ => None,
+    }
+}
+
+/// What is wrong with `access`, if it writes what no write may reach: an
+/// input that is a variable, which only its connection drives, or a
+/// constant. What is written is the target of an assignment or an
+/// increment, what an output or an inout connection drives, an output or
+/// inout argument, and a member of a struct or a union written through; a
+/// `ref` argument only shares what it is given, which a constant forbids
+/// and an input does not. Only what a name alone writes is judged: through
+/// a hierarchical name, it is another mistake, and a `force` or a clocking
+/// block's drive is no write of these.
+fn unwritable(elaboration: &Elaboration, file: FileId, access: &Access) -> Option<Diagnostic> {
+    let design = elaboration.design();
+    if !access.certain || access.base.is_some() {
+        return None;
+    }
+    match access.write {
+        Some(Write::Assign | Write::Argument | Write::Connection | Write::Shared) => {}
+        Some(Write::Through) if own_part(elaboration, file, access) => {}
+        _ => return None,
+    }
+    let declared = &design.symbol(access.symbol).name;
+    // A span is placed in its own file's unit, so another file's, as a
+    // package's constant or a `bind` into another file's definition names,
+    // would point at nothing here.
+    let declared_at = (access.symbol.file == file).then_some(declared.span);
+    let input =
+        definition_port(design, access.symbol).is_some_and(|port| port.direction == Some(INPUT_KW));
+    if input && access.write != Some(Write::Shared) && net(design, access.symbol).is_none() {
+        return Some(diagnostics::assigned_input(
+            &declared.text,
+            access.at,
+            declared_at,
+        ));
+    }
+    let what = match &design.symbol(access.symbol).kind {
+        SymbolKind::Parameter(parameter) => match parameter.kind {
+            ParameterKind::Overridable | ParameterKind::Demoted => "a parameter",
+            ParameterKind::Local => "a local parameter",
+            ParameterKind::Specparam => "a `specparam`",
+        },
+        SymbolKind::EnumMember { .. } => "an enum member",
+        SymbolKind::Genvar(_) => "a genvar",
+        SymbolKind::Port(port) if port.keyword == Some(CONST_KW) => "a `const ref` argument",
+        SymbolKind::Variable(data) if data.keyword == Some(CONST_KW) => {
+            // A class's constant declared without a value takes one in its
+            // constructor.
+            let constructor = match access.driver {
+                Driver::Subroutine(at) => &*design[file][at].name.text == "new",
+                _ => false,
+            };
+            if data.init.is_none() && constructor {
+                return None;
+            }
+            "a `const` variable"
+        }
+        _ => return None,
+    };
+    Some(diagnostics::assigned_constant(
+        &declared.text,
+        what,
+        access.at,
+        declared_at,
+    ))
+}
+
+/// Whether what `access` writes through its members is part of the value
+/// its name holds: each member one of a struct or a union, as the type at
+/// the definition's defaults has it. A member of an object or an interface
+/// the name refers to is not, and where sema does not know the type, as a
+/// type parameter's, it may be either.
+fn own_part(elaboration: &Elaboration, file: FileId, access: &Access) -> bool {
+    let hir = &elaboration.design()[file];
+    let Some(mut at) = access.place else {
+        return false;
+    };
+    let scope = match access.within {
+        Some(within) => match hir[within].kind {
+            SymbolKind::Definition { scope, .. } => scope,
+            _ => return false,
+        },
+        None => hir.root(),
+    };
+    let body = elaboration.body_at(file, scope);
+    loop {
+        match hir[at].kind {
+            ExprKind::Select { base, .. } => at = base,
+            ExprKind::Member { base, .. } if elaboration.member(body, at).is_some() => at = base,
+            ExprKind::Name(_) | ExprKind::Scoped { .. } => return true,
+            _ => return false,
+        }
+    }
+}
+
+/// What `file` reaches through a port, or a virtual interface, that its
+/// modport does not allow, the modport `restricts` gives it: a signal or a
+/// subroutine the interface declares and the modport does not list, and a
+/// write to what it lists as an input, among those `written` holds, the
+/// file's accesses and how its members that name no symbol are written. A
+/// parameter, a type and whatever else a modport cannot list is reached all
+/// the same. One in a generate block that may not be built is a warning,
+/// and one in a block never built is not told.
+fn through_modports(
+    elaboration: &Elaboration,
+    file: FileId,
+    built: Option<&Built>,
+    written: (&[Access], &[(Span, Write)]),
+    restricts: impl Fn(SymbolRef) -> Option<SymbolRef>,
+    found: &mut Vec<Diagnostic>,
+) {
+    let design = elaboration.design();
+    let hir = &design[file];
+    let names = design.names(file);
+    // How each member written is, by where its name stands; few files
+    // hold a port of a modport, so it is made for the first.
+    let writes = std::cell::OnceCell::new();
+    let writes = || {
+        writes.get_or_init(|| {
+            let (accesses, members) = written;
+            let through = (accesses.iter())
+                .filter(|access| access.base.is_some() && access.certain)
+                .filter_map(|access| Some((access.at, access.write?)));
+            through
+                .chain(members.iter().copied())
+                .collect::<FxHashMap<Span, Write>>()
+        })
+    };
+    for &(id, scope) in names.ported() {
+        let ExprKind::Member { base, name } = &hir[id].kind else {
+            continue;
+        };
+        let (head, _) = crate::resolve::selected(hir, *base);
+        let Some(Resolution::Declared(port)) = names.expr(head) else {
+            continue;
+        };
+        let Some(modport) = restricts(port) else {
+            continue;
+        };
+        let theirs = &design[modport.file];
+        let SymbolKind::Modport(items) = &theirs[modport.symbol].kind else {
+            continue;
+        };
+        let interface = theirs[modport.symbol].scope;
+        let generated = match hir.enclosing(scope, ScopeKind::Generate) {
+            None => Generated::No,
+            Some(block) => fate(design, file, block, built),
+        };
+        if generated == Generated::Never {
+            continue;
+        }
+        // What the interface declares by that name; a modport expression's
+        // entry is none of it.
+        let member = match names.expr(id) {
+            Some(Resolution::Declared(member)) => Some(member),
+            _ => None,
+        };
+        let modport = &theirs[modport.symbol].name.text;
+        let listed = items.iter().find(|item| item.name.text == name.text);
+        let diagnostic = match (listed, member) {
+            // What the interface leaves opaque may hold another entry.
+            (None, Some(member)) if !theirs[interface].opaque => {
+                let kept = matches!(
+                    design.symbol(member).kind,
+                    SymbolKind::Net(_)
+                        | SymbolKind::Variable(_)
+                        | SymbolKind::Port(_)
+                        | SymbolKind::Subroutine { .. }
+                        | SymbolKind::Clocking(_)
+                );
+                let Some(owner) = theirs[interface].owner.filter(|_| kept) else {
+                    continue;
+                };
+                let interface = &theirs[owner].name.text;
+                diagnostics::not_in_modport(interface, modport, &name.text, name.span)
+            }
+            (Some(item), _) if item.direction == INPUT_KW => {
+                let writes = match writes().get(&name.span) {
+                    Some(Write::Assign | Write::Argument | Write::Connection) => true,
+                    // A member of it written is part of it where it holds
+                    // only bits, rather than something it reaches.
+                    Some(Write::Through) => member.is_some_and(|member| {
+                        let body = elaboration.body_at(member.file, interface);
+                        matches!(design.symbol(member).kind, SymbolKind::Net(_))
+                            || (!design.is_implicit(member)
+                                && matches!(
+                                    elaboration.type_of(body, member.symbol),
+                                    Ty::Packed(_)
+                                ))
+                    }),
+                    _ => false,
+                };
+                if !writes {
+                    continue;
+                }
+                diagnostics::assigned_modport_input(modport, &name.text, name.span)
+            }
+            _ => continue,
+        };
+        found.push(match generated {
+            Generated::Maybe => Diagnostic {
+                severity: Severity::Warning,
+                ..diagnostic
+            },
+            _ => diagnostic,
+        });
+    }
+}
+
 /// Whether `expr`, past its selects, names a scope of the hierarchy: an
 /// instance, a generate block, or a definition named from the top. An
 /// interface port's member is not one, as it is the interface's.
@@ -529,6 +1171,81 @@ fn through_hierarchy(design: &Design, file: FileId, expr: ExprId) -> bool {
         SymbolKind::Block(_) => true,
         SymbolKind::Definition { keyword, .. } => keyword != PACKAGE_KW,
         _ => false,
+    }
+}
+
+/// The bounds of each dimension a declaration of `kind` writes, which must
+/// be constant: of its type, the members of a struct in it and the base of
+/// an enum, or of an array of instances.
+fn declared_bounds(hir: &Hir, kind: &SymbolKind, bounds: &mut Vec<ExprId>) {
+    fn of_type(hir: &Hir, ty: &Type, bounds: &mut Vec<ExprId>) {
+        match &ty.kind {
+            TypeKind::Struct { fields, .. } => {
+                for field in fields {
+                    of_type(hir, &field.ty, bounds);
+                }
+            }
+            TypeKind::Enum(id) => of_type(hir, &hir[*id].base, bounds),
+            _ => {}
+        }
+        dims(&ty.dims, bounds);
+    }
+    fn dims(dims: &[Dim], bounds: &mut Vec<ExprId>) {
+        for dim in dims {
+            match dim {
+                Dim::Range(left, right) => bounds.extend([*left, *right]),
+                Dim::Single(size) => bounds.push(*size),
+                Dim::Empty | Dim::Wildcard => {}
+            }
+        }
+    }
+    match kind {
+        SymbolKind::Typedef(written)
+        | SymbolKind::Port(Port { ty: written, .. })
+        | SymbolKind::Parameter(Parameter { ty: written, .. })
+        | SymbolKind::Net(Data { ty: written, .. })
+        | SymbolKind::Variable(Data { ty: written, .. }) => of_type(hir, written, bounds),
+        SymbolKind::Instance(instance) => dims(&instance.dims, bounds),
+        _ => {}
+    }
+}
+
+/// The names `expr`, an expression that must be constant, reads the value
+/// of. Not the base of a member, which may be an interface port's or have
+/// a method that asks only its type, nor what a query of a type or its
+/// dimensions asks about, nor a pattern's key, which names a member.
+fn constant_reads(hir: &Hir, expr: ExprId, read: &mut Vec<ExprId>) {
+    const QUERIES: &[&str] = &[
+        "$bits",
+        "$size",
+        "$left",
+        "$right",
+        "$low",
+        "$high",
+        "$increment",
+        "$dimensions",
+        "$unpacked_dimensions",
+        "$typename",
+        "$isunbounded",
+    ];
+    match &hir[expr].kind {
+        ExprKind::Name(_) | ExprKind::Scoped { .. } => read.push(expr),
+        ExprKind::Member { .. } | ExprKind::Type(_) => {}
+        ExprKind::Call { callee, .. } if matches!(&hir[*callee].kind, ExprKind::System(name) if QUERIES.contains(&&**name)) =>
+            {}
+        ExprKind::Pattern { ty, items } => {
+            if let Some(ty) = ty {
+                constant_reads(hir, *ty, read);
+            }
+            for item in items {
+                constant_reads(hir, item.value, read);
+            }
+        }
+        _ => hir.expr_children(expr, |child| {
+            if let Node::Expr(child) = child {
+                constant_reads(hir, child, read);
+            }
+        }),
     }
 }
 
@@ -633,7 +1350,27 @@ fn instantiated(
         known: *ports_known,
     };
     let mut wrong = Vec::new();
+    let here = &design[symbol.file];
+    wrong.extend(mixed("port", here, &instance.connections));
     ports.given(&instance.connections, name.span, &mut wrong);
+    // Unconnected, an interface port's members name nothing, and a `ref`
+    // port refers to nothing.
+    for (port, _) in bind::unconnected(design, symbol).unwrap_or_default() {
+        let interface = design.interface_port(port).is_some();
+        let reference = matches!(
+            &design.symbol(port).kind,
+            SymbolKind::Port(Port {
+                direction: Some(REF_KW),
+                ..
+            })
+        );
+        if interface || reference {
+            let port = &design.symbol(port).name.text;
+            let diagnostic =
+                diagnostics::port_not_connected(interface, &definition.text, port, name.span);
+            wrong.push(diagnostic);
+        }
+    }
     let parameters = Takes {
         what: "parameter",
         definition: &definition.text,
@@ -644,6 +1381,7 @@ fn instantiated(
     };
     // What a UDP's instance gives in `#( … )` is its delay.
     if *keyword != PRIMITIVE_KW {
+        wrong.extend(mixed("parameter", here, &instance.parameters));
         parameters.given(&instance.parameters, definition.span, &mut wrong);
     }
     // The standard makes it an error once the instance is built, which an
@@ -658,8 +1396,80 @@ fn instantiated(
     found.append(&mut wrong);
 }
 
+/// A call's arguments that its subroutine does not take, where sema
+/// resolves it to a function, a task, a class's method or a DPI import.
+fn called(
+    design: &Design,
+    file: FileId,
+    callee: ExprId,
+    args: &[Arg],
+    found: &mut Vec<Diagnostic>,
+) {
+    let hir = &design[file];
+    let (at, by_super) = match &hir[callee].kind {
+        ExprKind::Name(_) => (hir[callee].span, false),
+        ExprKind::Member { base, name } => {
+            let by_super = matches!(hir[*base].kind, ExprKind::Keyword(SUPER_KW));
+            (name.span, by_super)
+        }
+        ExprKind::Scoped { name, .. } => (name.span, false),
+        _ => return,
+    };
+    let Some(Resolution::Declared(subroutine)) = design.names(file).expr(callee) else {
+        return;
+    };
+    let declared = design.symbol(subroutine);
+    let SymbolKind::Subroutine { scope, ports, .. } = &declared.kind else {
+        return;
+    };
+    // `new` alone constructs whatever it is assigned to, not the class
+    // whose constructor the name finds.
+    if &*declared.name.text == "new" && !by_super {
+        return;
+    }
+    if guessed(design, subroutine) {
+        return;
+    }
+    let theirs = &design[subroutine.file];
+    let opaque = |arg: &Arg| matches!(arg, Arg::Positional(Some(value)) if matches!(hir[*value].kind, ExprKind::Opaque(_)));
+    let takes = Takes {
+        what: "argument",
+        definition: &declared.name.text,
+        hir: theirs,
+        formals: ports,
+        local: &|_| false,
+        known: !theirs[*scope].opaque && !args.iter().any(opaque),
+    };
+    takes.given(args, at, found);
+    takes.missing(args, at, found);
+}
+
+/// Whether `at` is declared in a package, module, interface or program that
+/// more than one file declares, so which declaration a compiler keeps, and
+/// what it declares, is a guess.
+fn guessed(design: &Design, at: SymbolRef) -> bool {
+    let hir = &design[at.file];
+    let mut scope = Some(design.symbol(at).scope);
+    while let Some(id) = scope {
+        if let Some(owner) = hir[id].owner
+            && let SymbolKind::Definition { keyword, .. } = hir[owner].kind
+        {
+            let name = &hir[owner].name.text;
+            let twice = match keyword {
+                PACKAGE_KW => design.is_ambiguous(name),
+                _ => design.is_declared_twice(name),
+            };
+            if twice {
+                return true;
+            }
+        }
+        scope = hir[id].parent;
+    }
+    false
+}
+
 /// What a definition takes: its ports, or the parameters an instance may
-/// override.
+/// override; or what a subroutine takes, its arguments.
 struct Takes<'a> {
     what: &'static str,
     definition: &'a str,
@@ -721,6 +1531,64 @@ impl Takes<'_> {
             }
         }
     }
+
+    /// Reports each formal without a default that `args` give no value,
+    /// leaving it out or empty; `at` is where each is reported.
+    fn missing(&self, args: &[Arg], at: Span, found: &mut Vec<Diagnostic>) {
+        if !self.known {
+            return;
+        }
+        let bound = bind::formals(self.hir, self.formals, args);
+        let given: FxHashSet<SymbolId> = (args.iter().zip(bound))
+            .filter(|(arg, _)| match arg {
+                Arg::Positional(value) | Arg::Named { value, .. } => value.is_some(),
+                Arg::Implicit { .. } => true,
+                Arg::Wildcard(_) => false,
+            })
+            .filter_map(|(_, formal)| formal)
+            .collect();
+        for &formal in self.formals {
+            let SymbolKind::Port(port) = &self.hir[formal].kind else {
+                continue;
+            };
+            if port.default.is_none() && !given.contains(&formal) {
+                let name = &self.hir[formal].name;
+                let missing = diagnostics::missing_argument(self.definition, &name.text, at);
+                found.push(missing);
+            }
+        }
+    }
+}
+
+/// Where `args`, written in `hir`, mix arguments by position and by name as
+/// the standard does not allow: an instance gives its `what`, "port" or
+/// "parameter", all one way, `.*` by name, and a call gives its arguments
+/// by position first. Reported at the first argument out of place. A
+/// position left empty, as a trailing comma leaves one, gives nothing
+/// either way, so is neither kind; a list holding what is not lowered may
+/// hold either, so is not judged.
+fn mixed(what: &'static str, hir: &Hir, args: &[Arg]) -> Option<Diagnostic> {
+    // Where each argument is written, and whether by name.
+    let mut kinds = Vec::new();
+    for arg in args {
+        let kind = match arg {
+            Arg::Positional(None) => continue,
+            Arg::Positional(Some(value)) => match hir[*value].kind {
+                ExprKind::Opaque(_) => return None,
+                _ => (hir[*value].span, false),
+            },
+            Arg::Named { name, .. } | Arg::Implicit { name, .. } => (name.span, true),
+            Arg::Wildcard(at) => (*at, true),
+        };
+        kinds.push(kind);
+    }
+    let named = match what {
+        "argument" => true,
+        _ => kinds.first()?.1,
+    };
+    let first = kinds.iter().position(|&(_, by_name)| by_name == named)?;
+    let &(at, _) = (kinds[first..].iter()).find(|&&(_, by_name)| by_name != named)?;
+    Some(diagnostics::mixed_arguments(what, at, kinds[first]))
 }
 
 /// Whether the paths of `bind` are one, which names an instance.

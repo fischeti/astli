@@ -16,5 +16,12 @@ interface bus_if
       (valid |=> data)
   modport host (output valid, output data, input ready, input .lsb(data[0]), clocking cb)
   modport dev (input valid, input data, output ready)
+  function busy: logic
+    return (valid & ~ready)
+  task clear
+    port input now: logic
+    if (now)
+      valid = 1'b0
+  modport calls (input ready, import busy, import clear, export respond, export ok)
   default clocking cb
   global clocking (unnamed) @(posedge clk)

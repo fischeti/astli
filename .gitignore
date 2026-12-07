@@ -8,6 +8,9 @@
 /site/.cache
 /site/content/reference/cli.md
 /site/content/reference/lint-rules.md
+/site/content/explore
+/site/explorer/node_modules
+/site/explorer/pkg
 # Made when the Zed extension is built, by cargo or by Zed.
 /editors/zed/target
 /editors/zed/Cargo.lock

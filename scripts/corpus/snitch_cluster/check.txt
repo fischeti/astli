@@ -385,4 +385,5 @@ target/sim/tb/vip_snitch_cluster.sv:39:61: error[undefined-macro]: `SNITCH_CLUST
 error: `snitch_cluster`: 7 of 53 files have errors
 error: `snitch_cc`: 3 of 30 files have errors
 error: `snitch_fp_ss`: 2 of 9 files have errors
+hw/snitch_ssr/test/fixture_ssr.sv:491:22: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 error: 3 of 9 packages failed

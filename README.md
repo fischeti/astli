@@ -19,6 +19,7 @@
 </p>
 
 <p align="center">
+  <a href="https://astli.dev/explore/"><strong>Try it in your browser</strong></a> ·
   <a href="https://astli.dev/">Documentation</a> ·
   <a href="https://astli.dev/getting-started/">Install</a> ·
   <a href="https://astli.dev/bender/">Coming from Bender</a> ·
@@ -32,6 +33,9 @@
 </picture>
 
 A modern SystemVerilog toolchain in a single binary, written in pure Rust. Much like `cargo` does for Rust, `astli` formats, lints, checks, builds and tests your designs and manages their dependencies, finding your project's files on its own instead of asking for a filelist. `astli lsp` brings the same analysis to your editor.
+
+> [!TIP]
+> **Try it without installing anything.** The [explorer](https://astli.dev/explore/) runs astli in your browser, compiled to WebAssembly. Paste a few files, or start from its example, and see every stage side by side: the tokens, the preprocessed text and the syntax tree, the formatted file, what lint and check find, and the elaborated instance tree with its parameter values. Your code never leaves the browser, and a share link holds the files themselves.
 
 ```sh
 astli fmt          # Format every file in the package (lowRISC style)
@@ -264,12 +268,14 @@ cargo run -- parse top.sv --quiet
 | `crates/astli-lsp` | The language server's loop, behind `astli lsp` |
 | `crates/astli` | Top-level library re-exporting the library crates |
 | `crates/astli-cli` | The main command-line executable (`astli`) |
+| `crates/astli-wasm` | The stages as a WebAssembly module, for the explorer page (never published) |
 | `crates/astli-testing` | Test helpers the crates share: the corpus walker and the snapshot loop (never published) |
 | `editors/vscode` | The VS Code extension, bundling the binary |
 | `editors/zed` | The Zed extension, which starts `astli lsp` |
 | `plugin/` | The Claude Code plugin and its Agent Skill |
 | `docs/` | Internal architecture and planning documents |
 | `site/` | Documentation website, generated via `scripts/site.sh` |
+| `site/explorer` | The explorer page, which runs `astli-wasm` in the browser, built by `scripts/explorer.sh` |
 </details>
 
 For more in-depth architectural notes, see [`docs/plan.md`](https://github.com/fischeti/astli/blob/main/docs/plan.md).

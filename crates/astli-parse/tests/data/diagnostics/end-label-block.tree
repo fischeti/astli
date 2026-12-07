@@ -1,0 +1,695 @@
+SOURCE_FILE
+  MODULE_DECL
+    MODULE_KW "module"
+    WHITESPACE " "
+    IDENT "t"
+    PORT_LIST
+      WHITESPACE " "
+      L_PAREN "("
+      PORT
+        INPUT_KW "input"
+        TYPE_REF
+          WHITESPACE " "
+          LOGIC_KW "logic"
+        DECLARATOR
+          WHITESPACE " "
+          IDENT "clk"
+      R_PAREN ")"
+    SEMICOLON ";"
+    PROCEDURAL_BLOCK
+      WHITESPACE "\n  "
+      ALWAYS_KW "always"
+      TIMING_STMT
+        EVENT_CONTROL
+          WHITESPACE " "
+          AT "@"
+          PAREN_EXPR
+            L_PAREN "("
+            POSEDGE_KW "posedge"
+            NAME_REF
+              WHITESPACE " "
+              IDENT "clk"
+            R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          BEGIN_KW "begin"
+          WHITESPACE " "
+          COLON ":"
+          WHITESPACE " "
+          IDENT "bar"
+          WHITESPACE "\n  "
+          END_KW "end"
+          WHITESPACE " "
+          COLON ":"
+          WHITESPACE " "
+          IDENT "foo"
+    PROCEDURAL_BLOCK
+      WHITESPACE "\n  "
+      ALWAYS_KW "always"
+      TIMING_STMT
+        EVENT_CONTROL
+          WHITESPACE " "
+          AT "@"
+          PAREN_EXPR
+            L_PAREN "("
+            POSEDGE_KW "posedge"
+            NAME_REF
+              WHITESPACE " "
+              IDENT "clk"
+            R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          BEGIN_KW "begin"
+          WHITESPACE " "
+          COLON ":"
+          WHITESPACE " "
+          IDENT "ok"
+          WHITESPACE "\n  "
+          END_KW "end"
+          WHITESPACE " "
+          COLON ":"
+          WHITESPACE " "
+          IDENT "ok"
+    PROCEDURAL_BLOCK
+      WHITESPACE "\n  "
+      ALWAYS_KW "always"
+      TIMING_STMT
+        EVENT_CONTROL
+          WHITESPACE " "
+          AT "@"
+          PAREN_EXPR
+            L_PAREN "("
+            POSEDGE_KW "posedge"
+            NAME_REF
+              WHITESPACE " "
+              IDENT "clk"
+            R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          BEGIN_KW "begin"
+          WHITESPACE "\n  "
+          END_KW "end"
+          WHITESPACE " "
+          COLON ":"
+          WHITESPACE " "
+          IDENT "unnamed"
+    PROCEDURAL_BLOCK
+      WHITESPACE "\n  "
+      ALWAYS_KW "always"
+      TIMING_STMT
+        EVENT_CONTROL
+          WHITESPACE " "
+          AT "@"
+          PAREN_EXPR
+            L_PAREN "("
+            POSEDGE_KW "posedge"
+            NAME_REF
+              WHITESPACE " "
+              IDENT "clk"
+            R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          BEGIN_KW "begin"
+          WHITESPACE " "
+          END_KW "end"
+    PROCEDURAL_BLOCK
+      WHITESPACE "\n  "
+      ALWAYS_KW "always"
+      TIMING_STMT
+        EVENT_CONTROL
+          WHITESPACE " "
+          AT "@"
+          PAREN_EXPR
+            L_PAREN "("
+            POSEDGE_KW "posedge"
+            NAME_REF
+              WHITESPACE " "
+              IDENT "clk"
+            R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          BEGIN_KW "begin"
+          VERBATIM
+            WHITESPACE " "
+            COLON ":"
+            MACRO_CALL
+              WHITESPACE " "
+              TICK_IDENT "`NAME"
+          WHITESPACE "\n  "
+          END_KW "end"
+          WHITESPACE " "
+          COLON ":"
+          WHITESPACE " "
+          IDENT "other"
+    PROCEDURAL_BLOCK
+      WHITESPACE "\n  "
+      ALWAYS_KW "always"
+      TIMING_STMT
+        EVENT_CONTROL
+          WHITESPACE " "
+          AT "@"
+          PAREN_EXPR
+            L_PAREN "("
+            POSEDGE_KW "posedge"
+            NAME_REF
+              WHITESPACE " "
+              IDENT "clk"
+            R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          BEGIN_KW "begin"
+          WHITESPACE " "
+          COLON ":"
+          WHITESPACE " "
+          IDENT "bar"
+          WHITESPACE "\n  "
+          END_KW "end"
+    VERBATIM
+      WHITESPACE " "
+      COLON ":"
+      MACRO_CALL
+        WHITESPACE " "
+        TICK_IDENT "`NAME"
+      WHITESPACE "\n  "
+      ALWAYS_KW "always"
+      WHITESPACE " "
+      AT "@"
+      L_PAREN "("
+      POSEDGE_KW "posedge"
+      WHITESPACE " "
+      IDENT "clk"
+      R_PAREN ")"
+      WHITESPACE " "
+      BEGIN_KW "begin"
+      WHITESPACE " "
+      COLON ":"
+      WHITESPACE " "
+      IDENT "esc"
+      WHITESPACE "\n  "
+      END_KW "end"
+      WHITESPACE " "
+      COLON ":"
+      WHITESPACE " "
+      ESCAPED_IDENT "\\esc\n"
+    PROCEDURAL_BLOCK
+      WHITESPACE "  "
+      INITIAL_KW "initial"
+      BLOCK
+        WHITESPACE " "
+        FORK_KW "fork"
+        WHITESPACE " "
+        COLON ":"
+        WHITESPACE " "
+        IDENT "f"
+        WHITESPACE "\n  "
+        JOIN_KW "join"
+        WHITESPACE " "
+        COLON ":"
+        WHITESPACE " "
+        IDENT "g"
+    PROCEDURAL_BLOCK
+      WHITESPACE "\n  "
+      INITIAL_KW "initial"
+      BLOCK
+        WHITESPACE " "
+        FORK_KW "fork"
+        WHITESPACE " "
+        COLON ":"
+        WHITESPACE " "
+        IDENT "f"
+        WHITESPACE "\n  "
+        JOIN_ANY_KW "join_any"
+        WHITESPACE " "
+        COLON ":"
+        WHITESPACE " "
+        IDENT "g"
+    PROCEDURAL_BLOCK
+      WHITESPACE "\n  "
+      INITIAL_KW "initial"
+      BLOCK
+        WHITESPACE " "
+        FORK_KW "fork"
+        WHITESPACE "\n  "
+        JOIN_NONE_KW "join_none"
+        WHITESPACE " "
+        COLON ":"
+        WHITESPACE " "
+        IDENT "g"
+    PROCEDURAL_BLOCK
+      WHITESPACE "\n  "
+      INITIAL_KW "initial"
+      BLOCK
+        WHITESPACE " "
+        BEGIN_KW "begin"
+        WHITESPACE " "
+        COLON ":"
+        WHITESPACE " "
+        IDENT "outer"
+        BLOCK
+          WHITESPACE "\n    "
+          BEGIN_KW "begin"
+          WHITESPACE " "
+          COLON ":"
+          WHITESPACE " "
+          IDENT "inner"
+          WHITESPACE "\n    "
+          END_KW "end"
+          WHITESPACE " "
+          COLON ":"
+          WHITESPACE " "
+          IDENT "outer"
+        WHITESPACE "\n  "
+        END_KW "end"
+        WHITESPACE " "
+        COLON ":"
+        WHITESPACE " "
+        IDENT "inner"
+    FOR_STMT
+      WHITESPACE "\n\n  "
+      FOR_KW "for"
+      PAREN_EXPR
+        WHITESPACE " "
+        L_PAREN "("
+        VAR_DECL
+          GENVAR_KW "genvar"
+          DECLARATOR
+            WHITESPACE " "
+            IDENT "i"
+            WHITESPACE " "
+            EQ "="
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "0"
+        SEMICOLON ";"
+        BIN_EXPR
+          NAME_REF
+            WHITESPACE " "
+            IDENT "i"
+          WHITESPACE " "
+          LT "<"
+          LITERAL_EXPR
+            WHITESPACE " "
+            INT_LITERAL "2"
+        SEMICOLON ";"
+        POSTFIX_EXPR
+          NAME_REF
+            WHITESPACE " "
+            IDENT "i"
+          PLUS_PLUS "++"
+        R_PAREN ")"
+      BLOCK
+        WHITESPACE " "
+        BEGIN_KW "begin"
+        WHITESPACE " "
+        COLON ":"
+        WHITESPACE " "
+        IDENT "gen"
+        WHITESPACE "\n  "
+        END_KW "end"
+        WHITESPACE " "
+        COLON ":"
+        WHITESPACE " "
+        IDENT "nope"
+    FOR_STMT
+      WHITESPACE "\n  "
+      FOR_KW "for"
+      PAREN_EXPR
+        WHITESPACE " "
+        L_PAREN "("
+        VAR_DECL
+          GENVAR_KW "genvar"
+          DECLARATOR
+            WHITESPACE " "
+            IDENT "i"
+            WHITESPACE " "
+            EQ "="
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "0"
+        SEMICOLON ";"
+        BIN_EXPR
+          NAME_REF
+            WHITESPACE " "
+            IDENT "i"
+          WHITESPACE " "
+          LT "<"
+          LITERAL_EXPR
+            WHITESPACE " "
+            INT_LITERAL "2"
+        SEMICOLON ";"
+        POSTFIX_EXPR
+          NAME_REF
+            WHITESPACE " "
+            IDENT "i"
+          PLUS_PLUS "++"
+        R_PAREN ")"
+      BLOCK
+        WHITESPACE " "
+        BEGIN_KW "begin"
+        WHITESPACE " "
+        COLON ":"
+        WHITESPACE " "
+        IDENT "gen"
+        WHITESPACE "\n  "
+        END_KW "end"
+        WHITESPACE " "
+        COLON ":"
+        WHITESPACE " "
+        IDENT "gen"
+    FOR_STMT
+      WHITESPACE "\n  "
+      FOR_KW "for"
+      PAREN_EXPR
+        WHITESPACE " "
+        L_PAREN "("
+        VAR_DECL
+          GENVAR_KW "genvar"
+          DECLARATOR
+            WHITESPACE " "
+            IDENT "i"
+            WHITESPACE " "
+            EQ "="
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "0"
+        SEMICOLON ";"
+        BIN_EXPR
+          NAME_REF
+            WHITESPACE " "
+            IDENT "i"
+          WHITESPACE " "
+          LT "<"
+          LITERAL_EXPR
+            WHITESPACE " "
+            INT_LITERAL "2"
+        SEMICOLON ";"
+        POSTFIX_EXPR
+          NAME_REF
+            WHITESPACE " "
+            IDENT "i"
+          PLUS_PLUS "++"
+        R_PAREN ")"
+      BLOCK
+        WHITESPACE " "
+        BEGIN_KW "begin"
+        WHITESPACE "\n  "
+        END_KW "end"
+        WHITESPACE " "
+        COLON ":"
+        WHITESPACE " "
+        IDENT "gen"
+    IF_STMT
+      WHITESPACE "\n  "
+      IF_KW "if"
+      PAREN_EXPR
+        WHITESPACE " "
+        L_PAREN "("
+        LITERAL_EXPR
+          INT_LITERAL "1"
+        R_PAREN ")"
+      BLOCK
+        WHITESPACE " "
+        BEGIN_KW "begin"
+        WHITESPACE " "
+        COLON ":"
+        WHITESPACE " "
+        IDENT "yes"
+        WHITESPACE "\n  "
+        END_KW "end"
+      WHITESPACE " "
+      ELSE_KW "else"
+      BLOCK
+        WHITESPACE " "
+        BEGIN_KW "begin"
+        WHITESPACE " "
+        COLON ":"
+        WHITESPACE " "
+        IDENT "no"
+        WHITESPACE "\n  "
+        END_KW "end"
+        WHITESPACE " "
+        COLON ":"
+        WHITESPACE " "
+        IDENT "yes"
+    FOR_STMT
+      WHITESPACE "\n  "
+      FOR_KW "for"
+      PAREN_EXPR
+        WHITESPACE " "
+        L_PAREN "("
+        VAR_DECL
+          GENVAR_KW "genvar"
+          DECLARATOR
+            WHITESPACE " "
+            IDENT "i"
+            WHITESPACE " "
+            EQ "="
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "0"
+        SEMICOLON ";"
+        BIN_EXPR
+          NAME_REF
+            WHITESPACE " "
+            IDENT "i"
+          WHITESPACE " "
+          LT "<"
+          LITERAL_EXPR
+            WHITESPACE " "
+            INT_LITERAL "2"
+        SEMICOLON ";"
+        POSTFIX_EXPR
+          NAME_REF
+            WHITESPACE " "
+            IDENT "i"
+          PLUS_PLUS "++"
+        R_PAREN ")"
+      LABELED_STMT
+        WHITESPACE " "
+        IDENT "lbl"
+        COLON ":"
+        BLOCK
+          WHITESPACE " "
+          BEGIN_KW "begin"
+          WHITESPACE "\n  "
+          END_KW "end"
+          WHITESPACE " "
+          COLON ":"
+          WHITESPACE " "
+          IDENT "lbl"
+    FOR_STMT
+      WHITESPACE "\n  "
+      FOR_KW "for"
+      PAREN_EXPR
+        WHITESPACE " "
+        L_PAREN "("
+        VAR_DECL
+          GENVAR_KW "genvar"
+          DECLARATOR
+            WHITESPACE " "
+            IDENT "i"
+            WHITESPACE " "
+            EQ "="
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "0"
+        SEMICOLON ";"
+        BIN_EXPR
+          NAME_REF
+            WHITESPACE " "
+            IDENT "i"
+          WHITESPACE " "
+          LT "<"
+          LITERAL_EXPR
+            WHITESPACE " "
+            INT_LITERAL "2"
+        SEMICOLON ";"
+        POSTFIX_EXPR
+          NAME_REF
+            WHITESPACE " "
+            IDENT "i"
+          PLUS_PLUS "++"
+        R_PAREN ")"
+      LABELED_STMT
+        WHITESPACE " "
+        IDENT "lbl"
+        COLON ":"
+        BLOCK
+          WHITESPACE " "
+          BEGIN_KW "begin"
+          WHITESPACE "\n  "
+          END_KW "end"
+          WHITESPACE " "
+          COLON ":"
+          WHITESPACE " "
+          IDENT "other"
+    FOR_STMT
+      WHITESPACE "\n  "
+      FOR_KW "for"
+      PAREN_EXPR
+        WHITESPACE " "
+        L_PAREN "("
+        VAR_DECL
+          GENVAR_KW "genvar"
+          DECLARATOR
+            WHITESPACE " "
+            IDENT "i"
+            WHITESPACE " "
+            EQ "="
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "0"
+        SEMICOLON ";"
+        BIN_EXPR
+          NAME_REF
+            WHITESPACE " "
+            IDENT "i"
+          WHITESPACE " "
+          LT "<"
+          LITERAL_EXPR
+            WHITESPACE " "
+            INT_LITERAL "2"
+        SEMICOLON ";"
+        POSTFIX_EXPR
+          NAME_REF
+            WHITESPACE " "
+            IDENT "i"
+          PLUS_PLUS "++"
+        R_PAREN ")"
+      LABELED_STMT
+        WHITESPACE " "
+        IDENT "lbl"
+        COLON ":"
+        BLOCK
+          WHITESPACE " "
+          BEGIN_KW "begin"
+          WHITESPACE " "
+          COLON ":"
+          WHITESPACE " "
+          IDENT "own"
+          WHITESPACE "\n  "
+          END_KW "end"
+          WHITESPACE " "
+          COLON ":"
+          WHITESPACE " "
+          IDENT "own"
+    PROCEDURAL_BLOCK
+      WHITESPACE "\n  "
+      INITIAL_KW "initial"
+      LABELED_STMT
+        WHITESPACE " "
+        IDENT "lbl"
+        COLON ":"
+        BLOCK
+          WHITESPACE " "
+          BEGIN_KW "begin"
+          WHITESPACE "\n  "
+          END_KW "end"
+          WHITESPACE " "
+          COLON ":"
+          WHITESPACE " "
+          IDENT "lbl"
+    PROCEDURAL_BLOCK
+      WHITESPACE "\n  "
+      INITIAL_KW "initial"
+      LABELED_STMT
+        WHITESPACE " "
+        IDENT "lbl"
+        COLON ":"
+        BLOCK
+          WHITESPACE " "
+          BEGIN_KW "begin"
+          WHITESPACE "\n  "
+          END_KW "end"
+          WHITESPACE " "
+          COLON ":"
+          WHITESPACE " "
+          IDENT "other"
+    PROCEDURAL_BLOCK
+      WHITESPACE "\n  "
+      INITIAL_KW "initial"
+      LABELED_STMT
+        WHITESPACE " "
+        IDENT "lbl"
+        COLON ":"
+        BLOCK
+          WHITESPACE " "
+          FORK_KW "fork"
+          WHITESPACE "\n  "
+          JOIN_KW "join"
+          WHITESPACE " "
+          COLON ":"
+          WHITESPACE " "
+          IDENT "other"
+    PROCEDURAL_BLOCK
+      WHITESPACE "\n  "
+      INITIAL_KW "initial"
+      CASE_STMT
+        WHITESPACE " "
+        CASE_KW "case"
+        PAREN_EXPR
+          WHITESPACE " "
+          L_PAREN "("
+          NAME_REF
+            IDENT "clk"
+          R_PAREN ")"
+        CASE_ITEM
+          LITERAL_EXPR
+            WHITESPACE "\n    "
+            INT_LITERAL "1"
+          COLON ":"
+          BLOCK
+            WHITESPACE " "
+            BEGIN_KW "begin"
+            WHITESPACE "\n    "
+            END_KW "end"
+            WHITESPACE " "
+            COLON ":"
+            WHITESPACE " "
+            IDENT "lbl"
+        WHITESPACE "\n  "
+        ENDCASE_KW "endcase"
+    PROCEDURAL_BLOCK
+      WHITESPACE "\n  "
+      INITIAL_KW "initial"
+      LABELED_STMT
+        WHITESPACE " "
+        IDENT "lbl"
+        COLON ":"
+        IF_STMT
+          WHITESPACE " "
+          IF_KW "if"
+          PAREN_EXPR
+            WHITESPACE " "
+            L_PAREN "("
+            NAME_REF
+              IDENT "clk"
+            R_PAREN ")"
+          BLOCK
+            WHITESPACE " "
+            BEGIN_KW "begin"
+            WHITESPACE "\n  "
+            END_KW "end"
+            WHITESPACE " "
+            COLON ":"
+            WHITESPACE " "
+            IDENT "lbl"
+    WHITESPACE "\n"
+    ENDMODULE_KW "endmodule"
+  WHITESPACE "\n"
+---
+error[end-label-mismatch] 3:9 "foo": the end label `foo` is not the name `bar` (expected `bar`)
+error[end-label-mismatch] 7:9 "unnamed": the end label `unnamed` names a block that has no name (no name to match)
+error[end-label-mismatch] 16:10 "g": the end label `g` is not the name `f` (expected `f`)
+error[end-label-mismatch] 18:14 "g": the end label `g` is not the name `f` (expected `f`)
+error[end-label-mismatch] 20:15 "g": the end label `g` names a block that has no name (no name to match)
+error[end-label-mismatch] 23:11 "outer": the end label `outer` is not the name `inner` (expected `inner`)
+error[end-label-mismatch] 24:9 "inner": the end label `inner` is not the name `outer` (expected `outer`)
+error[end-label-mismatch] 27:9 "nope": the end label `nope` is not the name `gen` (expected `gen`)
+error[end-label-mismatch] 31:9 "gen": the end label `gen` names a block that has no name (no name to match)
+error[end-label-mismatch] 34:9 "yes": the end label `yes` is not the name `no` (expected `no`)
+error[end-label-mismatch] 38:9 "other": the end label `other` is not the name `lbl` (expected `lbl`)
+error[end-label-mismatch] 44:9 "other": the end label `other` is not the name `lbl` (expected `lbl`)
+error[end-label-mismatch] 46:10 "other": the end label `other` is not the name `lbl` (expected `lbl`)
+error[end-label-mismatch] 49:11 "lbl": the end label `lbl` names a block that has no name (no name to match)
+error[end-label-mismatch] 52:9 "lbl": the end label `lbl` names a block that has no name (no name to match)

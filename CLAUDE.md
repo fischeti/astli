@@ -51,7 +51,10 @@ formatter.
   library crate as a module but `astli-package`, `astli-resolve` and
   `astli-lsp`, which serve the driver and promise others no API.
   `astli-cli` — the driver, a binary named `astli`, one subcommand per
-  stage. `astli-testing` — what the tests and examples share: the corpus
+  stage. `astli-wasm` — the stages behind `wasm-bindgen`, the
+  module the explorer page loads; never published, and CI runs it in Node
+  through `tests/node.mjs`. A change to what a stage returns updates
+  `site/explorer/src/astli.ts`, which types it for the page. `astli-testing` — what the tests and examples share: the corpus
   walker, the snapshot loop, a temporary directory. A dev-dependency only,
   never published.
 - `scripts/fetch-corpus.sh` — populates the gitignored `corpus/` and
@@ -77,7 +80,10 @@ formatter.
   request; `scripts/bench.py` runs either here with hyperfine.
 - `site/` — the user documentation on GitHub Pages, a Zensical project;
   `scripts/site.sh` builds it, generating the command and lint rule
-  references from the CLI.
+  references from the CLI. `site/explorer/` is the explorer page, a
+  TypeScript project on CodeMirror that loads `astli-wasm`;
+  `scripts/explorer.sh` builds both into `site/content/explore/`, which
+  the site serves at `/explore/`.
 - `plugin/` — the Claude Code plugin, a skill telling an agent how to use the
   CLI, listed by the marketplace in `.claude-plugin/`. Its version is the
   command's, written by the release-pr workflow, so users get a new skill

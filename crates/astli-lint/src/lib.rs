@@ -63,6 +63,7 @@
 
 mod config;
 mod nodes;
+mod operations;
 mod options;
 mod rule;
 mod rules;
@@ -81,9 +82,55 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use nodes::Nodes;
+use operations::Operations;
 use options::Options;
 use rule::{Check, Cx, DesignCx};
-use widths::{Width, widths};
+use widths::BuiltFindings;
+
+/// What the built rules read of each file in what `built` builds: what the
+/// width rules do if `widths`, and what the others do of its operations if
+/// `operations`. Typing a body is most of what either costs, so one walk
+/// of each serves both.
+fn walk(
+    elaboration: &Elaboration,
+    built: &Built,
+    widths: bool,
+    operations: bool,
+) -> (Option<Vec<BuiltFindings>>, Option<Vec<Operations>>) {
+    if !widths && !operations {
+        return (None, None);
+    }
+    let counters = operations.then(|| operations::counters(elaboration));
+    // Each frame is walked on its own, so they are walked apart.
+    let (found, operated): (Vec<_>, Vec<_>) = (built.frames().par_iter())
+        .map(|frame| {
+            let walked = elaboration.walk(frame.body);
+            let mut widths = widths.then(|| widths::Walk::new(elaboration, &walked));
+            let mut operations = (counters.as_ref())
+                .map(|counters| operations::Walk::new(elaboration, frame, &walked, counters));
+            elaboration.conversions(frame, &walked, |conversion| {
+                if let Some(walk) = &mut operations {
+                    walk.conversion(conversion.clone());
+                }
+                if let Some(walk) = &mut widths {
+                    walk.conversion(frame, conversion);
+                }
+            });
+            if let Some(walk) = &mut operations {
+                elaboration.operations(frame, &walked, |operation| walk.operation(operation));
+            }
+            (
+                widths.map(widths::Walk::finish),
+                operations.map(operations::Walk::finish),
+            )
+        })
+        .unzip();
+    let files = elaboration.design().files().count();
+    (
+        widths.then(|| widths::by_file(elaboration, found.into_iter().flatten())),
+        operations.then(|| operations::by_file(files, operated.into_iter().flatten())),
+    )
+}
 
 /// What the rules `config` leaves on find in `tree` that its `waivers` do
 /// not cover, in the order of the file.
@@ -206,15 +253,27 @@ pub struct Linter<'d> {
     /// Each name any file accesses as a member of a path that does not
     /// resolve, `up.name`, which may be one through the instance tree.
     members: FxHashSet<Box<str>>,
-    /// The widths that differ in each file, in what the tops build; `None`
-    /// without them.
-    widths: Option<Vec<Vec<Width>>>,
+    /// Each symbol a name in a file other than its own resolves to.
+    named_elsewhere: FxHashSet<SymbolRef>,
+    /// What the width rules read of each file, in what the tops build;
+    /// `None` without them, or with no such rule on.
+    widths: Option<Vec<BuiltFindings>>,
+    /// What the other built rules read of each file's operations, in what
+    /// the tops build; `None` without them, or with no such rule on.
+    operations: Option<Vec<Operations>>,
 }
 
 impl<'d> Linter<'d> {
     /// The linter of `elaboration`, whose built rules read what `built`
-    /// builds of it, and without it run not at all.
-    pub fn new(elaboration: &'d Elaboration, built: Option<&Built>) -> Linter<'d> {
+    /// builds of it, and without it run not at all. Of those rules it runs
+    /// the ones any of `configs` leaves on, which are to be the levels
+    /// [`Linter::lint`] is then given: what a built rule reads is most of
+    /// what the linter costs, so it is not read for a rule no file runs.
+    pub fn new<'c>(
+        elaboration: &'d Elaboration,
+        built: Option<&Built>,
+        configs: impl IntoIterator<Item = &'c Config>,
+    ) -> Linter<'d> {
         let design = elaboration.design();
         let ids: Vec<FileId> = design.files().map(|(file, _)| file).collect();
         let files: Vec<Vec<Access>> = (ids.par_iter())
@@ -230,9 +289,15 @@ impl<'d> Linter<'d> {
         }
         let mut spelled: FxHashMap<Box<str>, Option<FileId>> = FxHashMap::default();
         let mut members = FxHashSet::default();
+        let mut named_elsewhere = FxHashSet::default();
         for (file, hir) in design.files() {
             let names = design.names(file);
             for (id, expr) in hir.exprs() {
+                if let Some(Resolution::Declared(symbol)) = names.expr(id)
+                    && symbol.file != file
+                {
+                    named_elsewhere.insert(symbol);
+                }
                 if let astli_sema::ExprKind::Member { name, .. } = &expr.kind
                     && names.expr(id) == Some(Resolution::Unknown)
                 {
@@ -248,20 +313,24 @@ impl<'d> Linter<'d> {
                 }
             }
         }
-        let widths = built.map(|built| {
-            let mut by_file = vec![Vec::new(); ids.len()];
-            for width in widths(elaboration, built) {
-                by_file[width.file.index()].push(width);
-            }
-            by_file
-        });
+        let (mut widths, mut operations) = (false, false);
+        for config in configs {
+            widths |= config.any(|rule| matches!(rule.check, Check::Widths(_)));
+            operations |= config.any(|rule| matches!(rule.check, Check::Operations(_)));
+        }
+        let (widths, operations) = match built {
+            Some(built) => walk(elaboration, built, widths, operations),
+            None => (None, None),
+        };
         Linter {
             elaboration,
             files,
             remote,
             spelled,
             members,
+            named_elsewhere,
             widths,
+            operations,
         }
     }
 
@@ -275,6 +344,12 @@ impl<'d> Linter<'d> {
                 .spelled
                 .get(name)
                 .is_some_and(|first| *first != Some(file))
+    }
+
+    /// Whether a name in a file other than `symbol`'s resolves to it, as
+    /// `bus.name` does to what an interface declares.
+    pub(crate) fn named_elsewhere(&self, symbol: SymbolRef) -> bool {
+        self.named_elsewhere.contains(&symbol)
     }
 
     /// Whether a file other than `symbol`'s reads it, and whether one
@@ -295,7 +370,9 @@ impl<'d> Linter<'d> {
     ) -> Vec<Diagnostic> {
         let names = self.elaboration.design().names(file);
         let accesses = &self.files[file.index()];
-        let widths = (self.widths.as_ref()).map(|widths| &*widths[file.index()]);
+        let widths = self.widths.as_ref().map(|it| &it[file.index()]);
+        let operations = self.operations.as_ref().map(|it| &it[file.index()]);
+        let none = Operations::default();
         let mut found = Vec::new();
         run(
             config,
@@ -305,7 +382,8 @@ impl<'d> Linter<'d> {
             |options, severity, found| {
                 let check = match options.rule.check {
                     Check::Design(check) => check,
-                    Check::Built(check) if widths.is_some() => check,
+                    Check::Widths(check) if widths.is_some() => check,
+                    Check::Operations(check) if operations.is_some() => check,
                     _ => return,
                 };
                 check(&mut DesignCx {
@@ -315,7 +393,9 @@ impl<'d> Linter<'d> {
                     names,
                     accesses,
                     elaboration: self.elaboration,
-                    widths: widths.unwrap_or_default(),
+                    widths: widths.map_or(&[], |it| &it.widths),
+                    decided: widths.map_or(&[], |it| &it.decided),
+                    operations: operations.unwrap_or(&none),
                     options,
                     severity,
                     found,

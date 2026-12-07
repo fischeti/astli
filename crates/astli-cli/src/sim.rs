@@ -86,7 +86,7 @@ impl Backend {
                 // newest.
                 verilator::after_last_build(dir);
                 std::fs::write(&list, &listed.text).map_err(|err| Error::io(&list, err))?;
-                verilator.build(args, at, &listed.elaborated.top.name, jobs)
+                verilator.build(args, dir, at, &listed.elaborated.top.name, jobs)
             }
         }
     }

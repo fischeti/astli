@@ -7,7 +7,7 @@ members = ["crates/*"]
 default-members = ["crates/astli-cli"]
 
 [workspace.package]
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT OR Apache-2.0"
@@ -77,25 +77,33 @@ toml = { version = "1", features = ["preserve_order"] }
 toml_edit = { version = "0.25", default-features = false, features = ["display", "parse"] }
 ungrammar = "1"
 usage-rs = { version = "7", features = ["completions"] }
+# The explorer's module. CI installs the `wasm-bindgen` command at the version
+# `Cargo.lock` holds, which the two must agree on.
+wasm-bindgen = "0.2"
 
-astli-diag = { path = "crates/astli-diag", version = "0.9.0" }
-astli-fmt = { path = "crates/astli-fmt", version = "0.9.0" }
-astli-index = { path = "crates/astli-index", version = "0.9.0" }
-astli-lint = { path = "crates/astli-lint", version = "0.9.0" }
-astli-lsp = { path = "crates/astli-lsp", version = "0.1.0" }
-astli-package = { path = "crates/astli-package", version = "0.8.0" }
-astli-parse = { path = "crates/astli-parse", version = "0.9.0" }
-astli-preproc = { path = "crates/astli-preproc", version = "0.9.0" }
-astli-resolve = { path = "crates/astli-resolve", version = "0.7.0" }
-astli-sema = { path = "crates/astli-sema", version = "0.9.0" }
-astli-syntax = { path = "crates/astli-syntax", version = "0.9.0" }
+astli-diag = { path = "crates/astli-diag", version = "0.10.0" }
+astli-fmt = { path = "crates/astli-fmt", version = "0.10.0" }
+astli-index = { path = "crates/astli-index", version = "0.10.0" }
+astli-lint = { path = "crates/astli-lint", version = "0.10.0" }
+astli-lsp = { path = "crates/astli-lsp", version = "0.1.1" }
+astli-package = { path = "crates/astli-package", version = "0.9.0" }
+astli-parse = { path = "crates/astli-parse", version = "0.10.0" }
+astli-preproc = { path = "crates/astli-preproc", version = "0.10.0" }
+astli-resolve = { path = "crates/astli-resolve", version = "0.8.0" }
+astli-sema = { path = "crates/astli-sema", version = "0.10.0" }
+astli-syntax = { path = "crates/astli-syntax", version = "0.10.0" }
 # Never published: a dev-dependency for tests and examples.
 astli-testing = { path = "crates/astli-testing" }
-astli-text = { path = "crates/astli-text", version = "0.9.0" }
+astli-text = { path = "crates/astli-text", version = "0.10.0" }
 
 [workspace.lints.rustdoc]
 all = "deny"
 
+# What is released: about 5% faster and a third smaller than thin LTO, for a
+# build some two and a half times as long, which only the release pays.
+# Panics still unwind, since the language server catches them to survive a
+# request that fails.
 [profile.dist]
 inherits = "release"
-lto = "thin"
+lto = "fat"
+codegen-units = 1

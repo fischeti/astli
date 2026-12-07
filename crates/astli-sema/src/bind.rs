@@ -97,6 +97,62 @@ pub(crate) fn connections(design: &Design, at: SymbolRef) -> Vec<(SymbolId, Boun
     )
 }
 
+/// Each port of its definition the instance `at` gives nothing, not by
+/// position, by name nor by `.*`, and whether it writes so, `.name()` or a
+/// position left empty, rather than leaving it out. `None` where sema does
+/// not know the definition or all of its ports, where two files declare it
+/// and which one a compiler keeps is a guess, or where a connection is one
+/// it does not lower, which may connect any of them.
+pub(crate) fn unconnected(design: &Design, at: SymbolRef) -> Option<Vec<(SymbolRef, bool)>> {
+    let (instance, definition) = instance(design, at)?;
+    let declared = design.symbol(definition);
+    let SymbolKind::Definition {
+        ports,
+        ports_known: true,
+        ..
+    } = &declared.kind
+    else {
+        return None;
+    };
+    let hir = &design[at.file];
+    let opaque = |arg: &Arg| matches!(arg, Arg::Positional(Some(value)) if matches!(hir[*value].kind, ExprKind::Opaque(_)));
+    if design.is_declared_twice(&declared.name.text) || instance.connections.iter().any(opaque) {
+        return None;
+    }
+    let theirs = &design[definition.file];
+    let args = &instance.connections;
+    let (mut given, mut empty) = (Vec::new(), Vec::new());
+    for (arg, port) in args.iter().zip(formals(theirs, ports, args)) {
+        match (arg, port) {
+            (Arg::Positional(None) | Arg::Named { value: None, .. }, Some(port)) => {
+                empty.push(port);
+            }
+            (_, Some(port)) => given.push(port),
+            (_, None) => {}
+        }
+    }
+    // `.*` connects a port only where it finds a name for it.
+    for arg in args {
+        if let Arg::Wildcard(written) = arg {
+            let found = design.names(at.file).wildcard(*written).iter();
+            let found = found.filter(|(_, it)| !matches!(it, Resolution::Undeclared(_)));
+            given.extend(found.map(|(port, _)| port.symbol));
+        }
+    }
+    let mut left: Vec<(SymbolRef, bool)> = Vec::new();
+    for &symbol in ports {
+        let port = SymbolRef {
+            file: definition.file,
+            symbol,
+        };
+        // A non-ANSI list may name one port twice.
+        if !given.contains(&symbol) && !left.iter().any(|&(it, _)| it == port) {
+            left.push((port, empty.contains(&symbol)));
+        }
+    }
+    Some(left)
+}
+
 /// The value each parameter of its definition the instance `at` overrides
 /// is given, in the order written. A name alone gives a parameter nothing.
 pub(crate) fn overrides(design: &Design, at: SymbolRef) -> Vec<(SymbolId, ExprId)> {

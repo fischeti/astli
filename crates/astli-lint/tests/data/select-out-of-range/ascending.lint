@@ -1,0 +1,4 @@
+7:14: [select-out-of-range] bit 8 of `w` is outside its range, [0:7]
+8:14: [select-out-of-range] bits [2:9] of `w` reach outside its range, [0:7]
+9:14: [select-out-of-range] element 4 of `u` is outside its range, [0:3]
+10:14: [select-out-of-range] bits [7:8] of `w` reach outside its range, [0:7]

@@ -26,7 +26,7 @@ use super::stmt::{
     assignment, case_stmt, delay_control, is_immediate, statement_at, timing_control,
 };
 use super::verbatim::{Context, verbatim};
-use super::{Parser, Scope, Snapshot, any, diagnostics, entries, is_name, preprocessor};
+use super::{Opening, Parser, Scope, Snapshot, any, diagnostics, entries, is_name, preprocessor};
 use astli_syntax::{SyntaxKind, SyntaxKind::*};
 
 /// Parses one item at the cursor, falling back to verbatim recovery if no rule matches.
@@ -144,7 +144,7 @@ fn shell<T: Tokens>(
     let closer = delimiters::closers(parser.kind(0))[0];
     parser.bump();
     lifetime(parser);
-    parser.name();
+    let name = parser.named();
 
     while at_package_import(parser) {
         let at = parser.snapshot();
@@ -168,7 +168,7 @@ fn shell<T: Tokens>(
     }
 
     entries(parser, Scope::Item, &[closer]);
-    close(parser, marker, before, closer, kind)
+    close(parser, marker, before, closer, kind, &name)
 }
 
 /// Parses a `checker`: its name, its formals, and the items it checks with.
@@ -178,7 +178,7 @@ fn checker<T: Tokens>(
     before: Snapshot,
 ) -> Option<Completed> {
     parser.bump();
-    parser.name();
+    let name = parser.named();
     if parser.at(L_PAREN) {
         formal_list(parser);
     }
@@ -186,7 +186,7 @@ fn checker<T: Tokens>(
         return parser.decline(marker, before);
     }
     entries(parser, Scope::Item, &[ENDCHECKER_KW]);
-    close(parser, marker, before, ENDCHECKER_KW, CHECKER_DECL)
+    close(parser, marker, before, ENDCHECKER_KW, CHECKER_DECL, &name)
 }
 
 /// Parses a `config`: its name, its local parameters, the cells it starts
@@ -197,12 +197,12 @@ fn config<T: Tokens>(
     before: Snapshot,
 ) -> Option<Completed> {
     parser.bump();
-    parser.name();
+    let name = parser.named();
     if !semicolon(parser) {
         return parser.decline(marker, before);
     }
     entries(parser, Scope::Config, &[ENDCONFIG_KW]);
-    close(parser, marker, before, ENDCONFIG_KW, CONFIG_DECL)
+    close(parser, marker, before, ENDCONFIG_KW, CONFIG_DECL, &name)
 }
 
 /// Parses the `design` of a configuration or one of its rules, or else an
@@ -254,7 +254,7 @@ fn class<T: Tokens>(parser: &mut Parser<T>, marker: Marker, before: Snapshot) ->
     }
     parser.bump();
     lifetime(parser);
-    parser.name();
+    let name = parser.named();
 
     if parser.at(HASH) && parser.kind(1) == L_PAREN {
         param_port_list(parser);
@@ -285,16 +285,18 @@ fn class<T: Tokens>(parser: &mut Parser<T>, marker: Marker, before: Snapshot) ->
     semicolon(parser);
 
     entries(parser, Scope::Item, &[ENDCLASS_KW]);
-    close(parser, marker, before, ENDCLASS_KW, CLASS_DECL)
+    close(parser, marker, before, ENDCLASS_KW, CLASS_DECL, &name)
 }
 
-/// Consumes the matching closing keyword and label, or rolls back.
+/// Consumes the matching closing keyword and label, or rolls back. The label
+/// has to be `name`.
 fn close<T: Tokens>(
     parser: &mut Parser<T>,
     marker: Marker,
     before: Snapshot,
     closer: SyntaxKind,
     kind: SyntaxKind,
+    name: &Opening,
 ) -> Option<Completed> {
     if !parser.at(closer) {
         // Decrypted, an envelope may hold the closer: vendors encrypt a
@@ -305,7 +307,7 @@ fn close<T: Tokens>(
         return parser.decline(marker, before);
     }
     parser.bump();
-    parser.label();
+    parser.closing_label(name);
     Some(parser.complete(marker, kind))
 }
 
@@ -699,12 +701,7 @@ fn constraint<T: Tokens>(
         parser.bump();
     }
     parser.bump();
-    // `:initial`, `:extends` and `:final`, which say how a subclass may
-    // override it.
-    while parser.at(COLON) && matches!(parser.kind(1), INITIAL_KW | EXTENDS_KW | FINAL_KW) {
-        parser.bump();
-        parser.bump();
-    }
+    override_specifiers(parser);
     // `class::name`, for one defined outside its class.
     while matches!(parser.kind(0), IDENT | ESCAPED_IDENT) && parser.kind(1) == COLON_COLON {
         parser.bump();
@@ -904,12 +901,13 @@ fn subroutine<T: Tokens>(
 
     let task = parser.at(TASK_KW);
     parser.bump();
+    override_specifiers(parser);
     lifetime(parser);
 
     if !task && !at_subroutine_name(parser) {
         data_type(parser);
     }
-    subroutine_name(parser);
+    let name = subroutine_name(parser);
 
     if parser.at(L_PAREN) {
         port_list(parser);
@@ -931,7 +929,16 @@ fn subroutine<T: Tokens>(
         false => ENDFUNCTION_KW,
     };
     entries(parser, Scope::Statement, &[closer]);
-    close(parser, marker, before, closer, kind)
+    close(parser, marker, before, closer, kind, &name)
+}
+
+/// Consumes `:initial`, `:extends` and `:final` after `constraint`,
+/// `function` or `task`, which say how a subclass may override it.
+fn override_specifiers<T: Tokens>(parser: &mut Parser<T>) {
+    while parser.at(COLON) && matches!(parser.kind(1), INITIAL_KW | EXTENDS_KW | FINAL_KW) {
+        parser.bump();
+        parser.bump();
+    }
 }
 
 /// Returns `true` if the cursor is at a subroutine name rather than a return type.
@@ -951,17 +958,18 @@ fn at_subroutine_name<T: Tokens>(parser: &Parser<T>) -> bool {
 
 /// Consumes a subroutine identifier, which a class scope may qualify,
 /// `C::name`, or an interface port, `port.name`, for the body of a method
-/// the port's interface exports.
-fn subroutine_name<T: Tokens>(parser: &mut Parser<T>) {
-    parser.name();
+/// the port's interface exports. The name an end label repeats is the last.
+fn subroutine_name<T: Tokens>(parser: &mut Parser<T>) -> Opening {
+    let mut name = parser.named();
     if parser.at(DOT) {
         parser.bump();
-        parser.name();
+        name = parser.named();
     }
     while parser.at(COLON_COLON) {
         parser.bump();
-        parser.name();
+        name = parser.named();
     }
+    name
 }
 
 /// Parses a parameter port list `#(parameter int W = 8, ...)`.

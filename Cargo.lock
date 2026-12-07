@@ -111,7 +111,7 @@ checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
 
 [[package]]
 name = "astli"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "astli-diag",
  "astli-fmt",
@@ -126,7 +126,7 @@ dependencies = [
 
 [[package]]
 name = "astli-cli"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anstream",
  "anstyle",
@@ -161,7 +161,7 @@ dependencies = [
 
 [[package]]
 name = "astli-diag"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anstyle",
  "ariadne",
@@ -172,7 +172,7 @@ dependencies = [
 
 [[package]]
 name = "astli-fmt"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "astli-parse",
  "astli-preproc",
@@ -185,7 +185,7 @@ dependencies = [
 
 [[package]]
 name = "astli-index"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "astli-parse",
  "astli-preproc",
@@ -197,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "astli-lint"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "astli-parse",
  "astli-preproc",
@@ -214,7 +214,7 @@ dependencies = [
 
 [[package]]
 name = "astli-lsp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "astli-diag",
  "astli-fmt",
@@ -239,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "astli-package"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "astli-preproc",
  "astli-testing",
@@ -256,7 +256,7 @@ dependencies = [
 
 [[package]]
 name = "astli-parse"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "astli-preproc",
  "astli-syntax",
@@ -269,7 +269,7 @@ dependencies = [
 
 [[package]]
 name = "astli-preproc"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "astli-syntax",
  "astli-testing",
@@ -280,7 +280,7 @@ dependencies = [
 
 [[package]]
 name = "astli-resolve"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "astli-package",
  "astli-testing",
@@ -297,7 +297,7 @@ dependencies = [
 
 [[package]]
 name = "astli-sema"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "astli-index",
  "astli-parse",
@@ -313,7 +313,7 @@ dependencies = [
 
 [[package]]
 name = "astli-syntax"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "astli-testing",
  "expect-test",
@@ -329,16 +329,36 @@ dependencies = [
 
 [[package]]
 name = "astli-testing"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "expect-test",
 ]
 
 [[package]]
 name = "astli-text"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "astli-testing",
+]
+
+[[package]]
+name = "astli-wasm"
+version = "0.10.0"
+dependencies = [
+ "astli-diag",
+ "astli-fmt",
+ "astli-index",
+ "astli-lint",
+ "astli-parse",
+ "astli-preproc",
+ "astli-sema",
+ "astli-syntax",
+ "astli-text",
+ "expect-test",
+ "rowan",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -694,7 +714,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1203,7 +1223,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c93ead32f1aded3f2ce985c3af4b4492f403a3f0d433250362eb845732d74893"
 dependencies = [
  "bstr",
- "hashbrown 0.17.1",
+ "hashbrown 0.16.1",
 ]
 
 [[package]]
@@ -1761,9 +1781,9 @@ dependencies = [
 
 [[package]]
 name = "globset"
-version = "0.4.21"
+version = "0.4.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f98b0d85522dc0a824cfebbc9594ff4a9b289c568bea0370319dfbdf20ccdd2d"
+checksum = "71217a07f20b48b4938c14203b77b610f8a7fa6762c3f75394a10c5f31e5aee0"
 dependencies = [
  "aho-corasick",
  "bstr",
@@ -2059,9 +2079,9 @@ dependencies = [
 
 [[package]]
 name = "ignore"
-version = "0.4.34"
+version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "484be5657551d7868d67587df967fb4fcbe9d266a761cc855aaa148fda0b3cc7"
+checksum = "df0a7d5f105e76bda602bed0a44af048542d3c9af12ec35aaf16f106c6f34270"
 dependencies = [
  "crossbeam-deque",
  "globset",
@@ -2706,7 +2726,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2762,7 +2782,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3030,7 +3050,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3115,9 +3135,9 @@ dependencies = [
 
 [[package]]
 name = "toml"
-version = "1.2.1+spec-1.1.0"
+version = "1.2.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5755c51863cdac711f1956baf8eb9588e060755f7d3c4c979e70ea1e1f32cd7"
+checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
 dependencies = [
  "indexmap",
  "serde_core",
@@ -3139,9 +3159,9 @@ dependencies = [
 
 [[package]]
 name = "toml_edit"
-version = "0.25.19+spec-1.1.0"
+version = "0.25.21+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dd43688c4858d7264ae1cf9a9f874a67c3feb74a883b1cd7bebd6a4ea8307218"
+checksum = "88497dab46de5bf343ec66b05c251e48c6213f3e9170c70a70a823f7abe886a4"
 dependencies = [
  "indexmap",
  "toml_datetime",
@@ -3152,9 +3172,9 @@ dependencies = [
 
 [[package]]
 name = "toml_parser"
-version = "1.1.5+spec-1.1.0"
+version = "1.1.7+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c"
+checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
  "winnow",
 ]
@@ -3482,7 +3502,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

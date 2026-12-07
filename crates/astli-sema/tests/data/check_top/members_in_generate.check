@@ -1,0 +1,1 @@
+11:18: error[not-in-struct] struct `ctrl_t` has no member `wr_ack`

@@ -1,0 +1,61 @@
+implicit.sv
+  5:11 `implicit_if` interface declaration
+  5:36 `clk` variable declaration input
+  6:9 `valid` variable declaration
+  9:8 `implicit_sub` class declaration
+  9:34 `d_i` variable declaration input
+  9:52 `q_o` variable declaration output
+  10:10 `q_o` variable output
+  10:16 `d_i` variable input
+  13:8 `implicit_top` class declaration
+  13:34 `d_i` variable declaration input
+  13:52 `q_o` variable declaration output
+  14:3 `implicit_sub` class
+  14:16 `u_conn` namespace declaration
+  14:25 `d_i` variable input
+  14:29 `d_i` variable input
+  14:36 `q_o` variable output
+  14:40 `linked` variable net
+  16:10 `driven` variable net
+  16:19 `linked` variable net
+  17:3 `implicit_sub` class
+  17:16 `u_macro` namespace declaration
+  17:26 `d_i` variable input
+  17:30 `driven` variable net
+  17:40 `q_o` variable output
+  17:44 ``PASS` macro
+  17:50 `passed` variable net
+  18:3 `implicit_if` interface
+  18:15 `bus` namespace declaration
+  18:21 `clk` variable input
+  18:25 `passed` variable net
+  19:10 `bus` namespace
+  19:14 `valid` variable
+  19:22 `from_header` variable net
+  20:11 `carry` variable net
+  20:18 `sum` variable net
+  20:29 `passed` variable net
+  20:37 `linked` variable net
+  21:3 `implicit_sub` class
+  21:16 `u_pos` namespace declaration
+  21:23 `carry` variable net
+  21:30 `q_o` variable output
+  22:15 `i` variable declaration
+  22:22 `i` variable
+  22:29 `i` variable
+  22:42 `g_lane` namespace declaration
+  23:5 `implicit_sub` class
+  23:18 `u_lane` namespace declaration
+  23:27 `d_i` variable input
+  23:31 `sum` variable net
+  23:38 `q_o` variable output
+  23:42 `lane` variable net
+  24:12 `lane_q` variable net
+  24:21 `lane` variable net
+implicit.svh
+  2:1 `implicit_sub` class
+  2:14 `u_header` namespace declaration
+  2:25 `d_i` variable input
+  2:29 `d_i` variable input
+  2:36 `q_o` variable output
+  2:40 `from_header` variable net

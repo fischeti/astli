@@ -1,0 +1,12 @@
+31:12: error[assigned-input] `ack` is an input of modport `m`, which nothing writes through it
+32:20: error[not-in-modport] modport `m` of `bus_if` lists no `other`
+33:18: error[not-in-modport] modport `m` of `bus_if` lists no `clk`
+35:12: error[assigned-input] `low` is an input of modport `m`, which nothing writes through it
+37:12: error[assigned-input] `pair` is an input of modport `m`, which nothing writes through it
+38:19: error[not-in-modport] modport `m` of `bus_if` lists no `idle`
+46:22: warning[not-in-modport] modport `m` of `bus_if` lists no `other`
+52:15: error[assigned-input] `req` is an input of modport `n`, which nothing writes through it
+52:26: error[not-in-modport] modport `n` of `bus_if` lists no `other`
+66:7: error[assigned-input] `req` is an input of modport `n`, which nothing writes through it
+66:15: error[not-in-modport] modport `n` of `bus_if` lists no `other`
+68:33: error[not-in-modport] modport `n` of `bus_if` lists no `other`

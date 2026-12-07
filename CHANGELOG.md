@@ -7,6 +7,122 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/fischeti/astli/compare/v0.7.0...v0.8.0) - 2026-12-06
+
+### ⚠️ Breaking
+
+- **package**: `[test] features` are on for tests alone
+- **package**: `dev-features` go with the defaults
+- **fmt**: format the headers in include-dirs
+- **package**: workspace members format and lint over the root's style
+- **fmt**: what follows a conditional region in a list starts its own line
+- **fmt**: write an override specifier as `:initial`, with no space
+- **fmt**: an entry with no direction leaves its column empty
+- **lint**: report a `case` whose items leave a value unmatched
+- **lint**: always-ff-non-blocking takes an edge-triggered always, and add mixed-assignment
+
+### ✨ Added
+
+- the explorer page, astli's stages in the browser
+
+#### lint
+
+- add shadowed-declaration
+- report operands of differing signedness
+- report a constant select outside a vector's or an array's range
+- add unconnected-input
+- report a variable a combinational process leaves unassigned on some path
+- `implicit-net`, a name that declares a net by its use
+- add unused-type, unused-subroutine and unused-genvar
+- add unknown-system-name
+- add constant-comparison and shift-overflow
+- add real-conversion, a real rounded to an integral target
+- report a `case` item that items before it already match
+
+#### package
+
+- a description declares features
+- --lockfile names the lock outside the package
+- astli reads past a [tool] table in astli.toml
+
+#### sema
+
+- the elaborated hierarchy as data
+- report an access a port's modport does not allow
+- an implicit net is a net every analysis sees
+- report an interface or `ref` port an instance leaves unconnected
+- report a call's arguments its subroutine does not take
+- report positional and named arguments mixed
+- report a name two wildcard imports provide
+- warn of an unsized literal in a concatenation
+- a net, a variable or a port is not a constant
+- report a member a struct, a union or an interface lacks
+- check reports a write to an expression that is no lvalue
+- check reports a write to a `const` variable or a parameter
+- check reports an input that is a variable written in its definition
+
+#### wasm
+
+- the single-file stages behind wasm-bindgen
+
+### 🐛 Fixed
+
+#### cli
+
+- ccache keeps each build directory's entries apart
+
+#### fmt
+
+- `fmt -q -` writes the formatted text
+
+#### lint
+
+- always-ff-registers-only judges how conditions nest
+- an `inside` is a comparison to the parentheses rules
+
+#### parse
+
+- take `randomize() with (a, b)` with more than one name
+- take `typedef port[i].type_t name;`
+- take a `local` or `protected` typedef in a class
+- report an end label that is not the name it closes
+- read an empty constraint set inside a braced one as a set
+- take `$unit::name` as a type
+- take `:initial`, `:extends` and `:final` after `function` and `task`
+
+#### preproc
+
+- a `define's formals may continue on the next line
+
+#### sema
+
+- declare the members of an enum a function returns
+- a class's methods see every member of the class
+- a net is implicit where nothing is declared above its use
+- `this` in an object's `randomize() with` is the object
+- a named block inside an unnamed one is found around it
+- an instance is declared in the whole of its scope
+- a `ref` connection does not drive what it connects
+- `C::new` is a handle to `C`
+- `===` and `!==` take a string
+- a string literal converts to an unpacked array of bytes
+
+#### syntax
+
+- let an escaped identifier name a cover point, a cross and a clocking block
+
+### ⚡ Performance
+
+#### resolve
+
+- an update fetches what the last lock read at once
+
+### 📚 Documentation
+
+- point to the explorer from the README and the site's home page
+- open the README with the wordmark, badges and links
+- show the demo under the README's title
+
 ## [0.7.0](https://github.com/fischeti/astli/compare/v0.6.1...v0.7.0) - 2026-11-23
 
 ### ⚠️ Breaking

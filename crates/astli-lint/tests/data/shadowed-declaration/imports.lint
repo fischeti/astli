@@ -1,0 +1,5 @@
+11:17: [shadowed-declaration] `Depth` hides the one `pkg` brings in
+16:15: [shadowed-declaration] `shared` hides the one `pkg` brings in
+20:17: [shadowed-declaration] `shared` hides the declaration of `shared` around it
+21:9: [shadowed-declaration] `Width` hides the one `pkg` brings in
+31:9: [shadowed-declaration] `Width` hides the one `pkg` brings in

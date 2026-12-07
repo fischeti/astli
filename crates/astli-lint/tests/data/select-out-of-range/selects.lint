@@ -1,0 +1,7 @@
+16:14: [select-out-of-range] bit 8 of `v` is outside its range, [7:0]
+17:14: [select-out-of-range] bits [8:2] of `v` reach outside its range, [7:0]
+18:14: [select-out-of-range] element 4 of `p` is outside its range, [3:0]
+19:14: [select-out-of-range] element 5 of `u` is outside its range, [0:3]
+20:14: [select-out-of-range] bits [8:7] of `v` reach outside its range, [7:0]
+21:14: [select-out-of-range] bits [1:-1] of `v` reach outside its range, [7:0]
+22:14: [select-out-of-range] bit 8 of `s` is outside its range, [7:0]

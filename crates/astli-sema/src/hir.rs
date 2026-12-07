@@ -506,7 +506,8 @@ pub struct With {
 }
 
 /// One entry of a modport: a signal its users read or drive, by direction;
-/// or a clocking block, by `CLOCKING_KW`.
+/// a clocking block, by `CLOCKING_KW`; or a subroutine they call, by
+/// `IMPORT_KW`, or define, by `EXPORT_KW`.
 #[derive(Debug, Clone)]
 pub struct ModportItem {
     pub direction: SyntaxKind,
@@ -548,7 +549,9 @@ pub struct ClockingSignal {
 pub struct Port {
     /// `None` in a non-ANSI port list until the body declares it.
     pub direction: Option<SyntaxKind>,
-    /// A net type or `var` written before its type.
+    /// A net type or `var` written before its type, `var` too for a
+    /// non-ANSI port its body declares a variable, or the `const` of a
+    /// `const ref`.
     pub keyword: Option<SyntaxKind>,
     pub ty: Type,
     /// A default value, or an ANSI output's initialiser.
@@ -592,8 +595,8 @@ pub enum ParameterKind {
 /// A net's or a variable's type and initialiser.
 #[derive(Debug, Clone)]
 pub struct Data {
-    /// A net's net type, `wire` or `supply0`; `var` for a variable written
-    /// with it.
+    /// A net's net type, `wire` or `supply0`; `const` for a variable
+    /// written with it, else `var` for one written with that.
     pub keyword: Option<SyntaxKind>,
     pub ty: Type,
     /// A net's delay, `wire #2 w`.
@@ -746,6 +749,9 @@ pub enum StmtKind {
     },
     /// Also a constraint's implication, `a -> b`, with no `else`.
     If {
+        /// `UNIQUE_KW`, `UNIQUE0_KW` or `PRIORITY_KW`, of the first `if` of
+        /// a chain of `else if`s, which speaks for the whole chain.
+        qualifier: Option<SyntaxKind>,
         /// The [`ScopeKind::Match`] the condition and `then_branch` stand
         /// in, if the condition's patterns declare a variable.
         matched: Option<ScopeId>,
@@ -754,10 +760,14 @@ pub enum StmtKind {
         else_branch: Option<StmtId>,
     },
     Case {
+        /// `UNIQUE_KW`, `UNIQUE0_KW` or `PRIORITY_KW`.
+        qualifier: Option<SyntaxKind>,
         /// `CASE_KW`, `CASEZ_KW`, `CASEX_KW` or `RANDCASE_KW`.
         keyword: SyntaxKind,
         /// `case … inside`, whose labels are a set as `inside`'s.
         inside: bool,
+        /// `case … matches`, whose labels are patterns.
+        matches: bool,
         selector: Option<ExprId>,
         items: Vec<CaseItem>,
     },

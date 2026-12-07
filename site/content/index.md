@@ -14,6 +14,9 @@ astli check   # Check undeclared names, port mismatches, and multi-driver confli
 astli test    # Build and run every testbench the package marks, with Verilator
 ```
 
+!!! tip "Try it without installing anything"
+    The [explorer](explore/) runs astli in your browser. Paste a few files, or start from its example, and see what each stage makes of them: the tokens, the preprocessed text, the syntax tree, the formatted file, what lint and check find, and the elaborated instance tree with its parameter values. Your code never leaves the browser.
+
 Run `astli` in a repository and it finds the package's files itself. An optional `astli.toml` names the package, its include directories and its dependencies, and every command reads the design from it.
 
 ## Core capabilities

@@ -97,10 +97,21 @@ fn one<T: Tokens>(parser: &mut Parser<T>) -> Option<Completed> {
 }
 
 /// Whether the `{` at the cursor opens constraints rather than a
-/// concatenation: they are empty, or hold a `;`, which no expression does.
+/// concatenation: they are empty, hold a `;`, which no expression does, or
+/// start with a keyword no expression starts with, perhaps inside braces of
+/// their own: `{ if (m) {} }`.
 fn is_block<T: Tokens>(parser: &Parser<T>) -> bool {
     let end = parser.past_group(0);
-    parser.kind(1) == R_BRACE || (1..end).any(|ahead| parser.kind(ahead) == SEMICOLON)
+    // A set nested in it is one if the innermost is.
+    let mut first = 1;
+    while parser.kind(first) == L_BRACE {
+        first += 1;
+    }
+    match parser.kind(first) {
+        R_BRACE | IF_KW | FOREACH_KW | SOFT_KW | SOLVE_KW | UNIQUE_KW => true,
+        DISABLE_KW => parser.kind(first + 1) == SOFT_KW,
+        _ => (1..end).any(|ahead| parser.kind(ahead) == SEMICOLON),
+    }
 }
 
 /// Parses `solve`, the variables solved first, `before`, the ones after, and

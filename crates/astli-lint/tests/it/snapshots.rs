@@ -9,6 +9,9 @@
 //! A rule that reads what is built sees the case built from each module
 //! nothing in it instantiates.
 //!
+//! A case may `` `include `` the `.svh` of its own name beside it, which a rule that
+//! reads what is built sees expanded.
+//!
 //! A line `// option: <key> <value>...` in a case sets the rule's option
 //! `key` to the values after it, none for an empty list.
 //!
@@ -34,7 +37,7 @@ use std::sync::Arc;
 use astli_lint::{Config, Group, Layer, Level, Linter, RULES, Waivers, lint};
 use astli_parse::SyntaxTree;
 use astli_parse::parse_expanded;
-use astli_preproc::Session;
+use astli_preproc::{Build, Session};
 use astli_sema::{Built, Design, Elaboration, SymbolKind, SymbolRef, lower};
 use astli_syntax::SyntaxKind;
 use astli_testing::snapshots::{self, Case};
@@ -45,7 +48,7 @@ use expect_test::expect_file;
 fn snapshots() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
     // A case's rule is the directory it is in, which must name one.
-    let mut scan = snapshots::cases(&root, &["lint", "fixed"]);
+    let mut scan = snapshots::cases(&root, &["lint", "fixed", "svh"]);
     let rule_of = |case: &Case| {
         let dir = case.path.parent()?;
         let name = dir.file_name()?.to_string_lossy().into_owned();
@@ -57,20 +60,20 @@ fn snapshots() {
         .extend(others.iter().map(|it| it.path.display().to_string()));
     scan.cases = cases;
     scan.run(
-        "not a rule's directory, a case, or a case's `.lint`",
+        "not a rule's directory, a case, or a case's `.lint` or header",
         |case| {
             let rule = rule_of(case).expect("a case in a rule's directory");
             let (name, path) = (&case.name, &case.path);
             let unparsed = path
                 .file_name()
                 .is_some_and(|it| it.to_string_lossy().starts_with("unparsed"));
-            let (said, fixed) = found(&rule, name, case.text(), unparsed);
+            let (said, fixed) = found(&rule, case, case.text(), unparsed);
             expect_file![path.with_extension("lint")].assert_eq(&said);
             let fixed_path = path.with_extension("fixed");
             match fixed {
                 Some(fixed) => {
                     expect_file![fixed_path].assert_eq(&fixed);
-                    let (_, again) = found(&rule, name, fixed, unparsed);
+                    let (_, again) = found(&rule, case, fixed, unparsed);
                     assert!(again.is_none(), "{name}: fixed, it still has fixes");
                 }
                 None => assert!(!fixed_path.exists(), "{name}: no fix, but a `.fixed`"),
@@ -82,7 +85,8 @@ fn snapshots() {
 /// What `rule`, run alone, finds in `text`, which may keep constructs as
 /// written when `unparsed` allows it, and the text with every fix it found
 /// applied, if it found one.
-fn found(rule: &str, name: &str, text: String, unparsed: bool) -> (String, Option<String>) {
+fn found(rule: &str, case: &Case, text: String, unparsed: bool) -> (String, Option<String>) {
+    let name = &case.name;
     let tree = SyntaxTree::parse(name, text);
     let unparsed = match unparsed {
         true => Vec::new(),
@@ -113,7 +117,7 @@ fn found(rule: &str, name: &str, text: String, unparsed: bool) -> (String, Optio
 
     let mut out = String::new();
     let found = match RULES.iter().find(|it| it.name == rule) {
-        Some(it) if it.layer() >= Layer::Design => in_design(name, &tree, &config),
+        Some(it) if it.layer() >= Layer::Design => in_design(case, &tree, &config),
         _ => {
             let (waivers, mut found) = Waivers::read(&tree);
             found.extend(lint(&tree, &waivers, &config));
@@ -140,9 +144,10 @@ fn found(rule: &str, name: &str, text: String, unparsed: bool) -> (String, Optio
 /// What the design and built rules `config` leaves on find in the case,
 /// expanded and lowered as the one file of a design, and waived by its tree
 /// as written.
-fn in_design(name: &str, tree: &SyntaxTree, config: &Config) -> Vec<Diagnostic> {
-    let mut session = Session::new();
-    let file = session.add(name, tree.source().to_string());
+fn in_design(case: &Case, tree: &SyntaxTree, config: &Config) -> Vec<Diagnostic> {
+    let dir = case.path.parent().expect("a case is in a directory");
+    let mut session = Session::new().building(Build::new().include_dir(dir));
+    let file = session.add(&case.name, tree.source().to_string());
     let expanded = session.expand(file);
     let parsed = parse_expanded(&session, &expanded.tokens);
     let elaboration = Elaboration::new(Arc::new(Design::new(vec![Arc::new(lower(&parsed))])));
@@ -166,6 +171,10 @@ fn in_design(name: &str, tree: &SyntaxTree, config: &Config) -> Vec<Diagnostic> 
         })
         .filter_map(|(symbol, _)| elaboration.body(SymbolRef { file, symbol }))
         .collect();
-    let linter = Linter::new(&elaboration, Some(&Built::new(&elaboration, &tops)));
+    let linter = Linter::new(
+        &elaboration,
+        Some(&Built::new(&elaboration, &tops)),
+        [config],
+    );
     linter.lint(file, session.origins(), &Waivers::read(tree).0, config)
 }

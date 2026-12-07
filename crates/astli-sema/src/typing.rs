@@ -25,6 +25,7 @@ use crate::design::{FileId, SymbolRef};
 use crate::diagnostics;
 use crate::elab::{BodyId, Elaboration, Walked};
 use crate::hir::*;
+use crate::operations::{Operation, OperationKind};
 use crate::resolve::Resolution;
 use crate::types::{Packed, Shape, Ty};
 use crate::value::Value;
@@ -45,7 +46,7 @@ pub(crate) fn built(
             let walked = elaboration.walk(frame.body);
             let mut walk = Walk::new(elaboration, frame.file, frame.body, &walked, defaults);
             elaboration.conversions(frame, &walked, |conversion| walk.conversion(conversion));
-            walk.scope(frame.scope);
+            elaboration.operations(frame, &walked, |operation| walk.operation(operation));
             walk.found
         })
         .collect();
@@ -132,9 +133,6 @@ struct Walk<'a> {
     walked: &'a Walked<'a>,
     /// At a definition's defaults, where what is found is a warning.
     defaults: bool,
-    /// How many branches around what is walked a constant condition never
-    /// takes, so never evaluates.
-    unevaluated: u32,
     /// Each found, with the port of a `.*` connection, as each port it
     /// connects is reported where the `.*` is written.
     found: Vec<(Option<SymbolId>, Diagnostic)>,
@@ -154,7 +152,6 @@ impl<'a> Walk<'a> {
             body,
             walked,
             defaults,
-            unevaluated: 0,
             found: Vec::new(),
         }
     }
@@ -174,62 +171,19 @@ impl<'a> Walk<'a> {
         self.found.push((port, diagnostic));
     }
 
-    fn scope(&mut self, scope: ScopeId) {
+    /// Checks `operation`: a binary or unary operator's operands, a select,
+    /// an edge, an enum's members.
+    fn operation(&mut self, operation: Operation) {
         let hir = self.hir();
-        for member in &hir[scope].members {
-            match member {
-                Member::Assign(assignments) => {
-                    for &assignment in assignments {
-                        self.expr(assignment);
-                    }
-                }
-                Member::Process(process) => self.stmt(process.body),
-                Member::Declare(symbol) => self.declared(*symbol),
-                _ => {}
-            }
-        }
-    }
-
-    fn declared(&mut self, symbol: SymbolId) {
-        let hir = self.hir();
-        match &hir[symbol].kind {
-            SymbolKind::Net(data) | SymbolKind::Variable(data) => {
-                if let Some(init) = data.init {
-                    self.expr(init);
-                }
-            }
-            SymbolKind::Parameter(Parameter {
-                is_type: false,
-                value: Some(value),
-                ..
-            }) => {
-                // An overridden default is never evaluated.
-                if !self.elaboration.is_given(self.body, symbol) {
-                    self.expr(*value);
-                }
-            }
-            SymbolKind::EnumMember { .. } => self.enumerated(symbol),
-            SymbolKind::Subroutine { scope, body, .. } => {
-                self.locals(*scope);
-                for &stmt in body {
-                    self.stmt(stmt);
-                }
-            }
-            SymbolKind::Class(class) => self.scope(class.scope),
-            _ => {}
-        }
-    }
-
-    /// The initialisers of the variables a block, a loop or a function
-    /// declares.
-    fn locals(&mut self, scope: ScopeId) {
-        let hir = self.hir();
-        for member in &hir[scope].members {
-            if let Member::Declare(symbol) = member
-                && let SymbolKind::Variable(_) = hir[*symbol].kind
-            {
-                self.declared(*symbol);
-            }
+        match operation.kind {
+            OperationKind::Binary { op, lhs, rhs, .. } => self.binary(op, lhs, rhs),
+            OperationKind::Unary { expr, op, operand } => self.unary(op, operand, hir[expr].span),
+            OperationKind::Select {
+                base, index, range, ..
+            } => self.select(base, index, range, operation.unevaluated),
+            OperationKind::Edge { edge, expr } => self.edge(edge, expr),
+            OperationKind::EnumMember(symbol) => self.enumerated(symbol),
+            OperationKind::Conditional { .. } => {}
         }
     }
 
@@ -239,110 +193,6 @@ impl<'a> Walk<'a> {
             symbol,
         };
         self.elaboration.symbol_type(self.body, at)
-    }
-
-    fn stmt(&mut self, stmt: StmtId) {
-        let hir = self.hir();
-        match &hir[stmt].kind {
-            StmtKind::Block { scope, .. } => self.locals(*scope),
-            StmtKind::If {
-                condition,
-                then_branch,
-                else_branch,
-                ..
-            } => {
-                self.expr(*condition);
-                let taken = self.walked.taken(*condition);
-                let each = |walk: &mut Self, stmt: &Option<StmtId>| {
-                    if let Some(stmt) = stmt {
-                        walk.stmt(*stmt);
-                    }
-                };
-                self.branch(taken != Some(false), |walk| each(walk, then_branch));
-                self.branch(taken != Some(true), |walk| each(walk, else_branch));
-                return;
-            }
-            StmtKind::For { header, .. } => self.locals(header.scope),
-            StmtKind::Timed { timing, .. } => self.timing(timing),
-            // What a property's operators build is not typed.
-            StmtKind::ConcurrentAssertion { pass, fail, .. } => {
-                for stmt in [pass, fail].into_iter().flatten() {
-                    self.stmt(*stmt);
-                }
-                return;
-            }
-            _ => {}
-        }
-        hir.stmt_children(stmt, |child| match child {
-            Node::Expr(expr) => self.expr(expr),
-            Node::Stmt(stmt) => self.stmt(stmt),
-        });
-    }
-
-    fn expr(&mut self, expr: ExprId) {
-        let hir = self.hir();
-        match &hir[expr].kind {
-            ExprKind::Assign {
-                timing: Some(timing),
-                ..
-            } => self.timing(timing),
-            // The right of `&&`, `||` or `->` is not evaluated where the
-            // left decides.
-            ExprKind::Binary {
-                op: op @ (AMP_AMP | PIPE_PIPE | MINUS_GT),
-                lhs,
-                rhs,
-            } => {
-                self.binary(*op, *lhs, *rhs);
-                self.expr(*lhs);
-                let decides = self.walked.taken(*lhs) == Some(*op == PIPE_PIPE);
-                self.branch(!decides, |walk| walk.expr(*rhs));
-                return;
-            }
-            ExprKind::Binary { op, lhs, rhs } => self.binary(*op, *lhs, *rhs),
-            ExprKind::Unary { op, operand } => self.unary(*op, *operand, hir[expr].span),
-            ExprKind::Conditional {
-                condition,
-                then_value,
-                else_value,
-                ..
-            } => {
-                self.expr(*condition);
-                let taken = self.walked.taken(*condition);
-                self.branch(taken != Some(false), |walk| walk.expr(*then_value));
-                self.branch(taken != Some(true), |walk| walk.expr(*else_value));
-                return;
-            }
-            ExprKind::Select { base, index, range } => self.select(*base, *index, *range),
-            // A type is not typed, as a declaration's is not, and neither is
-            // what a pattern's key names.
-            ExprKind::Pattern { items, .. } => {
-                for item in items {
-                    self.expr(item.value);
-                }
-                return;
-            }
-            ExprKind::Cast { operand, .. } => return self.expr(*operand),
-            // What `::` follows names a package or a class; a property's
-            // operators are not typed, nor are constraints, as a class's
-            // are not.
-            ExprKind::Type(_)
-            | ExprKind::Scoped { .. }
-            | ExprKind::Property(_)
-            | ExprKind::Constrained { .. } => return,
-            _ => {}
-        }
-        hir.expr_children(expr, |child| match child {
-            Node::Expr(expr) => self.expr(expr),
-            Node::Stmt(stmt) => self.stmt(stmt),
-        });
-    }
-
-    /// Walks what `walk` does as a branch that is `evaluated`, or not.
-    fn branch(&mut self, evaluated: bool, walk: impl FnOnce(&mut Self)) {
-        self.unevaluated += u32::from(!evaluated);
-        walk(self);
-        self.unevaluated -= u32::from(!evaluated);
     }
 
     /// Whether `expr`, written in `file`, is text: a string literal, a
@@ -652,7 +502,10 @@ impl<'a> Walk<'a> {
                 Ty::Real { .. } => {
                     matches!(op, PERCENT | AMP | PIPE | CARET | TILDE_CARET | CARET_TILDE) || shift
                 }
-                Ty::String => !matches!(op, EQ_EQ | BANG_EQ | LT | LT_EQ | GT | GT_EQ),
+                Ty::String => !matches!(
+                    op,
+                    EQ_EQ | BANG_EQ | EQ_EQ_EQ | BANG_EQ_EQ | LT | LT_EQ | GT | GT_EQ
+                ),
                 Ty::Class(_) | Ty::Null => !matches!(op, EQ_EQ | BANG_EQ | EQ_EQ_EQ | BANG_EQ_EQ),
                 _ => false,
             };
@@ -668,7 +521,15 @@ impl<'a> Walk<'a> {
     /// counts them. An indexed part-select takes at least one bit, which only
     /// what is built is held to: a definition's defaults may leave a width
     /// at 0 that no instance does.
-    fn select(&mut self, base: ExprId, index: ExprId, range: Option<(SyntaxKind, ExprId)>) {
+    /// A constant array is held to its range only where the select is
+    /// evaluated, not `unevaluated` in a branch a constant rules out.
+    fn select(
+        &mut self,
+        base: ExprId,
+        index: ExprId,
+        range: Option<(SyntaxKind, ExprId)>,
+        unevaluated: bool,
+    ) {
         if let Some((PLUS_COLON | MINUS_COLON, width)) = range
             && !self.defaults
             && let Value::Bits(bits) = self.walked.eval(width)
@@ -678,10 +539,10 @@ impl<'a> Walk<'a> {
             let at = self.hir()[width].span;
             self.report(diagnostics::empty_select(width_of, at));
         }
-        if self.unevaluated == 0
+        if !unevaluated
             && let Ty::Array(array) = self.walked.expr_type(base)
             && let Value::Array(_) = self.walked.eval(base)
-            && let Some((low, high)) = self.reaches(index, range)
+            && let Some((low, high)) = self.walked.reaches(index, range)
             && (low < array.left.min(array.right) || high > array.left.max(array.right))
         {
             let span = self.hir()[index].span;
@@ -704,42 +565,17 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// The lowest and highest index a select reaches, where they are
-    /// constant: its index, or the ends of a slice.
-    fn reaches(&self, index: ExprId, range: Option<(SyntaxKind, ExprId)>) -> Option<(i64, i64)> {
-        let constant = |expr: ExprId| self.walked.eval(expr).bits()?.to_i64();
-        let first = constant(index)?;
-        let (a, b) = match range {
-            None => (first, first),
-            Some((COLON, end)) => (first, constant(end)?),
-            Some((PLUS_COLON, width)) => {
-                (first, first.checked_add(constant(width)?.checked_sub(1)?)?)
-            }
-            Some((MINUS_COLON, width)) => {
-                (first.checked_sub(constant(width)?.checked_sub(1)?)?, first)
-            }
-            Some(_) => return None,
-        };
-        Some((a.min(b), a.max(b)))
-    }
-
     /// An edge of a real, which has no bit to change.
-    fn timing(&mut self, timing: &Timing) {
-        let (Timing::Events(events) | Timing::Repeat(_, events)) = timing else {
-            return;
+    fn edge(&mut self, edge: SyntaxKind, expr: ExprId) {
+        let edge = match edge {
+            POSEDGE_KW => "posedge",
+            NEGEDGE_KW => "negedge",
+            _ => "edge",
         };
-        for event in events {
-            let edge = match event.edge {
-                Some(POSEDGE_KW) => "posedge",
-                Some(NEGEDGE_KW) => "negedge",
-                Some(EDGE_KW) => "edge",
-                _ => continue,
-            };
-            let ty = self.walked.expr_type(event.expr);
-            if matches!(ty, Ty::Real { .. }) {
-                let at = self.hir()[event.expr].span;
-                self.report(diagnostics::invalid_operand(edge, &ty, at));
-            }
+        let ty = self.walked.expr_type(expr);
+        if matches!(ty, Ty::Real { .. }) {
+            let at = self.hir()[expr].span;
+            self.report(diagnostics::invalid_operand(edge, &ty, at));
         }
     }
 
@@ -818,6 +654,8 @@ fn mismatch(
         }
         Ty::Array(_) if shaped || fill => None,
         Ty::Array(array) => match source {
+            // Text fills an array of bytes from its left, whatever its size.
+            Ty::Packed(_) if text && array.element.is_byte() => None,
             Ty::Array(other)
                 if other.left.abs_diff(other.right) == array.left.abs_diff(array.right)
                     && other.element.equivalent(&array.element) =>

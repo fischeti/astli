@@ -1,0 +1,9 @@
+19:5: error[port-not-connected] interface port `b` of `s` is not connected
+19:5: error[port-not-connected] `ref` port `r` of `s` is not connected
+20:5: error[port-not-connected] interface port `b` of `s` is not connected
+21:5: error[port-not-connected] `ref` port `r` of `s` is not connected
+22:5: error[port-not-connected] interface port `b` of `s` is not connected
+26:5: error[port-not-connected] interface port `b` of `g` is not connected
+34:7: warning[port-not-connected] interface port `b` of `s` is not connected
+42:8: error[declared-twice] `twice` is declared twice in one scope
+52:5: error[port-not-connected] interface port `b` of `s` is not connected

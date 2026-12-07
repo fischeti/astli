@@ -26,7 +26,7 @@ pub(super) fn covergroup<T: Tokens>(
     if !matches!(parser.kind(0), IDENT | ESCAPED_IDENT) {
         return parser.decline(marker, before);
     }
-    parser.bump();
+    let name = parser.named();
     if parser.at(L_PAREN) {
         super::item::port_list(parser);
     }
@@ -56,7 +56,7 @@ pub(super) fn covergroup<T: Tokens>(
         return parser.decline(marker, before);
     }
     parser.bump();
-    parser.label();
+    parser.closing_label(&name);
     Some(parser.complete(marker, COVERGROUP_DECL))
 }
 

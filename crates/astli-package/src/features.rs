@@ -37,16 +37,19 @@ pub struct Selection {
     /// root's to enable through a feature of its own, which resolution then
     /// covers.
     pub features: Vec<String>,
+    /// Whether it enables the root's `[test] features`, what a design
+    /// holding a test is built with besides.
+    pub tests: bool,
 }
 
 /// Which of the root's own features a [`Selection`] starts from.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Base {
-    /// Its `default`, as a dependent gets them, and its `dev-features`.
+    /// Its `default`, as a dependent gets them.
     #[default]
     Default,
-    /// None, `dev-features` neither: the package as a dependent that turns
-    /// its defaults off gets it.
+    /// None: the package as a dependent that turns its defaults off gets
+    /// it.
     None,
     /// Every one.
     All,
@@ -55,19 +58,28 @@ pub enum Base {
 impl Selection {
     /// The features of `root`'s own it enables, which [`Dependencies::select`]
     /// enables of it: the same for any two selections that enable the same.
-    /// Its `dev-features` of its own are among them unless the base is
-    /// [`Base::None`].
+    /// Its test features of its own are among them if it enables those.
     pub fn own(&self, root: &Package) -> BTreeSet<String> {
         let manifest = &root.manifest;
-        let dev = (manifest.dev_features.iter())
+        let tests = (self.test_features(root).iter())
             .filter(|(_, feature)| feature.is_none())
             .map(|(name, _)| name);
         let base: Vec<&String> = match &self.base {
-            Base::Default => manifest.default_features.iter().chain(dev).collect(),
+            Base::Default => manifest.default_features.iter().collect(),
             Base::None => Vec::new(),
             Base::All => manifest.features.keys().collect(),
         };
-        base.into_iter().chain(&self.features).cloned().collect()
+        (base.into_iter().chain(tests).chain(&self.features))
+            .cloned()
+            .collect()
+    }
+
+    /// The root's `[test] features` it enables: all of them, or none.
+    pub fn test_features<'a>(&self, root: &'a Package) -> &'a [(String, Option<String>)] {
+        match self.tests {
+            true => &root.manifest.test_features,
+            false => &[],
+        }
     }
 }
 
@@ -116,13 +128,14 @@ impl Dependencies {
     ///
     /// A dependency is in the design when one in it requires it, an
     /// optional one only while a feature bringing it in is enabled. The root
-    /// enables what `selection` says of its own features, and its
-    /// `dev-features` unless the selection starts from none; a dependency, its defaults, unless every requirement
-    /// of it turns them off. Each then gets every feature anything asks of it: a requirement
-    /// or an enabled feature. Two packages asking for different features of
-    /// one get both, since features only add. A feature nobody declares, or
-    /// a package not in the design, is an error naming who asked. Returns
-    /// the features `root` enables.
+    /// enables what `selection` says of its own features, its test features
+    /// among them if it says so; a dependency, its defaults, unless every
+    /// requirement of it turns them off. Each then gets every feature
+    /// anything asks of it: a requirement or an enabled feature. Two
+    /// packages asking for different features of one get both, since
+    /// features only add. A feature nobody declares, or a package not in the
+    /// design, is an error naming who asked. Returns the features `root`
+    /// enables.
     pub fn select(
         &mut self,
         root: &Package,
@@ -193,11 +206,7 @@ impl Dependencies {
                 for name in &selection.features {
                     open.push((0, name.clone(), mark::code("--features")));
                 }
-                let dev = match selection.base {
-                    Base::None => &[][..],
-                    Base::Default | Base::All => &root.manifest.dev_features[..],
-                };
-                for (dependency, name) in dev {
+                for (dependency, name) in selection.test_features(root) {
                     if let Some(name) = name {
                         let to = find(dependency, &names[0])?;
                         open.push((to, name.clone(), names[0].clone()));

@@ -193,8 +193,10 @@ fn sited(origins: &Origins, parsed: &Parsed) -> String {
         None => "none".to_string(),
     };
     let resolution = |found: Resolution| match found {
+        Resolution::Declared(at) if design.is_implicit(at) => {
+            format!("implicit net at {}", place(design.symbol(at).name.span))
+        }
         Resolution::Declared(at) => symbol(Some(at)),
-        Resolution::Implicit(first) => format!("implicit net at {}", place(hir[first].span)),
         Resolution::Unknown => "unknown".to_string(),
         Resolution::Undeclared(_) => "undeclared".to_string(),
     };
@@ -407,12 +409,14 @@ fn resolved(session: &Session, parsed: &Parsed) -> String {
     let mut out = String::new();
     for (span, loose, resolution) in found {
         let what = match resolution {
+            Resolution::Declared(symbol) if design.is_implicit(symbol) => {
+                format!("implicit net at {}", at(design.symbol(symbol).name.span))
+            }
             Resolution::Declared(symbol) => {
                 let symbol = design.symbol(symbol);
                 let kind = kind(&symbol.kind);
                 format!("{kind} {} at {}", symbol.name.text, at(symbol.name.span))
             }
-            Resolution::Implicit(first) => format!("implicit net at {}", at(hir[first].span)),
             Resolution::Unknown => "unknown".to_string(),
             Resolution::Undeclared(_) => "undeclared".to_string(),
         };

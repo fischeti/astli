@@ -1,18 +1,19 @@
 //! Widths that differ where the standard extends or truncates without a
 //! word: an assignment's sides, a port and its connection, a comparison's
-//! operands, in what the tops build.
+//! operands, in what the tops build; and a real rounded where it is given
+//! to an integral target.
 
 use astli_sema::{
-    Arg, Bits, BodyId, Bound, Built, Conversion, ConversionKind, Elaboration, ExprId, ExprKind,
-    FileId, Frame, Literal, Operator, Parameter, Resolution, ScopeKind, SymbolId, SymbolKind,
-    SymbolRef, Ty, TypeKind, Value, Walked,
+    Arg, Bits, BodyId, Bound, Conversion, ConversionKind, Elaboration, ExprId, ExprKind, FileId,
+    Frame, Literal, Operator, Parameter, Resolution, ScopeKind, SymbolId, SymbolKind, SymbolRef,
+    Ty, TypeKind, Value, Walked,
 };
-use astli_syntax::SyntaxKind::*;
+use astli_syntax::SyntaxKind::{self, *};
 use astli_text::Span;
-use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
-/// Two widths that differ where one is extended or truncated to the other.
+/// Two widths that differ where one is extended or truncated to the other,
+/// or a real rounded where it is given to an integral target.
 #[derive(Debug, Clone)]
 pub struct Width {
     pub file: FileId,
@@ -23,8 +24,7 @@ pub struct Width {
     /// What it is taken to: the left side, the connection again, the wider
     /// operand.
     pub target: Span,
-    pub source_width: u32,
-    pub target_width: u32,
+    pub change: Change,
     /// Where in the tree it is built, the first place if several build it.
     pub path: Box<str>,
 }
@@ -57,63 +57,139 @@ pub enum WidthKind {
     },
 }
 
-impl Width {
-    /// Whether the source loses bits, rather than gains them.
-    pub fn truncates(&self) -> bool {
-        self.source_width > self.target_width
+/// What becomes of the source as it is given to the target.
+#[derive(Debug, Clone, Copy)]
+pub enum Change {
+    /// Taken from its width to the target's, which differ.
+    Resized { source: u32, target: u32 },
+    /// A real rounded to the nearest integer.
+    Rounded,
+}
+
+impl Change {
+    /// Whether the source gains bits.
+    pub fn extends(self) -> bool {
+        matches!(self, Change::Resized { source, target } if source < target)
+    }
+
+    /// Whether the source loses bits.
+    pub fn truncates(self) -> bool {
+        matches!(self, Change::Resized { source, target } if source > target)
     }
 }
 
-/// Each place in what `built` builds where two widths differ, once however
-/// many bodies build it: an assignment, a port connection, a comparison. A
-/// constant needs only the bits of its value and takes any wider width but
-/// for a literal written with a size, a sum may take its carry, and what
-/// sema cannot size is silent.
-pub fn widths(elaboration: &Elaboration, built: &Built) -> Vec<Width> {
-    // Each frame is sized on its own, so they are walked apart.
-    let walked: Vec<Vec<Width>> = (built.frames().par_iter())
-        .map(|frame| {
-            let walked = elaboration.walk(frame.body);
-            let mut walk = Walk {
-                elaboration,
-                walked: &walked,
-                found: Vec::new(),
-            };
-            elaboration.conversions(frame, &walked, |conversion| {
-                walk.conversion(frame, conversion)
-            });
-            walk.found
-        })
-        .collect();
+/// A comparison or a shift whose result its operands' widths decide,
+/// whatever they hold.
+#[derive(Debug, Clone)]
+pub struct Decided {
+    pub file: FileId,
+    /// The comparison or the shift.
+    pub at: Span,
+    pub kind: DecidedKind,
+    /// Where in the tree it is built, the first place if several build it.
+    pub path: Box<str>,
+}
+
+#[derive(Debug, Clone)]
+pub enum DecidedKind {
+    /// An operand compared unsigned with a literal 0 by `>=` or `<`, or
+    /// their mirrors, so the result is `always`.
+    Unsigned { always: bool },
+    /// The constant `constant` compared with `operand`, outside what its
+    /// `width` bits hold, signed or not as the comparison is, so the result
+    /// is `always`.
+    Outside {
+        operand: Span,
+        constant: Span,
+        width: u32,
+        signed: bool,
+        always: bool,
+    },
+    /// The same operand on both sides.
+    Same { operand: Span },
+    /// A shift by at least the `width` bits its operand is computed at.
+    Shift { width: u32 },
+}
+
+impl DecidedKind {
+    pub fn is_shift(&self) -> bool {
+        matches!(self, DecidedKind::Shift { .. })
+    }
+}
+
+/// What the built rules read of one file.
+#[derive(Debug, Clone, Default)]
+pub struct BuiltFindings {
+    pub widths: Vec<Width>,
+    pub decided: Vec<Decided>,
+}
+
+/// What the width rules read of each file, of what [`Walk`] found in each
+/// frame: each place where two widths differ, once however many bodies
+/// build it, and each comparison and shift whose widths decide its result.
+pub(crate) fn by_file(
+    elaboration: &Elaboration,
+    walked: impl Iterator<Item = (Vec<Width>, Vec<Decided>)>,
+) -> Vec<BuiltFindings> {
+    let files = elaboration.design().files().count();
+    let mut found = vec![BuiltFindings::default(); files];
     let mut seen = FxHashSet::default();
-    let mut found = Vec::new();
-    for width in walked.into_iter().flatten() {
-        let kind = match width.kind {
-            WidthKind::Assign => 0,
-            WidthKind::Connection { .. } => 1,
-            WidthKind::Compare => 2,
-            WidthKind::Override { .. } => 3,
-            WidthKind::Argument { .. } => 4,
-            WidthKind::Return { .. } => 5,
-        };
-        if seen.insert((width.file, width.source, kind)) {
-            found.push(width);
+    let mut seen_decided = FxHashSet::default();
+    for (widths, decided) in walked {
+        for width in widths {
+            let kind = match width.kind {
+                WidthKind::Assign => 0,
+                WidthKind::Connection { .. } => 1,
+                WidthKind::Compare => 2,
+                WidthKind::Override { .. } => 3,
+                WidthKind::Argument { .. } => 4,
+                WidthKind::Return { .. } => 5,
+            };
+            if seen.insert((width.file, width.source, kind)) {
+                found[width.file.index()].widths.push(width);
+            }
+        }
+        for decided in decided {
+            if seen_decided.insert((decided.file, decided.at, decided.kind.is_shift())) {
+                found[decided.file.index()].decided.push(decided);
+            }
         }
     }
     found
 }
 
-struct Walk<'a> {
+/// The widths that differ in one frame, among the conversions it is given:
+/// an assignment, a port connection, a comparison. A constant needs only
+/// the bits of its value and takes any wider width but for a literal
+/// written with a size, a sum may take its carry, and what sema cannot size
+/// is silent. And each comparison and shift whose widths decide its result.
+pub(crate) struct Walk<'a> {
     elaboration: &'a Elaboration,
     walked: &'a Walked<'a>,
     found: Vec<Width>,
+    decided: Vec<Decided>,
 }
 
-impl Walk<'_> {
+impl<'a> Walk<'a> {
+    /// A walk of the frame `walked` is of, which keeps its types and values.
+    pub(crate) fn new(elaboration: &'a Elaboration, walked: &'a Walked<'a>) -> Walk<'a> {
+        Walk {
+            elaboration,
+            walked,
+            found: Vec::new(),
+            decided: Vec::new(),
+        }
+    }
+
+    /// What it found, for [`by_file`].
+    pub(crate) fn finish(self) -> (Vec<Width>, Vec<Decided>) {
+        (self.found, self.decided)
+    }
+
     /// The widths of `conversion` in `frame`, if they differ. Nothing in a
     /// class is sized, nor what a branch a constant condition rules out
     /// holds, as the widths it is written for are other parameters'.
-    fn conversion(&mut self, frame: &Frame, conversion: Conversion) {
+    pub(crate) fn conversion(&mut self, frame: &Frame, conversion: Conversion) {
         if conversion.in_class || conversion.unevaluated {
             return;
         }
@@ -123,8 +199,15 @@ impl Walk<'_> {
                 let target = self.walked.expr_type(lhs);
                 match op {
                     EQ | LT_EQ => self.assignment(frame, hir[lhs].span, &target, rhs, true),
-                    // A shift's amount is no operand of its width.
-                    LT_LT_EQ | LT_LT_LT_EQ | GT_GT_EQ | GT_GT_GT_EQ => {}
+                    // A shift's amount is no operand of its width, but may
+                    // shift all of it out.
+                    LT_LT_EQ | LT_LT_LT_EQ | GT_GT_EQ | GT_GT_GT_EQ => {
+                        if let (Some(width), Some(at)) =
+                            (target.width(), hir[lhs].span.cover(hir[rhs].span))
+                        {
+                            self.shift(frame, at, rhs, width);
+                        }
+                    }
                     // `a += b` computes at the wider of the two, so only a
                     // `b` wider than `a` loses bits, and nothing extends.
                     _ => self.assignment(frame, hir[lhs].span, &target, rhs, false),
@@ -197,7 +280,16 @@ impl Walk<'_> {
                 connection,
                 ..
             } => self.connection(frame, definition, body, port, output, connection),
-            ConversionKind::Compare { lhs, rhs, .. } => self.comparison(frame, lhs, rhs),
+            ConversionKind::Compare { op, lhs, rhs } => {
+                self.comparison(frame, lhs, rhs);
+                self.decided(frame, op, lhs, rhs);
+                // The operands are computed at the wider of the two.
+                let width = |expr| self.walked.expr_type(expr).width();
+                if let (Some(left), Some(right)) = (width(lhs), width(rhs)) {
+                    self.shifts(frame, lhs, left.max(right));
+                    self.shifts(frame, rhs, left.max(right));
+                }
+            }
         }
     }
 
@@ -222,25 +314,49 @@ impl Walk<'_> {
         value: ExprId,
         extends: bool,
     ) {
-        let (Some(target_width), Some(range)) = (target.width(), self.range(frame, value)) else {
-            return;
+        self.given_shifts(frame, target, value);
+        let change = if matches!(target, Ty::Packed(_)) && self.rounded(frame, value) {
+            Change::Rounded
+        } else {
+            match self.resized(frame, target, value) {
+                Some(change) if extends || change.truncates() => change,
+                _ => return,
+            }
         };
-        let Some(source_width) = outside(range, target_width) else {
-            return;
-        };
-        if !extends && source_width <= target_width {
-            return;
-        }
         let hir = &self.elaboration.design()[frame.file];
         self.report(Width {
             file: frame.file,
             kind,
             source: hir[value].span,
             target: at,
-            source_width,
-            target_width,
+            change,
             path: frame.path.clone(),
         });
+    }
+
+    /// How `value` is taken to `target`'s width, if it is outside the
+    /// widths it may be taken at.
+    fn resized(&self, frame: &Frame, target: &Ty, value: ExprId) -> Option<Change> {
+        let target = target.width()?;
+        let source = outside(self.range(frame, value)?, target)?;
+        Some(Change::Resized { source, target })
+    }
+
+    /// Whether `expr` is a real that an integral target rounds. A `$floor`
+    /// or `$ceil` has rounded it already, and a constant whose value is a
+    /// whole number loses nothing.
+    fn rounded(&self, frame: &Frame, expr: ExprId) -> bool {
+        if !matches!(self.walked.expr_type(expr), Ty::Real { .. }) {
+            return false;
+        }
+        let hir = &self.elaboration.design()[frame.file];
+        if let ExprKind::Call { callee, .. } = &hir[expr].kind
+            && let ExprKind::System(name) = &hir[*callee].kind
+            && matches!(&**name, "$floor" | "$ceil")
+        {
+            return false;
+        }
+        !matches!(self.walked.eval(expr), Value::Real(real) if real.fract() == 0.0)
     }
 
     /// The widths `expr` may be taken at without a word. `None` if it is
@@ -443,10 +559,249 @@ impl Walk<'_> {
             kind: WidthKind::Compare,
             source: hir[source].span,
             target: hir[target].span,
-            source_width: narrow,
-            target_width: wide,
+            change: Change::Resized {
+                source: narrow,
+                target: wide,
+            },
             path: frame.path.clone(),
         });
+    }
+
+    /// Each shift in `value` that shifts out every bit it is computed at,
+    /// given to something of type `target`: the wider of the two widths.
+    fn given_shifts(&mut self, frame: &Frame, target: &Ty, value: ExprId) {
+        let own = self.walked.expr_type(value).width();
+        if let (Some(target), Some(own)) = (target.width(), own) {
+            self.shifts(frame, value, target.max(own));
+        }
+    }
+
+    /// Each shift in `expr`, computed at `width` bits, and in what that
+    /// width reaches through it, that shifts out all of them.
+    fn shifts(&mut self, frame: &Frame, expr: ExprId, width: u32) {
+        let hir = &self.elaboration.design()[frame.file];
+        match hir[expr].kind {
+            ExprKind::Binary { op, lhs, rhs } => match Operator::of(op) {
+                Some(Operator::Context) => {
+                    self.shifts(frame, lhs, width);
+                    self.shifts(frame, rhs, width);
+                }
+                Some(Operator::Power) => self.shifts(frame, lhs, width),
+                Some(Operator::Shift) => {
+                    self.shift(frame, hir[expr].span, rhs, width);
+                    self.shifts(frame, lhs, width);
+                }
+                _ => {}
+            },
+            ExprKind::Conditional {
+                condition,
+                then_value,
+                else_value,
+                ..
+            } => {
+                let taken = self.walked.taken(condition);
+                if taken != Some(false) {
+                    self.shifts(frame, then_value, width);
+                }
+                if taken != Some(true) {
+                    self.shifts(frame, else_value, width);
+                }
+            }
+            ExprKind::Unary {
+                op: PLUS | MINUS | TILDE,
+                operand,
+            } => self.shifts(frame, operand, width),
+            _ => {}
+        }
+    }
+
+    /// The shift at `at` by `amount`, of an operand computed at `width`
+    /// bits, if the amount is a constant that shifts all of them out.
+    fn shift(&mut self, frame: &Frame, at: Span, amount: ExprId, width: u32) {
+        let Value::Bits(amount) = self.walked.eval(amount) else {
+            return;
+        };
+        if amount.has_unknown() || amount.to_u64().is_some_and(|it| it < u64::from(width)) {
+            return;
+        }
+        self.decided.push(Decided {
+            file: frame.file,
+            at,
+            kind: DecidedKind::Shift { width },
+            path: frame.path.clone(),
+        });
+    }
+
+    /// The comparison of `lhs` and `rhs` by `op`, if its operands' widths
+    /// decide its result. A constant on both sides is compared so on
+    /// purpose, as a parameter often is.
+    fn decided(&mut self, frame: &Frame, op: SyntaxKind, lhs: ExprId, rhs: ExprId) {
+        let hir = &self.elaboration.design()[frame.file];
+        let Some(at) = hir[lhs].span.cover(hir[rhs].span) else {
+            return;
+        };
+        let kind = match (self.constant(frame, lhs), self.constant(frame, rhs)) {
+            (false, false) if self.same(frame, lhs, rhs) => DecidedKind::Same {
+                operand: hir[lhs].span,
+            },
+            (false, true) => match self.against(frame, op, lhs, rhs) {
+                Some(kind) => kind,
+                None => return,
+            },
+            (true, false) => match self.against(frame, mirrored(op), rhs, lhs) {
+                Some(kind) => kind,
+                None => return,
+            },
+            _ => return,
+        };
+        self.decided.push(Decided {
+            file: frame.file,
+            at,
+            kind,
+            path: frame.path.clone(),
+        });
+    }
+
+    /// `operand op constant`, if `constant` decides it: a literal 0 that
+    /// an unsigned `operand` is never below, or a constant outside what
+    /// `operand` holds.
+    fn against(
+        &self,
+        frame: &Frame,
+        op: SyntaxKind,
+        operand: ExprId,
+        constant: ExprId,
+    ) -> Option<DecidedKind> {
+        let hir = &self.elaboration.design()[frame.file];
+        let (Ty::Packed(own), Ty::Packed(theirs)) = (
+            self.walked.expr_type(operand),
+            self.walked.expr_type(constant),
+        ) else {
+            return None;
+        };
+        let Value::Bits(value) = self.walked.eval(constant) else {
+            return None;
+        };
+        if value.has_unknown() {
+            return None;
+        }
+        let signed = own.signed && theirs.signed;
+        // A parameter that is 0 at one instance's values is often the
+        // first of a list, as a base address is; a literal 0 is meant.
+        if !signed
+            && matches!(hir[constant].kind, ExprKind::Literal { .. })
+            && value.to_u64() == Some(0)
+        {
+            return match op {
+                GT_EQ => Some(DecidedKind::Unsigned { always: true }),
+                LT => Some(DecidedKind::Unsigned { always: false }),
+                _ => None,
+            };
+        }
+        // An expression of operators may carry past its own width in a
+        // wider comparison, as `a + 1` does.
+        if !matches!(
+            hir[operand].kind,
+            ExprKind::Name(_)
+                | ExprKind::Scoped { .. }
+                | ExprKind::Member { .. }
+                | ExprKind::Select { .. }
+                | ExprKind::Concat(_)
+                | ExprKind::Replication { .. }
+                | ExprKind::Call { .. }
+                | ExprKind::Cast { .. }
+        ) {
+            return None;
+        }
+        let width = own.width;
+        let magnitude = |bits: Bits| match bits.with_signed(false) {
+            bits if bits.to_u64() == Some(0) => 0,
+            bits => bits.needed(),
+        };
+        let (outside, above) = match () {
+            _ if signed && value.is_negative() => (magnitude(value.not()) + 1 > width, false),
+            _ if signed => (magnitude(value) + 1 > width, true),
+            // Compared unsigned, a constant is zero-extended: its bits read
+            // unsigned, a negative one's among them.
+            _ => (magnitude(value) > width, true),
+        };
+        if !outside {
+            return None;
+        }
+        let always = match op {
+            EQ_EQ | EQ_EQ_EQ | EQ_EQ_QUESTION => false,
+            BANG_EQ | BANG_EQ_EQ | BANG_EQ_QUESTION => true,
+            LT | LT_EQ => above,
+            GT | GT_EQ => !above,
+            _ => return None,
+        };
+        Some(DecidedKind::Outside {
+            operand: hir[operand].span,
+            constant: hir[constant].span,
+            width,
+            signed,
+            always,
+        })
+    }
+
+    /// Whether `a` and `b` are the same operand, as written: one signal,
+    /// or one member or select of it, by the same constants.
+    fn same(&self, frame: &Frame, a: ExprId, b: ExprId) -> bool {
+        let elaboration = self.elaboration;
+        let hir = &elaboration.design()[frame.file];
+        if self.constant(frame, a) && self.constant(frame, b) {
+            let (Value::Bits(a), Value::Bits(b)) = (self.walked.eval(a), self.walked.eval(b))
+            else {
+                return false;
+            };
+            return a.to_u64().is_some() && a.to_u64() == b.to_u64();
+        }
+        match (&hir[a].kind, &hir[b].kind) {
+            (
+                ExprKind::Name(_) | ExprKind::Scoped { .. },
+                ExprKind::Name(_) | ExprKind::Scoped { .. },
+            ) => {
+                let names = elaboration.names(frame.file);
+                match (names.expr(a), names.expr(b)) {
+                    // A function called without parentheses may return
+                    // another value each time.
+                    (Some(Resolution::Declared(a)), Some(Resolution::Declared(b))) => {
+                        a == b
+                            && !matches!(
+                                elaboration.design().symbol(a).kind,
+                                SymbolKind::Subroutine { .. }
+                            )
+                    }
+                    _ => false,
+                }
+            }
+            (
+                ExprKind::Member { base, name },
+                ExprKind::Member {
+                    base: other,
+                    name: other_name,
+                },
+            ) => name.text == other_name.text && self.same(frame, *base, *other),
+            (
+                ExprKind::Select { base, index, range },
+                ExprKind::Select {
+                    base: other,
+                    index: other_index,
+                    range: other_range,
+                },
+            ) => {
+                self.same(frame, *base, *other)
+                    && self.same(frame, *index, *other_index)
+                    && match (range, other_range) {
+                        (None, None) => true,
+                        (Some((kind, end)), Some((other_kind, other_end))) => {
+                            kind == other_kind && self.same(frame, *end, *other_end)
+                        }
+                        _ => false,
+                    }
+            }
+            _ => false,
+        }
     }
 
     /// A connection whose width differs from its port's, the port as the
@@ -462,31 +817,50 @@ impl Walk<'_> {
     ) {
         let elaboration = self.elaboration;
         let design = elaboration.design();
-        let Some(port_width) = elaboration.type_of(body, port).width() else {
-            return;
-        };
+        let port_type = elaboration.type_of(body, port);
+        if let (Bound::Expr(expr), false) = (connection, output) {
+            self.given_shifts(frame, &port_type, expr);
+        }
         // A name, `.name` or by `.*`, is resolved where the instance
         // stands.
-        let (range, at) = match connection {
-            Bound::Expr(expr) => (self.range(frame, expr), design[frame.file][expr].span),
+        let (range, at, connected) = match connection {
+            Bound::Expr(expr) => (
+                self.range(frame, expr),
+                design[frame.file][expr].span,
+                self.walked.expr_type(expr),
+            ),
             Bound::Name(Resolution::Declared(found), span) => {
-                let width = elaboration.symbol_type(frame.body, found).width();
-                (width.map(Range::of), span)
+                let connected = elaboration.symbol_type(frame.body, found);
+                (connected.width().map(Range::of), span, connected)
             }
             Bound::Name(..) => return,
         };
-        let Some(range) = range else {
-            return;
-        };
         // An input takes its connection's value, and an output gives the
         // port's to it.
-        let (source_width, target_width) = match output {
-            false => match outside(range, port_width) {
-                Some(source_width) => (source_width, port_width),
-                None => return,
+        let rounded = match (connection, output) {
+            (Bound::Expr(expr), false) => {
+                matches!(port_type, Ty::Packed(_)) && self.rounded(frame, expr)
+            }
+            (_, true) => matches!(port_type, Ty::Real { .. }) && matches!(connected, Ty::Packed(_)),
+            _ => false,
+        };
+        let change = match (port_type.width(), range) {
+            _ if rounded => Change::Rounded,
+            (Some(port_width), Some(range)) => match output {
+                false => match outside(range, port_width) {
+                    Some(source) => Change::Resized {
+                        source,
+                        target: port_width,
+                    },
+                    None => return,
+                },
+                true if range.own != port_width => Change::Resized {
+                    source: port_width,
+                    target: range.own,
+                },
+                true => return,
             },
-            true if range.own != port_width => (port_width, range.own),
-            true => return,
+            _ => return,
         };
         self.report(Width {
             file: frame.file,
@@ -497,8 +871,7 @@ impl Walk<'_> {
             },
             source: at,
             target: at,
-            source_width,
-            target_width,
+            change,
             path: frame.path.clone(),
         });
     }
@@ -550,6 +923,17 @@ fn outside(range: Range, target: u32) -> Option<u32> {
         _ if target < range.least => Some(range.least),
         _ if target > range.room => Some(range.own),
         _ => None,
+    }
+}
+
+/// The comparison `op` with its operands swapped: `a < b` as `b > a`.
+fn mirrored(op: SyntaxKind) -> SyntaxKind {
+    match op {
+        LT => GT,
+        GT => LT,
+        LT_EQ => GT_EQ,
+        GT_EQ => LT_EQ,
+        op => op,
     }
 }
 

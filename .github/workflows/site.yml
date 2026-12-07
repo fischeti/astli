@@ -29,16 +29,23 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+      - run: rustup toolchain install stable --profile minimal --no-self-update --target wasm32-unknown-unknown && rustup default stable
       # No caches: what this builds is deployed, and a cache another run saved
       # could change it. It builds once a release.
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: false
-      - uses: taiki-e/install-action@v2.90.6
+      - uses: taiki-e/install-action@v2.90.11
         with:
           tool: cargo-binstall
       - run: cargo binstall --no-confirm usage-cli
+      # The explorer's module, read by the command at the version Cargo.lock
+      # holds of the crate, which the two must agree on.
+      - id: bindgen
+        run: echo "version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2.90.11
+        with:
+          tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
       - run: scripts/site.sh
       - uses: actions/upload-pages-artifact@v5.0.0
         with:

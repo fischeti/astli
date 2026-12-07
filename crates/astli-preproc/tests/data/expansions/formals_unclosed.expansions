@@ -1,0 +1,4 @@
+formals_unclosed.sv:4:11 `ONE
+  defined formals_unclosed.sv:2:1
+  wrote 1
+unclosed-formals formals_unclosed.sv:6:15

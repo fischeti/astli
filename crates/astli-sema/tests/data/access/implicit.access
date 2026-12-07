@@ -1,0 +1,12 @@
+5:19: a r by instance u_drive
+5:26: b w by instance u_drive
+6:18: b r by instance u_read
+7:10: c w by assign at 7:10
+7:14: b r by assign at 7:10
+8:15: i w by init of i
+8:22: i r by other
+8:29: i rw by other
+9:12: d w by assign at 9:12
+9:16: c r by assign at 9:12
+10:21: d r by instance u_inner
+10:28: e w by instance u_inner

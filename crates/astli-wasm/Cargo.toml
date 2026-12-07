@@ -1,0 +1,36 @@
+[package]
+name = "astli-wasm"
+description = "The libraries' single-file stages behind wasm-bindgen, for the explorer page"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# Built for the site, never published: nothing but the page calls it.
+publish = false
+
+[lib]
+# `cdylib` is the module the page loads; `rlib` lets the tests call the
+# same functions natively.
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen.workspace = true
+rowan.workspace = true
+astli-diag.workspace = true
+astli-fmt.workspace = true
+astli-index.workspace = true
+astli-lint.workspace = true
+astli-parse.workspace = true
+astli-preproc.workspace = true
+astli-sema.workspace = true
+astli-syntax.workspace = true
+astli-text.workspace = true
+
+[dev-dependencies]
+expect-test.workspace = true

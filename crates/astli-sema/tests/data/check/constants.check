@@ -1,0 +1,14 @@
+9:22: error[not-constant] `shared` is a variable, so is not a constant
+26:22: error[not-constant] `v` is a variable, so is not a constant
+27:21: error[not-constant] `a` is a port, so is not a constant
+28:22: error[not-constant] `n` is a net, so is not a constant
+28:26: error[not-constant] `shared` is a variable, so is not a constant
+30:10: error[not-constant] `v` is a variable, so is not a constant
+31:12: error[not-constant] `a` is a port, so is not a constant
+32:18: error[not-constant] `n` is a net, so is not a constant
+33:7: error[not-constant] `v` is a variable, so is not a constant
+35:9: error[not-constant] `a` is a port, so is not a constant
+36:5: error[not-constant] `v` is a variable, so is not a constant
+39:26: error[not-constant] `v` is a variable, so is not a constant
+42:12: error[not-constant] `n` is a net, so is not a constant
+43:11: error[not-constant] `v` is a variable, so is not a constant

@@ -51,7 +51,6 @@ pub(crate) fn undriven_signal(cx: &mut DesignCx) {
             writes.entry(access.symbol).or_default().add(reach);
         }
     }
-    let hir = cx.hir();
     for symbol in declared(cx, |kind| match kind {
         // These drive themselves.
         SymbolKind::Net(data) => !matches!(
@@ -62,8 +61,8 @@ pub(crate) fn undriven_signal(cx: &mut DesignCx) {
         SymbolKind::Port(port) => port.direction == Some(OUTPUT_KW),
         _ => false,
     }) {
-        let name = &hir[symbol.symbol].name;
-        let output = matches!(hir[symbol.symbol].kind, SymbolKind::Port(_));
+        let declared = cx.design().symbol(symbol);
+        let (name, output) = (&declared.name, matches!(declared.kind, SymbolKind::Port(_)));
         let (read, written) = (reads.get(&symbol), writes.get(&symbol));
         // Another file's hierarchical name reaches all of it.
         let (read_afar, written_afar) = cx.linter.remote(symbol);
@@ -87,7 +86,7 @@ pub(crate) fn undriven_signal(cx: &mut DesignCx) {
         if unplaced.contains(&symbol) {
             continue;
         }
-        let Some(ty) = definition_body(cx, hir[symbol.symbol].scope)
+        let Some(ty) = definition_body(cx, declared.scope)
             .map(|body| cx.elaboration.type_of(body, symbol.symbol))
         else {
             continue;
@@ -103,21 +102,8 @@ pub(crate) fn undriven_signal(cx: &mut DesignCx) {
         if missed.is_empty() {
             continue;
         }
-        let mut parts = Vec::new();
-        for part in &missed {
-            named(name.text.to_string(), &ty, part.clone(), &mut parts);
-        }
-        let what = match parts.split_last() {
-            Some((last, [])) => format!("{last} is"),
-            Some((last, rest)) if rest.len() < 4 => {
-                format!("{} and {last} are", rest.join(", "))
-            }
-            Some((_, rest)) => format!(
-                "{} and {} more parts of it are",
-                rest[..3].join(", "),
-                parts.len() - 3
-            ),
-            None => continue,
+        let Some(what) = described(&name.text, &ty, &missed) else {
+            continue;
         };
         let message = match output {
             true => format!("{what} never driven"),
@@ -168,6 +154,25 @@ fn missing(mut needed: Vec<Range<u64>>, have: &[Range<u64>]) -> Vec<Range<u64>> 
         }
     }
     merged
+}
+
+/// The bits `missed` of `name`, of type `ty`, as the selects and members
+/// that name them, with the verb that agrees: "`a[7:4]` is", "`a[1]` and
+/// `a[3]` are".
+pub(super) fn described(name: &str, ty: &Ty, missed: &[Range<u64>]) -> Option<String> {
+    let mut parts = Vec::new();
+    for part in missed {
+        named(name.to_string(), ty, part.clone(), &mut parts);
+    }
+    Some(match parts.split_last()? {
+        (last, []) => format!("{last} is"),
+        (last, rest) if rest.len() < 4 => format!("{} and {last} are", rest.join(", ")),
+        (_, rest) => format!(
+            "{} and {} more parts of it are",
+            rest[..3].join(", "),
+            parts.len() - 3
+        ),
+    })
 }
 
 /// The bits `part` of `name`, of type `ty`, as the selects and members

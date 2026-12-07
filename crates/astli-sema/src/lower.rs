@@ -513,8 +513,9 @@ impl Lower<'_> {
             ast::Item::ClassDecl(decl) => self.class(scope, decl),
             ast::Item::ConstraintDecl(decl) => self.constraint(scope, decl),
             ast::Item::FunctionDecl(decl) => {
-                let returns =
-                    Some(self.data_type(scope, decl.type_ref().map(ast::DataType::TypeRef)));
+                // An enum's members are declared around the function, as
+                // they would be around a variable of its type.
+                let returns = Some(self.data_type(scope, decl.data_type()));
                 self.subroutine(
                     scope,
                     decl.syntax(),
@@ -1177,6 +1178,30 @@ impl Lower<'_> {
         let mut items = Vec::new();
         let mut direction = None;
         for child in list.syntax().children() {
+            // `import f` or `export task t()`: the subroutine's name, the
+            // prototype after it saying again what its declaration does.
+            if child.kind() == MODPORT_METHOD {
+                let mut tokens =
+                    (child.children_with_tokens()).filter_map(SyntaxElement::into_token);
+                let written = tokens.clone().map(|token| token.kind());
+                direction = (written.clone())
+                    .find(|kind| matches!(kind, IMPORT_KW | EXPORT_KW))
+                    .or(direction);
+                let name = tokens.find(|token| matches!(token.kind(), IDENT | ESCAPED_IDENT));
+                let (Some(direction @ (IMPORT_KW | EXPORT_KW)), Some(name)) = (direction, name)
+                else {
+                    self.opaque_member(scope, &child);
+                    continue;
+                };
+                let name = self.name(&name);
+                let value = self.expr(ExprKind::Name(name.text.clone()), name.span);
+                items.push(ModportItem {
+                    direction,
+                    name,
+                    value,
+                });
+                continue;
+            }
             let Some(port) = ast::Port::cast(child.clone()) else {
                 self.opaque_member(scope, &child);
                 continue;
@@ -1289,7 +1314,7 @@ impl Lower<'_> {
         let keyword = (decl.syntax().children_with_tokens())
             .filter_map(|element| element.into_token())
             .map(|token| token.kind())
-            .find(|&kind| kind == GENVAR_KW || kind == VAR_KW || kind.is_net_type());
+            .find(|&kind| matches!(kind, GENVAR_KW | CONST_KW | VAR_KW) || kind.is_net_type());
         let ty = self.data_type(scope, decl.data_type());
         let delay = decl.delay_control().map(|delay| self.delay(scope, &delay));
         for declarator in decl.declarators() {
@@ -1303,7 +1328,12 @@ impl Lower<'_> {
             // A non-ANSI port's type is declared apart from its direction.
             if let Some(port) = self.port_named(scope, &name.text) {
                 if let SymbolKind::Port(port) = &mut self.hir.symbols[port.index()].kind {
-                    port.keyword = keyword.or(port.keyword);
+                    // A variable's declaration makes the port one, as `var`
+                    // does.
+                    port.keyword = match keyword {
+                        Some(kind) if kind.is_net_type() => Some(kind),
+                        _ => Some(VAR_KW),
+                    };
                     port.ty = ty;
                     port.default = init.or(port.default);
                 }
@@ -1463,6 +1493,7 @@ impl Lower<'_> {
                 match token.kind() {
                     INPUT_KW | OUTPUT_KW | INOUT_KW | REF_KW => direction = Some(token.kind()),
                     VAR_KW => keyword = Some(VAR_KW),
+                    CONST_KW => keyword = Some(CONST_KW),
                     SEQUENCE_KW | PROPERTY_KW => formal = Some(token.kind()),
                     kind if kind.is_net_type() => keyword = Some(kind),
                     INTERFACE_KW => {
@@ -1559,7 +1590,7 @@ impl Lower<'_> {
         let keyword = (decl.syntax().children_with_tokens())
             .filter_map(|element| element.into_token())
             .map(|token| token.kind())
-            .find(|&kind| kind == VAR_KW || kind.is_net_type());
+            .find(|&kind| kind == CONST_KW || kind == VAR_KW || kind.is_net_type());
         let ty = self.data_type(scope, decl.data_type());
         for declarator in decl.declarators() {
             let Some(name) = declarator.name() else {
@@ -1981,6 +2012,24 @@ impl Lower<'_> {
                 SYSTEM_IDENT if path.is_none() => {
                     let span = self.token_span(&token);
                     path = Some(self.expr(ExprKind::System(token.text().into()), span));
+                }
+                // `port[0].type_t` in a typedef: what came before the `.`
+                // selects an element of an interface port array.
+                DOT if !dims.is_empty() && path.is_some() => {
+                    for dim in std::mem::take(&mut dims) {
+                        let (Some(base), Dim::Single(index)) = (path, dim) else {
+                            known = false;
+                            continue;
+                        };
+                        let span = self.hir[base].span;
+                        let kind = ExprKind::Select {
+                            base,
+                            index,
+                            range: None,
+                        };
+                        path = Some(self.expr(kind, span));
+                    }
+                    separator = Some(DOT);
                 }
                 COLON_COLON | DOT if path.is_some() => separator = Some(token.kind()),
                 VIRTUAL_KW | INTERFACE_KW | HASH => {}

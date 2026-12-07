@@ -241,8 +241,8 @@ impl Writer<'_> {
     pub(super) fn typedef(&mut self, typedef: &SyntaxNode) -> Doc {
         let children = significant_children(typedef);
         match &children[..] {
-            [keyword, .., name, semicolon]
-                if keyword.kind() == TYPEDEF_KW
+            [.., name, semicolon]
+                if children.iter().any(|it| it.kind() == TYPEDEF_KW)
                     && name.kind() == DECLARATOR
                     && semicolon.kind() == SEMICOLON =>
             {
@@ -381,8 +381,8 @@ impl Writer<'_> {
     }
 
     /// A type's name and what qualifies it: a space between words and before
-    /// the packed dimensions, and none around `::` or `.`, after `#`, or
-    /// between dimensions.
+    /// the packed dimensions, and none around `::` or `.`, after `#`,
+    /// between dimensions, or before the select of an interface port.
     pub(super) fn type_ref(&mut self, type_ref: &SyntaxNode) -> Doc {
         let children = significant_children(type_ref);
         let plain = children.iter().all(|it| match it {
@@ -394,11 +394,18 @@ impl Writer<'_> {
         }
         let mut docs = Vec::new();
         let mut prev: Option<&SyntaxElement> = None;
-        for child in &children {
+        for (at, child) in children.iter().enumerate() {
+            // A dimension before a `.` selects an element of an interface
+            // port array, `bus[0].id_t`, and sits against the port's name.
+            let select = child.kind() == DIMENSION
+                && (children[at..].iter())
+                    .find(|it| it.kind() != DIMENSION)
+                    .is_some_and(|it| it.kind() == DOT);
             let tight = prev.is_some_and(|prev| {
                 (prev.kind() == DIMENSION && child.kind() == DIMENSION)
                     || prev.kind() == DOT
                     || child.kind() == DOT
+                    || select
             });
             docs.push(match tight {
                 true => Doc::nil(),

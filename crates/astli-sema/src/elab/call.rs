@@ -47,6 +47,9 @@ enum Flow {
 
 impl Elaboration {
     pub(super) fn call_type(&self, cx: Cx, callee: ExprId, args: &[Arg]) -> Ty {
+        if let Some(class) = self.constructed(cx, callee) {
+            return class;
+        }
         let hir = &self.design[cx.file];
         match &hir[callee].kind {
             ExprKind::System(name) => self.system_type(cx, name, args),
@@ -402,7 +405,7 @@ impl Elaboration {
         let hir = &self.design[at.file];
         let SymbolKind::Subroutine {
             scope, ports, body, ..
-        } = &hir[at.symbol].kind
+        } = &self.design.symbol(at).kind
         else {
             return Value::Unknown;
         };
@@ -550,8 +553,10 @@ impl Elaboration {
             StmtKind::Case {
                 keyword,
                 inside,
+                matches: false,
                 selector: Some(selector),
                 items,
+                ..
             } => self.case(cx, *keyword, *inside, *selector, items),
             StmtKind::For { header, body } => {
                 self.declare(cx, header.scope);

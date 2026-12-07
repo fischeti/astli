@@ -280,10 +280,16 @@ packages, and so what each `bind` binds into, decided once for all who ask.
 It shares its HIRs, so a design made again after an edit keeps
 the files that did not change, and resolves each file once, from whichever
 thread asks first. A
-`Resolution` is `Declared(SymbolRef)`, `Implicit`, `Unknown` or
+`Resolution` is `Declared(SymbolRef)`, `Unknown` or
 `Undeclared(Searched)`, which says where the name was looked for: the scopes
 around it, a package, or a class. The lints and `check` read it, and only
-`check` reports the last, worded by where it looked. Every name is an
+`check` reports the last, worded by where it looked. A net a name declares
+by its use is `Declared` too, a symbol of its scope named by its first
+use, so every analysis reads it as it reads a net declared with `wire`.
+Whether a name declares one depends on what other files declare, so the
+symbol is the file's `Names`', numbered after its HIR's own:
+`design.symbol` finds it, `names.implicit()` lists them, and
+`design.is_implicit` tells one apart. Every name is an
 expression, so `expr` is the one lookup: an implicit `.name` connects an
 `ExprKind::Name`, and a name an opaque region spells is an
 `ExprKind::Loose`, which says what it may refer to but not how it is used.
@@ -351,11 +357,18 @@ elaboration.expr_type(body, expr);            // Ty, by itself before its contex
 elaboration.eval(body, expr);                 // Value, at the type it has by itself
 let walked = elaboration.walk(body);          // Walked: expr_type and eval, each expression once
 elaboration.conversions(frame, |conversion| …);  // each value a frame gives to a type, or compares
+elaboration.operations(frame, &walked, |operation| …);  // each operator, select, edge and enum member a frame holds
+walked.reaches(index, range);                 // Option<(i64, i64)>: the indices a constant select reaches
 elaboration.symbol_type(body, symbol_ref);    // Ty of a declaration the body sees
 elaboration.names(file);                      // &Names, the design's
 elaboration.reach(body, access.place?);       // Option<Range<u64>>: the bits a select names
 elaboration.member(body, expr);               // Option<MemberTy>: the struct member `a.b` names
+let coverage = elaboration.coverage(body, stmt)?;  // Option<Coverage>: which values each item of a `case` matches
+coverage.unmatched();                         // Option<CaseValue>: a value no item matches, `default` aside
+coverage.items()[i].as_ref()?.contains(value); // bool: whether item `i` matches the value at an index
 elaboration.body_at(file, scope);             // BodyId: the defaults what a scope holds is evaluated at
+elaboration.unassigned(body, process.body);   // Vec<Unassigned>: each variable a path through a process leaves unassigned
+elaboration.blocks(body);                     // Arc<[BodyId]>: the generate blocks a body builds, its instances aside
 
 let top = elaboration.top("soc_top")?;        // Option<BodyId>, a definition at its defaults
 let set = [("Depth", TopSetting::Literal("16".into()))];  // the text of a literal, as `-G` takes it
@@ -369,12 +382,13 @@ elaboration.connections(instance);            // Vec<(SymbolId, Bound)>: each po
 elaboration.overrides(instance);              // Vec<(SymbolId, ExprId)>: each parameter overridden, and with what
 elaboration.interface_port(port);             // Option<Option<SymbolRef>>: the interface an interface port names
 elaboration.dump(top);                        // the tree as `astli elab` prints it
+let hierarchy = Hierarchy::new(&elaboration, &[top]);  // the tree as data: each body once, its parameters and ports
 blocks.enter(block);                          // bool: whether a walk keeping `blocks` may enter one more generate block
 ```
 
 An `Elaboration` computes each answer when first asked and keeps it, so a
 query takes `&self` and one elaboration serves a whole design. It is
-`Sync`: threads share it and run its queries at once, each answer computed once or, when two ask at the same time, by both. An expression's own type and value are not kept, as most are asked once; a walk that asks at every level of an expression asks a `Walked` instead, which keeps them for one body and one thread. `conversions` walks one frame of a `Built` and gives each place a value is given to something of a type, or two are compared, with what it stands in, which is what typing checks and the width rules size. A body is where values are computed, addressed by `BodyId`. A
+`Sync`: threads share it and run its queries at once, each answer computed once or, when two ask at the same time, by both. An expression's own type and value are not kept, as most are asked once; a walk that asks at every level of an expression asks a `Walked` instead, which keeps them for one body and one thread. `conversions` walks one frame of a `Built` and gives each place a value is given to something of a type, or two are compared, with what it stands in, which is what typing checks and the width rules size; `operations` walks it again for each operator, select, edge and enum member, which typing checks too and the select and signedness rules read. A body is where values are computed, addressed by `BodyId`. A
 `Value` is `Unknown` where sema cannot evaluate, which is not the `x` a
 `Bits` may hold: `Bits` is an integral value of any width with four states
 a bit, and carries the standard's operators. A `Ty` is structural: a
@@ -386,6 +400,25 @@ member's file and span, an enum's members as symbols. Two of one shape
 declared apart are different types. A handle's `ClassTy` is its class's
 `SymbolRef`, every specialization of a parameterized class the one class,
 and `Ty::Null` is `null`'s.
+
+A `Coverage` counts a `case`'s selector values by index, an enum's
+members in order or an integral type's values from 0, and `value` turns
+an index back into a `CaseValue`, a member's `SymbolRef` or `Bits`; each
+item's `Matched` is a set of indices, `partial` where a label sema cannot
+evaluate may match more. The values are counted rather than described,
+since a set of indices is all a rule asks of them: which no item matches,
+and which two items share. `unmatched` is the question asked most, by
+every reader that needs to know whether a `case` with no `default` leaves
+a path, so it is one call.
+
+An `Unassigned` is a variable, the bits its path leaves unassigned, where
+sema can place them, and the path, each `Branch` an arm of an `if`, an item
+of a `case`, or a value no item matches, by statement, for a rule to word
+and point at. `read_kept` says whether the process reads a bit it kept:
+whether anything else does is the rule's to ask, from accesses, so the
+answer stays one process's. `blocks` gives the generate blocks a walk that
+stays inside one definition needs, without elaborating its instances, as
+`children` would.
 
 A top's parameters are set by name, as a simulator's `-G` names them,
 not by `SymbolId`, since a driver has names from a command line or an
@@ -411,13 +444,23 @@ share a body, so a walk is cheap where the tree is wide. A walk over a
 body's members finds an instance's body with `child` rather than by
 searching `children`.
 
+`Hierarchy` is that walk done once, as data: each body the tops build,
+numbered as the walk first finds it, with its definition's parameters
+and their values, its ports and their types, and its children, an
+instance naming its body by number. It is what `elab --json` writes and
+what the explorer shows of the tree, each rendering it its own way, so
+sema holds no JSON. Its places are spans of the design's files, which
+the caller resolves against the origins it holds.
+
 Arguments are given to formals by one function, `bind`, for a call's
 arguments, an instance's overrides and its connections alike: what a
 formal is given is a `Bound`, an expression or what the name of a `.name`
 or a `.*` refers to, with the span the name is written at, so a rule
 reporting on a connection needs no binding of its own. `connections` and
 `overrides` are `bind` over an instance's ports and the parameters it may
-override.
+override, and `unconnected` the ports it gives nothing, each saying
+whether the instance writes it so, `.b()`, or leaves it out: `check`
+reads it for an interface or `ref` port, and a lint rule for an input.
 
 ## Formatting
 
@@ -462,12 +505,12 @@ returns one, reading and writing no file, so the server fixes a buffer
 with it. `RULES` lists every rule with its
 `Group`, which sets its default level, so `--list` is read off it, and the
 `RuleOption`s it takes. An option's values are strings, as configuration
-writes them, so a driver reading `astli.toml` needs to know no option's
-kind, and `astli-lint` no `serde`. A rule
+writes them, a flag's `true` or `false` too, so a driver reading
+`astli.toml` needs to know no option's kind, and `astli-lint` no `serde`. A rule
 reports through `SyntaxTree::span`, which gives a node's range in the file.
 
 ```rust
-let linter = Linter::new(&elaboration, Some(&built));  // once: what every file spells, and what `built` builds
+let linter = Linter::new(&elaboration, Some(&built), [&config]);  // once: what every file spells, and what `built` builds
 linter.lint(file, &origins, &waivers, &config)  // design and built rules
 config.needs(Layer::Design)          // whether to build a design at all
 config.needs(Layer::Built)           // whether `--top` gives a rule more
@@ -478,9 +521,13 @@ what is `Built`, each made from the one before, so `needs` asks for a
 layer or one above it. `lint` runs the tree rules, and `Linter::lint` the
 design rules, and the built rules when the linter was given a `Built`.
 `Linter::new` walks `Built::frames` through `Elaboration`'s public
-queries for the widths the built rules read, a frame on each thread, so
+queries for the widths and the operations the built rules read, a frame on each thread, so
 the elaboration behind them is one pass and the rules run in parallel:
-what a width rule tolerates is the linter's, not sema's. `Waivers` holds
+what a width rule tolerates is the linter's, not sema's. Typing a body
+is most of what the linter costs, so one walk of each serves the width
+rules and those that read its operations, and it is given the levels its
+files are linted under, to walk for neither where none leaves such a
+rule on. `Waivers` holds
 no tree, so it is read off the tree as written in the parallel pass and
 used after every tree is gone. It is read apart from `lint`, and the
 waivers that do not parse come with it, so a file's are read once and

@@ -37,7 +37,7 @@ const LIBRARIES: &[(&str, &str, &str)] = &[("uvm", "src", "src/uvm_pkg.sv")];
 /// Names declared nowhere the resolver looked, at the pinned corpus.
 const UNDECLARED: usize = 450;
 /// Names that may be declared where sema cannot see.
-const UNKNOWN: usize = 26_508;
+const UNKNOWN: usize = 26_515;
 
 #[test]
 fn corpus_lowers_and_resolves() {
@@ -235,8 +235,8 @@ fn corpus_lowers_and_resolves() {
                     continue;
                 }
                 let kind = match resolution {
+                    Resolution::Declared(at) if design.is_implicit(at) => "implicit",
                     Resolution::Declared(_) => "declared",
-                    Resolution::Implicit(_) => "implicit",
                     Resolution::Unknown => "unknown",
                     Resolution::Undeclared(_) if packages.contains(&id) => "missing package",
                     Resolution::Undeclared(_) => "undeclared",

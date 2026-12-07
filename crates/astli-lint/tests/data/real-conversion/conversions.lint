@@ -1,0 +1,10 @@
+15:19: [real-conversion] `r` is a real, and is rounded to an integer for `n`
+17:22: [real-conversion] `2.7` is a real, and is rounded to an integer for `P`
+20:12: [real-conversion] `value / 2.0` is a real, and is rounded to an integer for what `half` returns
+23:16: [real-conversion] `r` is a real, and is rounded to an integer for `y_o`
+25:9: [real-conversion] `s` is a real, and is rounded to an integer for `m`
+26:10: [real-conversion] `t` is a real, and is rounded to an integer for `m`
+27:14: [real-conversion] `r` is a real, and is rounded to an integer for argument `value` of `half`
+29:12: [real-conversion] `3.5` is a real, and is rounded to an integer for parameter `P` of `sub`
+29:30: [real-conversion] `r * 2` is a real, and is rounded to an integer for port `a_i` of `sub`
+29:43: [real-conversion] port `r_o` of `sub` is a real, and is rounded to an integer for `n`

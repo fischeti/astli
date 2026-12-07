@@ -4,6 +4,7 @@
 use astli_syntax::SyntaxKind::{self, OUTPUT_KW};
 use astli_text::{Code, Diagnostic, Span};
 
+use crate::hir::Name;
 use crate::types::{Packed, Shape, Ty};
 
 /// A name declared nowhere it could be.
@@ -25,6 +26,20 @@ pub const NOT_IN_PACKAGE: Code = Code("not-in-package");
 /// it extends are known and none declares `name`.
 pub const NOT_IN_CLASS: Code = Code("not-in-class");
 
+/// `s.name`, where `s` is a struct or union whose members sema knows and
+/// none is `name`.
+pub const NOT_IN_STRUCT: Code = Code("not-in-struct");
+
+/// `bus.name`, through an interface instance, an interface port or a
+/// virtual interface, where the interface declares no `name` and nothing
+/// in it may.
+pub const NOT_IN_INTERFACE: Code = Code("not-in-interface");
+pub const NOT_IN_MODPORT: Code = Code("not-in-modport");
+
+/// A name two wildcard imports of one scope provide different
+/// declarations of.
+pub const AMBIGUOUS_IMPORT: Code = Code("ambiguous-import");
+
 /// A connection by name to a port the definition lacks.
 pub const UNKNOWN_PORT: Code = Code("unknown-port");
 
@@ -37,6 +52,17 @@ pub const TOO_MANY_PORTS: Code = Code("too-many-ports");
 /// More overrides by position than the definition has parameters.
 pub const TOO_MANY_PARAMETERS: Code = Code("too-many-parameters");
 
+/// More arguments by position than the subroutine called has formals; the
+/// preprocessor's code for a macro's.
+pub const TOO_MANY_ARGUMENTS: Code = Code("too-many-arguments");
+
+/// A call giving no value to a formal without a default; the
+/// preprocessor's code for a macro's.
+pub const MISSING_ARGUMENT: Code = Code("missing-argument");
+
+/// An argument by name the subroutine called has no formal for.
+pub const UNKNOWN_ARGUMENT: Code = Code("unknown-argument");
+
 /// An override of a local parameter, which cannot be overridden.
 pub const LOCAL_PARAMETER: Code = Code("local-parameter");
 
@@ -44,14 +70,36 @@ pub const LOCAL_PARAMETER: Code = Code("local-parameter");
 /// without a value for.
 pub const UNSET_PARAMETER: Code = Code("unset-parameter");
 
-/// A port connected twice, or a parameter overridden twice.
+/// A port connected twice, a parameter overridden twice, or an argument
+/// given twice.
 pub const CONNECTED_TWICE: Code = Code("connected-twice");
+
+/// An interface or `ref` port an instance leaves unconnected.
+pub const PORT_NOT_CONNECTED: Code = Code("port-not-connected");
+
+/// An instance's connections or overrides given both by position and by
+/// name, or a call's argument by position after one by name.
+pub const MIXED_ARGUMENTS: Code = Code("mixed-arguments");
 
 /// A name declared twice in one scope.
 pub const DECLARED_TWICE: Code = Code("declared-twice");
 
 /// A net written by a procedure, which only a variable may be.
 pub const PROCEDURAL_NET_ASSIGNMENT: Code = Code("procedural-net-assignment");
+
+/// A write to what is declared an input, which only what it is connected to
+/// drives.
+pub const ASSIGNED_INPUT: Code = Code("assigned-input");
+
+/// A write to an expression no write can reach: a literal, a call, an
+/// operator, where a variable or a net must stand, or a select, a member or
+/// a concatenation of them.
+pub const NOT_ASSIGNABLE: Code = Code("not-assignable");
+
+/// A write to a constant: a parameter, a local parameter, a `specparam`, an
+/// enum member, a genvar outside its loop's header, a `const ref` argument,
+/// or a `const` variable anywhere but its declaration.
+pub const ASSIGNED_CONSTANT: Code = Code("assigned-constant");
 
 /// A `return` with a value where the subroutine returns none, without one
 /// where it returns one, or inside a `fork`.
@@ -90,10 +138,16 @@ pub const INCOMPATIBLE_TYPE: Code = Code("incompatible-type");
 /// An operator given an operand of a type it does not take.
 pub const INVALID_OPERAND: Code = Code("invalid-operand");
 
-/// A hierarchical name where a constant is needed: a parameter's value or
-/// override, a generate condition, a generate `case`'s selector or labels,
-/// a generate loop's header.
+/// A hierarchical name, or a net, a variable or a port, where a constant is
+/// needed: a parameter's value or override, a generate condition, a
+/// generate `case`'s selector or labels, a generate loop's header, a
+/// declaration's dimension.
 pub const NOT_CONSTANT: Code = Code("not-constant");
+
+/// An unsized literal, `1` or `'1`, among the operands of a packed
+/// concatenation or replication, each of which must have a size; a
+/// warning.
+pub const UNSIZED_CONCAT: Code = Code("unsized-concat");
 
 /// An elaboration-time `$fatal` or `$error` in what the tops build.
 pub const ELABORATION_ERROR: Code = Code("elaboration-error");
@@ -160,10 +214,72 @@ pub(crate) fn not_in_class(class: Option<&str>, name: &str, at: Span) -> Diagnos
     )
 }
 
-/// `what` is "port" or "parameter".
+/// `first` and `second` are the packages of the two imports, where the
+/// imports spell them.
+pub(crate) fn ambiguous_import(name: &str, at: Span, first: &Name, second: &Name) -> Diagnostic {
+    Diagnostic::error(
+        AMBIGUOUS_IMPORT,
+        at,
+        format!(
+            "`{name}` is imported from both `{}` and `{}`",
+            first.text, second.text
+        ),
+    )
+    .label(first.span, format!("`{}::*` provides one", first.text))
+    .label(
+        second.span,
+        format!("`{}::*` provides another", second.text),
+    )
+    .help(format!(
+        "import the one meant by name, as `import {}::{name};`, or write `{}::{name}`",
+        first.text, first.text
+    ))
+}
+
+/// `ty` is the typedef naming the struct or union, if one does.
+pub(crate) fn not_in_struct(union: bool, ty: Option<&str>, name: &str, at: Span) -> Diagnostic {
+    let what = if union { "union" } else { "struct" };
+    let ty = match ty {
+        Some(ty) => format!("{what} `{ty}`"),
+        None => format!("the {what}"),
+    };
+    Diagnostic::error(NOT_IN_STRUCT, at, format!("{ty} has no member `{name}`"))
+}
+
+pub(crate) fn not_in_interface(interface: &str, name: &str, at: Span) -> Diagnostic {
+    Diagnostic::error(
+        NOT_IN_INTERFACE,
+        at,
+        format!("interface `{interface}` declares no `{name}`"),
+    )
+}
+
+/// `name`, which `interface` declares, reached through a port its modport
+/// `modport` restricts.
+pub(crate) fn not_in_modport(interface: &str, modport: &str, name: &str, at: Span) -> Diagnostic {
+    Diagnostic::error(
+        NOT_IN_MODPORT,
+        at,
+        format!("modport `{modport}` of `{interface}` lists no `{name}`"),
+    )
+    .note("a port of a modport reaches only the signals and subroutines the modport lists")
+}
+
+/// A write through a port to `name`, which its modport `modport` lists as
+/// an input.
+pub(crate) fn assigned_modport_input(modport: &str, name: &str, at: Span) -> Diagnostic {
+    Diagnostic::error(
+        ASSIGNED_INPUT,
+        at,
+        format!("`{name}` is an input of modport `{modport}`, which nothing writes through it"),
+    )
+}
+
+/// `what` is "port", "parameter" or "argument".
 pub(crate) fn unknown_connection(what: &str, definition: &str, name: &str, at: Span) -> Diagnostic {
     let code = match what {
         "port" => UNKNOWN_PORT,
+        "argument" => UNKNOWN_ARGUMENT,
         _ => UNKNOWN_PARAMETER,
     };
     Diagnostic::error(code, at, format!("`{definition}` has no {what} `{name}`"))
@@ -178,12 +294,22 @@ pub(crate) fn too_many(
 ) -> Diagnostic {
     let code = match what {
         "port" => TOO_MANY_PORTS,
+        "argument" => TOO_MANY_ARGUMENTS,
         _ => TOO_MANY_PARAMETERS,
     };
     Diagnostic::error(
         code,
         at,
         format!("{given} {what}s given by position, and `{definition}` has {has}"),
+    )
+}
+
+/// No label points at `formal`, which may be declared in another file.
+pub(crate) fn missing_argument(subroutine: &str, formal: &str, at: Span) -> Diagnostic {
+    Diagnostic::error(
+        MISSING_ARGUMENT,
+        at,
+        format!("`{subroutine}` is called with no value for `{formal}`, which has no default"),
     )
 }
 
@@ -228,6 +354,56 @@ pub(crate) fn connected_twice(what: &str, name: &str, at: Span, first: Span) -> 
     .label(first, "first here")
 }
 
+/// `interface` says whether the port is an interface port, or else a `ref`
+/// one. No label points at the port, which may be declared in another file.
+pub(crate) fn port_not_connected(
+    interface: bool,
+    definition: &str,
+    port: &str,
+    at: Span,
+) -> Diagnostic {
+    let (kind, note) = match interface {
+        true => (
+            "interface port",
+            "an interface port must be connected to an interface instance",
+        ),
+        false => (
+            "`ref` port",
+            "a `ref` port refers to the variable connected to it, so must be given one",
+        ),
+    };
+    Diagnostic::error(
+        PORT_NOT_CONNECTED,
+        at,
+        format!("{kind} `{port}` of `{definition}` is not connected"),
+    )
+    .note(note)
+}
+
+/// `what` is "port", "parameter" or "argument"; `first` is where the
+/// first argument of the other kind is written, and whether it is by name.
+pub(crate) fn mixed_arguments(what: &str, at: Span, first: (Span, bool)) -> Diagnostic {
+    let (message, note) = match what {
+        "argument" => (
+            "an argument given by position after one given by name",
+            "a call gives its arguments by position first, then by name",
+        ),
+        "port" => (
+            "ports connected both by position and by name",
+            "an instance connects its ports all by position or all by name, `.*` among them",
+        ),
+        _ => (
+            "parameters overridden both by position and by name",
+            "an instance overrides its parameters all by position or all by name",
+        ),
+    };
+    let found = Diagnostic::error(MIXED_ARGUMENTS, at, message).note(note);
+    match first {
+        (first, true) => found.label(first, "by name here"),
+        (first, false) => found.label(first, "by position here"),
+    }
+}
+
 pub(crate) fn declared_twice(name: &str, at: Span, first: Span) -> Diagnostic {
     Diagnostic::error(
         DECLARED_TWICE,
@@ -258,6 +434,51 @@ pub(crate) fn procedural_net_assignment(
         )),
         // What an input or inout is connected to drives it.
         Some(_) => found,
+    }
+}
+
+/// `declared` is where the input is declared, if in the file `at` is.
+pub(crate) fn assigned_input(name: &str, at: Span, declared: Option<Span>) -> Diagnostic {
+    let found = Diagnostic::error(
+        ASSIGNED_INPUT,
+        at,
+        format!("`{name}` is an input, which only what it is connected to drives"),
+    );
+    match declared {
+        Some(declared) => found.label(declared, "declared as an input here"),
+        None => found,
+    }
+}
+
+/// `what` says what is written, as "a call".
+pub(crate) fn not_assignable(what: &str, at: Span) -> Diagnostic {
+    Diagnostic::error(NOT_ASSIGNABLE, at, format!("{what} cannot be written"))
+        .pointing("not a variable or a net")
+        .note("what is written is a variable or a net, a select or a member of one, or a concatenation of them")
+}
+
+/// `what` says which kind of constant `name` is, as "a local parameter";
+/// `declared` is where it is declared, if in the file `at` is.
+pub(crate) fn assigned_constant(
+    name: &str,
+    what: &str,
+    at: Span,
+    declared: Option<Span>,
+) -> Diagnostic {
+    let mut found = Diagnostic::error(
+        ASSIGNED_CONSTANT,
+        at,
+        format!("`{name}` is {what}, which cannot be written"),
+    );
+    if let Some(declared) = declared {
+        found = found.label(declared, "declared here");
+    }
+    match what {
+        "a genvar" => found.note("only a generate loop's header gives a genvar its values"),
+        "a `const` variable" => found.note(
+            "a `const` variable takes its value where it is declared, or a class's, declared without one, in its constructor",
+        ),
+        _ => found,
     }
 }
 
@@ -306,6 +527,39 @@ pub(crate) fn not_constant(name: &str, at: Span) -> Diagnostic {
     )
     .pointing("a hierarchical name")
     .note("the hierarchy is built from the constants, so they cannot read it")
+}
+
+/// `what` is "a net", "a variable" or "a port".
+/// `declared` is where it is declared, if that is in the file `at` is in.
+pub(crate) fn not_constant_value(
+    name: &str,
+    what: &str,
+    at: Span,
+    declared: Option<Span>,
+) -> Diagnostic {
+    let found = Diagnostic::error(
+        NOT_CONSTANT,
+        at,
+        format!("`{name}` is {what}, so is not a constant"),
+    );
+    let found = match declared {
+        Some(declared) => found.label(declared, "declared here"),
+        None => found,
+    };
+    found.note("a constant is computed while elaborating, before any value is driven")
+}
+
+/// A warning, though the standard makes it an error: simulators take it,
+/// and real code relies on `{'0, x}`.
+pub(crate) fn unsized_concat(at: Span) -> Diagnostic {
+    Diagnostic::warning(
+        UNSIZED_CONCAT,
+        at,
+        "an unsized literal cannot be part of a concatenation",
+    )
+    .pointing("no width written")
+    .note("a concatenation is as wide as its operands, so each must have a width")
+    .help("write the width meant, as `1'b1`")
 }
 
 pub(crate) fn empty_select(width: i64, at: Span) -> Diagnostic {

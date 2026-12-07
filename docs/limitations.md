@@ -294,13 +294,11 @@ and `$psprintf` in `invalid-system-task-function` have fixes that keep the
 meaning and are not written yet. **Revisit when** someone asks for one.
 **Where** `astli-lint/src/rules/`
 
-### Rules that need more than the raw tree are left out
+### A rule that needs more than the raw tree is left out
 
 `macro-string-concatenation` reads a `` `define ``'s body, which the tree
 keeps as tokens and never parses, and which a design rule sees only as what
-each call expands to. `mismatched-labels` checks what the standard makes an
-error, so it belongs to the parser, which does not compare an end label with
-its name. **Revisit when** a project asks for either.
+each call expands to. **Revisit when** a project asks.
 
 ### Only an asynchronous reset is known
 
@@ -319,15 +317,54 @@ lowRISC's guide forbids `foo_1`, since synthesis names a bus's nets that way;
 verible's rule of the same name does not check it, and astli keeps the name's
 meaning. **Revisit when** someone asks, as a rule of its own.
 
+### A `case`'s values are counted only where they are few
+
+`case-incomplete` and `case-overlap` know which values an item matches
+for an enum's members and an integral selector of at most 16 bits, one
+value at a time ([S75](sema.md#decisions)). A wider selector, a constant
+one, and a value with an `x` or `z` are not judged, and an item is
+matched as the definition's defaults evaluate its labels, so a label a
+genvar gives may match anything. **Revisit when** a design's bug hides in
+a wider `case`: a set of patterns, rather than of values, would count it.
+**Where** `astli-sema/src/elab/coverage.rs`
+
+### `inferred-latch` sees one process, at the defaults
+
+The walk ([S31](sema.md#decisions)) follows each path through one
+process's statements. A variable a subroutine the process calls writes
+from inside, or one that subroutine calls, is taken as assigned on every
+path, wherever the call stands. Conditions are not related to each other,
+so a path no input can take, such as `a` true and then `a` false, may be
+the one named. A write through a select sema cannot evaluate assigns all
+of its variable, so a part it misses goes unfound. Only what the
+definition's defaults build is judged: a generate branch they do not
+build, or that sema cannot decide, is skipped, and a loop's block is
+judged in its first iteration alone. A variable the process reads only
+after assigning it, and nothing else reads, is taken for a temporary, so a
+latch whose value nothing reads is not reported either: an interface's
+member, too, that only a module outside the design given reads.
+**Revisit when** a latch hides in a later iteration or behind a call on
+another path, or a path no input takes is reported in real code.
+**Where** `astli-sema/src/latch.rs`, `astli-lint/src/rules/procedural.rs`
+
 ### `always-ff-registers-only` judges a reset and an enable by their shape
 
-Nothing says which signal is a reset or an enable, so a condition of one
-signal passes, whatever that signal is, and so does a `?:` on one signal
-between values that compute nothing, which a synchronous reset is written
-as. An `if`/`else if` chain or a `?:` on single signals that picks between
-data values is a mux the rule lets through. A select's index is not judged
-either, so `q <= d[a + b]` passes too.
-**Revisit when** such muxes turn up in code that enables the rule.
+Nothing says which signal is a synchronous reset, a clear or an enable, so
+each is told by what it loads: a condition of one signal with constants on
+one side and no further condition is a reset or a clear, whatever the
+signal is, and one with data on one side and nothing on the other is an
+enable. So `if (en) q <= d; else q <= '0;` passes as a clear on `!en`. A
+synchronous reset and a clear look alike, so the first in a process that
+waits for its clock alone is its reset. A reset value that is not a constant
+reads as data, so a synchronous reset to an input is a mux; an
+asynchronous one is known from the process's events, and loads what it
+likes. A register two statements load is told apart from another
+by its members and its constant indices alone: `q[i] <= a; q[j] <= b;` is
+reported though `i` and `j` may differ, while a loop that loads one
+register on each pass, the last winning, is not. A select's index is not
+judged either, so `q <= d[a + b]` passes too.
+**Revisit when** a reset or an enable the rule misjudges turns up in code
+that enables the rule.
 **Where** `astli-lint/src/rules/registers.rs`
 
 ### `mixed-operator-parentheses` reads only binary operators, and no widths
@@ -391,6 +428,20 @@ is resolved, and its body is not typed. **Revisit when** `check` is to
 report what a compiler rejects in such a body, or a call through the port
 needs the definition. **Where** `astli-sema/src/lower.rs`
 
+### A modport restricts only where sema knows which one
+
+What a port reaches is held to its modport ([S76](sema.md#decisions))
+where its declaration names one, or its connection selects one by name
+or passes on a port that names one. A generic port's, `interface.mp bus`,
+is not, as its members resolve nowhere; nor is a port whose modport comes
+down through two instances, the parent's port naming none either. A
+modport expression listed as an `output` is not held to be assignable, a
+member written of an input that is an unpacked struct is not told, and an
+import's prototype is not compared with the subroutine's declaration.
+**Revisit when** a body keeps the modport its port is given, which costs
+a body per modport, or a design is found that a compiler rejects for one
+of these. **Where** `astli-sema/src/check.rs`
+
 ### A clocking block's signal is found only beside it
 
 `cb.name` resolves to what the block names it for only in the block's own
@@ -403,7 +454,7 @@ another file. **Where** `Resolver::hierarchical`
 ### A declaration a macro wrote gets no name lint
 
 Its user can change it only in the macro ([S10](sema.md#decisions)), often
-a library's, so `unused-*` and `undriven-signal` skip it. A macro that declares a signal no one reads goes unreported.
+a library's, so `unused-*` and `undriven-signal` skip it, and `unconnected-input` an instance a macro writes. A macro that declares a signal no one reads, or an instance that leaves an input out, goes unreported.
 **Revisit when** a project asks for the macro's definition to be reported
 once instead. **Where** `astli-lint/src/rules/`
 
@@ -492,6 +543,28 @@ quiet, though only one of them brings it into scope. Accesses do not record
 which import a name resolved through. **Revisit when** a file with two
 modules importing one package shows it.
 
+### `unused-type` and `unused-subroutine` leave out what a header declares
+
+A typedef or a function an included file declares is not reported, though
+no includer uses it: a header of types or helpers is shared, and one module
+not using all of it is how it is meant to be used, where reporting it once
+per includer would only repeat the header's own span. A header's declaration
+no includer uses at all goes unreported with them. `unused-signal`,
+`unused-parameter` and `unused-genvar` do report one. **Revisit when** a
+declaration used by no includer of its header is worth the repeats, once
+findings are merged across the files that include one.
+**Where** `astli-lint/src/rules/unused.rs`
+
+### `shadowed-declaration` compares signals, and only above
+
+Only a net, variable, parameter or genvar is compared: a variable named as
+a typedef, a subroutine or an instance around it hides that too, and goes
+unreported. A name the enclosing scope declares below the inner one is not
+yet there to be hidden, so it is not reported either, though a use after the
+inner scope ends means the outer one. **Revisit when** a hidden type or
+subroutine, or a name declared below, turns up in code that enables the
+rule. **Where** `astli-lint/src/rules/shadows.rs`
+
 ### A select is compared only where it evaluates
 
 A write to `x[i]` by a genvar is placed per iteration in what `--top`
@@ -522,6 +595,21 @@ reported on its own, as Verilator would; neither is an instance array's
 connection, which may be split across its elements. **Revisit when** a
 design's bug hides in one. **Where** `astli-lint/src/widths.rs`
 
+### A comparison or a shift is decided only where its width is plain
+
+`shift-overflow` sizes a shift where it takes the width of what it is
+given to or compared with, through arithmetic and `?:`; one in a
+concatenation, an index, a condition or a call's argument is computed at a
+width of its own, and is not sized. `constant-comparison` holds a constant
+only against a signal, a select, a member, a concatenation, a call or a
+cast, whose width bounds its value: `a + 1` may carry past its own in a
+wider comparison. It compares an unsigned operand only with a literal 0,
+as a parameter that is 0 at one instance's values is often the first of
+a list, as a base address is; and it takes two operands for the same only
+if each is one signal, or a member or a select of it by the same
+constants. **Revisit when** a design's bug hides in one. **Where**
+`astli-lint/src/widths.rs`
+
 ### Associative arrays, bounded queues and unpacked unions have no value
 
 Their type is unknown, and so is a constant computed from one
@@ -530,16 +618,37 @@ known, but a constant function does not write one of its elements, and
 its methods but `size()` are unknown. **Revisit when** a design's constant needs one.
 **Where** `astli-sema/src/elab.rs`
 
-### A select outside a vector or a variable array is not reported
+### A select outside its range is looked for only where expressions are typed
 
 `check` reports a constant index or slice outside an unpacked array of
-constants ([S67](sema.md#decisions)), but not a packed vector's bit or
-part-select outside its range, nor one into an unpacked array that is not a
-constant: the standard reads each as `x` or the element's initial value, and
-`slang` refuses them where Verilator only warns. Nor does it look in a
-type's dimensions, a generate condition or a constant function's body, which
-the walk that types expressions does not reach. **Revisit when** a design's
-mistake hides in one. **Where** `astli-sema/src/typing.rs`
+constants ([S67](sema.md#decisions)), and `select-out-of-range` a constant
+select outside any other vector or fixed array, in what `--top` builds.
+Neither looks in a type's dimensions, a generate condition, a constant
+function's body or an instance's overrides, which the walk that types
+expressions does not reach, nor into a dynamic array or a queue, whose size
+a constant does not give. A range of `[-1:0]`, and an index past what an
+`int` holds, are taken for a width left at a placeholder 0, as `[W-1:0]`
+and `W-1` of an unsigned `W` are, and not reported, though a range written
+`[-1:0]` is one too. **Revisit when** a design's mistake hides in one.
+**Where** `astli-sema/src/operations.rs`
+
+### `mixed-signedness` reports a signed operand only where its sign is lost
+
+A relation, a division and a remainder read a signed operand of an
+unsigned one as a different number whenever it is negative, so each is
+reported. Any other operator, or `?:`, reads it differently only in the
+bits it is extended to with zeros where it would be with its sign, so it
+is reported only where it is narrower than the bits kept of it: the other
+operand's, or, through `+`, `-`, `*`, the bitwise operators, `<<`, `?:`
+and a cast, as many as what the result is given to keeps, so `a + b` of
+two bytes given to a byte passes. A signed operand that cannot be negative
+is let through, but what it cannot be is guessed: a constant sema does not
+evaluate, a variable a `for` header assigns, which counts up from zero in
+every loop seen, a shift or a power of one that cannot be negative, a sum
+or a product of ones that cannot, `int'(x)` of a narrower unsigned `x`, a
+count such as `$clog2(n)` or `q.size()`. A constant mask lets through what
+it clears, as in `flags & 'h80`. **Revisit when** a design's sign bug hides in one of these.
+**Where** `astli-lint/src/operations.rs`
 
 ### `$sformatf("%m")` is unknown
 
@@ -604,6 +713,17 @@ and what an element of an array of interfaces drives of its own is not
 told apart by element, as the elements share one body. **Revisit when**
 a design's interfaces are driven from more than one module this way.
 **Where** `astli-sema/src/drivers.rs`
+
+### What an instance writes through a `ref` port drives nothing
+
+A variable connected to a `ref` port is shared with the instance, not
+driven by it, so the connection is no driver. What the instance's body
+writes through the port is a procedural write to the connected variable,
+which would clash with an `always_comb`, an `always_ff` or an
+`always_latch` writing it on the other side, but is compared with
+nothing. **Revisit when** a design shares a variable through a `ref` port
+with a block that must be its only writer. **Where**
+`astli-sema/src/drivers.rs`
 
 ### A non-ANSI port that is an expression leaves its body unknown
 

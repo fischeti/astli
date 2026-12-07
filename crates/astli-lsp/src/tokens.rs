@@ -355,7 +355,6 @@ fn of_site(design: &Analysed, unit: &Unit, site: &Site) -> Option<Kind> {
             None
         }
         SiteKind::Use(_, Resolution::Declared(it)) => symbol(it),
-        SiteKind::Use(_, Resolution::Implicit(_)) => Some(Kind::of(Role::Variable).with(NET)),
         SiteKind::Use(..) => None,
         SiteKind::Declaration(it) => symbol(it).map(|kind| kind.with(DECLARATION)),
         SiteKind::Definition { definition, .. } => definition.and_then(symbol),
