@@ -1,0 +1,2 @@
+32:11: [always-ff-registers-only] mux in `always_ff` (select in `always_comb`, and register the result)
+54:39: [always-ff-registers-only] logic in `always_ff` (compute it in `always_comb`, and register the result)

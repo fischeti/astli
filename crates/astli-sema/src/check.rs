@@ -1210,28 +1210,87 @@ fn declared_bounds(hir: &Hir, kind: &SymbolKind, bounds: &mut Vec<ExprId>) {
     }
 }
 
+/// Whether the system function `name` asks of a type or its dimensions,
+/// as `$bits` does: what it is given is not read, so its value is a
+/// constant whatever that is.
+pub fn is_type_query(name: &str) -> bool {
+    matches!(
+        name,
+        "$bits"
+            | "$size"
+            | "$left"
+            | "$right"
+            | "$low"
+            | "$high"
+            | "$increment"
+            | "$dimensions"
+            | "$unpacked_dimensions"
+            | "$typename"
+            | "$isunbounded"
+    )
+}
+
+/// Whether a call of the system function `name` is a constant where its
+/// arguments are: one the standard lets a constant expression call, as
+/// `$clog2` is, and `$urandom` and `$time` are not. A query of a type is
+/// one whatever it is given, [`is_type_query`].
+pub fn is_constant_function(name: &str) -> bool {
+    matches!(
+        name,
+        // Timescales.
+        "$timeunit"
+            | "$timeprecision"
+            // Conversions.
+            | "$rtoi"
+            | "$itor"
+            | "$realtobits"
+            | "$bitstoreal"
+            | "$shortrealtobits"
+            | "$bitstoshortreal"
+            | "$signed"
+            | "$unsigned"
+            // Mathematics.
+            | "$clog2"
+            | "$ln"
+            | "$log10"
+            | "$exp"
+            | "$sqrt"
+            | "$pow"
+            | "$floor"
+            | "$ceil"
+            | "$sin"
+            | "$cos"
+            | "$tan"
+            | "$asin"
+            | "$acos"
+            | "$atan"
+            | "$atan2"
+            | "$hypot"
+            | "$sinh"
+            | "$cosh"
+            | "$tanh"
+            | "$asinh"
+            | "$acosh"
+            | "$atanh"
+            // Bit vectors.
+            | "$countbits"
+            | "$countones"
+            | "$onehot"
+            | "$onehot0"
+            | "$isunknown"
+            | "$sformatf"
+    )
+}
+
 /// The names `expr`, an expression that must be constant, reads the value
 /// of. Not the base of a member, which may be an interface port's or have
 /// a method that asks only its type, nor what a query of a type or its
 /// dimensions asks about, nor a pattern's key, which names a member.
 fn constant_reads(hir: &Hir, expr: ExprId, read: &mut Vec<ExprId>) {
-    const QUERIES: &[&str] = &[
-        "$bits",
-        "$size",
-        "$left",
-        "$right",
-        "$low",
-        "$high",
-        "$increment",
-        "$dimensions",
-        "$unpacked_dimensions",
-        "$typename",
-        "$isunbounded",
-    ];
     match &hir[expr].kind {
         ExprKind::Name(_) | ExprKind::Scoped { .. } => read.push(expr),
         ExprKind::Member { .. } | ExprKind::Type(_) => {}
-        ExprKind::Call { callee, .. } if matches!(&hir[*callee].kind, ExprKind::System(name) if QUERIES.contains(&&**name)) =>
+        ExprKind::Call { callee, .. } if matches!(&hir[*callee].kind, ExprKind::System(name) if is_type_query(name)) =>
             {}
         ExprKind::Pattern { ty, items } => {
             if let Some(ty) = ty {

@@ -7,13 +7,12 @@
 //! the `always_ff`.
 
 use astli_sema::{
-    BodyId, Elaboration, Event, ExprId, ExprKind, Hir, Member, StmtId, StmtKind, SymbolKind,
-    Timing, Value,
+    BodyId, Elaboration, Event, ExprId, ExprKind, Hir, Member, Names, Node, Resolution, Scope,
+    StmtId, StmtKind, SymbolKind, Timing, Value, is_constant_function, is_type_query,
 };
-use astli_syntax::SyntaxKind::{ALWAYS_FF_KW, BANG, EQ, LT_EQ, TILDE};
+use astli_syntax::SyntaxKind::{ALWAYS_FF_KW, AMP_AMP, BANG, EQ, LT_EQ, PIPE_PIPE, TILDE};
 use astli_text::Span;
 
-use super::drivers::definition_body;
 use super::resets::{self, same};
 use crate::rule::DesignCx;
 
@@ -32,10 +31,24 @@ use crate::rule::DesignCx;
 /// an enable that holds; and a register two statements load is a mux in
 /// which the last one wins. A `?:` is judged as the `if` it could be
 /// written as, and a condition that is a constant chooses no value, as a
-/// `generate` `if` does not.
+/// `generate` `if` does not. A constant is one whatever the parameters, so
+/// a genvar is one in any branch, and a constant that `&&` or `||` combines
+/// a condition with is the configuration's choice, not logic.
 pub(crate) fn always_ff_registers_only(cx: &mut DesignCx) {
     let hir = cx.hir();
+    let flops = |scope: &Scope| {
+        (scope.members.iter()).any(
+            |member| matches!(member, Member::Process(process) if process.kind == ALWAYS_FF_KW),
+        )
+    };
     for (scope, it) in hir.scopes() {
+        if !flops(it) {
+            continue;
+        }
+        // At the defaults, in a generate block too, whether they build it or
+        // not: what is a constant does not depend on the parameters, and
+        // only an index or a function's call is evaluated.
+        let body = cx.elaboration.body_at(cx.file, scope);
         for member in &it.members {
             let Member::Process(process) = member else {
                 continue;
@@ -52,8 +65,9 @@ pub(crate) fn always_ff_registers_only(cx: &mut DesignCx) {
             };
             let mut walk = Walk {
                 hir,
+                names: cx.names,
                 elaboration: cx.elaboration,
-                body: definition_body(cx, scope),
+                body,
                 resets,
                 found: Vec::new(),
             };
@@ -92,10 +106,11 @@ struct Path {
 
 struct Walk<'a> {
     hir: &'a Hir,
+    names: &'a Names,
     elaboration: &'a Elaboration,
-    /// The body of the definition the process stands in, at its defaults,
-    /// where a constant is evaluated.
-    body: Option<BodyId>,
+    /// The definition's body at its defaults, where an index and a function's
+    /// call are evaluated.
+    body: BodyId,
     /// What the process waits for, if it waits for more than its clock:
     /// the signals it may reset on asynchronously.
     resets: &'a [Event],
@@ -206,6 +221,7 @@ impl<'a> Walk<'a> {
     /// under. A finding leaves its branches to be judged as if past no
     /// enable, so that one structure is reported once.
     fn choice(&mut self, condition: ExprId, then: Load, otherwise: Load, path: Path) -> Path {
+        let condition = self.chosen(condition);
         if self.constant(condition) {
             return path;
         }
@@ -372,8 +388,8 @@ impl<'a> Walk<'a> {
                 }
                 ExprKind::Select { base, index, range } => {
                     let index = match range {
-                        None => (self.body)
-                            .and_then(|body| self.elaboration.eval(body, *index).bits()?.to_u64()),
+                        None => (self.elaboration.eval(self.body, *index).bits())
+                            .and_then(|it| it.to_u64()),
                         Some(_) => None,
                     };
                     steps.push(Step::Index(index));
@@ -432,6 +448,25 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// What `condition` chooses by, past the constants `&&` and `||`
+    /// combine it with: `Enable && en_i` chooses by `en_i` where the
+    /// parameter lets it, and by nothing where not.
+    fn chosen(&self, condition: ExprId) -> ExprId {
+        match self.hir[condition].kind {
+            ExprKind::Binary {
+                op: AMP_AMP | PIPE_PIPE,
+                lhs,
+                rhs,
+            } if self.constant(lhs) => self.chosen(rhs),
+            ExprKind::Binary {
+                op: AMP_AMP | PIPE_PIPE,
+                lhs,
+                rhs,
+            } if self.constant(rhs) => self.chosen(lhs),
+            _ => condition,
+        }
+    }
+
     /// What `condition` tests: one `!` or `~` on it is the low level of a
     /// reset or an enable.
     fn tested(&self, condition: ExprId) -> ExprId {
@@ -444,9 +479,40 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// Whether `id` evaluates to a constant, as `Width - 1` does.
+    /// Whether `id` is a constant whatever the parameters: it reads no
+    /// net, variable or port, as `Width - 1` and `4'(Depth)` do not, and
+    /// calls only what computes from its arguments alone. A query of a
+    /// type, `$bits(q)`, is one whatever it asks of. A function's call is
+    /// one where it evaluates, as only a constant function's does; a name
+    /// sema cannot resolve is none, as it may be a signal.
     fn constant(&self, id: ExprId) -> bool {
-        (self.body).is_some_and(|body| !matches!(self.elaboration.eval(body, id), Value::Unknown))
+        let hir = self.hir;
+        // A member that names no symbol is a struct's, read with its base.
+        match self.names.expr(id) {
+            Some(Resolution::Declared(at)) => {
+                return !matches!(
+                    self.elaboration.design().symbol(at).kind,
+                    SymbolKind::Net(_) | SymbolKind::Variable(_) | SymbolKind::Port(_)
+                );
+            }
+            Some(_) => return false,
+            None => {}
+        }
+        if let ExprKind::Call { callee, .. } = &hir[id].kind {
+            match &hir[*callee].kind {
+                ExprKind::System(name) if is_type_query(name) => return true,
+                ExprKind::System(name) if !is_constant_function(name) => return false,
+                ExprKind::System(_) => {}
+                _ => return !matches!(self.elaboration.eval(self.body, id), Value::Unknown),
+            }
+        }
+        let mut constant = true;
+        hir.expr_children(id, |child| {
+            if let Node::Expr(child) = child {
+                constant = constant && self.constant(child);
+            }
+        });
+        constant
     }
 
     /// Whether `id` is a value a reset loads: a constant, or a pattern or
@@ -459,9 +525,6 @@ impl<'a> Walk<'a> {
             ExprKind::Concat(parts) => parts.iter().all(|&it| self.fixed(it)),
             ExprKind::Replication { concat, .. } => self.fixed(*concat),
             ExprKind::Cast { operand, .. } => self.fixed(*operand),
-            // An element of a constant, picked by a `generate` loop's index.
-            ExprKind::Select { base, .. } | ExprKind::Member { base, .. } => self.fixed(*base),
-            ExprKind::Literal { .. } => true,
             _ => false,
         }
     }
