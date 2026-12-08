@@ -70,7 +70,7 @@ mod value;
 pub use access::{Access, Driver, Write, accesses};
 pub use bind::{Bound, bind};
 pub use built::{Built, Frame};
-pub use check::{check, check_built};
+pub use check::{check, check_built, is_constant_function, is_type_query};
 pub use conversions::{Conversion, ConversionKind};
 pub use design::{Design, FileId, SymbolRef};
 pub use elab::{

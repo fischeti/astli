@@ -362,7 +362,10 @@ likes. A register two statements load is told apart from another
 by its members and its constant indices alone: `q[i] <= a; q[j] <= b;` is
 reported though `i` and `j` may differ, while a loop that loads one
 register on each pass, the last winning, is not. A select's index is not
-judged either, so `q <= d[a + b]` passes too.
+judged either, so `q <= d[a + b]` passes too. A constant is what reads no
+net, variable or port, whatever the parameters' values, so a loop's
+variable inside a process is none, and `if (i > 0)` in a loop is logic. A function's call is a constant only where it evaluates at the
+definition's defaults, since one with no arguments may read a signal.
 **Revisit when** a reset or an enable the rule misjudges turns up in code
 that enables the rule.
 **Where** `astli-lint/src/rules/registers.rs`
