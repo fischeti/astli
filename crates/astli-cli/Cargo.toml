@@ -27,6 +27,7 @@ anstream.workspace = true
 anstyle.workspace = true
 globset.workspace = true
 indicatif.workspace = true
+jobserver.workspace = true
 mimalloc.workspace = true
 rayon.workspace = true
 rowan.workspace = true

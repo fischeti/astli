@@ -111,7 +111,7 @@ A `[top.NAME]` table of the test's name is for a test that needs defines. Define
 defines = { FIFO_DEPTH = 16 }
 ```
 
-Builds and runs are parallel under `-j`, which the Verilator builds share.
+Builds and runs are parallel under `-j`. The Verilator builds share its jobs as one pool, so the cores a finished build frees go to those still compiling, and the builds expected to take longest start first: the ones never built before, then the rest by how long they took last.
 
 ## Passing and failing
 
