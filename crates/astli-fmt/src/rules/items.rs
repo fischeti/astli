@@ -189,9 +189,14 @@ impl Writer<'_> {
         let same_line = Doc::nil();
         for (at, element) in elements.iter().enumerate() {
             // A branch among a list's entries may open with the comma after
-            // the entry before it, which starts the line of its first entry.
+            // the entry before it, which starts the line of its first entry,
+            // unless it was written on a line of its own.
             let line = match (at, prev) {
-                (1, Some(comma)) if comma.kind() == COMMA => &same_line,
+                (1, Some(NodeOrToken::Token(comma)))
+                    if comma.kind() == COMMA && !ends_line(comma) =>
+                {
+                    &same_line
+                }
                 _ => line,
             };
             let doc = match element {
@@ -314,6 +319,13 @@ pub(super) fn blank_line_before(token: &SyntaxToken) -> Doc {
         }
         _ => Doc::nil(),
     }
+}
+
+/// Whether the input breaks its line right after `token`.
+fn ends_line(token: &SyntaxToken) -> bool {
+    token
+        .next_token()
+        .is_some_and(|space| space.kind() == WHITESPACE && space.text().contains('\n'))
 }
 
 /// The attribute that asks for an item to be written as it was read.
