@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use astli_index::{Index, Summary};
 
@@ -31,7 +31,7 @@ use crate::json;
 use crate::listing::Listing;
 use crate::render::Out;
 use crate::run::Run;
-use crate::sim::Backend;
+use crate::sim::{Backend, Jobs};
 use crate::term::{self, status};
 use crate::tops::{Chosen, Flags, point_of};
 
@@ -92,7 +92,7 @@ impl Build {
         };
         let listed = listed_tops(out, plan, &mut designs, run, checked)?;
         let listed = listed.first().expect("the top is listed");
-        let executable = builder.build(listed, None, run.args.jobs)?;
+        let executable = builder.build(listed, None, &Jobs::new(run.args.jobs)?)?;
         Ok((executable, builder.run_args().collect()))
     }
 }
@@ -187,15 +187,41 @@ impl Builder {
         (self.profile.run_args_for(self.backend.simulator()).iter()).map(OsString::from)
     }
 
-    /// Builds the top `listed` lists, unless it is fresh, on `jobs`
-    /// threads, and hands back where its executable is. The top is shown
-    /// after `package`, the name of its package, where a run builds the
-    /// tops of several, which may each hold one of a name.
+    /// Where the top `listed` lists is built.
+    fn dir(&self, listed: &Listed) -> PathBuf {
+        builds_dir(&self.root)
+            .join(self.backend.simulator().name())
+            .join(self.profile_name)
+            .join(&self.package_dir)
+            .join(&listed.dir)
+    }
+
+    /// How long a build of the top `listed` lists is expected to take, to
+    /// start the longest first: as long as its last one, where it was
+    /// built before.
+    pub(crate) fn estimate(&self, listed: &Listed) -> Estimate {
+        let took = std::fs::read_to_string(self.dir(listed).join(TOOK));
+        match took.ok().and_then(|it| it.trim().parse::<f64>().ok()) {
+            Some(secs) => Estimate::Took(Duration::from_secs_f64(secs.max(0.0))),
+            None => Estimate::Sources(
+                (listed.read.iter())
+                    .filter_map(|path| std::fs::metadata(path).ok())
+                    .map(|it| it.len())
+                    .sum(),
+            ),
+        }
+    }
+
+    /// Builds the top `listed` lists, unless it is fresh, on a job of
+    /// `jobs` and as many more as it can take, and hands back where its
+    /// executable is. The top is shown after `package`, the name of its
+    /// package, where a run builds the tops of several, which may each
+    /// hold one of a name.
     pub(crate) fn build(
         &self,
         listed: &Listed,
         package: Option<&str>,
-        jobs: usize,
+        jobs: &Jobs,
     ) -> Result<PathBuf> {
         let Builder {
             backend,
@@ -204,11 +230,7 @@ impl Builder {
         } = self;
         let top = &listed.elaborated.top;
         astli_package::local(&self.root)?;
-        let dir = builds_dir(&self.root)
-            .join(backend.simulator().name())
-            .join(profile_name)
-            .join(&self.package_dir)
-            .join(&listed.dir);
+        let dir = self.dir(listed);
         std::fs::create_dir_all(&dir).map_err(|err| Error::io(&dir, err))?;
         let args = backend.args(listed, &dir, &self.profile);
         let fingerprint = fingerprint(backend, &args, &self.inputs(listed), listed)?;
@@ -234,6 +256,8 @@ impl Builder {
             backend.name(),
             mark::version(backend.version())
         );
+        // Taken before it says it is building, as it may wait for one.
+        let _job = jobs.take()?;
         let spinner = term::spin("Building", &format!("{shown} {how}"));
         // A log says what it waits on before the build, which may be long.
         if !spinner.drawn() {
@@ -242,12 +266,12 @@ impl Builder {
         let started = Instant::now();
         backend.build(listed, &dir, &args, &self.root, jobs)?;
         drop(spinner);
+        let took = started.elapsed().as_secs_f64();
+        let took_file = dir.join(TOOK);
+        std::fs::write(&took_file, format!("{took:.1}\n"))
+            .map_err(|err| Error::io(&took_file, err))?;
         std::fs::write(&stamp, &fingerprint).map_err(|err| Error::io(&stamp, err))?;
-        status!(
-            "Built",
-            "{shown} in {:.1}s {how}",
-            started.elapsed().as_secs_f64()
-        );
+        status!("Built", "{shown} in {took:.1}s {how}");
         Ok(executable)
     }
 
@@ -259,6 +283,21 @@ impl Builder {
             .map(PathBuf::as_path)
             .collect()
     }
+}
+
+/// The file in a build's directory that says how long its last build took,
+/// in seconds.
+const TOOK: &str = "took";
+
+/// How long a build is expected to take, ordered from the shortest.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Estimate {
+    /// As long as its last build took.
+    Took(Duration),
+    /// Never built, as large as the files it reads, in bytes. A build that
+    /// took long before may be fresh, or recompile little of its C++, where
+    /// one never built compiles all of it, so it is taken for longer.
+    Sources(u64),
 }
 
 /// Where the builds of the package rooted at `root` are, every

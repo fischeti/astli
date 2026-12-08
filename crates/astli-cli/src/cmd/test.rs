@@ -55,7 +55,7 @@ use crate::error::{Error, Result};
 use crate::points;
 use crate::render::{self, Out, plural};
 use crate::run::Run;
-use crate::sim::{Backend, Ended, SLOW, ended_by, shown_output, simulated};
+use crate::sim::{Backend, Ended, Jobs, SLOW, ended_by, shown_output, simulated};
 use crate::target::Target;
 use crate::term::{self, status};
 use crate::tops::{Chosen, Flags, point_of};
@@ -343,7 +343,7 @@ impl RunWith<Ctx<'_>> for Test {
             return checked;
         }
         out.flush()?;
-        let tested = self.tested(&cases, run);
+        let tested = self.tested(&cases, run)?;
         self.reported(&selected, &cases, &tested)?;
 
         // A point that did not build is named once, and is each of its runs
@@ -504,18 +504,23 @@ impl Test {
 
     /// Builds every case, and unless `--no-run` runs every one that built
     /// under each of its seeds, whatever failed before it, and hands back
-    /// how each case went. Builds share the run's jobs with each simulator
-    /// build, and runs take one each.
-    fn tested(&self, cases: &[Case], run: &Run) -> Vec<Tested> {
+    /// how each case went. Builds share one pool of the run's jobs, the
+    /// longest started first, and runs take one each.
+    fn tested(&self, cases: &[Case], run: &Run) -> Result<Vec<Tested>> {
         let started = Instant::now();
-        let jobs = match run.args.jobs {
-            0 => std::thread::available_parallelism().map_or(1, |it| it.get()),
-            jobs => jobs,
-        };
-        let builds = jobs.min(cases.len());
-        let built = parallel(cases, builds, |case| {
+        let pool = Jobs::new(run.args.jobs)?;
+        let jobs = pool.count();
+        // The last build to finish would otherwise be a long one that
+        // started late, on a machine the rest left idle.
+        let mut order: Vec<usize> = (0..cases.len()).collect();
+        let estimates: Vec<_> = (cases.iter())
+            .map(|case| case.builder.estimate(case.listed))
+            .collect();
+        order.sort_by(|a, b| estimates[*b].cmp(&estimates[*a]));
+        let built = parallel(&order, jobs.min(cases.len()), |at| {
+            let case = &cases[*at];
             case.builder
-                .build(case.listed, case.named, (jobs / builds).max(1))
+                .build(case.listed, case.named, &pool)
                 .map_err(|err| {
                     let mut problem = err.problem();
                     let why = mark::plain(&problem.message);
@@ -524,6 +529,9 @@ impl Test {
                     why
                 })
         });
+        let mut built: Vec<_> = order.into_iter().zip(built).collect();
+        built.sort_by_key(|(at, _)| *at);
+        let built: Vec<_> = built.into_iter().map(|(_, built)| built).collect();
         let unbuilt = built.iter().any(|it| it.is_err());
         if self.no_run {
             if !unbuilt {
@@ -534,12 +542,12 @@ impl Test {
                     render::duration(started.elapsed())
                 );
             }
-            return (built.into_iter())
+            return Ok((built.into_iter())
                 .map(|built| match built {
                     Ok(_) => Tested::Built(Vec::new()),
                     Err(why) => Tested::Unbuilt(why),
                 })
-                .collect();
+                .collect());
         }
 
         let mut runs: Vec<(&Case, &PathBuf, u32)> = Vec::new();
@@ -575,7 +583,7 @@ impl Test {
                 render::duration(started.elapsed())
             );
         }
-        tested
+        Ok(tested)
     }
 
     /// Runs `case`, built as `executable`, under `seed`, and says how it

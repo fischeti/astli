@@ -87,6 +87,9 @@ fn verilator_build_writes_the_file_list_and_the_executable() {
     );
     let ignored = std::fs::read_to_string(fixture.path().join(".astli/.gitignore"));
     assert_eq!(ignored.expect("a .gitignore"), "*\n");
+    // How long it took, which orders the next run's builds.
+    let took = std::fs::read_to_string(dir.join("took")).expect("the time it took");
+    assert!(took.trim().parse::<f64>().is_ok(), "{took}");
     let ran = Command::new(dir.join("Vtb"))
         .output()
         .expect("the build runs");

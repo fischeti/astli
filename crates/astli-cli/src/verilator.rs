@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use astli_package::{Profile, Simulator, mark};
 
 use crate::error::{Error, Result};
+use crate::sim::Jobs;
 use crate::term;
 
 /// The first major version that builds a testbench alone, with `--binary`
@@ -19,6 +20,10 @@ const OLDEST: u32 = 5;
 /// The first version that takes `--quiet`, 5.024; an older one prints its
 /// reports whatever it is given.
 const QUIET: (u32, u32) = (5, 24);
+
+/// The first version that takes `--output-groups`, 5.030; an older one
+/// compiles each C++ file on its own.
+const GROUPS: (u32, u32) = (5, 30);
 
 /// The largest seed Verilator takes.
 pub const MAX_SEED: u32 = i32::MAX as u32;
@@ -126,20 +131,30 @@ impl Verilator {
     }
 
     /// Builds `top` with `args` into `dir`, from the directory `at`, on
-    /// `jobs` threads, or all of them for 0.
-    pub fn build(
+    /// the jobs of `jobs` the caller holds one of.
+    pub(crate) fn build(
         &self,
         args: &[OsString],
         dir: &Path,
         at: &Path,
         top: &str,
-        jobs: usize,
+        jobs: &Jobs,
     ) -> Result {
         let mut command = Command::new("verilator");
         // Where the manifest is, so that a relative path in a profile's
         // `args` is read from there, wherever astli was started.
         command.current_dir(at);
-        command.args(args).arg("-j").arg(jobs.to_string());
+        // Without `-j`, Verilator leaves its `make` to the jobserver in
+        // `MAKEFLAGS`, and verilates on one thread, which is most of what
+        // more would give it. Its C++ is grouped into as many files as the
+        // build could compile at once: alone, each small file would pay
+        // for parsing the headers again, and in one, a model would compile
+        // on one job.
+        command.args(args);
+        if self.numbers >= GROUPS {
+            command.arg("--output-groups").arg(jobs.count().to_string());
+        }
+        jobs.lend(&mut command);
         // What compiled before is compiled again from the cache, where one is
         // installed and Verilator was not told of it when it was built.
         if std::env::var_os("OBJCACHE").is_none() && on_path("ccache") {

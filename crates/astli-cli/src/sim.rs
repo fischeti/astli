@@ -18,6 +18,46 @@ use crate::run::Run;
 use crate::term;
 use crate::verilator::{self, Verilator};
 
+/// The jobs a run's builds share: a pool of tokens, which a build takes one
+/// of for its whole length and the simulator's `make` joins for the rest,
+/// as a jobserver. A job a finished build frees goes to one still
+/// compiling, where a fixed share for each would leave it idle.
+pub(crate) struct Jobs {
+    client: jobserver::Client,
+    count: usize,
+}
+
+impl Jobs {
+    /// A pool of `jobs`, or of one for each core for 0.
+    pub(crate) fn new(jobs: usize) -> Result<Jobs> {
+        let count = match jobs {
+            0 => std::thread::available_parallelism().map_or(1, |it| it.get()),
+            jobs => jobs,
+        };
+        let client = (jobserver::Client::new(count))
+            .map_err(|err| Error::failed(format!("cannot make a pool of jobs: {err}")))?;
+        Ok(Jobs { client, count })
+    }
+
+    /// How many jobs the pool holds, the most one build can run on.
+    pub(crate) fn count(&self) -> usize {
+        self.count
+    }
+
+    /// Waits for a job, the one a build runs on without asking, given back
+    /// when it is dropped.
+    pub(crate) fn take(&self) -> Result<jobserver::Acquired> {
+        (self.client.acquire())
+            .map_err(|err| Error::failed(format!("cannot take a job from the pool: {err}")))
+    }
+
+    /// Has `command`, and the `make` it runs, ask the pool for every job
+    /// beyond the first, through `MAKEFLAGS`.
+    pub(crate) fn lend(&self, command: &mut Command) {
+        self.client.configure_make(command);
+    }
+}
+
 /// How long a run goes before it is said to be still running.
 pub(crate) const SLOW: Duration = Duration::from_secs(60);
 
@@ -69,15 +109,15 @@ impl Backend {
     }
 
     /// Builds the top `listed` lists into `dir` with `args`, from the
-    /// directory `at`, on `jobs` threads, or all of them for 0. The file
-    /// list is written first, into `dir`, where it is kept.
+    /// directory `at`, on the jobs of `jobs` the caller holds one of. The
+    /// file list is written first, into `dir`, where it is kept.
     pub(crate) fn build(
         &self,
         listed: &Listed,
         dir: &Path,
         args: &[OsString],
         at: &Path,
-        jobs: usize,
+        jobs: &Jobs,
     ) -> Result {
         let list = list(dir);
         match self {
