@@ -61,15 +61,15 @@ pub static RULES: &[Rule] = &[
     Rule {
         name: "case-incomplete",
         group: Group::Suspicious,
-        summary: "a `case` with no `default` whose items leave a member of its enum, or a value of its selector of at most 16 bits, unmatched",
-        check: Check::Design(case::case_incomplete),
+        summary: "a `case` with no `default` whose items leave a member of its enum, or a value of its selector of at most 16 bits, unmatched, in what `--top` builds",
+        check: Check::Frames(case::case_incomplete),
         options: &[],
     },
     Rule {
         name: "case-overlap",
         group: Group::Suspicious,
-        summary: "a `case` item every value of which the items before it match, or in a `unique` or `unique0` case, one value of which one before it does",
-        check: Check::Design(case::case_overlap),
+        summary: "a `case` item every value of which the items before it match, or in a `unique` or `unique0` case, one value of which one before it does, in what `--top` builds",
+        check: Check::Frames(case::case_overlap),
         options: &[],
     },
     Rule {
@@ -103,8 +103,8 @@ pub static RULES: &[Rule] = &[
     Rule {
         name: "inferred-latch",
         group: Group::Suspicious,
-        summary: "a variable an `always_comb` or `always @*` assigns on some paths and not on another, where it keeps its value in a latch",
-        check: Check::Design(procedural::inferred_latch),
+        summary: "a variable an `always_comb` or `always @*` assigns on some paths and not on another, where it keeps its value in a latch, in what `--top` builds",
+        check: Check::Frames(procedural::inferred_latch),
         options: &[],
     },
     Rule {
@@ -639,7 +639,7 @@ impl Rule {
         match self.check {
             Check::Tree(_) => Layer::Tree,
             Check::Design(_) => Layer::Design,
-            Check::Widths(_) | Check::Operations(_) => Layer::Built,
+            Check::Widths(_) | Check::Operations(_) | Check::Frames(_) => Layer::Built,
         }
     }
 }
@@ -660,6 +660,9 @@ pub enum Layer {
 pub(crate) enum Check {
     Tree(fn(&mut Cx)),
     Design(fn(&mut DesignCx)),
+    /// A built rule, which judges what a definition holds in each body the
+    /// tops build of it.
+    Frames(fn(&mut DesignCx)),
     /// A built rule, which reads the widths that differ in what the tops
     /// build.
     Widths(fn(&mut DesignCx)),

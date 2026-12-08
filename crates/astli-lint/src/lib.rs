@@ -76,7 +76,9 @@ pub use rule::{Group, Layer, RULES, Rule};
 pub use waiver::{INVALID_WAIVER, Waivers};
 
 use astli_parse::SyntaxTree;
-use astli_sema::{Access, Built, Elaboration, FileId, Resolution, SymbolRef, accesses};
+use astli_sema::{
+    Access, BodyId, Built, Elaboration, FileId, Resolution, ScopeId, SymbolRef, accesses,
+};
 use astli_text::{Diagnostic, Edit, Origins, Severity, apply};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -255,6 +257,9 @@ pub struct Linter<'d> {
     members: FxHashSet<Box<str>>,
     /// Each symbol a name in a file other than its own resolves to.
     named_elsewhere: FxHashSet<SymbolRef>,
+    /// Each body the tops build of each file's definitions and generate
+    /// blocks, by the definition's or block's scope; `None` without them.
+    frames: Option<Vec<Vec<(ScopeId, BodyId)>>>,
     /// What the width rules read of each file, in what the tops build;
     /// `None` without them, or with no such rule on.
     widths: Option<Vec<BuiltFindings>>,
@@ -320,6 +325,13 @@ impl<'d> Linter<'d> {
             widths |= config.any(|rule| matches!(rule.check, Check::Widths(_)));
             operations |= config.any(|rule| matches!(rule.check, Check::Operations(_)));
         }
+        let frames = built.map(|built| {
+            let mut frames = vec![Vec::new(); ids.len()];
+            for frame in built.frames() {
+                frames[frame.file.index()].push((frame.scope, frame.body));
+            }
+            frames
+        });
         let (widths, operations) = match built {
             Some(built) => walk(elaboration, built, widths, operations),
             None => (None, None),
@@ -331,6 +343,7 @@ impl<'d> Linter<'d> {
             spelled,
             members,
             named_elsewhere,
+            frames,
             widths,
             operations,
         }
@@ -352,6 +365,12 @@ impl<'d> Linter<'d> {
     /// `bus.name` does to what an interface declares.
     pub(crate) fn named_elsewhere(&self, symbol: SymbolRef) -> bool {
         self.named_elsewhere.contains(&symbol)
+    }
+
+    /// Each body the tops build of `file`'s definitions and generate
+    /// blocks, with the definition's or block's scope; `None` without them.
+    pub(crate) fn frames(&self, file: FileId) -> Option<&[(ScopeId, BodyId)]> {
+        self.frames.as_ref().map(|it| &*it[file.index()])
     }
 
     /// Whether a file other than `symbol`'s reads it, and whether one
@@ -384,6 +403,7 @@ impl<'d> Linter<'d> {
             |options, severity, found| {
                 let check = match options.rule.check {
                     Check::Design(check) => check,
+                    Check::Frames(check) if self.frames.is_some() => check,
                     Check::Widths(check) if widths.is_some() => check,
                     Check::Operations(check) if operations.is_some() => check,
                     _ => return,

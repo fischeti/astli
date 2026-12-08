@@ -21,3 +21,54 @@ pub(crate) mod tokens;
 pub(crate) mod types;
 pub(crate) mod unused;
 pub(crate) mod widths;
+
+use astli_sema::{BodyId, ScopeId, ScopeKind, SymbolKind};
+use astli_syntax::SyntaxKind::PACKAGE_KW;
+use rustc_hash::FxHashMap;
+
+use crate::rule::DesignCx;
+
+/// The bodies the tops build of each definition and generate block of the
+/// file, which a built rule judges what they hold in. A definition or
+/// block they build none of has none, so what it holds is not judged at
+/// values it is never built with.
+pub(crate) struct Bodies {
+    of: FxHashMap<ScopeId, Vec<BodyId>>,
+}
+
+impl Bodies {
+    pub(crate) fn new(cx: &DesignCx) -> Bodies {
+        let mut of: FxHashMap<ScopeId, Vec<BodyId>> = FxHashMap::default();
+        for &(scope, body) in cx.linter.frames(cx.file).unwrap_or_default() {
+            let bodies = of.entry(scope).or_default();
+            if !bodies.contains(&body) {
+                bodies.push(body);
+            }
+        }
+        Bodies { of }
+    }
+
+    /// The bodies what `scope` holds is evaluated in: its generate
+    /// block's, or else its definition's. A package, or the file's top
+    /// level, has one body whatever builds it.
+    pub(crate) fn of(&self, cx: &DesignCx, scope: ScopeId) -> Vec<BodyId> {
+        let hir = cx.hir();
+        let definition = hir.enclosing(scope, ScopeKind::Definition);
+        let package = definition.and_then(|it| hir[it].owner).is_none_or(|owner| {
+            matches!(
+                hir[owner].kind,
+                SymbolKind::Definition {
+                    keyword: PACKAGE_KW,
+                    ..
+                }
+            )
+        });
+        if package {
+            return vec![cx.elaboration.body_at(cx.file, scope)];
+        }
+        let at = hir.enclosing(scope, ScopeKind::Generate).or(definition);
+        at.and_then(|at| self.of.get(&at))
+            .cloned()
+            .unwrap_or_default()
+    }
+}
