@@ -712,6 +712,12 @@ impl Walk<'_> {
                 // interface is a symbol of its own, accessed from here.
                 if let found @ Some(Resolution::Declared(_)) = self.names.expr(expr) {
                     self.access_part(found, name.span, mode, whole, place, Some(*base));
+                    // Through arms that share a block's name, it is the
+                    // member of whichever arm is built.
+                    for &arm in self.names.arms(expr) {
+                        let arm = Some(Resolution::Declared(arm));
+                        self.access_part(arm, name.span, mode, whole, place, Some(*base));
+                    }
                 } else if let Some(write) = mode.write.filter(|_| mode.certain) {
                     self.members.push((name.span, write));
                 }
