@@ -227,9 +227,13 @@ pub fn loaded(run: &Run, here: Here) -> Result<(Here, Loaded)> {
         let line = dependencies_line(run, manifest);
         problem = problem.at("unread-dependencies", manifest, Place::Line(line));
     }
-    // Only a run that never fetches loads what it can, so the command that
-    // does is named.
-    let problem = (problem.note("the package is read without its dependencies")).help(format!(
+    // A run that loads what it can never fetches, so the command that does
+    // is named.
+    let mut problem = problem.note("the package is read without its dependencies");
+    if let Some(why) = run.why_fetch_failed() {
+        problem = problem.note(format!("fetching them failed: {why}"));
+    }
+    let problem = problem.help(format!(
         "{} settles and fetches them",
         mark::code("astli fetch")
     ));

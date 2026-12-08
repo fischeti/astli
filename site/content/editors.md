@@ -103,6 +103,10 @@ The [astli plugin](https://github.com/fischeti/astli/tree/main/plugin) starts th
 /plugin install astli@astli
 ```
 
+## Dependencies
+
+The server reads a package's dependencies from `astli.lock` and the dependency cache. Those it finds missing, in a fresh clone say, it fetches in the background, as [`astli fetch`](dependencies.md#the-shared-cache) does, writing `astli.lock` if it changes; until then it shows only each file's own problems, since every name a dependency declares would be unknown. A fetch that fails says why at the manifest, and is tried again once the manifest or the lock changes. To never reach the network, start the server as `astli lsp --offline`; the VS Code extension's `astli.offline` setting does that.
+
 ## Files changed outside the editor
 
 The server keeps what it found about a package between edits. It finds the package again when a manifest or the lock changes, or when a source file is created or deleted, if the editor tells it about changes on disk. An editor that does not tell the server sees such changes only once every file of the package is closed and one is opened again.

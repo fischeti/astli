@@ -85,6 +85,12 @@
           "default": "",
           "scope": "machine-overridable",
           "markdownDescription": "The `astli` binary to start. Empty: the one on `PATH`, else the one the extension ships."
+        },
+        "astli.offline": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine-overridable",
+          "markdownDescription": "Never fetch dependencies: read them from `astli.lock` and the dependency cache as they are, and say what is missing. Off: the server fetches what a design lacks in the background, writing `astli.lock` as `astli fetch` does."
         }
       }
     }

@@ -41,6 +41,11 @@ other platform, [install astli](https://astli.dev/) yourself.
 
 - `astli.path`: the `astli` binary to start, to try a build from a checkout,
   say. Empty by default. The server restarts when it changes.
+- `astli.offline`: never fetch dependencies. Off by default, when the server
+  fetches what a design lacks in the background and writes `astli.lock` as
+  `astli fetch` does; on, it reads them from the lock and the dependency
+  cache as they are, and says what is missing. The server restarts when it
+  changes.
 
 ## Alongside the Verilog-HDL extension
 

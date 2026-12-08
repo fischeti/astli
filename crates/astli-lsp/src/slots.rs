@@ -70,6 +70,12 @@ pub struct Slot {
     /// Those that have none, which the user was told of when a load first
     /// found them.
     pub placeless: Vec<Problem>,
+    /// Whether its dependencies were fetched since the files that say what
+    /// a package is last changed: a load that still finds them missing
+    /// after a fetch would only fetch again what failed.
+    pub fetched: bool,
+    /// Whether a fetch of its dependencies is running.
+    pub fetching: bool,
 }
 
 /// A load, done: what it made, or the panic it ended in.
@@ -96,6 +102,8 @@ impl Slot {
             took: Duration::ZERO,
             problems: ByPath::new(),
             placeless: Vec::new(),
+            fetched: false,
+            fetching: false,
         }
     }
 

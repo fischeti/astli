@@ -17,6 +17,8 @@ use astli_resolve::LOCKFILE;
 use astli_text::Reader;
 
 use crate::analysis::{Analysis, Designs};
+use crate::cli::RunArgs;
+use crate::cmd::fetch;
 use crate::config::{FmtConfig, Levels, LintConfig};
 use crate::discovery::{Plan, Whose};
 use crate::error::{Error, Result};
@@ -30,7 +32,7 @@ use crate::units::{Load, Units};
 type Leveled = HashMap<PathBuf, Arc<Config>>;
 
 /// The driver's side of the server: what each design root's loads keep
-/// for the next.
+/// for the next, and how it fetches their dependencies.
 #[derive(Default)]
 pub struct Host {
     /// What each design root's loads keep, by the root.
@@ -38,6 +40,13 @@ pub struct Host {
     /// The last ticket handed out, to a load as it starts or to a root as
     /// it is forgotten: a later one is a larger number.
     tickets: AtomicU64,
+    /// Whether it never fetches, as `--offline` asks.
+    offline: bool,
+    /// Whether a fetch keeps the lock as it is, as `--locked` asks.
+    locked: bool,
+    /// Why the last fetch of each design root's dependencies failed, by the
+    /// root, until one succeeds.
+    failed: Mutex<HashMap<PathBuf, String>>,
 }
 
 /// What a design root's loads keep for the next, each part with the ticket
@@ -94,7 +103,8 @@ impl astli_lsp::Host for Host {
             .map(|it| it.units.1.clone())
             .unwrap_or_default();
         let load = Load::new(before);
-        let run = Run::loading(reader).abandoning(overtaken).keeping(&load);
+        let failed = held(&self.failed).get(root).cloned();
+        let run = (Run::loading(reader).abandoning(overtaken).keeping(&load)).fetch_failed(failed);
         let (mut problems, mut levels) = (Vec::new(), HashMap::new());
         let analysed = self.analysed(root, &run, discover, ticket, &mut problems, &mut levels);
         let finished = analysed.is_ok();
@@ -139,6 +149,35 @@ impl astli_lsp::Host for Host {
         rayon::spawn(move || drop(forgotten));
     }
 
+    fn fetches(&self) -> bool {
+        !self.offline
+    }
+
+    /// What `astli fetch` run beside `root` does, writing what it says to
+    /// the client's log, and the error it ends in as plain text.
+    fn fetch(&self, root: &Path) -> std::result::Result<(), String> {
+        let args = RunArgs {
+            locked: self.locked,
+            ..RunArgs::default()
+        };
+        let run = Run::new(args);
+        let fetched = Target::new(root.to_path_buf())
+            .here(&run)
+            .and_then(|here| fetch::fetch(&run, &here));
+        let mut failed = held(&self.failed);
+        match fetched {
+            Ok(()) => {
+                failed.remove(root);
+                Ok(())
+            }
+            Err(err) => {
+                let why = mark::plain(&err.problem().message);
+                failed.insert(root.to_path_buf(), why.clone());
+                Err(why)
+            }
+        }
+    }
+
     /// What discovery reads besides the sources: the manifests, the lock,
     /// and a dependency's Bender manifest. A source the walk would find is
     /// one of the extensions it takes.
@@ -152,6 +191,16 @@ impl astli_lsp::Host for Host {
 }
 
 impl Host {
+    /// A host that fetches the dependencies a load finds missing, unless
+    /// `offline`, and keeps the lock as it is if `locked`.
+    pub fn new(offline: bool, locked: bool) -> Host {
+        Host {
+            offline,
+            locked,
+            ..Host::default()
+        }
+    }
+
     fn ticket(&self) -> u64 {
         self.tickets.fetch_add(1, Ordering::SeqCst) + 1
     }

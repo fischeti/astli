@@ -8,6 +8,7 @@ mod actions;
 mod buffers;
 mod definition;
 mod diagnostics;
+mod fetch;
 mod formatting;
 mod hover;
 mod inlay;

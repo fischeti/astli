@@ -864,8 +864,8 @@ A run that loads what it can, as a language server's does, keeps why the
 dependencies could not be settled or read as a problem, and reads the
 package as if it required nothing. A resolution either holds every
 package or fails, so one dependency the cache lacks costs the design all
-the others, `path` ones and a workspace's siblings among them. `astli
-fetch` puts back every one at once. **Revisit when** a design with one
+the others, `path` ones and a workspace's siblings among them. A fetch,
+the server's or `astli fetch`, puts back every one at once. **Revisit when** a design with one
 dependency missing is read in an editor often enough to matter: the
 resolver would have to resolve around a package it cannot read, dropping
 what requires it alone. **Where** `astli-cli/src/settle.rs` (`loaded`)

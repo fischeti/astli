@@ -10,7 +10,7 @@ let client: LanguageClient | undefined;
 export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration(async (e) => {
-      if (e.affectsConfiguration("astli.path")) {
+      if (e.affectsConfiguration("astli.path") || e.affectsConfiguration("astli.offline")) {
         await stop();
         await start(context);
       }
@@ -31,12 +31,14 @@ async function start(context: vscode.ExtensionContext) {
     );
     return;
   }
+  const offline = vscode.workspace.getConfiguration("astli").get<boolean>("offline");
+  const args = offline ? ["lsp", "--offline"] : ["lsp"];
   client = new LanguageClient(
     "astli",
     "astli",
     // No `transport`: naming stdio makes the client append `--stdio`, which
     // `astli lsp` does not take. Without one it talks over stdio all the same.
-    { command, args: ["lsp"] },
+    { command, args },
     {
       documentSelector: [
         { scheme: "file", language: "systemverilog" },
