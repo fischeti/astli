@@ -1,5 +1,7 @@
 // What follows a conditional region among a list's entries starts a line of
-// its own, and a comma after the region follows it as it follows an entry.
+// its own, and a comma after the region follows it as it follows an entry. A
+// comma that opens a branch starts its first entry's line, unless it stands on
+// a line of its own.
 module m;
   always_comb
     case (op)
@@ -29,4 +31,15 @@ module o;
     , .Bb ( 2 )
 `endif
   ) u ();
+endmodule
+module p;
+  x u (
+    .a ( a ),
+    .long_name ( b )
+`ifdef EXT
+    ,
+    .c ( c ),
+    .d ( d )
+`endif
+  );
 endmodule
