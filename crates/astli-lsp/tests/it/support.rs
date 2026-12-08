@@ -57,14 +57,20 @@ pub type Layout = Box<dyn Fn(&Path) -> Result<Option<Options>, String> + Send + 
 ///
 /// With `designs`, each `.sv` it read is a unit of one design, lowered as
 /// [`designed`] lowers it; without, its snapshots hold no design.
+///
+/// With `fetches`, the server fetches the dependencies a load lacks. A
+/// fetch tells the test the root it was asked of, and fails for a design
+/// in a directory called `unreachable`.
 struct Files {
     names: Vec<String>,
     designs: bool,
+    fetches: bool,
     layout: Layout,
     loads: Sender<Load>,
     held: Sender<()>,
     release: Receiver<()>,
     forgot: Sender<PathBuf>,
+    fetched: Sender<PathBuf>,
 }
 
 impl Host for Files {
@@ -139,6 +145,18 @@ impl Host for Files {
 
     fn forget(&self, root: &Path) {
         let _ = self.forgot.send(root.to_path_buf());
+    }
+
+    fn fetches(&self) -> bool {
+        self.fetches
+    }
+
+    fn fetch(&self, root: &Path) -> Result<(), String> {
+        let _ = self.fetched.send(root.to_path_buf());
+        match root.ends_with("unreachable") {
+            true => Err("the network is down".to_string()),
+            false => Ok(()),
+        }
     }
 
     fn watched(&self) -> Watched {
@@ -302,6 +320,7 @@ pub struct Client {
     held: Receiver<()>,
     release: Sender<()>,
     forgot: Receiver<PathBuf>,
+    fetched: Receiver<PathBuf>,
     next: i32,
     /// What the server has told the client's log, in order, but what a
     /// test took with [`Client::logged`].
@@ -311,6 +330,8 @@ pub struct Client {
     /// Each request the server sent, by method and params, each answered
     /// with `null`.
     pub asked: Vec<(String, Value)>,
+    /// Each progress the server reported, by its token and value.
+    pub progress: Vec<(String, Value)>,
     /// What the server published, in order, but what a test took with
     /// [`Client::published`].
     pub published: Vec<Published>,
@@ -345,7 +366,7 @@ impl Client {
     /// server answered.
     pub fn initialize(names: &[&str], capabilities: Value) -> (Client, Value) {
         let layout: Layout = Box::new(|_| Ok(Some(Options::default())));
-        Client::initialize_with(names, false, false, layout, capabilities)
+        Client::initialize_with(names, false, false, false, layout, capabilities)
     }
 
     /// Starts a server whose host lowers the `.sv` files of `names` into a
@@ -353,26 +374,34 @@ impl Client {
     /// `capabilities`.
     pub fn designing(names: &[&str], capabilities: Value) -> Client {
         let layout: Layout = Box::new(|_| Ok(Some(Options::default())));
-        Client::initialize_with(names, true, false, layout, capabilities).0
+        Client::initialize_with(names, true, false, false, layout, capabilities).0
+    }
+
+    /// Starts a server as [`designing`](Self::designing) does, which
+    /// fetches the dependencies a load lacks.
+    pub fn fetching(names: &[&str], capabilities: Value) -> Client {
+        let layout: Layout = Box::new(|_| Ok(Some(Options::default())));
+        Client::initialize_with(names, true, true, false, layout, capabilities).0
     }
 
     /// Starts a server as [`designing`](Self::designing) does, which
     /// answers every kind of inlay hint, those it leaves out too.
     pub fn hinting(names: &[&str], capabilities: Value) -> Client {
         let layout: Layout = Box::new(|_| Ok(Some(Options::default())));
-        Client::initialize_with(names, true, true, layout, capabilities).0
+        Client::initialize_with(names, true, false, true, layout, capabilities).0
     }
 
     /// Starts a server whose host reads no file of a design and lays each
     /// file out as `layout` says, and completes the handshake in UTF-8 if
     /// `utf8`, or else in UTF-16.
     pub fn laid_out(layout: Layout, utf8: bool) -> Client {
-        Client::initialize_with(&[], false, false, layout, offered(utf8)).0
+        Client::initialize_with(&[], false, false, false, layout, offered(utf8)).0
     }
 
     fn initialize_with(
         names: &[&str],
         designs: bool,
+        fetches: bool,
         every_hint: bool,
         layout: Layout,
         capabilities: Value,
@@ -382,14 +411,17 @@ impl Client {
         let (holding, held) = crossbeam_channel::unbounded();
         let (release, released) = crossbeam_channel::unbounded();
         let (forgetting, forgot) = crossbeam_channel::unbounded();
+        let (fetching, fetched) = crossbeam_channel::unbounded();
         let host = Files {
             names: names.iter().map(|it| it.to_string()).collect(),
             designs,
+            fetches,
             layout,
             loads: sender,
             held: holding,
             release: released,
             forgot: forgetting,
+            fetched: fetching,
         };
         let server = std::thread::spawn(move || match every_hint {
             true => astli_lsp::serve_every_hint(&server, Arc::new(host)),
@@ -402,10 +434,12 @@ impl Client {
             held,
             release,
             forgot,
+            fetched,
             next: 0,
             logs: Vec::new(),
             shown: Vec::new(),
             asked: Vec::new(),
+            progress: Vec::new(),
             published: Vec::new(),
         };
         let params = json!({ "processId": null, "rootUri": null, "capabilities": capabilities });
@@ -463,6 +497,11 @@ impl Client {
                     version: params["version"].as_i64(),
                     diagnostics: params["diagnostics"].as_array().expect("a list").clone(),
                 });
+            }
+            Message::Notification(notification) if notification.method == "$/progress" => {
+                let params = notification.params;
+                let token = params["token"].as_str().expect("a token").to_string();
+                self.progress.push((token, params["value"].clone()));
             }
             Message::Notification(notification) => {
                 let message = notification.params["message"].as_str().expect("a message");
@@ -545,6 +584,17 @@ impl Client {
         self.forgot
             .recv_timeout(PATIENCE)
             .expect("a design forgotten")
+    }
+
+    /// Waits for the server to fetch the dependencies of a design, and
+    /// hands back its root.
+    pub fn fetch(&self) -> PathBuf {
+        (self.fetched.recv_timeout(PATIENCE)).expect("a fetch")
+    }
+
+    /// Whether the server has asked for no fetch the test has not taken.
+    pub fn fetched_nothing(&self) -> bool {
+        self.fetched.try_recv().is_err()
     }
 
     /// Whether no load starts for a while: a few times as long as the

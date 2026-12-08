@@ -58,6 +58,14 @@
 //!
 //!     fn forget(&self, _: &Path) {}
 //!
+//!     fn fetches(&self) -> bool {
+//!         false
+//!     }
+//!
+//!     fn fetch(&self, _: &Path) -> Result<(), String> {
+//!         Ok(())
+//!     }
+//!
 //!     fn watched(&self) -> astli_lsp::Watched {
 //!         let (names, extensions) = (Vec::new(), vec!["sv".to_string()]);
 //!         astli_lsp::Watched { names, extensions }
@@ -146,6 +154,16 @@ pub trait Host: Send + Sync + 'static {
     /// nothing either. Asked on the main loop, so what it drops is dropped
     /// elsewhere.
     fn forget(&self, root: &Path);
+
+    /// Whether the server fetches the dependencies a load found missing.
+    fn fetches(&self) -> bool;
+
+    /// Settles and fetches the dependencies of the design at `root`, which
+    /// may write its lock and reaches the network: what went wrong, said as
+    /// the command that fetches says it, if it failed. Asked on a thread of
+    /// its own, after a load of `root` found them missing, and never while
+    /// another fetch of `root` runs.
+    fn fetch(&self, root: &Path) -> Result<(), String>;
 
     /// The files on disk whose change the server asks the client to tell
     /// it of.
@@ -280,6 +298,7 @@ fn serve_hinting(connection: &Connection, host: Arc<dyn Host>, hints: Vec<inlay:
     // waits on the pool.
     let done = server.tasks.receiver.clone();
     let loaded = server.loaded.clone();
+    let fetched = server.fetched.clone();
     loop {
         // Starts each load that is due, and wakes when the next one is.
         let next = server.load_due(Instant::now());
@@ -301,6 +320,9 @@ fn serve_hinting(connection: &Connection, host: Arc<dyn Host>, hints: Vec<inlay:
             }
             recv(loaded) -> finished => {
                 server.swap(finished.expect("the server holds a sender"));
+            }
+            recv(fetched) -> finished => {
+                server.fetched(finished.expect("the server holds a sender"));
             }
             recv(wake) -> _ => {}
         }

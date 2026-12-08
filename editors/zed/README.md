@@ -40,5 +40,19 @@ starts it itself, with the arguments the settings give and none of its own.
 }
 ```
 
+The server fetches the dependencies a design lacks in the background, and
+writes `astli.lock` as `astli fetch` does. To never reach the network, give
+it `--offline`, with or without a `path`:
+
+```json
+{
+  "lsp": {
+    "astli": {
+      "binary": { "arguments": ["lsp", "--offline"] }
+    }
+  }
+}
+```
+
 `"formatter": "language_server"` in a language's settings formats through
 the server, which reads the package's `[fmt]`.

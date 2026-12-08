@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::support::{Fixture, driver, stderr, stdout};
+use crate::support::{Fixture, Run, cells_repository, driver, stderr, stdout};
 
 /// `messages`, framed as the protocol frames them.
 fn framed(messages: &[Value]) -> String {
@@ -148,7 +148,13 @@ impl Server {
     /// Starts `astli` with `args` in `fixture`, and sends `initialize` with
     /// `capabilities`.
     fn start(fixture: &Fixture, args: &[&str], capabilities: Value) -> Server {
-        let mut child = driver(fixture).spawn(args);
+        Server::spawn(driver(fixture), args, capabilities)
+    }
+
+    /// Starts `driver` with `args`, and sends `initialize` with
+    /// `capabilities`.
+    fn spawn(driver: Run, args: &[&str], capabilities: Value) -> Server {
+        let mut child = driver.spawn(args);
         let stdin = child.stdin.take().expect("a pipe to stdin");
         let mut stdout = BufReader::new(child.stdout.take().expect("a pipe from stdout"));
         let (sender, messages) = mpsc::channel();
@@ -445,13 +451,13 @@ fn a_waiver_and_the_manifests_levels_are_honoured() {
 }
 
 #[test]
-fn a_dependency_the_store_lacks_is_published_at_the_manifest_and_holds_the_design_back() {
+fn offline_a_dependency_the_store_lacks_is_published_at_the_manifest_and_holds_the_design_back() {
     let fixture = Fixture::new("lsp-unfetched");
     let git = "[package]\nname = 'm'\n\n\
                [dependencies]\nip = { git = 'https://example.com/ip.git', version = '1' }\n";
     let manifest = fixture.file("astli.toml", git);
     let file = fixture.file("m.sv", "module m;\n  ip u_ip ();\n  reg r;\nendmodule\n");
-    let mut server = Server::start(&fixture, &["lsp"], json!({}));
+    let mut server = Server::start(&fixture, &["lsp", "--offline"], json!({}));
     server.open(&file);
     let found = server.loaded(&file);
     // What the buffer says on its own, and nothing the missing dependency
@@ -472,6 +478,64 @@ fn a_dependency_the_store_lacks_is_published_at_the_manifest_and_holds_the_desig
         message.ends_with(
             "\nnote: the package is read without its dependencies\n\
              help: `astli fetch` settles and fetches them"
+        ),
+        "{message}"
+    );
+    server.finish();
+}
+
+#[test]
+fn a_dependency_the_store_lacks_is_fetched_and_locked_and_the_design_loaded_again() {
+    let fixture = Fixture::new("lsp-fetch");
+    let cells = cells_repository(&fixture);
+    let manifest = format!(
+        "[package]\nname = 'm'\n\n[dependencies]\ncells = {{ git = '{cells}', version = '1' }}\n"
+    );
+    let manifest = fixture.file("m/astli.toml", &manifest);
+    let file = fixture.file("m/m.sv", "module m;\n  cells u_cells ();\nendmodule\n");
+    let driver = driver(&fixture).cache().dir(fixture.path().join("m"));
+    let capabilities = json!({ "window": { "workDoneProgress": true } });
+    let mut server = Server::spawn(driver, &["lsp"], capabilities);
+    server.open(&file);
+    // The first load reads the store as it is, lacks the dependency, and
+    // fetches it.
+    let begun = server.next(|it| it["method"] == "$/progress");
+    assert_eq!(begun["params"]["value"]["kind"], "begin");
+    server.logged(|it| it.starts_with("fetched the dependencies of "));
+    let ended = server.next(|it| it["method"] == "$/progress");
+    assert_eq!(ended["params"]["value"]["message"], "Fetched");
+    // The load after the fetch reads it, and the manifest's problem goes.
+    let found = server.loaded(&file);
+    assert!(!codes(&found).contains(&"unknown-definition"), "{found:#?}");
+    assert_eq!(server.latest(&manifest), Some(Vec::new()));
+    let lock = std::fs::read_to_string(fixture.path().join("m/astli.lock")).expect("a lock");
+    assert!(lock.contains("name = \"cells\""), "{lock}");
+    server.finish();
+}
+
+#[test]
+fn a_dependency_that_cannot_be_fetched_says_why_at_the_manifest() {
+    let fixture = Fixture::new("lsp-fetch-failed");
+    let missing = fixture.path().join("missing").display().to_string();
+    let manifest = format!(
+        "[package]\nname = 'm'\n\n[dependencies]\ncells = {{ git = '{missing}', version = '1' }}\n"
+    );
+    let manifest = fixture.file("astli.toml", &manifest);
+    let file = fixture.file("m.sv", "module m;\nendmodule\n");
+    let mut server = Server::spawn(driver(&fixture).cache(), &["lsp"], json!({}));
+    server.open(&file);
+    server.logged(|it| it.starts_with("fetching the dependencies of "));
+    server.loaded(&file);
+    let at_manifest = server
+        .latest(&manifest)
+        .expect("a publish for the manifest");
+    let [unread] = &at_manifest[..] else {
+        panic!("{at_manifest:#?}");
+    };
+    let message = unread["message"].as_str().unwrap();
+    assert!(
+        message.contains(
+            "\nnote: the package is read without its dependencies\nnote: fetching them failed: "
         ),
         "{message}"
     );

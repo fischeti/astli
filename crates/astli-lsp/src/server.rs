@@ -19,7 +19,7 @@ use lsp_types::{
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::buffers::{self, Buffers};
 use crate::diagnostics::{ByPath, Published, Told};
@@ -30,9 +30,17 @@ use crate::tasks::{Cancel, Done, Outcome, Tasks, panic_message};
 use crate::trees::Trees;
 use crate::{Ended, Host, Snapshot, Watched};
 
-/// The id of the one request the server sends, which registers the files
-/// it watches.
+/// The id of the request the server sends to register the files it
+/// watches.
 const WATCHING: &str = "astli/watching";
+
+/// A fetch of a design's dependencies, done: whether it failed, and why, or
+/// the panic it ended in, with the token of the progress it reported.
+pub struct Fetched {
+    root: PathBuf,
+    token: Option<String>,
+    outcome: std::thread::Result<Result<(), String>>,
+}
 
 /// The server's state, owned by the main loop.
 pub struct Server {
@@ -60,6 +68,12 @@ pub struct Server {
     loads: Sender<Loaded>,
     /// What the main loop waits on beside the client and the requests.
     pub loaded: Receiver<Loaded>,
+    /// What the fetches send back.
+    fetches: Sender<Fetched>,
+    /// What the main loop waits on for them.
+    pub fetched: Receiver<Fetched>,
+    /// The last progress token handed out.
+    progress: u64,
     /// What the client said it can take in `initialize`.
     pub client: ClientCapabilities,
     /// Whether the client watches the files on disk for the server once
@@ -84,6 +98,7 @@ impl Server {
         watches: bool,
     ) -> Server {
         let (loads, loaded) = crossbeam_channel::unbounded();
+        let (fetches, fetched) = crossbeam_channel::unbounded();
         let watched = host.watched();
         Server {
             sender,
@@ -99,6 +114,9 @@ impl Server {
             published: Published::new(),
             loads,
             loaded,
+            fetches,
+            fetched,
+            progress: 0,
             client: ClientCapabilities::default(),
             watches,
             watched,
@@ -144,7 +162,7 @@ impl Server {
                 }
             }
             // A refresh the client refused leaves its tokens until the next
-            // edit asks for them.
+            // edit asks for them, and progress it refused goes unseen.
             Message::Response(_) => {}
         }
         ControlFlow::Continue(())
@@ -190,8 +208,12 @@ impl Server {
                 for panicked in &found.panicked {
                     self.log(MessageType::Error, panicked.clone());
                 }
+                let lacks = snapshot.lacks_dependencies;
                 self.found(&root, found);
                 self.refresh_tokens();
+                if lacks {
+                    self.fetch(&root);
+                }
             }
             Ok(None) => {}
             Err(panicked) => {
@@ -199,6 +221,102 @@ impl Server {
                 self.log(MessageType::Error, said);
             }
         }
+    }
+
+    /// Fetches the dependencies of the design at `root` on a thread of its
+    /// own, if the host fetches, none is running and none ran since the
+    /// files that say what a package is last changed. The network may take
+    /// long, and the design stays loaded without them meanwhile.
+    fn fetch(&mut self, root: &Path) {
+        let Some(slot) = self.slots.get_mut(root) else {
+            return;
+        };
+        if slot.fetched || slot.fetching || !self.host.fetches() {
+            return;
+        }
+        (slot.fetched, slot.fetching) = (true, true);
+        let token = self.begin("Fetching dependencies", root.display().to_string());
+        let (root, host, fetches) = (root.to_path_buf(), self.host.clone(), self.fetches.clone());
+        let fetching = std::thread::Builder::new().name("astli-fetch".to_string());
+        let spawned = fetching.spawn(move || {
+            let outcome = catch_unwind(AssertUnwindSafe(|| host.fetch(&root)));
+            let _ = fetches.send(Fetched {
+                root,
+                token,
+                outcome,
+            });
+        });
+        spawned.expect("a thread to fetch on");
+    }
+
+    /// Tells the client's log how a fetch ended, and loads its design
+    /// again, finding its package again: with the dependencies, or with why
+    /// they could not be fetched.
+    pub fn fetched(&mut self, fetched: Fetched) {
+        let Fetched {
+            root,
+            token,
+            outcome,
+        } = fetched;
+        let at = root.display();
+        let ended = match outcome {
+            Ok(Ok(())) => {
+                self.log(
+                    MessageType::Log,
+                    format!("fetched the dependencies of {at}"),
+                );
+                "Fetched"
+            }
+            Ok(Err(why)) => {
+                let said = format!("fetching the dependencies of {at} failed: {why}");
+                self.log(MessageType::Warning, said);
+                "Failed"
+            }
+            Err(payload) => {
+                let said = panic_message(&*payload);
+                let said = format!("fetching the dependencies of {at} panicked: {said}");
+                self.log(MessageType::Error, said);
+                "Failed"
+            }
+        };
+        if let Some(token) = token {
+            self.end(token, ended);
+        }
+        if let Some(slot) = self.slots.get_mut(&root) {
+            slot.fetching = false;
+            slot.rediscover();
+            slot.stale(Instant::now());
+        }
+    }
+
+    /// Asks the client to show progress titled `title`, if it can, and
+    /// hands back its token. The token is used before the client answers,
+    /// as clients take it, so that nothing waits on the answer.
+    fn begin(&mut self, title: &str, message: String) -> Option<String> {
+        let window = self.client.window.as_ref();
+        if !window.and_then(|it| it.work_done_progress).unwrap_or(false) {
+            return None;
+        }
+        self.progress += 1;
+        let token = format!("astli/progress/{}", self.progress);
+        let method = "window/workDoneProgress/create".to_string();
+        let params = json!({ "token": token });
+        let request = Request::new(RequestId::from(token.clone()), method, params);
+        let _ = self.sender.send(request.into());
+        let begun = json!({ "kind": "begin", "title": title, "message": message });
+        self.report(&token, begun);
+        Some(token)
+    }
+
+    /// Ends the progress of `token`, saying `message`.
+    fn end(&self, token: String, message: &str) {
+        self.report(&token, json!({ "kind": "end", "message": message }));
+    }
+
+    fn report(&self, token: &str, value: Value) {
+        let params = json!({ "token": token, "value": value });
+        let progress = Notification::new("$/progress".to_string(), params);
+        let _ = self.sender.send(progress.into());
     }
 
     /// The snapshot current for the file at `path`, if it is open and its
@@ -447,7 +565,8 @@ impl Server {
     }
 
     /// Finds every design again: each open buffer's, which may be another
-    /// than before, and each one's package.
+    /// than before, and each one's package, whose dependencies may now be
+    /// fetched again.
     fn rediscover(&mut self) {
         let host = self.host.clone();
         for (path, root) in &mut self.roots {
@@ -459,6 +578,7 @@ impl Server {
         for slot in self.slots.values_mut() {
             slot.rediscover();
             slot.stale(now);
+            slot.fetched = false;
         }
     }
 

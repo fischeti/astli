@@ -41,6 +41,9 @@ pub struct Run<'r> {
     /// What lowers each unit for a caller that loads the same design again,
     /// keeping what an earlier load lowered; none for a command.
     units: Option<&'r Load>,
+    /// Why the caller's last fetch of the dependencies failed, which a load
+    /// that reads the package without them says.
+    fetch_failed: Option<String>,
     store: OnceLock<Store>,
     warned: Once,
     /// Whether the command runs once for each of several packages, as
@@ -125,6 +128,18 @@ impl<'r> Run<'r> {
         self
     }
 
+    /// Makes a load that reads the package without its dependencies say
+    /// that fetching them failed, and why.
+    pub fn fetch_failed(mut self, why: Option<String>) -> Run<'r> {
+        self.fetch_failed = why;
+        self
+    }
+
+    /// Why the caller's last fetch of the dependencies failed, if it did.
+    pub fn why_fetch_failed(&self) -> Option<&str> {
+        self.fetch_failed.as_deref()
+    }
+
     /// What lowers each unit, if the load keeps units across loads.
     pub fn units(&self) -> Option<&'r Load> {
         self.units
@@ -146,6 +161,7 @@ impl<'r> Run<'r> {
             kept,
             overtaken: None,
             units: None,
+            fetch_failed: None,
             store: OnceLock::new(),
             warned: Once::new(),
             packages: AtomicBool::new(false),

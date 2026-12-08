@@ -120,6 +120,12 @@ fn a_request_before_initialize_is_refused() {
             None
         }
         fn forget(&self, _: &std::path::Path) {}
+        fn fetches(&self) -> bool {
+            false
+        }
+        fn fetch(&self, _: &std::path::Path) -> Result<(), String> {
+            Ok(())
+        }
         fn watched(&self) -> astli_lsp::Watched {
             let (names, extensions) = (Vec::new(), Vec::new());
             astli_lsp::Watched { names, extensions }
