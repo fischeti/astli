@@ -159,6 +159,10 @@ fn sites(design: &Design, file: FileId, origins: &Origins) -> Sites {
             _ => continue,
         };
         name(span, text, SiteKind::Use(id, found));
+        // Through arms that share a block's name, it names each arm's.
+        for &arm in names.arms(id) {
+            name(span, text, SiteKind::Use(id, Resolution::Declared(arm)));
+        }
     }
     for &(expr, scope) in names.members() {
         if let ExprKind::Member { name: member, .. } = &hir[expr].kind {

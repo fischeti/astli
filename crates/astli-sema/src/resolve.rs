@@ -73,6 +73,9 @@ pub enum Searched {
 #[derive(Debug, Clone)]
 pub struct Names {
     exprs: Vec<Option<Resolution>>,
+    /// Each `a.b` that resolves through a generate block sharing its name
+    /// with the other arms of its construct, and what it names in those.
+    arms: FxHashMap<ExprId, Box<[SymbolRef]>>,
     loose: Vec<ExprId>,
     /// What each port of a `.*` connects, by where the `.*` is written:
     /// each port the instance does not connect otherwise, and what its
@@ -106,6 +109,14 @@ impl Names {
     /// port; `None` for any other expression, and for a struct's member.
     pub fn expr(&self, expr: ExprId) -> Option<Resolution> {
         self.exprs.get(expr.index()).copied().flatten()
+    }
+
+    /// What `expr`, a member `a.b`, names in each other arm of a generate
+    /// construct whose arms share the name of a block on its path, besides
+    /// what [`Names::expr`] gives, the member of the first arm. Whichever
+    /// arm is built is the one it reaches.
+    pub fn arms(&self, expr: ExprId) -> &[SymbolRef] {
+        self.arms.get(&expr).map_or(&[], |it| &**it)
     }
 
     /// The names opaque regions spell, each [`Loose`](ExprKind::Loose):
@@ -273,6 +284,7 @@ impl<'d> Resolver<'d> {
             reached: vec![None; hir.scopes.len()],
             names: Names {
                 exprs: vec![None; hir.exprs.len()],
+                arms: FxHashMap::default(),
                 loose: Vec::new(),
                 wildcards: FxHashMap::default(),
                 early: Vec::new(),
@@ -1156,7 +1168,15 @@ impl<'d> Resolver<'d> {
             ExprKind::Member { base, name } => {
                 self.expr_at(scope, *base, Place::Head);
                 match self.hierarchical(*base, &name.text) {
-                    Some(found) => self.names.exprs[expr.index()] = Some(found),
+                    Some(found) => {
+                        self.names.exprs[expr.index()] = Some(found);
+                        if let Resolution::Declared(found) = found {
+                            let arms = self.arms(*base, &name.text, found);
+                            if !arms.is_empty() {
+                                self.names.arms.insert(expr, arms);
+                            }
+                        }
+                    }
                     None => self.names.members.push((expr, scope)),
                 }
                 // Through a port, which a connection may give a modport, or
@@ -1411,6 +1431,44 @@ impl<'d> Resolver<'d> {
                 _ => Resolution::Unknown,
             },
         })
+    }
+
+    /// What `name` is in each other arm of a construct whose arms share the
+    /// name of a generate block `base` reaches, `found` aside: the arms one
+    /// block's name stands for, and those an arm of `base` itself does.
+    fn arms(&self, base: ExprId, name: &str, found: SymbolRef) -> Box<[SymbolRef]> {
+        let design = self.design;
+        let head = selected(self.hir, base).0;
+        let reached = match self.names.expr(head) {
+            Some(Resolution::Declared(at)) => Some(at),
+            _ => None,
+        };
+        let arms_reached = self.names.arms(head).iter().copied();
+        let mut arms = Vec::new();
+        for at in reached.into_iter().chain(arms_reached) {
+            let SymbolKind::Block(_) = design.symbol(at).kind else {
+                continue;
+            };
+            let others = design.arms(at).iter().map(|&symbol| SymbolRef {
+                file: at.file,
+                symbol,
+            });
+            for block in std::iter::once(at).chain(others) {
+                let SymbolKind::Block(scope) = design.symbol(block).kind else {
+                    continue;
+                };
+                if let Some(symbol) = design.declared(block.file, scope, name) {
+                    let member = SymbolRef {
+                        file: block.file,
+                        symbol,
+                    };
+                    if member != found && !arms.contains(&member) {
+                        arms.push(member);
+                    }
+                }
+            }
+        }
+        arms.into()
     }
 
     /// `base::name`: a package's member, a class's, or `$unit`'s.

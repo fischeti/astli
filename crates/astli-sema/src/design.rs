@@ -62,6 +62,9 @@ pub struct Design {
     names: Vec<OnceLock<Names>>,
     /// For each file, for each scope, the names declared there.
     tables: Vec<Vec<FxHashMap<Box<str>, SymbolId>>>,
+    /// Each generate block that shares its name with others its scope
+    /// declares, the arms of one construct, and those others.
+    arms: FxHashMap<SymbolRef, Box<[SymbolId]>>,
     definitions: FxHashMap<Box<str>, SymbolRef>,
     /// The names of the definitions declared inside another, a package
     /// among them, which an instance looks for around itself, and in what
@@ -128,11 +131,13 @@ impl Design {
         let mut twice = FxHashSet::default();
         let mut opaque = FxHashSet::default();
         let mut tables = Vec::with_capacity(files.len());
+        let mut arms = FxHashMap::default();
         for (index, hir) in files.iter().enumerate() {
             let file = FileId(index as u32);
             let mut scopes = Vec::with_capacity(hir.scopes.len());
             for (id, scope) in hir.scopes() {
                 let mut table = FxHashMap::default();
+                let mut blocks: FxHashMap<&str, Vec<SymbolId>> = FxHashMap::default();
                 for member in &scope.members {
                     match member {
                         Member::Declare(symbol) => {
@@ -141,6 +146,9 @@ impl Design {
                             // way to what it announces; a second is an error
                             // that is not this table's to report.
                             let name = hir[*symbol].name.text.clone();
+                            if let SymbolKind::Block(_) = hir[*symbol].kind {
+                                (blocks.entry(&hir[*symbol].name.text).or_default()).push(*symbol);
+                            }
                             if id != hir.root() && is_definition(&hir[*symbol].kind) {
                                 nested.insert(name.clone());
                             }
@@ -155,6 +163,12 @@ impl Design {
                             }
                         }
                         _ => {}
+                    }
+                }
+                for (_, blocks) in blocks.into_iter().filter(|(_, it)| it.len() > 1) {
+                    for &symbol in &blocks {
+                        let others = blocks.iter().filter(|&&it| it != symbol).copied();
+                        arms.insert(SymbolRef { file, symbol }, others.collect());
                     }
                 }
                 scopes.push(table);
@@ -217,6 +231,7 @@ impl Design {
             targets,
             files,
             tables,
+            arms,
             definitions,
             nested,
             bound,
@@ -756,6 +771,12 @@ impl Design {
     /// The symbol `name` declares directly in `scope` of `file`.
     pub(crate) fn declared(&self, file: FileId, scope: ScopeId, name: &str) -> Option<SymbolId> {
         self.tables[file.index()][scope.index()].get(name).copied()
+    }
+
+    /// The other generate blocks named as `block` is in its scope, the
+    /// other arms of its construct, of which one is built.
+    pub(crate) fn arms(&self, block: SymbolRef) -> &[SymbolId] {
+        self.arms.get(&block).map_or(&[], |it| &**it)
     }
 
     /// The name `expr`, written in `file`, ends with as a scope of the

@@ -200,15 +200,17 @@ pub(crate) fn unused_import(cx: &mut DesignCx) {
 }
 
 /// The symbols a name in the file resolves to, however it is used: a type
-/// by a declaration, a subroutine by a call.
+/// by a declaration, a subroutine by a call; through generate arms that
+/// share a name, in each arm.
 fn named(cx: &DesignCx) -> FxHashSet<SymbolRef> {
-    let ids = cx.hir().exprs().map(|(id, _)| id);
-    (ids.filter_map(|id| cx.names.expr(id)))
-        .filter_map(|resolution| match resolution {
-            Resolution::Declared(symbol) => Some(symbol),
-            _ => None,
-        })
-        .collect()
+    let mut named = FxHashSet::default();
+    for (id, _) in cx.hir().exprs() {
+        if let Some(Resolution::Declared(symbol)) = cx.names.expr(id) {
+            named.insert(symbol);
+        }
+        named.extend(cx.names.arms(id));
+    }
+    named
 }
 
 /// The symbols of the file something reads.

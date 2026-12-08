@@ -298,6 +298,8 @@ impl<'d> Linter<'d> {
                 {
                     named_elsewhere.insert(symbol);
                 }
+                let arms = names.arms(id).iter().filter(|it| it.file != file);
+                named_elsewhere.extend(arms);
                 if let astli_sema::ExprKind::Member { name, .. } = &expr.kind
                     && names.expr(id) == Some(Resolution::Unknown)
                 {
