@@ -12,8 +12,9 @@ use astli_syntax::ast::{AstNode, CaseItem, CaseStmt};
 use astli_syntax::{SyntaxNode, SyntaxToken, significant_tokens};
 use astli_text::Span;
 use rowan::TextRange;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::Bodies;
 use crate::rule::{Cx, DesignCx};
 
 /// A value no item matches leaves every variable the `case` assigns as it
@@ -143,11 +144,17 @@ fn spelled(node: &SyntaxNode) -> String {
 /// A value no item matches leaves what the `case` assigns unchanged, a
 /// latch in combinational logic, and in a `unique` or `priority` case is a
 /// violation at run time. Only an enum's members, and the values of an
-/// integral selector of at most 16 bits, are counted, at the definition's
-/// defaults; a `case` with an item sema cannot evaluate is not reported.
+/// integral selector of at most 16 bits, are counted, in each body the
+/// tops build; a `case` with an item sema cannot evaluate is not reported.
 pub(crate) fn case_incomplete(cx: &mut DesignCx) {
     let hir = cx.hir();
+    // A `case` built in several bodies is reported once, in the first that
+    // finds it incomplete.
+    let mut reported = FxHashSet::default();
     for (stmt, body) in design_cases(cx) {
+        if reported.contains(&stmt) {
+            continue;
+        }
         let StmtKind::Case {
             qualifier,
             keyword,
@@ -167,6 +174,7 @@ pub(crate) fn case_incomplete(cx: &mut DesignCx) {
         let Some(value) = coverage.unmatched() else {
             continue;
         };
+        reported.insert(stmt);
         let note = match qualifier {
             Some(UNIQUE_KW | PRIORITY_KW) => {
                 "a `unique` or `priority` case that matches no item is a violation at run time"
@@ -196,6 +204,9 @@ pub(crate) fn case_incomplete(cx: &mut DesignCx) {
 /// evaluate is never found to be matched.
 pub(crate) fn case_overlap(cx: &mut DesignCx) {
     let hir = cx.hir();
+    // An item built in several bodies is reported once, in the first that
+    // finds it overlapped.
+    let mut reported = FxHashSet::default();
     for (stmt, body) in design_cases(cx) {
         let StmtKind::Case {
             qualifier, items, ..
@@ -230,6 +241,9 @@ pub(crate) fn case_overlap(cx: &mut DesignCx) {
             let (Some(shared), false) = (shared, duplicate) else {
                 continue;
             };
+            if reported.contains(&(stmt, index)) {
+                continue;
+            }
             let at = labels_span(cx, &item.labels);
             let diagnostic = match (wholly, unique) {
                 (true, _) => cx
@@ -256,22 +270,27 @@ pub(crate) fn case_overlap(cx: &mut DesignCx) {
                 }
                 None => diagnostic,
             };
+            reported.insert((stmt, index));
             cx.report(diagnostic);
         }
     }
 }
 
 /// Each `case` statement of the file's processes and subroutines, but a
-/// class's, with the body at whose defaults it is evaluated, in the order
-/// lowered.
+/// class's or one in a generate block no body builds, with each body it is
+/// evaluated in, in the order lowered.
 fn design_cases(cx: &DesignCx) -> Vec<(StmtId, BodyId)> {
     let hir = cx.hir();
+    let bodies = Bodies::new(cx);
     let mut found = Vec::new();
     for (scope, it) in hir.scopes() {
         if hir.enclosing(scope, ScopeKind::Class).is_some() {
             continue;
         }
-        let body = cx.elaboration.body_at(cx.file, scope);
+        let bodies = bodies.of(cx, scope);
+        if bodies.is_empty() {
+            continue;
+        }
         let mut stack = Vec::new();
         for member in &it.members {
             match member {
@@ -286,7 +305,7 @@ fn design_cases(cx: &DesignCx) -> Vec<(StmtId, BodyId)> {
         }
         while let Some(stmt) = stack.pop() {
             if let StmtKind::Case { .. } = hir[stmt].kind {
-                found.push((stmt, body));
+                found.extend(bodies.iter().map(|&body| (stmt, body)));
             }
             hir.stmt_children(stmt, |child| {
                 if let Node::Stmt(child) = child {

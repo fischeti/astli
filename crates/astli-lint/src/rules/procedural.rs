@@ -1,8 +1,8 @@
 //! Procedural blocks: how they are opened, and the assignments inside.
 
 use astli_sema::{
-    Branch, Driver, ExprId, Member, Node, Process, ScopeKind, StmtKind, SymbolId, SymbolKind,
-    SymbolRef, Timing,
+    Branch, Driver, ExprId, Member, Node, Process, Scope, ScopeKind, StmtKind, SymbolId,
+    SymbolKind, SymbolRef, Timing,
 };
 use astli_syntax::SyntaxKind::{
     ALWAYS_COMB_KW, ALWAYS_FF_KW, ALWAYS_KW, ALWAYS_LATCH_KW, AT, BEGIN_KW, COMMA, DELAY_CONTROL,
@@ -18,6 +18,7 @@ use astli_text::Span;
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::Bodies;
 use super::case::spelled_value;
 use super::drivers::described;
 use super::generate::label;
@@ -338,9 +339,9 @@ pub(crate) fn disable_statement(cx: &mut Cx) {
 
 /// A variable an `always_comb` or `always @*` assigns on some paths keeps
 /// its value on a path that does not assign it, which synthesis builds as a
-/// latch. The paths are those the definition's defaults leave, in each
-/// generate block they build, and where sema is in doubt a path assigns: a
-/// `case` with no `default` leaves one only at a value no item matches.
+/// latch. The paths are those each body the tops build leaves, and where
+/// sema is in doubt a path assigns: a `case` with no `default` leaves one
+/// only at a value no item matches.
 ///
 /// A variable whose kept value nothing sees is no latch: one the process
 /// reads only where it has assigned it, and nothing else reads, is a
@@ -396,60 +397,34 @@ pub(crate) fn inferred_latch(cx: &mut DesignCx) {
         }
         false
     };
-    // The scopes with a combinational process in a generate block below
-    // them: deciding a scope's generate constructs is what costs, and only
-    // these need it.
-    let mut above = FxHashSet::default();
-    for (_, it) in hir.scopes() {
-        let holds = (it.members.iter())
-            .any(|member| matches!(member, Member::Process(process) if combinational(cx, process)));
-        if holds && it.kind == ScopeKind::Generate {
-            let mut scope = it.parent;
-            while let Some(at) = scope.filter(|&at| above.insert(at)) {
-                scope = hir[at].parent;
-            }
-        }
-    }
+    let holds = |scope: &Scope| {
+        (scope.members.iter())
+            .any(|member| matches!(member, Member::Process(process) if combinational(cx, process)))
+    };
+    let bodies = Bodies::new(cx);
     // Each combinational process, with each body it is built in.
     let mut processes = Vec::new();
-    for (_, it) in hir.scopes() {
-        let definition = it.owner.filter(|_| it.kind == ScopeKind::Definition);
-        let Some(body) = definition.and_then(|symbol| {
-            cx.elaboration.body(SymbolRef {
-                file: cx.file,
-                symbol,
-            })
-        }) else {
+    for (id, it) in hir.scopes() {
+        if !matches!(it.kind, ScopeKind::Definition | ScopeKind::Generate) || !holds(it) {
             continue;
-        };
-        // A loop's block is judged in its first iteration alone: unrolling
-        // every nested loop costs more than the iterations alike would tell.
-        let mut seen = FxHashSet::default();
-        let mut bodies = vec![body];
-        while let Some(body) = bodies.pop() {
-            let scope = cx.elaboration.scope(body).1;
-            if !seen.insert(scope) {
-                continue;
-            }
-            for member in &hir[scope].members {
-                if let Member::Process(process) = member
-                    && combinational(cx, process)
-                {
-                    processes.push((process, body));
-                }
-            }
-            // Backwards, so that the first block is judged first.
-            if above.contains(&scope) {
-                bodies.extend(cx.elaboration.blocks(body).iter().rev());
+        }
+        let bodies = bodies.of(cx, id);
+        for member in &it.members {
+            if let Member::Process(process) = member
+                && combinational(cx, process)
+            {
+                processes.extend(bodies.iter().map(|&body| (process, body)));
             }
         }
     }
     processes.sort_by_key(|(process, _)| process.body);
+    // A variable a process built in several bodies leaves unassigned is
+    // reported once, in the first body that finds it a latch.
     let mut reported = FxHashSet::default();
     for (process, body) in processes {
         for unassigned in cx.elaboration.unassigned(body, process.body) {
             let symbol = unassigned.symbol;
-            if !reported.insert((process.body, symbol)) {
+            if reported.contains(&(process.body, symbol)) {
                 continue;
             }
             let declared = cx.design().symbol(symbol);
@@ -489,6 +464,7 @@ pub(crate) fn inferred_latch(cx: &mut DesignCx) {
                     diagnostic = diagnostic.label(at, label);
                 }
             }
+            reported.insert((process.body, symbol));
             cx.report(diagnostic);
         }
     }

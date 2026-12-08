@@ -322,13 +322,14 @@ meaning. **Revisit when** someone asks, as a rule of its own.
 `case-incomplete` and `case-overlap` know which values an item matches
 for an enum's members and an integral selector of at most 16 bits, one
 value at a time ([S75](sema.md#decisions)). A wider selector, a constant
-one, and a value with an `x` or `z` are not judged, and an item is
-matched as the definition's defaults evaluate its labels, so a label a
-genvar gives may match anything. **Revisit when** a design's bug hides in
+one, and a value with an `x` or `z` are not judged. An item is matched
+as each body the tops build evaluates its labels, so without tops
+neither rule runs, and a `case` in a generate branch no body builds is
+not judged. **Revisit when** a design's bug hides in
 a wider `case`: a set of patterns, rather than of values, would count it.
 **Where** `astli-sema/src/elab/coverage.rs`
 
-### `inferred-latch` sees one process, at the defaults
+### `inferred-latch` sees one process, in what the tops build
 
 The walk ([S31](sema.md#decisions)) follows each path through one
 process's statements. A variable a subroutine the process calls writes
@@ -336,10 +337,9 @@ from inside, or one that subroutine calls, is taken as assigned on every
 path, wherever the call stands. Conditions are not related to each other,
 so a path no input can take, such as `a` true and then `a` false, may be
 the one named. A write through a select sema cannot evaluate assigns all
-of its variable, so a part it misses goes unfound. Only what the
-definition's defaults build is judged: a generate branch they do not
-build, or that sema cannot decide, is skipped, and a loop's block is
-judged in its first iteration alone. A variable the process reads only
+of its variable, so a part it misses goes unfound. Only what the tops
+build is judged, so without tops the rule does not run, and a generate
+branch no body builds, or that sema cannot decide, is skipped. A variable the process reads only
 after assigning it, and nothing else reads, is taken for a temporary, so a
 latch whose value nothing reads is not reported either: an interface's
 member, too, that only a module outside the design given reads.
