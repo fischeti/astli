@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1](https://github.com/fischeti/astli/compare/v0.8.0...v0.8.1) - 2026-12-09
+
+### ✨ Added
+
+#### lsp
+
+- fetch the dependencies a load lacks in the background
+- fold a group of items a comment heads
+
+### 🐛 Fixed
+
+#### fmt
+
+- a comma written alone at a branch's start keeps its line
+
+#### lint
+
+- a constant in always_ff is one whatever the parameters
+- case and latch rules are built rules
+
+#### lsp
+
+- the release build no longer stalls on folding a group
+
+#### sema
+
+- a name through generate arms that share a name reaches each
+
+### ⚡ Performance
+
+#### cli
+
+- test builds share one pool of jobs, the longest first
+
 ## [0.8.0](https://github.com/fischeti/astli/compare/v0.7.0...v0.8.0) - 2026-12-06
 
 ### ⚠️ Breaking
