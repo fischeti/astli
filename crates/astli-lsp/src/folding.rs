@@ -150,6 +150,10 @@ impl Folds<'_> {
     /// comment on lines of its own right above its first item: from that
     /// comment to the group's last line, so that folded, the heading stays
     /// in view and names what it hides.
+    // Inlined into the walk, its calls keep LLVM's inliner merging their
+    // aliasing metadata for more than half an hour in the LTO build of the
+    // `astli` binary, which out of line takes under three minutes.
+    #[inline(never)]
     fn groups(&mut self, items: impl Iterator<Item = SyntaxNode>) {
         // The line of the open group's heading and the last line of its items.
         let mut open: Option<(u32, u32)> = None;
