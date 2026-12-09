@@ -102,11 +102,10 @@ astli-text = { path = "crates/astli-text", version = "0.10.0" }
 [workspace.lints.rustdoc]
 all = "deny"
 
-# What is released: about 5% faster and a third smaller than thin LTO, for a
-# build some two and a half times as long, which only the release pays.
-# Panics still unwind, since the language server catches them to survive a
-# request that fails.
+# What is released. Fat LTO with one codegen unit made the binary about 5%
+# faster and a third smaller, until LLVM's pass over the whole of `astli`
+# grew from two minutes to past half an hour, and out of the CI runners'
+# memory.
 [profile.dist]
 inherits = "release"
-lto = "fat"
-codegen-units = 1
+lto = "thin"
