@@ -77,6 +77,12 @@ description: "Install astli on Linux, macOS or Windows, and format, lint and che
     cargo install astli-cli
     ```
 
+    Fetching dependencies over HTTPS needs an x86_64 CPU from about 2013 on, or an aarch64 one with its crypto extensions. On any other machine, such as a Raspberry Pi 4, build with the other crypto provider:
+
+    ```sh
+    cargo install astli-cli --features aws-lc-rs
+    ```
+
 ## Quick start in an existing project
 
 `astli` needs no configuration to start. Without an `astli.toml`, the repository root is the package root, and its `.sv`, `.svh`, `.v` and `.vh` files that `.gitignore` does not ignore are the package's files:

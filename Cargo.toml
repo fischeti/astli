@@ -66,9 +66,12 @@ regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rowan = "0.17"
 rustc-hash = "2"
-# `ring` builds in seconds, where the default provider, `aws-lc-rs`, compiles a
-# C library for half of a clean build.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# No crypto of its own: `astli-resolve` chooses the provider, graviola unless
+# its `aws-lc-rs` feature is on.
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+# The default provider: Rust and verified assembly, so it builds in seconds,
+# where `aws-lc-rs` compiles a C library for half of a clean build.
+rustls-graviola = "0.4"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -92,7 +95,8 @@ astli-lsp = { path = "crates/astli-lsp", version = "0.2.0" }
 astli-package = { path = "crates/astli-package", version = "0.9.1" }
 astli-parse = { path = "crates/astli-parse", version = "0.10.1" }
 astli-preproc = { path = "crates/astli-preproc", version = "0.10.1" }
-astli-resolve = { path = "crates/astli-resolve", version = "0.8.1" }
+# Without its provider, which the driver chooses through its own features.
+astli-resolve = { path = "crates/astli-resolve", version = "0.8.1", default-features = false }
 astli-sema = { path = "crates/astli-sema", version = "0.10.1" }
 astli-syntax = { path = "crates/astli-syntax", version = "0.10.1" }
 # Never published: a dev-dependency for tests and examples.

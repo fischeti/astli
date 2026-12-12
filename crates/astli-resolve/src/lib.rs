@@ -21,6 +21,7 @@ mod mirror;
 mod report;
 mod resolve;
 mod store;
+mod tls;
 mod version;
 
 pub use error::Error;

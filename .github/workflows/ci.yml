@@ -49,6 +49,23 @@ jobs:
       # HTTPS from a real host, which nothing else fetches from.
       - run: cargo nextest run --workspace -P network
 
+  # The provider behind `--features aws-lc-rs`, which nothing above builds: it
+  # compiles, lints clean, and fetches over HTTPS. A job of its own, since its
+  # C library would slow `check` and the feature splits its cache.
+  aws-lc-rs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --no-self-update --component clippy && rustup default stable
+      - uses: Swatinem/rust-cache@v2.9.3
+      - uses: taiki-e/install-action@v2.90.12
+        with:
+          tool: nextest
+      - run: cargo clippy -p astli-resolve -p astli-cli --all-targets --no-default-features --features aws-lc-rs -- -D warnings
+      - run: cargo nextest run -p astli-resolve -P network --no-default-features --features aws-lc-rs
+
   # Builds with Verilator from Ubuntu's archive, older than most installs,
   # so that the oldest version a user is likely to have is the one tested.
   verilator:
