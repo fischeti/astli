@@ -803,9 +803,14 @@ fn transfer(
     progress: &Root,
 ) -> Result<(), Error> {
     let fetching = failed(url, "fetch");
-    // HTTPS through reqwest takes the process's rustls provider, and panics
-    // without one. Installing fails only once one is in place, which is fine.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    // Only HTTPS needs it, so that a CPU the provider cannot run on still
+    // fetches over SSH or from a path.
+    let https = url
+        .get(..8)
+        .is_some_and(|it| it.eq_ignore_ascii_case("https://"));
+    if https {
+        crate::tls::install().map_err(failed(url, "fetch"))?;
+    }
     // Credentials come from git's helpers or askpass, never the terminal: a
     // prompt there sits under the progress line, so the run looks hung.
     let mut repo = repo.clone();

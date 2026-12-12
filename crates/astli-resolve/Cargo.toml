@@ -13,6 +13,14 @@ include = ["src/**/*"]
 [lints]
 workspace = true
 
+# The crypto behind fetching over HTTPS. `aws-lc-rs` takes over from
+# `graviola` when both are on, and runs on CPUs graviola does not: other
+# architectures, and x86_64 or aarch64 without the instructions it needs.
+[features]
+default = ["graviola"]
+graviola = ["dep:rustls-graviola"]
+aws-lc-rs = ["rustls/aws-lc-rs"]
+
 [dependencies]
 astli-package.workspace = true
 astli-text.workspace = true
@@ -20,6 +28,7 @@ gix.workspace = true
 pubgrub.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
+rustls-graviola = { workspace = true, optional = true }
 semver.workspace = true
 serde.workspace = true
 toml.workspace = true

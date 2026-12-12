@@ -22,6 +22,12 @@ doc = false
 [lints]
 workspace = true
 
+# Which crypto fetching over HTTPS uses; see `astli-resolve`'s features.
+[features]
+default = ["graviola"]
+graviola = ["astli-resolve/graviola"]
+aws-lc-rs = ["astli-resolve/aws-lc-rs"]
+
 [dependencies]
 anstream.workspace = true
 anstyle.workspace = true
