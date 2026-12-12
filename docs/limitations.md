@@ -829,6 +829,18 @@ anyway. **Revisit when** one compilation unit over all files is built.
 
 ## Packages
 
+### HTTPS needs a CPU from about 2013, unless built with `aws-lc-rs`
+
+The released binaries fetch over HTTPS with graviola, which needs adx, aes,
+avx, avx2, bmi1 and pclmulqdq on x86_64, and aes, neon, pmull and sha2 on
+aarch64, and builds on those two architectures alone. A CPU without them
+fetches over SSH and from a path still, and refuses an HTTPS URL, naming
+what it lacks; a Raspberry Pi 4 is one. Building `astli-cli` with
+`--features aws-lc-rs` runs anywhere, at the cost of a C library that takes
+half of a clean build. **Revisit when** someone needs the released binary
+on such a machine: both providers could be built in and chosen at runtime.
+**Where** `astli-resolve/src/tls.rs`
+
 ### Only what the last lock names is fetched in parallel
 
 Before resolution, the roots' own repositories and every repository the
