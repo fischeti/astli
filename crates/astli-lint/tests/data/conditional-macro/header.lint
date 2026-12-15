@@ -1,0 +1,1 @@
+5:8: [conditional-macro] conditional on `FROM_HEADER`, which is not in `allow` (add it to `[lint.rules.conditional-macro] allow`, or define it in this file)

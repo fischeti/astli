@@ -1,0 +1,3 @@
+4:8: [conditional-macro] conditional on `SYNTHESIS`, which is not in `allow` (add it to `[lint.rules.conditional-macro] allow`, or define it in this file)
+6:8: [conditional-macro] conditional on `VERILATOR`, which is not in `allow` (add it to `[lint.rules.conditional-macro] allow`, or define it in this file)
+11:9: [conditional-macro] conditional on `ASSERTS_OFF`, which is not in `allow` (add it to `[lint.rules.conditional-macro] allow`, or define it in this file)

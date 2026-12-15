@@ -183,6 +183,17 @@ allow = ["$acme_log", "$shm_*"]
 
 Each entry is a name, or a pattern with a `*` for the rest of it. Your list replaces the default, so list the dumpers' names too if you use them, and `allow = []` reports every name the standard does not have. `$psprintf` and `$srandom` are `invalid-system-task-function`'s.
 
+## Conditional macros
+
+Each macro that an `` `ifdef ``, `` `ifndef `` or `` `elsif `` tests is one more build configuration to compile and test. `conditional-macro`, a `restriction` rule, reports a macro the project hasn't listed in `allow`, which is empty by default:
+
+```toml
+[lint.rules.conditional-macro]
+allow = ["SYNTHESIS", "VERILATOR", "COMMON_CELLS_ASSERTS_OFF", "TARGET_*"]
+```
+
+A macro that the file `` `define ``s itself, such as an include guard, is never reported. One that an included header defines is, since the rule reads one file. In `` `ifdef (A && !B) `` each name is checked on its own. A conditional inside a macro's body or argument isn't checked, since the name it tests may be pasted together from the macro's arguments.
+
 ## Waivers
 
 `(* astli_allow *)` waives rules for the construct it is attached to and everything inside it:

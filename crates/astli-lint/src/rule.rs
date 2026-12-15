@@ -483,6 +483,13 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "conditional-macro",
+        group: Group::Restriction,
+        summary: "an `` `ifdef ``, `` `ifndef `` or `` `elsif `` on a macro the project does not allow and the file does not define",
+        check: Check::Tree(preproc::conditional_macro),
+        options: &[CONDITIONALS],
+    },
+    Rule {
         name: "endif-comment",
         group: Group::Restriction,
         summary: "an `` `endif `` without a comment naming the `` `ifdef ``'s macro",
@@ -646,6 +653,16 @@ const ALLOW: RuleOption = RuleOption {
         "$add_attribute",
     ],
     summary: "the names, each spelled out or with a `*` for the rest, that it never reports",
+};
+
+/// The macros a project builds with and without, each one more
+/// configuration to compile and test. None by default, since which are
+/// worth that is the project's to say.
+const CONDITIONALS: RuleOption = RuleOption {
+    key: "allow",
+    kind: OptionKind::Names,
+    default: &[],
+    summary: "the macros, each spelled out or with a `*` for the rest, that it never reports",
 };
 
 /// The patterns a naming rule holds a name to.

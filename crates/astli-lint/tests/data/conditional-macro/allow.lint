@@ -1,0 +1,2 @@
+8:8: [conditional-macro] conditional on `SYNTHESIS_FAST`, which is not in `allow` (add it to `[lint.rules.conditional-macro] allow`, or define it in this file)
+16:8: [conditional-macro] conditional on `MY_FEATURE`, which is not in `allow` (add it to `[lint.rules.conditional-macro] allow`, or define it in this file)
