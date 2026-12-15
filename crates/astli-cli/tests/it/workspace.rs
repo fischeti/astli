@@ -522,8 +522,25 @@ fn a_member_formats_and_lints_over_the_workspace_roots_style() {
     assert!(said.contains("[forbid-reg] Warning"), "{said}");
     assert!(said.contains("legacy/old_flop.sv:"), "{said}");
 
-    // A mistake in the root's tables is the root's, in every member's run.
+    // A pattern's `{package}` is the name of the package linted, the
+    // member's in its run, where the root's tables are its too.
     let root = std::fs::read_to_string(ws.join("astli.toml")).expect("the root's");
+    fixture.file(
+        "ws/astli.toml",
+        &format!("{root}\n[lint.rules.instance-name-style]\npatterns = ['{{package}}_*']\n"),
+    );
+    let prefixed = at_root(&["lint", "--workspace"]);
+    let said = stderr(&prefixed);
+    assert!(
+        said.contains("instance `u_dma` is not lower_snake_case starting with `soc_`"),
+        "{said}"
+    );
+    assert!(
+        said.contains("instance `u_cells` is not lower_snake_case starting with `dma_`"),
+        "{said}"
+    );
+
+    // A mistake in the root's tables is the root's, in every member's run.
     fixture.file(
         "ws/astli.toml",
         &format!("{root}\n[lint.rules.forbid-reg]\nignore = []\n"),
