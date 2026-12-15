@@ -26,16 +26,22 @@
 //!
 //! With `--fix`, the files reported are first rewritten with the fixes the
 //! tree rules' findings carry, and what remains is reported.
+//!
+//! `unused-waiver` is told here, once both passes have run over a file,
+//! since a waiver of a rule waives nothing until the rule has run. With
+//! `--fix`, the names it finds are removed from the file at the end, and
+//! what else was found in it is moved to where it now is.
 
 use std::collections::HashMap;
 use std::io::Write;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use astli_lint::{Config, Layer, Level, Linter, OptionKind, RULES, RuleOption, Waivers, lint};
-use astli_parse::NOT_PARSED;
+use astli_parse::{NOT_PARSED, SyntaxTree};
 use astli_sema::Built;
-use astli_text::{Diagnostic, Origins, Reader};
+use astli_text::{Diagnostic, Edit, Origins, Reader, SourceId, apply};
 use rayon::prelude::*;
 use usage_rs::{Args, RunWith};
 
@@ -123,16 +129,20 @@ impl Lint {
         // Only a design rule reads what the tests elaborate.
         let tests = design && self.tests;
         let mut designs = Designs::of(out, &plan, &self.top, tests, &self.param, run)?;
-        if self.fix {
-            fix(&plan.own, &levels)?;
-        }
+        // Told once every file's waivers have been judged too.
+        let fixed = match self.fix {
+            true => fix(&plan.own, &levels)?,
+            false => vec![0; plan.own.len()],
+        };
 
         // Without a design nothing joins what a file's tree says, so it is
         // told as soon as the file is read; with one, it waits for the
         // design's findings.
         let trees = cmd::each(out, &plan.own, run, None, |sink, path| {
             let mut read = Read::of(path, &levels[at[path]], !self.fix, design, run.reader())?;
+            read.fixed = fixed[at[path]];
             if !design {
+                read.unused(self.fix)?;
                 for (origins, found) in std::mem::take(&mut read.found) {
                     sink.report.render(&origins, &found)?;
                 }
@@ -140,6 +150,7 @@ impl Lint {
             Ok(read)
         })?;
         if !design {
+            tell_fixed(trees.values.iter().map(|it| it.fixed));
             return trees.finish();
         }
         // A file that could not be read is reported once, and the design
@@ -159,6 +170,10 @@ impl Lint {
             Ok(())
         })?;
         designs.flags.undeclared("no top")?;
+        for read in &mut trees {
+            read.unused(self.fix)?;
+        }
+        tell_fixed(trees.iter().map(|it| it.fixed));
         let rendered = render::reports(trees, Read::report)?;
         analysis::write(out, rendered)?.finish_with(unread + unread_units)
     }
@@ -239,10 +254,10 @@ impl Lint {
 }
 
 /// Rewrites each of `files`, at the levels `levels` holds for it, with the
-/// fixes its tree rules find, as [`astli_lint::fix`] applies them, and says
-/// how many it applied.
-fn fix(files: &[PathBuf], levels: &[Config]) -> Result {
-    let fixed: Vec<usize> = (files.par_iter().zip(levels))
+/// fixes its tree rules find, as [`astli_lint::fix`] applies them, and
+/// returns how many it applied in each.
+fn fix(files: &[PathBuf], levels: &[Config]) -> Result<Vec<usize>> {
+    (files.par_iter().zip(levels))
         .map(|(path, config)| {
             let tree = crate::session::tree(path, &astli_text::Disk)?;
             let Some((tree, fixed)) = astli_lint::fix(&tree, config) else {
@@ -251,10 +266,16 @@ fn fix(files: &[PathBuf], levels: &[Config]) -> Result {
             std::fs::write(path, tree.source()).map_err(|err| Error::io(path, err))?;
             Ok(fixed)
         })
-        .collect::<Result<_>>()?;
-    let files = fixed.iter().filter(|&&it| it > 0).count();
+        .collect()
+}
+
+/// Says how many problems `fixed`, a count for each file, holds, and in
+/// how many files, if any.
+fn tell_fixed(fixed: impl IntoIterator<Item = usize>) {
+    let (problems, files) = (fixed.into_iter())
+        .filter(|&it| it > 0)
+        .fold((0, 0), |(problems, files), it| (problems + it, files + 1));
     if files > 0 {
-        let problems = fixed.iter().sum();
         term::status!(
             "Fixed",
             "{} in {}",
@@ -262,7 +283,6 @@ fn fix(files: &[PathBuf], levels: &[Config]) -> Result {
             render::plural(files, "file")
         );
     }
-    Ok(())
 }
 
 /// One file read on its own: what was found in it, each set with what
@@ -273,6 +293,14 @@ struct Read<'a> {
     found: Vec<(Arc<Origins>, Vec<Diagnostic>)>,
     waivers: Waivers,
     levels: &'a Config,
+    /// What resolves the tree's spans, kept if it found something or has a
+    /// waiver.
+    origins: Option<Arc<Origins>>,
+    /// Whether the parser read the tree whole, which `--fix` asks of a file.
+    whole: bool,
+    /// How many problems `--fix` fixed in it: what the tree rules found,
+    /// then the waivers' names that waived nothing.
+    fixed: usize,
 }
 
 impl<'a> Read<'a> {
@@ -293,7 +321,8 @@ impl<'a> Read<'a> {
         reader: &dyn Reader,
     ) -> Result<Read<'a>> {
         let tree = crate::session::tree(path, reader)?;
-        let offer = offer && tree.diagnostics().is_empty();
+        let whole = tree.diagnostics().is_empty();
+        let offer = offer && whole;
         let mut found = tree.diagnostics().to_vec();
         if !design {
             found.extend(tree.unparsed());
@@ -306,16 +335,66 @@ impl<'a> Read<'a> {
             }
             found.push(diagnostic);
         }
-        let found = match found.is_empty() {
-            true => Vec::new(),
-            false => vec![(Arc::new(tree.into_origins()), found)],
+        let origins =
+            (!found.is_empty() || !waivers.is_empty()).then(|| Arc::new(tree.into_origins()));
+        let found = match (&origins, found.is_empty()) {
+            (Some(origins), false) => vec![(Arc::clone(origins), found)],
+            _ => Vec::new(),
         };
         Ok(Read {
             path: path.to_path_buf(),
             found,
             waivers,
             levels,
+            origins,
+            whole,
+            fixed: 0,
         })
+    }
+
+    /// Adds what `unused-waiver` finds, once every pass has run over the
+    /// file; with `fix`, removes those names from the file instead, if the
+    /// parser read it whole and still does once they are gone, and moves
+    /// what else was found in it to where it now is.
+    fn unused(&mut self, fix: bool) -> Result {
+        let (Some(origins), found) = (&self.origins, self.waivers.unused(self.levels)) else {
+            return Ok(());
+        };
+        let Some(first) = found.first() else {
+            return Ok(());
+        };
+        if fix && self.whole {
+            let fixes: Vec<&[Edit]> = found.iter().map(|it| it.fix.as_slice()).collect();
+            let old = origins.text(first.at.src_id).to_string();
+            let (text, _) = apply(&old, &fixes);
+            if SyntaxTree::parse(&self.path, text.clone())
+                .diagnostics()
+                .is_empty()
+            {
+                std::fs::write(&self.path, text).map_err(|err| Error::io(&self.path, err))?;
+                self.fixed += found.len();
+                // Each fix only deletes, and those of two names of one
+                // string touch at most, but a whole attribute's is repeated
+                // by each of its names.
+                let mut removed: Vec<Range<u32>> = (found.iter())
+                    .flat_map(|it| &it.fix)
+                    .map(|edit| edit.at.start..edit.at.end)
+                    .collect();
+                removed.sort_by_key(|it| (it.start, it.end));
+                removed.dedup();
+                for (origins, found) in &mut self.found {
+                    moved(Arc::make_mut(origins), found, &self.path, &old, &removed);
+                }
+                return Ok(());
+            }
+        }
+        let help = |it: Diagnostic| match !fix && self.whole {
+            true => it.help("`astli lint --fix` fixes this"),
+            false => it,
+        };
+        let found = found.into_iter().map(help).collect();
+        self.found.push((Arc::clone(origins), found));
+        Ok(())
     }
 
     /// What was found, rendered as one list, whichever layer found it.
@@ -324,6 +403,37 @@ impl<'a> Read<'a> {
             .map(|(origins, found)| (&**origins, found.as_slice()))
             .collect();
         Report::findings(&self.path, &sets)
+    }
+}
+
+/// Moves `found`, and the spans `origins` holds, to where they are in the
+/// file at `path`, as written `old`, once `removed` is taken from it. A
+/// finding that lay inside what was removed is dropped with it.
+fn moved(
+    origins: &mut Origins,
+    found: &mut Vec<Diagnostic>,
+    path: &Path,
+    old: &str,
+    removed: &[Range<u32>],
+) {
+    let files: Vec<SourceId> = (origins.files())
+        .filter(|&file| origins.path(file) == Some(path) && origins.text(file) == old)
+        .collect();
+    for file in files {
+        found.retain_mut(|diagnostic| {
+            let at = origins.moved(file, removed, diagnostic.at);
+            if at.start == at.end && diagnostic.at.start < diagnostic.at.end {
+                return false;
+            }
+            diagnostic.at = at;
+            let spans = (diagnostic.labels.iter_mut().map(|it| &mut it.at))
+                .chain(diagnostic.fix.iter_mut().map(|it| &mut it.at));
+            for span in spans {
+                *span = origins.moved(file, removed, *span);
+            }
+            true
+        });
+        origins.remove(file, removed);
     }
 }
 

@@ -1059,6 +1059,20 @@ rules nor the design's run over it, though `astli lint` lints it.
 could be read over every feature's files, as `lint` reads them, while the
 design stays the default one. **Where** `astli-cli/src/host.rs` (`leveled`)
 
+### A waiver that waives nothing is not reported in an editor
+
+`astli lint` reports a name in an `astli_allow` under which no finding of a
+rule that ran was waived, as `unused-waiver`, once both passes have run over
+the file. The server lints a buffer's tree and its design's snapshot at
+different times and over different text ([L22](lsp.md#decisions)), so no
+moment holds both passes over one text; and it lints only the units that
+hold an open file ([L21](lsp.md#decisions)), so a waiver in a header that
+only a unit not open uses would look stale. **Revisit when** a snapshot
+carries what the design rules made of each file's waivers along with the
+text it read, so that the buffer's pass can join it while the text is
+unchanged, and a header is judged by every unit that includes it.
+**Where** `astli-lsp/src/diagnostics.rs`
+
 ### Each load makes its design's linter, and what its tops build, again
 
 Only the units that hold an open file are checked and linted, but the

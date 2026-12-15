@@ -206,6 +206,13 @@ pub static RULES: &[Rule] = &[
         options: &[IGNORE],
     },
     Rule {
+        name: "unused-waiver",
+        group: Group::Suspicious,
+        summary: "a name in an `astli_allow` that waived no finding of the rules that ran, reported by `astli lint` alone",
+        check: Check::Waivers,
+        options: &[],
+    },
+    Rule {
         name: "variable-initializer",
         group: Group::Suspicious,
         summary: "a variable in a module or interface given a value where it is declared",
@@ -751,7 +758,7 @@ impl Rule {
     /// What the rule reads.
     pub fn layer(&self) -> Layer {
         match self.check {
-            Check::Tree(_) => Layer::Tree,
+            Check::Tree(_) | Check::Waivers => Layer::Tree,
             Check::Design(_) => Layer::Design,
             Check::Widths(_) | Check::Operations(_) | Check::Frames(_) => Layer::Built,
         }
@@ -782,6 +789,11 @@ pub(crate) enum Check {
     Widths(fn(&mut DesignCx)),
     /// A built rule, which reads the operations of what the tops build.
     Operations(fn(&mut DesignCx)),
+    /// A rule over what the others made of a file's waivers, which neither
+    /// pass runs: [`Waivers::unused`] reports it once both have.
+    ///
+    /// [`Waivers::unused`]: crate::Waivers::unused
+    Waivers,
 }
 
 impl fmt::Debug for Rule {

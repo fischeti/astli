@@ -164,6 +164,14 @@ fn lint_reads_what_the_top_builds_only_given_it() {
     let built = driver(&fixture).args(["lint", "top.sv", "--top", "top"]);
     let alone = driver(&fixture).args(["lint", "top.sv"]);
     let missing = driver(&fixture).args(["lint", "top.sv", "--top", "tpo"]);
+    // A waiver of a built rule is judged only where what the tops build
+    // was read: nothing is truncated here.
+    fixture.file(
+        "top.sv",
+        &WIDTHS.replace("  sub #", "  (* astli_allow = \"width-trunc\" *) sub #"),
+    );
+    let waived_built = driver(&fixture).args(["lint", "top.sv", "--top", "top"]);
+    let waived_alone = driver(&fixture).args(["lint", "top.sv"]);
 
     assert!(built.status.success(), "{}", stderr(&built));
     assert!(
@@ -178,19 +186,31 @@ fn lint_reads_what_the_top_builds_only_given_it() {
     );
     assert!(!missing.status.success());
     assert!(stderr(&missing).contains("`tpo`"), "{}", stderr(&missing));
+    assert!(
+        stderr(&waived_built).contains("`width-trunc` waives nothing here"),
+        "{}",
+        stderr(&waived_built)
+    );
+    assert!(
+        !stderr(&waived_alone).contains("unused-waiver"),
+        "{}",
+        stderr(&waived_alone)
+    );
 }
 
 #[test]
 fn lint_with_a_top_judges_only_what_it_reaches_by_the_design() {
     let fixture = Fixture::new("lint-top-reached");
     fixture.file("astli.toml", "[top.tb_a]\n");
+    // Each waives a design rule that finds nothing there.
+    let waiver = "  (* astli_allow = \"implicit-net\" *) logic waived;\n";
     fixture.file(
         "tb/tb_a.sv",
-        "module tb_a;\n  logic unread;\n  always @* ;\nendmodule\n",
+        &format!("module tb_a;\n  logic unread;\n  always @* ;\n{waiver}endmodule\n"),
     );
     fixture.file(
         "tb/tb_b.sv",
-        "module tb_b;\n  logic unread = 1'b0;\nendmodule\n",
+        &format!("module tb_b;\n  logic unread = 1'b0;\n{waiver}endmodule\n"),
     );
 
     let output = driver(&fixture).args(["lint", "--diag", "short"]);
@@ -206,6 +226,11 @@ fn lint_with_a_top_judges_only_what_it_reaches_by_the_design() {
     assert!(
         !said.contains("tb_b.sv:2:9: warning[unused-signal]")
             && said.contains("tb_b.sv:2:9: warning[variable-initializer]"),
+        "{said}"
+    );
+    // Nor are its waivers of a design rule judged, which ran on `tb_a`.
+    assert!(
+        said.contains("tb_a.sv:4:21: warning[unused-waiver]") && !said.contains("tb_b.sv:3:21"),
         "{said}"
     );
 }
@@ -493,6 +518,105 @@ fn lint_fix_applies_no_fix_of_a_rule_allowed_or_waived() {
     assert!(allowed.status.success() && waived.status.success());
     assert_eq!(unchanged, source);
     assert_eq!(written, source.replace("reg q", "logic q"));
+}
+
+#[test]
+fn a_waiver_that_waives_nothing_of_a_rule_that_ran_is_reported() {
+    let fixture = Fixture::new("lint-unused-waiver");
+    let source = r#"module top (input logic clk_i, input logic d_i, output logic q_o);
+  (* astli_allow = "always-ff-non-blocking, forbid-defparam" *)
+  always_ff @(posedge clk_i) q_o = d_i;
+  (* astli_allow = "correctness" *)
+  always_ff @(posedge clk_i) q_o = d_i;
+  (* astli_allow = "forbid-async-reset, unused-waiver, forbid-defparam" *)
+  initial begin
+  end
+  (* astli_allow = "unused-waiver" *) begin : g_b
+    (* astli_allow = "forbid-defparam" *) logic b;
+  end
+  (* astli_allow = "suspicious" *)
+  initial begin
+  end
+endmodule : top
+"#;
+    fixture.file("top.sv", source);
+
+    let output = driver(&fixture).args(["lint", "--diag", "short", "top.sv"]);
+
+    let said = stderr(&output);
+    // A rule that found something under it is waived, through its own
+    // name or its group's; one that found nothing is not.
+    let unused: Vec<&str> = (said.lines())
+        .filter(|line| line.contains("[unused-waiver]"))
+        .collect();
+    // `forbid-async-reset` is allowed, so nothing says whether it would
+    // have found something. A waiver of `unused-waiver` waives a name
+    // beside it, or inside what it covers; a group's name that waived
+    // nothing does not waive its own finding.
+    assert_eq!(
+        unused,
+        [
+            "top.sv:2:45: warning[unused-waiver]: `forbid-defparam` waives nothing here",
+            "top.sv:12:21: warning[unused-waiver]: `suspicious` waives nothing here",
+        ],
+        "{said}"
+    );
+    assert!(!said.contains("always-ff-non-blocking"), "{said}");
+}
+
+#[test]
+fn a_waiver_of_a_rule_a_path_allows_is_not_judged() {
+    let fixture = Fixture::new("lint-unused-waiver-paths");
+    let config = "[lint.paths]\n\"vendor/**\" = { allow = [\"forbid-defparam\"] }\n";
+    fixture.file("astli.toml", config);
+    let source = "(* astli_allow = \"forbid-defparam\" *)\nmodule top;\nendmodule : top\n";
+    fixture.file("vendor/top.sv", source);
+    fixture.file("rtl/top.sv", source);
+
+    let output = driver(&fixture).args(["lint", "--diag", "short", "vendor/top.sv", "rtl/top.sv"]);
+
+    let said = stderr(&output);
+    assert!(
+        said.contains("rtl/top.sv:1:19: warning[unused-waiver]")
+            && !said.contains("vendor/top.sv:1"),
+        "{said}"
+    );
+}
+
+#[test]
+fn lint_fix_removes_a_name_that_waives_nothing() {
+    let fixture = Fixture::new("lint-fix-unused-waiver");
+    let source = r#"module top (input logic clk_i, input logic d_i, output logic q_o);
+  (* astli_allow = "forbid-defparam, always-ff-non-blocking" *)
+  always_ff @(posedge clk_i) q_o = d_i;
+  (* astli_allow = "always-comb" *)
+  logic a;
+  (* keep, astli_allow = "forbid-defparam" *) logic b;
+endmodule : top
+"#;
+    fixture.file("top.sv", source);
+
+    let output = driver(&fixture).args(["lint", "--fix", "--diag", "short", "top.sv"]);
+
+    let written = std::fs::read_to_string(fixture.path().join("top.sv")).unwrap();
+    let fixed = r#"module top (input logic clk_i, input logic d_i, output logic q_o);
+  (* astli_allow = "always-ff-non-blocking" *)
+  always_ff @(posedge clk_i) q_o = d_i;
+  logic a;
+  (* keep *) logic b;
+endmodule : top
+"#;
+    assert_eq!(written, fixed);
+    let said = stderr(&output);
+    assert!(said.contains("Fixed 3 problems in 1 file"), "{said}");
+    assert!(!said.contains("unused-waiver"), "{said}");
+    // What else was found is told where it is in the file as written now,
+    // a line up where an attribute's line went, and left where one went.
+    assert!(
+        said.contains("top.sv:4:9: warning[unused-signal]: signal `a`")
+            && said.contains("top.sv:5:20: warning[unused-signal]: signal `b`"),
+        "{said}"
+    );
 }
 
 #[test]
