@@ -233,6 +233,21 @@ fn a_config_named_on_the_command_line_is_the_one_read() {
 
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(stderr(&output).is_empty(), "{}", stderr(&output));
+
+    // Outside any package, a pattern's `{package}` names nothing.
+    let outside = Fixture::new("lint-config-explicit-outside");
+    outside.file(
+        "prefixed.toml",
+        "[lint.rules.instance-name-style]\npatterns = [\"{package}_*\"]\n",
+    );
+    outside.file("flop.sv", BLOCKING_FLOP);
+    let output = driver(&outside).args(["lint", "--config", "prefixed.toml", "flop.sv"]);
+    assert!(!output.status.success());
+    let said = stderr(&output);
+    assert!(
+        said.contains("prefixed.toml") && said.contains("the files linted are in no package"),
+        "{said}"
+    );
 }
 
 /// A module whose ports say their direction first, as lowRISC's style does
@@ -479,6 +494,19 @@ fn an_astli_toml_a_command_cannot_read_is_refused_with_its_path() {
             lint,
             "[lint.rules.mixed-signedness]\nconversions = [\"no\"]\n",
             "`conversions`: is `true` or `false`",
+        ),
+        // `{package}` stands for a name only a package that names itself
+        // as an identifier may begin with has.
+        (
+            lint,
+            "[lint.rules.instance-name-style]\npatterns = [\"{package}_*\"]\n",
+            "sets no `name`",
+        ),
+        (
+            lint,
+            "[package]\nname = \"common-cells\"\n\n\
+             [lint.rules.unused-signal]\nignore = [\"{package}_*\"]\n",
+            "cannot begin a SystemVerilog identifier",
         ),
         (fmt, "[fmt]\ntabs = true\n", "tabs"),
         (fmt, "[fmt]\nexclude = [\"rtl/[ab\"]\n", "rtl/[ab"),

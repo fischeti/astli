@@ -142,6 +142,7 @@ indent = 4                       # and the root's width
 - **`exclude` adds up.** The root's patterns and the member's both apply, each relative to the `astli.toml` that writes it, so the root can name a member's vendored directory.
 - **Lint levels go root, then member.** The root's style (`extends`) and levels come first, then the member's style and levels over them.
 - **Path waivers come last.** The root's `[lint.paths]` apply after the member's own levels, so a member undoes one of them with a `[lint.paths]` pattern of its own, not with `deny`.
+- **`{package}` is the member's name.** A naming pattern the root sets as `"{package}_*"` asks for `dma_*` in `ip/dma`, so a convention of prefixing names with the block's name is written once. See [Naming styles](linting.md#naming-styles).
 
 `--config` names the whole configuration, and nothing is inherited then.
 

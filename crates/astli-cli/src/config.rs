@@ -7,13 +7,15 @@
 //! root's when the package is a member, so that a repository states its
 //! style once. Paths in each are relative to it, so it can live at a
 //! repository's root and be run from anywhere below. Each `[lint]` may
-//! extend a style a team shares, which it then sets over.
+//! extend a style a team shares, which it then sets over. A pattern may say
+//! `{package}`, the name of the package linted, so that a workspace root
+//! states a prefix each member reads as its own.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use astli_fmt::Options;
-use astli_lint::{Config, Group, Level};
+use astli_lint::{Config, Group, Level, OptionKind, RULES};
 use astli_package::{MANIFEST, Package, Root, mark};
 use globset::{GlobBuilder, GlobMatcher, GlobSet, GlobSetBuilder};
 use serde::Deserialize;
@@ -323,23 +325,104 @@ enum Setting {
     Values(Vec<String>),
 }
 
-/// Sets each option `rules` holds in `config`, over what it was.
+/// What a pattern writes for the name of the package linted.
+const PLACEHOLDER: &str = "{package}";
+
+/// What [`PLACEHOLDER`] stands for: the name of the package linted, or why
+/// nothing can, as a message ends.
+type PackageName = std::result::Result<String, String>;
+
+/// The name of the package `target` chose, which a pattern's
+/// [`PLACEHOLDER`] stands for.
+fn package_name(target: &Target) -> Result<PackageName> {
+    let Some(package) = target.package()? else {
+        return Ok(Err("the files linted are in no package".to_string()));
+    };
+    let package = package.package;
+    Ok(match package.manifest.name {
+        // A name that cannot begin an identifier makes a pattern no name
+        // matches, a mistake rather than a style.
+        Some(name) if !begins_identifier(&name) => Err(format!(
+            "{} cannot begin a SystemVerilog identifier",
+            mark::name(name)
+        )),
+        Some(name) => Ok(name),
+        None => Err(match &package.manifest_path {
+            Some(manifest) => format!(
+                "{} sets no {}",
+                mark::path(manifest.display()),
+                mark::code("name")
+            ),
+            None => format!("it has no {MANIFEST} to set its {}", mark::code("name")),
+        }),
+    })
+}
+
+/// Whether an identifier may begin with `name`: a letter or `_`, then
+/// letters, digits, `_` and `$`.
+fn begins_identifier(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes
+        .next()
+        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'$')
+}
+
+/// Sets each option `rules` holds in `config`, over what it was, each
+/// pattern's [`PLACEHOLDER`] standing for `package`.
 fn set_options(
     rules: &BTreeMap<String, BTreeMap<String, Setting>>,
+    package: &PackageName,
     config: &mut Config,
 ) -> std::result::Result<(), String> {
     for (rule, options) in rules {
+        let wrong = |err: &dyn std::fmt::Display| {
+            format!("{}: {err}", mark::code(format!("[lint.rules.{rule}]")))
+        };
         for (key, setting) in options {
             let values = match setting {
-                Setting::Flag(flag) => &[flag.to_string()][..],
-                Setting::Values(values) => values,
+                Setting::Flag(flag) => vec![flag.to_string()],
+                Setting::Values(values) => values.clone(),
             };
+            let values = named(rule, key, values, package).map_err(|err| wrong(&err))?;
             config
-                .set_option(rule, key, values)
-                .map_err(|err| format!("{}: {err}", mark::code(format!("[lint.rules.{rule}]"))))?;
+                .set_option(rule, key, &values)
+                .map_err(|err| wrong(&err))?;
         }
     }
     Ok(())
+}
+
+/// `values` of the option `key` of `rule`, each [`PLACEHOLDER`] in a
+/// pattern replaced by `package`. An option that is not a list of
+/// patterns, or not the rule's, is left for setting it to refuse.
+fn named(
+    rule: &str,
+    key: &str,
+    mut values: Vec<String>,
+    package: &PackageName,
+) -> std::result::Result<Vec<String>, String> {
+    let kind = (RULES.iter().find(|it| it.name == rule))
+        .and_then(|it| it.options.iter().find(|it| it.key == key))
+        .map(|it| it.kind);
+    let patterns = matches!(
+        kind,
+        Some(OptionKind::Patterns | OptionKind::Ignored | OptionKind::Names)
+    );
+    if !patterns || !values.iter().any(|it| it.contains(PLACEHOLDER)) {
+        return Ok(values);
+    }
+    let name = package.as_ref().map_err(|why| {
+        format!(
+            "{}: {} stands for the name of the package linted, and {why}",
+            mark::code(key),
+            mark::code(PLACEHOLDER)
+        )
+    })?;
+    for value in &mut values {
+        *value = value.replace(PLACEHOLDER, name);
+    }
+    Ok(values)
 }
 
 /// A project's lint configuration, ready to answer for each file.
@@ -371,8 +454,9 @@ impl LintConfig {
     ) -> Result<LintConfig> {
         let mut all = Config::default();
         let mut paths = Vec::new();
+        let package = package_name(target)?;
         for read in read(target, explicit)? {
-            let matchers = read.lint(run, plan, &mut all)?;
+            let matchers = read.lint(run, plan, &package, &mut all)?;
             paths.push((read.root().to_path_buf(), matchers));
         }
         // The flags apply per file, over its patterns; here they are only
@@ -418,11 +502,13 @@ impl LintConfig {
 
 impl Read {
     /// Sets the manifest's `[lint]` in `config`, over the style it extends,
-    /// and its `[lint.paths]`, checked.
+    /// and its `[lint.paths]`, checked. Its patterns, and the style's, say
+    /// `package` for the package linted.
     fn lint(
         &self,
         run: &Run,
         plan: &Plan,
+        package: &PackageName,
         config: &mut Config,
     ) -> Result<Vec<(GlobMatcher, Levels)>> {
         let name = &self.name;
@@ -459,13 +545,13 @@ impl Read {
             Levels { allow, warn, deny }
                 .apply(config)
                 .map_err(|err| wrong(err.to_string()))?;
-            set_options(&lint.rules, config).map_err(wrong)?;
+            set_options(&lint.rules, package, config).map_err(wrong)?;
         }
         // The project's levels and options, over the style's.
         Levels { allow, warn, deny }
             .apply(config)
             .map_err(|err| wrong(err.to_string()))?;
-        set_options(&rules, config).map_err(wrong)?;
+        set_options(&rules, package, config).map_err(wrong)?;
 
         let mut matchers = Vec::new();
         for (pattern, levels) in paths {
