@@ -1,5 +1,6 @@
 //! Source text storage and token origin tracking across macro expansions and includes.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use crate::lines::Lines;
@@ -47,6 +48,7 @@ enum Source {
 }
 
 /// In-memory text buffer with precomputed line start offsets.
+#[derive(Clone)]
 struct Buffer {
     source: Source,
     text: String,
@@ -68,7 +70,7 @@ struct View {
 }
 
 /// Central registry for source text buffers and token origin tracking.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Origins {
     buffers: Vec<Buffer>,
     views: Vec<View>,
@@ -144,6 +146,59 @@ impl Origins {
             written,
         });
         written
+    }
+
+    /// Removes `removed`, byte ranges of the buffer `file` views, sorted and
+    /// apart, from its text, and moves each span it holds into that buffer,
+    /// as an expansion's call or an include's site, as [`Origins::moved`]
+    /// does, so that they still point at the same bytes.
+    pub fn remove(&mut self, file: SourceId, removed: &[Range<u32>]) {
+        let buffer = self.views[file.index()].buffer;
+        let old = &self.buffers[buffer as usize].text;
+        let mut text = String::with_capacity(old.len());
+        let mut at = 0;
+        for range in removed {
+            text.push_str(&old[at..range.start as usize]);
+            at = range.end as usize;
+        }
+        text.push_str(&old[at..]);
+        let edited = &mut self.buffers[buffer as usize];
+        edited.lines = Lines::new(&text);
+        edited.text = text;
+
+        let views = &self.views;
+        let shift = |span: &mut Span| {
+            if views[span.src_id.index()].buffer == buffer {
+                *span = shifted(removed, *span);
+            }
+        };
+        for (expansion, _) in &mut self.expansions {
+            shift(&mut expansion.name);
+            shift(&mut expansion.call);
+            if let Some(def) = &mut expansion.def {
+                shift(def);
+            }
+        }
+        for buffer in &mut self.buffers {
+            if let Source::File {
+                included_from: Some(site),
+                ..
+            } = &mut buffer.source
+            {
+                shift(site);
+            }
+        }
+    }
+
+    /// `span` once [`Origins::remove`] has taken `removed` from the buffer
+    /// `file` views: in that buffer, each end moved back by the bytes
+    /// removed before it, and to a range's start if it was inside one; in
+    /// any other, unchanged.
+    pub fn moved(&self, file: SourceId, removed: &[Range<u32>], span: Span) -> Span {
+        match self.views[span.src_id.index()].buffer == self.views[file.index()].buffer {
+            true => shifted(removed, span),
+            false => span,
+        }
     }
 
     fn view(&mut self, buffer: u32, from: Option<ExpansionId>) -> SourceId {
@@ -308,5 +363,20 @@ impl Origins {
         self.trace(span.src_id)
             .last()
             .map_or(span, |outermost| outermost.call)
+    }
+}
+
+/// `span` with each end moved as [`Origins::moved`] says.
+fn shifted(removed: &[Range<u32>], span: Span) -> Span {
+    let offset = |at: u32| {
+        let before: u32 = (removed.iter())
+            .map(|range| range.end.min(at).saturating_sub(range.start))
+            .sum();
+        at - before
+    };
+    Span {
+        start: offset(span.start),
+        end: offset(span.end),
+        ..span
     }
 }

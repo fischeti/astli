@@ -59,6 +59,7 @@ A fix doesn't change what the code means. It only rewrites the text it has to, s
 | `legacy-generate-region` | Removes `generate` and `endgenerate` |
 | `comparison-parentheses` | Parenthesizes a comparison inside `&&` or `\|\|`, as `(a == b) && c` |
 | `mixed-operator-parentheses` | Parenthesizes the operator that binds tighter, as `a \|\| (b && c)` |
+| `unused-waiver` | Removes the name from `astli_allow`, or the whole attribute with its last name |
 
 ## Rules that read the whole design
 
@@ -237,6 +238,8 @@ end
 ```
 
 It takes a comma-separated list of rules and groups, such as `(* astli_allow = "lowrisc, unused-signal" *)`. A name that isn't a rule or a group is a warning.
+
+A name that waived nothing is reported as `unused-waiver`, so a waiver doesn't outlive the code it was written for. Only a rule that ran is judged: one allowed at that path, or a rule that reads the design in a run that didn't read it, says nothing of what it would have found. A group is judged by its rules that ran. `--fix` removes the name, and the attribute with its last name. The language server doesn't report it.
 
 In an editor, the language server offers a finding's waiver as a quick fix, on the smallest construct around it.
 

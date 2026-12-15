@@ -76,7 +76,8 @@ astli lint --allow lowrisc --warn parameter-name-style rtl/*.sv
 - Waive a rule on one construct with `(* astli_allow = "rule-name" *)`, or
   several with a comma-separated list. For whole directories, use
   `[lint.paths]` in `astli.toml`. Prefer fixing the code over waiving it, and
-  ask before adding waivers.
+  ask before adding waivers. A name that waives nothing is `unused-waiver`,
+  which `--fix` removes.
 - `unused-signal`, `unused-parameter`, `unused-type`, `unused-subroutine`
   and `unused-genvar` skip a name matching their `ignore` patterns,
   `["*unused*"]` by default in any case, so name a signal meant to be left

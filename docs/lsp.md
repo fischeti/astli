@@ -399,6 +399,11 @@ and the expanded parse says what a compiler would not read. The levels are
 the snapshot's, so until the design is first loaded a buffer publishes what
 its raw parse found and nothing else.
 
+Neither step reports `unused-waiver`, which `astli lint` tells once both
+passes have run over one text: here they read different text at different
+times, and only the units an open file holds
+([limitations](limitations.md#a-waiver-that-waives-nothing-is-not-reported-in-an-editor)).
+
 **From the snapshot**, on the load's thread once the driver hands the
 snapshot back, before it is swapped in: what each unit's expansion and
 expanded parse reported, `check` of the unit, and the design lint rules; where

@@ -46,6 +46,12 @@
 //! waivers are read once, and waive both its tree rules and, read off the
 //! file as written, the design rules' findings in it.
 //!
+//! The waivers record which rules ran over the file and which of their
+//! names waived a finding, so that once both passes have run,
+//! [`Waivers::unused`] reports as `unused-waiver` each name that waived
+//! nothing. Neither pass runs that rule, since until both have, a name of
+//! a rule yet to run has waived nothing.
+//!
 //! ```
 //! use astli_lint::{Config, Waivers, lint};
 //! use astli_parse::SyntaxTree;
@@ -150,15 +156,17 @@ pub fn lint(tree: &SyntaxTree, waivers: &Waivers, config: &Config) -> Vec<Diagno
         waivers,
         &mut found,
         |options, severity, found| {
-            if let Check::Tree(check) = options.rule.check {
-                check(&mut Cx {
-                    tree,
-                    nodes: &nodes,
-                    options,
-                    severity,
-                    found,
-                });
-            }
+            let Check::Tree(check) = options.rule.check else {
+                return false;
+            };
+            check(&mut Cx {
+                tree,
+                nodes: &nodes,
+                options,
+                severity,
+                found,
+            });
+            true
         },
     );
     found
@@ -209,23 +217,26 @@ pub fn fix(tree: &SyntaxTree, config: &Config) -> Option<(SyntaxTree, usize)> {
 /// options and the severity its level gives, and adds to `found` what it
 /// reports that `waivers` do not cover where `origins` places it; then sorts
 /// `found` by place. `check` runs the rule only if it reads what the caller
-/// has.
+/// has, and says whether it did, which `waivers` records with what each of
+/// their names waived.
 fn run(
     config: &Config,
     origins: &Origins,
     waivers: &Waivers,
     found: &mut Vec<Diagnostic>,
-    mut check: impl FnMut(Options<'_>, Severity, &mut Vec<Diagnostic>),
+    mut check: impl FnMut(Options<'_>, Severity, &mut Vec<Diagnostic>) -> bool,
 ) {
     let rules = RULES.iter().zip(config.levels()).zip(config.options());
-    for ((rule, level), values) in rules {
+    for (at, ((rule, level), values)) in rules.enumerate() {
         let severity = match level {
             Level::Allow => continue,
             Level::Warn => Severity::Warning,
             Level::Deny => Severity::Error,
         };
         let mut hits = Vec::new();
-        check(Options { rule, values }, severity, &mut hits);
+        if check(Options { rule, values }, severity, &mut hits) {
+            waivers.ran(at);
+        }
         hits.retain(|hit| !waivers.cover(rule, origins, hit.at));
         found.extend(hits);
     }
@@ -406,7 +417,7 @@ impl<'d> Linter<'d> {
                     Check::Frames(check) if self.frames.is_some() => check,
                     Check::Widths(check) if widths.is_some() => check,
                     Check::Operations(check) if operations.is_some() => check,
-                    _ => return,
+                    _ => return false,
                 };
                 check(&mut DesignCx {
                     linter: self,
@@ -422,6 +433,7 @@ impl<'d> Linter<'d> {
                     severity,
                     found,
                 });
+                true
             },
         );
         found
