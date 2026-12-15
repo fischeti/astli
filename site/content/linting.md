@@ -194,6 +194,23 @@ allow = ["SYNTHESIS", "VERILATOR", "COMMON_CELLS_ASSERTS_OFF", "TARGET_*"]
 
 A macro that the file `` `define ``s itself, such as an include guard, is never reported. One that an included header defines is, since the rule reads one file. In `` `ifdef (A && !B) `` each name is checked on its own. A conditional inside a macro's body or argument isn't checked, since the name it tests may be pasted together from the macro's arguments.
 
+## Forbidden constructs
+
+Some restriction rules forbid what a project writes only one way. `forbid-assertion` reports an `assert`, `assume`, `cover`, `restrict` or `expect` written bare, for a project whose assertions go through its own macros; neither a macro's definition nor what a call passes it is reported. `forbid-attribute` and `forbid-macro` report the attributes and macros named in `names`, which is empty until you set it:
+
+```toml
+[lint]
+warn = ["forbid-assertion", "forbid-attribute", "forbid-macro"]
+
+[lint.rules.forbid-attribute]
+names = ["clock"]  # (* clock = "clk_i" *)
+
+[lint.rules.forbid-macro]
+names = ["DV_ASSERT", "DV_ASSERT_*"]  # another library's assertion macros
+```
+
+Each entry is a name, or a pattern with a `*` for at least one character, matched in the case written: `ASSERT_*` does not match `` `ASSERT `` itself. `forbid-macro` reports each use of a macro, not its `` `define `` or an `` `ifdef `` on it, nor a use inside another macro's definition. `forbid-attribute` never reports `astli_allow`. To let bare assertions through under a formal harness, set the rule's level by path in `[lint.paths]`.
+
 ## Waivers
 
 `(* astli_allow *)` waives rules for the construct it is attached to and everything inside it:

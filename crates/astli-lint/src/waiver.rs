@@ -17,7 +17,7 @@ use rowan::{TextRange, TextSize};
 use crate::{Group, RULES, Rule};
 
 /// The attribute that waives.
-const ALLOW: &str = "astli_allow";
+pub(crate) const ALLOW: &str = "astli_allow";
 
 /// Code for a waiver that is not a string of names, or names something that
 /// is neither a rule nor a group.

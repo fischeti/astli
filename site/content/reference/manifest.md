@@ -274,8 +274,9 @@ inout  = ["io_*"]
 | `ignore` | `unused-signal`, `unused-parameter`, `unused-type`, `unused-subroutine`, `unused-genvar` | Patterns of names never reported, matched ignoring case. An empty list reports every name. |
 | `formals` | `shadowed-declaration` | `true` to report a function's or task's formal that is named as a signal around it as well. `false` by default. |
 | `allow` | `unknown-system-name` | System task and function names never reported, each spelled out or a pattern with a `*`, matched exactly. An empty list reports every name the standard does not have. |
+| `names` | `forbid-attribute`, `forbid-macro` | Attribute or macro names reported, each spelled out or a pattern with a `*`, matched exactly. Empty by default, so that nothing is reported. `forbid-attribute` never reports `astli_allow`. |
 
-In `patterns`, `input`, `output`, `inout`, `ignore` and `allow`, `{package}` stands for the name of the package being linted: in a workspace member, the member's, also in a pattern the root sets. It is an error when that package has no `name`, when the name cannot begin a SystemVerilog identifier, or when the files linted are in no package.
+In `patterns`, `input`, `output`, `inout`, `ignore`, `allow` and `names`, `{package}` stands for the name of the package being linted: in a workspace member, the member's, also in a pattern the root sets. It is an error when that package has no `name`, when the name cannot begin a SystemVerilog identifier, or when the files linted are in no package.
 
 See [Naming styles](../linting.md#naming-styles) for each rule's defaults.
 

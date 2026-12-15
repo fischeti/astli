@@ -1,0 +1,5 @@
+16:3: [forbid-macro] the macro `ASSERT_KNOWN`
+17:3: [forbid-macro] the macro `ASSERT`
+20:9: [forbid-macro] the macro `DV_CHECK`
+22:10: [forbid-macro] the macro `ASSERT_WIDTH`
+23:3: [forbid-macro] the macro `ASSERT`
