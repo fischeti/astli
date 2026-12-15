@@ -71,6 +71,36 @@ fn a_rule_named_alone_wins_over_its_group() {
 }
 
 #[test]
+fn a_header_declares_no_design_element_without_a_word() {
+    // A snapshot case is a `.sv`, so the header's side of the rule is held
+    // here: the same typedef is reported in a source and not in a header.
+    let fixture = Fixture::new("lint-header");
+    let typedef = "typedef logic [7:0] byte_t;\n";
+    let source = fixture.file("types.sv", typedef);
+    let header = fixture.file("types.svh", typedef);
+    let vh = fixture.file("defines.vh", "`define WIDTH 8\n");
+
+    let output = driver(&fixture).args(
+        ["lint", "--warn", "file-without-design-element"]
+            .map(std::ffi::OsStr::new)
+            .into_iter()
+            .chain([source.as_os_str(), header.as_os_str(), vh.as_os_str()]),
+    );
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    let said = stderr(&output);
+    assert_eq!(
+        said.matches("file-without-design-element").count(),
+        1,
+        "{said}"
+    );
+    assert!(
+        said.contains("types.sv:") && !said.contains("types.svh"),
+        "{said}"
+    );
+}
+
+#[test]
 fn lint_refuses_a_name_that_is_no_rule() {
     let fixture = Fixture::new("lint-refuses-a-name-that-is-no-rule");
     let output = driver(&fixture).args(["lint", "--allow", "no-such-rule", "-"]);

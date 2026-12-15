@@ -27,7 +27,7 @@ Every rule belongs to a group, which gives it its default level:
 | `correctness` | `deny` | Definite bugs, such as a blocking assignment in `always_ff` or in an `always` that waits for edges, a variable written with both `=` and `<=` in one block, or a `case` item listed twice. |
 | `suspicious` | `warn` | Legal code that is usually a mistake, such as `always @*`, or a `case` whose items leave a value unmatched. |
 | `lowrisc` | `warn` | The conventions of the [lowRISC style guide](https://github.com/lowRISC/style-guides/blob/master/VerilogCodingStyle.md): naming, layout, and a `default` item in a `case`. |
-| `restriction` | `allow` | Policies a project may choose, such as one module per file, or `begin`/`end` around every body. |
+| `restriction` | `allow` | Policies a project may choose, such as one module per file, a module or package in every `.sv` file, or `begin`/`end` around every body. |
 
 A rule that matches a check in [Verible](https://github.com/chipsalliance/verible) has Verible's name. The [lint rule reference](reference/lint-rules.md) lists every rule.
 
