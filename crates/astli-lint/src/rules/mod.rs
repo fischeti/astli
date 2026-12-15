@@ -9,6 +9,7 @@ pub(crate) mod files;
 pub(crate) mod generate;
 pub(crate) mod instances;
 pub(crate) mod items;
+pub(crate) mod labels;
 pub(crate) mod names;
 pub(crate) mod preproc;
 pub(crate) mod procedural;

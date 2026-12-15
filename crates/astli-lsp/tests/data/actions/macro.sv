@@ -10,4 +10,4 @@ module macro (
   always_ff @(posedge clk_i) begin
     q_o <= `INVERT(d_i);
   end
-endmodule
+endmodule : macro
