@@ -1,0 +1,2 @@
+5:6: [forbid-attribute] the attribute `clock`
+9:6: [forbid-attribute] the attribute `keep_hierarchy`

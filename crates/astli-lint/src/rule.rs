@@ -14,9 +14,9 @@ use crate::nodes::Nodes;
 use crate::operations::Operations;
 use crate::options::{OptionKind, Options, RuleOption};
 use crate::rules::{
-    begin, case, declarations, drivers, expressions, files, generate, instances, items, labels,
-    names, preproc, procedural, registers, resets, selects, shadows, signedness, tokens, types,
-    unused, widths,
+    begin, case, declarations, drivers, expressions, files, forbidden, generate, instances, items,
+    labels, names, preproc, procedural, registers, resets, selects, shadows, signedness, tokens,
+    types, unused, widths,
 };
 use crate::widths::{Decided, Width};
 use crate::{Level, Linter};
@@ -518,11 +518,32 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "forbid-assertion",
+        group: Group::Restriction,
+        summary: "an `assert`, `assume`, `cover`, `restrict` or `expect` statement, immediate or concurrent, written outside a macro",
+        check: Check::Tree(forbidden::forbid_assertion),
+        options: &[],
+    },
+    Rule {
         name: "forbid-async-reset",
         group: Group::Restriction,
         summary: "a flop's process that waits for a reset's edge besides its clock's",
         check: Check::Design(resets::forbid_async_reset),
         options: &[],
+    },
+    Rule {
+        name: "forbid-attribute",
+        group: Group::Restriction,
+        summary: "an attribute whose name `names` lists, other than `astli_allow`",
+        check: Check::Tree(forbidden::forbid_attribute),
+        options: &[FORBIDDEN_NAMES],
+    },
+    Rule {
+        name: "forbid-macro",
+        group: Group::Restriction,
+        summary: "a use of a macro whose name `names` lists",
+        check: Check::Tree(forbidden::forbid_macro),
+        options: &[FORBIDDEN_NAMES],
     },
     Rule {
         name: "forbid-negative-array-dim",
@@ -663,6 +684,15 @@ const CONDITIONALS: RuleOption = RuleOption {
     kind: OptionKind::Names,
     default: &[],
     summary: "the macros, each spelled out or with a `*` for the rest, that it never reports",
+};
+
+/// The attributes or macros a project forbids. None by default: which
+/// are unwanted is the project's to say.
+const FORBIDDEN_NAMES: RuleOption = RuleOption {
+    key: "names",
+    kind: OptionKind::Names,
+    default: &[],
+    summary: "the names, each spelled out or with a `*` for the rest, that it reports",
 };
 
 /// The patterns a naming rule holds a name to.

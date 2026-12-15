@@ -6,6 +6,7 @@ pub(crate) mod declarations;
 pub(crate) mod drivers;
 pub(crate) mod expressions;
 pub(crate) mod files;
+pub(crate) mod forbidden;
 pub(crate) mod generate;
 pub(crate) mod instances;
 pub(crate) mod items;

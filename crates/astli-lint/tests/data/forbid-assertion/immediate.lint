@@ -1,0 +1,6 @@
+7:5: [forbid-assertion] a bare `assert` (write it through the project's assertion macro)
+8:5: [forbid-assertion] a bare `assume` (write it through the project's assertion macro)
+9:5: [forbid-assertion] a bare `cover` (write it through the project's assertion macro)
+10:5: [forbid-assertion] a bare `assert` (write it through the project's assertion macro)
+11:5: [forbid-assertion] a bare `assume` (write it through the project's assertion macro)
+12:5: [forbid-assertion] a bare `cover` (write it through the project's assertion macro)
