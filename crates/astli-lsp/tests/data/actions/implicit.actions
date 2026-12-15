@@ -1,3 +1,8 @@
+implicit.sv 5:11-5:22 interface-filename
+  quickfix "Waive `interface-filename` here"
+    @@ -5 +5 @@
+    -interface implicit_if (input logic clk);
+    +(* astli_allow = "interface-filename" *) interface implicit_if (input logic clk);
 implicit.sv 5:36-5:39 port-name-suffix
   quickfix "Waive `port-name-suffix` here"
     @@ -5 +5 @@

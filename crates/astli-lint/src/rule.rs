@@ -325,6 +325,13 @@ pub static RULES: &[Rule] = &[
         options: &[cases(&["lower_snake_case"]), patterns(&["*"])],
     },
     Rule {
+        name: "interface-filename",
+        group: Group::Lowrisc,
+        summary: "a file declaring interfaces, none named as the file is",
+        check: Check::Tree(files::interface_filename),
+        options: &[],
+    },
+    Rule {
         name: "interface-name-style",
         group: Group::Lowrisc,
         summary: "an interface not `lower_snake_case` ending in `_if`",
