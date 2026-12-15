@@ -2,5 +2,5 @@
 class uvm_fix;
   task run();
     `uvm_info("test", "hello", UVM_LOW);
-  endtask
-endclass
+  endtask : run
+endclass : uvm_fix

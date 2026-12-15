@@ -54,6 +54,7 @@ A fix doesn't change what the code means. It only rewrites the text it has to, s
 | `forbid-reg` | Replaces `reg` with `logic` |
 | `uvm-macro-semicolon` | Removes the `;` after a UVM macro |
 | `endif-comment` | Adds `// NAME` after an `` `endif `` |
+| `end-label` | Adds `: name` after `endmodule`, `endfunction` and the other closing keywords that take a label |
 | `legacy-generate-region` | Removes `generate` and `endgenerate` |
 | `comparison-parentheses` | Parenthesizes a comparison inside `&&` or `\|\|`, as `(a == b) && c` |
 | `mixed-operator-parentheses` | Parenthesizes the operator that binds tighter, as `a \|\| (b && c)` |

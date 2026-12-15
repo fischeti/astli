@@ -82,6 +82,11 @@ restriction.sv 16:18-16:29 mixed-operator-parentheses
     @@ -16 +16 @@
     -      assign y = a == b && c || d;
     +      (* astli_allow = "mixed-operator-parentheses" *) assign y = a == b && c || d;
+restriction.sv 19:1-19:10 end-label
+  quickfix "Fix `end-label`"
+    @@ -19 +19 @@
+    -endmodule
+    +endmodule : restricted
 restriction.sv all
   source.fixAll.astli "Fix all lint findings"
     @@ -12,3 +12,2 @@
@@ -93,5 +98,7 @@ restriction.sv all
     @@ -16 +15 @@
     -      assign y = a == b && c || d;
     +      assign y = ((a == b) && c) || d;
-    @@ -18 +16,0 @@
+    @@ -18,2 +17 @@
     -  endgenerate
+    -endmodule
+    +endmodule : restricted

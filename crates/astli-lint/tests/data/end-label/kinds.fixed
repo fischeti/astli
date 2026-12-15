@@ -1,0 +1,43 @@
+// Each construct whose closing keyword takes a label is missing it, and the
+// fix adds the name its header gives: the last of a qualified one, and `new`
+// for a constructor.
+module counter;
+  function automatic int next(int i);
+    return i + 1;
+  endfunction : next
+  task automatic tick;
+  endtask : tick
+endmodule : counter
+
+macromodule wrapper;
+endmodule : wrapper
+
+interface bus_if;
+endinterface : bus_if
+
+program test;
+endprogram : test
+
+package types_pkg;
+  class item;
+    function new();
+    endfunction : new
+    extern function void show();
+  endclass : item
+  function void item::show();
+  endfunction : show
+endpackage : types_pkg
+
+checker stable_check(logic a);
+endchecker : stable_check
+
+primitive buffer(output o, input i);
+  table
+    0 : 0;
+    1 : 1;
+  endtable
+endprimitive : buffer
+
+config cfg;
+  design work.counter;
+endconfig : cfg

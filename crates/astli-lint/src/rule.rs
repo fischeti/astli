@@ -14,9 +14,9 @@ use crate::nodes::Nodes;
 use crate::operations::Operations;
 use crate::options::{OptionKind, Options, RuleOption};
 use crate::rules::{
-    begin, case, declarations, drivers, expressions, files, generate, instances, items, names,
-    preproc, procedural, registers, resets, selects, shadows, signedness, tokens, types, unused,
-    widths,
+    begin, case, declarations, drivers, expressions, files, generate, instances, items, labels,
+    names, preproc, procedural, registers, resets, selects, shadows, signedness, tokens, types,
+    unused, widths,
 };
 use crate::widths::{Decided, Width};
 use crate::{Level, Linter};
@@ -480,6 +480,13 @@ pub static RULES: &[Rule] = &[
         group: Group::Restriction,
         summary: "an `` `endif `` without a comment naming the `` `ifdef ``'s macro",
         check: Check::Tree(preproc::endif_comment),
+        options: &[],
+    },
+    Rule {
+        name: "end-label",
+        group: Group::Restriction,
+        summary: "a closing keyword, as `endmodule` or `endfunction`, without the label naming what it closes",
+        check: Check::Tree(labels::end_label),
         options: &[],
     },
     Rule {
