@@ -25,7 +25,8 @@ use astli_sema::{
     ScopeKind, Shape, Site, SiteKind, SymbolKind, SymbolRef, Ty,
 };
 use astli_syntax::{
-    SyntaxKind, SyntaxKind::*, SyntaxNode, SyntaxToken, first_significant, last_significant,
+    SyntaxKind, SyntaxKind::*, SyntaxNode, SyntaxToken, comment_after, comments_above,
+    first_significant, last_significant,
 };
 use astli_text::{ExpansionId, Reader, SourceId, Span};
 use lsp_server::{RequestId, ResponseError};
@@ -638,7 +639,7 @@ fn as_written(source: &str, node: &SyntaxNode, name: &SyntaxToken) -> String {
         let elided = if cut > 0 { "// …\n" } else { "" };
         return format!("{elided}{}\n{code}", lines[cut..].join("\n"));
     }
-    match last.and_then(|it| after(&it)) {
+    match last.and_then(|it| comment_after(&it)) {
         Some(comment) => format!("{code} {}", comment.text().trim_end()),
         None => code,
     }
@@ -654,57 +655,11 @@ fn significant_end(node: &SyntaxNode) -> TextSize {
     last_significant(node).map_or(node.text_range().end(), |it| it.text_range().end())
 }
 
-/// Where the comment directly above `first` starts: the comments on lines
-/// of their own right before it, no blank line between them.
+/// Where the comment directly above `first` starts.
 fn above(first: &SyntaxToken) -> Option<TextSize> {
-    let mut start = None;
-    // A comment is taken once what is before it shows it on a line of its
-    // own.
-    let mut pending: Option<TextSize> = None;
-    let mut token = first.prev_token();
-    while let Some(it) = token {
-        match it.kind() {
-            WHITESPACE => {
-                let newlines = it.text().matches('\n').count();
-                if let Some(comment) = pending.take() {
-                    if newlines == 0 {
-                        break;
-                    }
-                    start = Some(comment);
-                }
-                if newlines > 1 {
-                    break;
-                }
-            }
-            LINE_COMMENT | BLOCK_COMMENT => {
-                if let Some(comment) = pending.replace(it.text_range().start()) {
-                    start = Some(comment);
-                }
-            }
-            _ => {
-                pending = None;
-                break;
-            }
-        }
-        token = it.prev_token();
-    }
-    // The file's first comment has nothing before it.
-    pending.or(start)
-}
-
-/// The comment after `last` on its line, past a `,` or a `;`.
-fn after(last: &SyntaxToken) -> Option<SyntaxToken> {
-    let mut token = last.next_token();
-    while let Some(it) = token {
-        match it.kind() {
-            WHITESPACE if !it.text().contains('\n') => {}
-            COMMA | SEMICOLON => {}
-            LINE_COMMENT | BLOCK_COMMENT => return Some(it),
-            _ => return None,
-        }
-        token = it.next_token();
-    }
-    None
+    comments_above(first)
+        .first()
+        .map(|it| it.text_range().start())
 }
 
 /// `range` of `source`, each line after the first losing the indentation

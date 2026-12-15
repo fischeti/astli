@@ -87,6 +87,60 @@ pub fn significant_range(node: &SyntaxNode) -> Option<rowan::TextRange> {
     Some(first.text_range().cover(last.text_range()))
 }
 
+/// The comments directly above `first`, in order: those on lines of their
+/// own right before it, with no blank line between them or below the last.
+/// A comment that opens the file counts as on a line of its own.
+pub fn comments_above(first: &SyntaxToken) -> Vec<SyntaxToken> {
+    let mut comments = Vec::new();
+    // A comment is taken once what is before it shows it on a line of its
+    // own.
+    let mut pending: Option<SyntaxToken> = None;
+    let mut token = first.prev_token();
+    while let Some(it) = token {
+        match it.kind() {
+            SyntaxKind::WHITESPACE => {
+                let newlines = it.text().matches('\n').count();
+                if let Some(comment) = pending.take() {
+                    if newlines == 0 {
+                        break;
+                    }
+                    comments.push(comment);
+                }
+                if newlines > 1 {
+                    break;
+                }
+            }
+            SyntaxKind::LINE_COMMENT | SyntaxKind::BLOCK_COMMENT => {
+                comments.extend(pending.replace(it.clone()));
+            }
+            _ => {
+                pending = None;
+                break;
+            }
+        }
+        token = it.prev_token();
+    }
+    // The file's first comment has nothing before it.
+    comments.extend(pending);
+    comments.reverse();
+    comments
+}
+
+/// The comment after `last` on its line, past a `,` or a `;`.
+pub fn comment_after(last: &SyntaxToken) -> Option<SyntaxToken> {
+    let mut token = last.next_token();
+    while let Some(it) = token {
+        match it.kind() {
+            SyntaxKind::WHITESPACE if !it.text().contains('\n') => {}
+            SyntaxKind::COMMA | SyntaxKind::SEMICOLON => {}
+            SyntaxKind::LINE_COMMENT | SyntaxKind::BLOCK_COMMENT => return Some(it),
+            _ => return None,
+        }
+        token = it.next_token();
+    }
+    None
+}
+
 /// `element` if it is a token that is not trivia, or the significant token
 /// `inside` finds in it if it is a node.
 fn significant(

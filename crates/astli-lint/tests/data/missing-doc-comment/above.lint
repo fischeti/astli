@@ -1,0 +1,4 @@
+4:8: [missing-doc-comment] module `header` without a doc comment (write a `///` comment above it)
+21:8: [missing-doc-comment] module `detached` without a doc comment (write a `///` comment above it)
+28:8: [missing-doc-comment] module `block` without a doc comment (write a `///` comment above it)
+35:8: [missing-doc-comment] module `banner` without a doc comment (write a `///` comment above it)

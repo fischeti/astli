@@ -1,3 +1,8 @@
+macro.sv 5:8-5:13 missing-doc-comment
+  quickfix "Waive `missing-doc-comment` here"
+    @@ -5 +5 @@
+    -module macro (
+    +(* astli_allow = "missing-doc-comment" *) module macro (
 macro.sv 11:12-11:24 always-ff-registers-only
   quickfix "Waive `always-ff-registers-only` here"
     @@ -11 +11 @@

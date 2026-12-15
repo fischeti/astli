@@ -14,8 +14,8 @@ use crate::nodes::Nodes;
 use crate::operations::Operations;
 use crate::options::{OptionKind, Options, RuleOption};
 use crate::rules::{
-    begin, case, declarations, drivers, expressions, files, forbidden, generate, instances, items,
-    labels, names, portability, preproc, procedural, registers, resets, selects, shadows,
+    begin, case, declarations, docs, drivers, expressions, files, forbidden, generate, instances,
+    items, labels, names, portability, preproc, procedural, registers, resets, selects, shadows,
     signedness, tokens, types, unused, widths,
 };
 use crate::widths::{Decided, Width};
@@ -574,6 +574,13 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "missing-doc-comment",
+        group: Group::Restriction,
+        summary: "a module, or a parameter of one that an instance can set, without a doc comment above it or after it on its line",
+        check: Check::Tree(docs::missing_doc_comment),
+        options: &[DOC_ITEMS, DOC_MARKER],
+    },
+    Rule {
         name: "mixed-operator-parentheses",
         group: Group::Restriction,
         summary: "`&&` inside `||`, a bitwise operator or a comparison inside a looser bitwise one, or `+` or `-` inside a shift, without parentheses, as `a || b && c`",
@@ -700,6 +707,24 @@ const FORBIDDEN_NAMES: RuleOption = RuleOption {
     kind: OptionKind::Names,
     default: &[],
     summary: "the names, each spelled out or with a `*` for the rest, that it reports",
+};
+
+/// What `missing-doc-comment` asks a doc comment of: a module, and each
+/// parameter of one an instance can set.
+const DOC_ITEMS: RuleOption = RuleOption {
+    key: "items",
+    kind: OptionKind::Choices(&["module", "parameter"]),
+    default: &["module", "parameter"],
+    summary: "what needs a doc comment, of `module` and `parameter`",
+};
+
+/// What a line comment starts with to be a doc comment: `///`, as Rust's
+/// are and as documentation generators for SystemVerilog read them.
+const DOC_MARKER: RuleOption = RuleOption {
+    key: "marker",
+    kind: OptionKind::Marker,
+    default: &["///"],
+    summary: "what a line comment starts with to be a doc comment",
 };
 
 /// The patterns a naming rule holds a name to.

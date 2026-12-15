@@ -33,6 +33,11 @@ pub enum OptionKind {
     /// The names a rule accepts, each written out or with a `*` for the rest
     /// of it, which may be none.
     Names,
+    /// Some of these values, at least one.
+    Choices(&'static [&'static str]),
+    /// What a line comment starts with to be of a kind: one value, starting
+    /// with `//`.
+    Marker,
 }
 
 /// An option's value, parsed.
@@ -41,6 +46,8 @@ pub(crate) enum Value {
     Cases(Vec<Case>),
     Patterns(Vec<Pattern>),
     Flag(bool),
+    Choices(Vec<&'static str>),
+    Marker(String),
 }
 
 impl Value {
@@ -52,6 +59,34 @@ impl Value {
                 ["false"] => Ok(Value::Flag(false)),
                 _ => Err("is `true` or `false`".to_string()),
             };
+        }
+        if kind == OptionKind::Marker {
+            return match values {
+                [marker] if marker.as_ref().starts_with("//") => {
+                    Ok(Value::Marker(marker.as_ref().to_string()))
+                }
+                _ => Err("is one string that starts with `//`".to_string()),
+            };
+        }
+        if let OptionKind::Choices(known) = kind {
+            if values.is_empty() {
+                return Err("names nothing, so that nothing is reported".to_string());
+            }
+            return (values.iter())
+                .map(|value| {
+                    let value = value.as_ref();
+                    known
+                        .iter()
+                        .find(|it| **it == value)
+                        .copied()
+                        .ok_or_else(|| {
+                            let known: Vec<String> =
+                                known.iter().map(|it| format!("`{it}`")).collect();
+                            format!("`{value}` is not one of {}", either(&known, "or"))
+                        })
+                })
+                .collect::<Result<_, _>>()
+                .map(Value::Choices);
         }
         if values.is_empty() && !matches!(kind, OptionKind::Ignored | OptionKind::Names) {
             return Err("names nothing, so that no name passes".to_string());
@@ -72,7 +107,9 @@ impl Value {
             OptionKind::Patterns | OptionKind::Ignored => (values.map(Pattern::parse))
                 .collect::<Result<_, _>>()
                 .map(Value::Patterns),
-            OptionKind::Flag => unreachable!("a flag is parsed above"),
+            OptionKind::Flag | OptionKind::Marker | OptionKind::Choices(_) => {
+                unreachable!("parsed above")
+            }
         }
     }
 }
@@ -260,6 +297,22 @@ impl<'a> Options<'a> {
         match self.value(key) {
             Value::Flag(flag) => *flag,
             _ => panic!("`{key}` of `{}` is no flag", self.rule.name),
+        }
+    }
+
+    /// The values the option `key` chose.
+    pub fn choices(&self, key: &str) -> &'a [&'static str] {
+        match self.value(key) {
+            Value::Choices(choices) => choices,
+            _ => panic!("`{key}` of `{}` holds no choices", self.rule.name),
+        }
+    }
+
+    /// The marker the option `key` holds.
+    pub fn marker(&self, key: &str) -> &'a str {
+        match self.value(key) {
+            Value::Marker(marker) => marker,
+            _ => panic!("`{key}` of `{}` is no marker", self.rule.name),
         }
     }
 
@@ -511,5 +564,25 @@ mod tests {
         assert!(Case::LowerCamel.holds("numPorts"));
         assert!(!Case::LowerCamel.holds("NumPorts"));
         assert!(Case::named("snake").is_err());
+    }
+
+    #[test]
+    fn choices_and_markers_are_checked() {
+        let kind = OptionKind::Choices(&["module", "parameter"]);
+        assert_eq!(
+            Value::parse(kind, &["parameter"]),
+            Ok(Value::Choices(vec!["parameter"]))
+        );
+        assert_eq!(
+            Value::parse(kind, &["port"]),
+            Err("`port` is not one of `module` or `parameter`".to_string())
+        );
+        assert!(Value::parse::<&str>(kind, &[]).is_err());
+        assert_eq!(
+            Value::parse(OptionKind::Marker, &["//!"]),
+            Ok(Value::Marker("//!".to_string()))
+        );
+        assert!(Value::parse(OptionKind::Marker, &["#"]).is_err());
+        assert!(Value::parse(OptionKind::Marker, &["///", "//!"]).is_err());
     }
 }

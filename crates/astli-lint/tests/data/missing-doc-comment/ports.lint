@@ -1,0 +1,5 @@
+9:26: [missing-doc-comment] parameter `Reset` without a doc comment (write a `///` comment above it)
+11:24: [missing-doc-comment] parameter `B` without a doc comment (write a `///` comment above it)
+14:17: [missing-doc-comment] parameter `D` without a doc comment (write a `///` comment above it)
+17:18: [missing-doc-comment] parameter `T` without a doc comment (write a `///` comment above it)
+24:8: [missing-doc-comment] module `undocumented` without a doc comment (write a `///` comment above it)

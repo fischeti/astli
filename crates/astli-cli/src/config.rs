@@ -312,17 +312,22 @@ struct Lint {
     /// Kept as a table so that the patterns apply in the order written.
     paths: toml::Table,
     /// Each rule's options, by its name, and each option's values by its
-    /// key: a list of strings, or a flag.
+    /// key: a list of strings, a string, or a flag.
     rules: BTreeMap<String, BTreeMap<String, Setting>>,
 }
 
-/// An option's values as `astli.toml` writes them. A flag is passed on as
-/// the one string that spells it, as every option's values are strings.
+/// An option's values as `astli.toml` writes them. A flag, or the one
+/// string a marker is, is passed on as a list of one, as every option's
+/// values are strings.
 #[derive(Deserialize)]
-#[serde(untagged, expecting = "a list of strings, or `true` or `false`")]
+#[serde(
+    untagged,
+    expecting = "a list of strings, a string, or `true` or `false`"
+)]
 enum Setting {
     Flag(bool),
     Values(Vec<String>),
+    Text(String),
 }
 
 /// What a pattern writes for the name of the package linted.
@@ -380,9 +385,22 @@ fn set_options(
             format!("{}: {err}", mark::code(format!("[lint.rules.{rule}]")))
         };
         for (key, setting) in options {
+            let kind = (RULES.iter().find(|it| it.name == rule))
+                .and_then(|it| it.options.iter().find(|it| it.key == key))
+                .map(|it| it.kind);
+            // A list of one string would read the same, but a string where
+            // a list belongs is a mistake a project should hear of.
+            let marker = kind == Some(OptionKind::Marker);
             let values = match setting {
                 Setting::Flag(flag) => vec![flag.to_string()],
+                Setting::Values(_) if marker => {
+                    return Err(wrong(&format!("{}: is a string", mark::code(key))));
+                }
                 Setting::Values(values) => values.clone(),
+                Setting::Text(text) if marker || kind.is_none() => vec![text.clone()],
+                Setting::Text(_) => {
+                    return Err(wrong(&format!("{}: is a list of strings", mark::code(key))));
+                }
             };
             let values = named(rule, key, values, package).map_err(|err| wrong(&err))?;
             config
