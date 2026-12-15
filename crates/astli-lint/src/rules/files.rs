@@ -6,7 +6,7 @@ use std::path::Path;
 use astli_syntax::SyntaxKind::{
     AUTOMATIC_KW, CLASS_DECL, EXPORT_KW, FUNCTION_DECL, IMPORT_KW, STATIC_KW, TASK_DECL,
 };
-use astli_syntax::ast::{ModuleDecl, PackageDecl};
+use astli_syntax::ast::{InterfaceDecl, ModuleDecl, PackageDecl};
 use astli_syntax::{SyntaxKind, significant_child_tokens};
 
 use crate::rule::Cx;
@@ -26,6 +26,31 @@ pub(crate) fn module_filename(cx: &mut Cx) {
     cx.report(
         cx.diagnostic(first.text_range(), message)
             .pointing("rename the file or the module"),
+    );
+}
+
+/// An interface is found by its file's name, so one of the interfaces a file
+/// declares is named as the file is, up to its first dot. A file named for a
+/// module it declares is found by that module's name instead: a testbench
+/// declaring the interface its top module drives beside that module needs no
+/// file of its own for the interface.
+pub(crate) fn interface_filename(cx: &mut Cx) {
+    let stem = stem(cx.tree.path());
+    let mut names = cx.nodes::<InterfaceDecl>().filter_map(|it| it.name());
+    let Some(first) = names.next() else {
+        return;
+    };
+    if first.text() == stem || names.any(|name| name.text() == stem) {
+        return;
+    }
+    let mut modules = cx.nodes::<ModuleDecl>().filter_map(|it| it.name());
+    if modules.any(|name| name.text() == stem) {
+        return;
+    }
+    let message = format!("no interface is named `{stem}`, as the file is");
+    cx.report(
+        cx.diagnostic(first.text_range(), message)
+            .pointing("rename the file or the interface"),
     );
 }
 
