@@ -1,0 +1,3 @@
+6:23: [conditional-macro] conditional on `FPGA`, which is not in `allow` (add it to `[lint.rules.conditional-macro] allow`, or define it in this file)
+8:19: [conditional-macro] conditional on `SIM`, which is not in `allow` (add it to `[lint.rules.conditional-macro] allow`, or define it in this file)
+8:27: [conditional-macro] conditional on `VERILATOR`, which is not in `allow` (add it to `[lint.rules.conditional-macro] allow`, or define it in this file)

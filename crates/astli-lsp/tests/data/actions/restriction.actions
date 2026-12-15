@@ -38,6 +38,8 @@ restriction.sv 9:16-9:17 port-name-suffix
     @@ -9 +9 @@
     -  output logic y
     +  (* astli_allow = "port-name-suffix" *) output logic y
+restriction.sv 11:8-11:12 conditional-macro
+  nothing
 restriction.sv 12:1-12:24 inactive-code
   nothing
 restriction.sv 12:18-12:23 mixed-operator-parentheses

@@ -1,14 +1,98 @@
 //! Directives and macro calls, as written.
 
+use std::collections::HashSet;
+
 use astli_syntax::SyntaxKind::{
-    BLOCK_COMMENT, CONDITIONAL_BRANCH, CONDITIONAL_REGION, EXPR_STMT, IDENT, LINE_COMMENT,
-    SEMICOLON, TICK_IDENT, WHITESPACE,
+    BLOCK_COMMENT, CONDITIONAL_BRANCH, CONDITIONAL_REGION, EXPR_STMT, IDENT, L_PAREN, LINE_COMMENT,
+    R_PAREN, SEMICOLON, TICK_IDENT, WHITESPACE,
 };
 use astli_syntax::ast::{AstNode, MacroCall};
 use astli_syntax::{SyntaxNode, SyntaxToken};
 use rowan::TextRange;
 
 use crate::rule::Cx;
+
+/// Each macro a conditional tests is a build configuration someone has to
+/// compile and test, so a project keeps the set to what it lists in
+/// `allow`. One the file defines itself, as an include guard, is its own
+/// business; one an included header defines is still reported, since the
+/// rule reads one file.
+///
+/// A conditional in a macro body or argument is a run of tokens, not a
+/// branch, and its name may be pasted from the macro's arguments, so it is
+/// left alone.
+pub(crate) fn conditional_macro(cx: &mut Cx) {
+    let allow = cx.options.patterns("allow");
+    let defined: HashSet<String> = (cx.tokens(TICK_IDENT))
+        .filter(|token| token.text() == "`define")
+        .filter_map(|token| next_significant(&token))
+        .filter(|name| name.kind() == IDENT)
+        .map(|name| name.text().to_string())
+        .collect();
+    for branch in cx.kinds(&[CONDITIONAL_BRANCH]) {
+        for name in tested(&branch) {
+            let text = name.text();
+            if defined.contains(text) || allow.iter().any(|it| it.matches(text)) {
+                continue;
+            }
+            let diagnostic = cx
+                .diagnostic(
+                    name.text_range(),
+                    format!("conditional on `{text}`, which is not in `allow`"),
+                )
+                .pointing(
+                    "add it to `[lint.rules.conditional-macro] allow`, or define it in this file",
+                );
+            cx.report(diagnostic);
+        }
+    }
+}
+
+/// The macros an `` `ifdef ``, `` `ifndef `` or `` `elsif `` branch tests:
+/// its one name, or each name in its parenthesised expression.
+fn tested(branch: &SyntaxNode) -> Vec<SyntaxToken> {
+    let mut tokens = (branch.children_with_tokens())
+        .filter_map(|element| element.into_token())
+        .filter(|token| !token.kind().is_trivia());
+    let Some(directive) = tokens.next() else {
+        return Vec::new();
+    };
+    if !matches!(directive.text(), "`ifdef" | "`ifndef" | "`elsif") {
+        return Vec::new();
+    }
+    match tokens.next() {
+        Some(name) if name.kind() == IDENT => vec![name],
+        Some(open) if open.kind() == L_PAREN => {
+            let mut depth = 1;
+            let mut names = Vec::new();
+            for token in tokens {
+                match token.kind() {
+                    L_PAREN => depth += 1,
+                    R_PAREN => depth -= 1,
+                    IDENT => names.push(token),
+                    _ => {}
+                }
+                if depth == 0 {
+                    break;
+                }
+            }
+            names
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The token after `token`, past trivia.
+fn next_significant(token: &SyntaxToken) -> Option<SyntaxToken> {
+    let mut next = token.next_token();
+    while let Some(token) = next {
+        if !token.kind().is_trivia() {
+            return Some(token);
+        }
+        next = token.next_token();
+    }
+    None
+}
 
 /// An `` `endif `` far from its `` `ifdef `` says nothing of which one it
 /// closes; a comment naming the macro does.
