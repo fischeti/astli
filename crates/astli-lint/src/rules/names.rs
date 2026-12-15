@@ -10,7 +10,8 @@ use astli_syntax::SyntaxKind::{
     PACKAGE_DECL, PORT, PORT_DECL, PORT_LIST, PROGRAM_DECL, REF_KW, TICK_IDENT, TYPE_KW, VAR_DECL,
 };
 use astli_syntax::ast::{
-    AstNode, DataType, Declarator, Instantiation, InterfaceDecl, ParamDecl, Typedef,
+    AstNode, DataType, Declarator, Instantiation, InterfaceDecl, ModuleDecl, PackageDecl,
+    ParamDecl, Typedef,
 };
 use astli_syntax::{SyntaxKind, SyntaxNode, SyntaxToken, child_token, significant_child_tokens};
 use rustc_hash::FxHashSet;
@@ -101,17 +102,32 @@ pub(crate) fn struct_union_name_style(cx: &mut Cx) {
     }
 }
 
+/// A module is `lower_snake_case`.
+pub(crate) fn module_name_style(cx: &mut Cx) {
+    let names = cx.nodes::<ModuleDecl>().filter_map(|it| it.name());
+    declared_names(cx, names.collect(), "module");
+}
+
+/// A package is `lower_snake_case`, ending in `_pkg`.
+pub(crate) fn package_name_style(cx: &mut Cx) {
+    let names = cx.nodes::<PackageDecl>().filter_map(|it| it.name());
+    declared_names(cx, names.collect(), "package");
+}
+
 /// An interface is `lower_snake_case`, ending in `_if`.
 pub(crate) fn interface_name_style(cx: &mut Cx) {
+    let names = cx.nodes::<InterfaceDecl>().filter_map(|it| it.name());
+    declared_names(cx, names.collect(), "interface");
+}
+
+/// Reports each of `names` not in the rule's style, other than an escaped
+/// one.
+fn declared_names(cx: &mut Cx, names: Vec<SyntaxToken>, what: &str) {
     let style = cx.options.style();
-    let interfaces = cx.nodes::<InterfaceDecl>();
-    for name in interfaces
-        .filter_map(|it| it.name())
-        .filter(|it| it.kind() == IDENT)
-    {
+    for name in names.into_iter().filter(|it| it.kind() == IDENT) {
         let text = name.text();
         if !style.holds(text) {
-            let message = format!("interface `{text}` {}", style.describe());
+            let message = format!("{what} `{text}` {}", style.describe());
             cx.report(cx.diagnostic(name.text_range(), message));
         }
     }
