@@ -1,0 +1,2 @@
+8:17: [missing-doc-comment] parameter `B` without a doc comment (write a `//!` comment above it)
+13:8: [missing-doc-comment] module `other` without a doc comment (write a `//!` comment above it)

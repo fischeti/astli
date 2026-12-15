@@ -3,6 +3,7 @@
 pub(crate) mod begin;
 pub(crate) mod case;
 pub(crate) mod declarations;
+pub(crate) mod docs;
 pub(crate) mod drivers;
 pub(crate) mod expressions;
 pub(crate) mod files;

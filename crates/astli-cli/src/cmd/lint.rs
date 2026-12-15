@@ -332,8 +332,10 @@ impl<'a> Read<'a> {
 /// writes it, and what the option is.
 fn list(out: &mut dyn Write) -> Result {
     let setting = |option: &RuleOption| {
-        if option.kind == OptionKind::Flag {
-            return format!("{} = {}", option.key, option.default.join(""));
+        match option.kind {
+            OptionKind::Flag => return format!("{} = {}", option.key, option.default.join("")),
+            OptionKind::Marker => return format!("{} = {:?}", option.key, option.default.join("")),
+            _ => {}
         }
         let values: Vec<String> = (option.default.iter())
             .map(|value| format!("{value:?}"))

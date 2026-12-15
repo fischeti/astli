@@ -1,3 +1,8 @@
+restriction.sv 3:8-3:18 missing-doc-comment
+  quickfix "Waive `missing-doc-comment` here"
+    @@ -3 +3 @@
+    -module restricted (
+    +(* astli_allow = "missing-doc-comment" *) module restricted (
 restriction.sv 3:8-3:18 module-filename
   quickfix "Waive `module-filename` here"
     @@ -3 +3 @@

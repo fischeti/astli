@@ -212,6 +212,32 @@ names = ["DV_ASSERT", "DV_ASSERT_*"]  # another library's assertion macros
 
 Each entry is a name, or a pattern with a `*` for at least one character, matched in the case written: `ASSERT_*` does not match `` `ASSERT `` itself. `forbid-macro` reports each use of a macro, not its `` `define `` or an `` `ifdef `` on it, nor a use inside another macro's definition. `forbid-attribute` never reports `astli_allow`. To let bare assertions through under a formal harness, set the rule's level by path in `[lint.paths]`.
 
+## Doc comments
+
+`missing-doc-comment`, a `restriction` rule, reports a module, and each parameter of a module that an instance can set, without a doc comment: a line comment starting with `///`, directly above it or at the end of its line.
+
+```systemverilog
+/// Counts enabled cycles and wraps at 2**Width.
+module counter #(
+  /// Counter width in bits; at least 1.
+  parameter int unsigned Width = 8,
+  parameter int unsigned Step  = 1   /// How far one cycle counts.
+) (...);
+```
+
+Plain `//` comments and attributes may stand between a doc comment and what it documents, but a blank line may not, so a file's licence header documents nothing. A block comment, or a banner of `////`, is no doc comment. A parameter an instance can set is one in the `#(...)` list, or without such a list, one the body declares with `parameter`; a `localparam` is never reported. In a parameter list, a comment above `parameter int A = 1, B = 2` documents `A` alone, since `B` is an element of its own; in the body, it documents both.
+
+`items` says what needs a doc comment, and `marker` what a doc comment starts with:
+
+```toml
+[lint]
+warn = ["missing-doc-comment"]
+
+[lint.rules.missing-doc-comment]
+items = ["parameter"]  # modules may go without
+marker = "//!"
+```
+
 ## Portability
 
 The `portability` rules report legal SystemVerilog that some tool rejects, each with the rewrite every tool accepts. Turn them on when the tool is one you run, so you find out from `lint` rather than late in a long run:

@@ -1,0 +1,3 @@
+7:17: [missing-doc-comment] parameter `B` without a doc comment (write a `///` comment above it)
+7:24: [missing-doc-comment] parameter `C` without a doc comment (write a `///` comment above it)
+12:17: [missing-doc-comment] parameter `Conditional` without a doc comment (write a `///` comment above it)

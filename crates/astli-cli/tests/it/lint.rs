@@ -513,12 +513,22 @@ fn an_astli_toml_a_command_cannot_read_is_refused_with_its_path() {
         (
             lint,
             "[lint.rules.unused-signal]\nignore = \"*_nc\"\n",
-            "a list of strings, or `true` or `false`",
+            "is a list of strings",
         ),
         (
             lint,
             "[lint.rules.unused-parameter]\nignore = [1]\n",
-            "a list of strings, or `true` or `false`",
+            "a list of strings, a string, or `true` or `false`",
+        ),
+        (
+            lint,
+            "[lint.rules.missing-doc-comment]\nmarker = [\"///\"]\n",
+            "is a string",
+        ),
+        (
+            lint,
+            "[lint.rules.missing-doc-comment]\nitems = [\"port\"]\n",
+            "`port` is not one of",
         ),
         (
             lint,
