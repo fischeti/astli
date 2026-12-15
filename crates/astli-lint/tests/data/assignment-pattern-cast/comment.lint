@@ -1,0 +1,1 @@
+11:16: [assignment-pattern-cast] a cast to `s_t` of an assignment pattern (write the typed pattern, `s_t'{...}`)

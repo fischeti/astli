@@ -12,6 +12,7 @@ pub(crate) mod instances;
 pub(crate) mod items;
 pub(crate) mod labels;
 pub(crate) mod names;
+pub(crate) mod portability;
 pub(crate) mod preproc;
 pub(crate) mod procedural;
 pub(crate) mod registers;

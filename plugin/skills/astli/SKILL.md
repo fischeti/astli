@@ -69,7 +69,8 @@ astli lint --allow lowrisc --warn parameter-name-style rtl/*.sv
 ```
 
 - Rules sit in groups: `correctness` (deny), `suspicious` and `lowrisc`
-  (warn), `restriction` (allow). A `deny` finding exits 1.
+  (warn), `restriction` and `portability` (allow), the last for legal code
+  a named tool rejects. A `deny` finding exits 1.
 - `--allow`, `--warn` and `--deny` have no short forms: `-D` defines a macro.
 - Run `astli fmt` after `--fix`, which makes minimal edits.
 - Waive a rule on one construct with `(* astli_allow = "rule-name" *)`, or
