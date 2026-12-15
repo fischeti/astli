@@ -300,6 +300,17 @@ meaning and are not written yet. **Revisit when** someone asks for one.
 keeps as tokens and never parses, and which a design rule sees only as what
 each call expands to. **Revisit when** a project asks.
 
+### `forbid-reg` skips a `reg` in a macro's argument
+
+A definition may paste its argument into a name, as `` name``_t ``, and a
+tree rule sees the call as written, without the definition, which may be
+in a header the file never reads. Reporting there would rename what the
+macro declares, so `` `DECL(reg) `` goes unreported even where it expands
+to a `reg` declaration. **Revisit when** a tree rule can read the
+definitions a file's calls expand, and tell a pasted argument from one
+used whole.
+**Where** `astli-lint/src/rules/tokens.rs`
+
 ### Only an asynchronous reset is known
 
 A flop's asynchronous reset is the signal of its event control that its
