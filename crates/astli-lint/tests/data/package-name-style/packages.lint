@@ -1,0 +1,2 @@
+5:9: [package-name-style] package `fifo` is not lower_snake_case ending in `_pkg`
+8:9: [package-name-style] package `Fifo_pkg` is not lower_snake_case ending in `_pkg`

@@ -353,6 +353,13 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "module-name-style",
+        group: Group::Lowrisc,
+        summary: "a module not `lower_snake_case`",
+        check: Check::Tree(names::module_name_style),
+        options: &[cases(&["lower_snake_case"]), patterns(&["*"])],
+    },
+    Rule {
         name: "module-parameter",
         group: Group::Lowrisc,
         summary: "an instance setting more than one parameter, some by position",
@@ -372,6 +379,13 @@ pub static RULES: &[Rule] = &[
         summary: "a package not named as its file is",
         check: Check::Tree(files::package_filename),
         options: &[],
+    },
+    Rule {
+        name: "package-name-style",
+        group: Group::Lowrisc,
+        summary: "a package not `lower_snake_case` ending in `_pkg`",
+        check: Check::Tree(names::package_name_style),
+        options: &[cases(&["lower_snake_case"]), patterns(&["*_pkg"])],
     },
     Rule {
         name: "packed-dimensions-range-ordering",
