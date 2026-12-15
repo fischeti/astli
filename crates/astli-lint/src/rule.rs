@@ -15,8 +15,8 @@ use crate::operations::Operations;
 use crate::options::{OptionKind, Options, RuleOption};
 use crate::rules::{
     begin, case, declarations, drivers, expressions, files, forbidden, generate, instances, items,
-    labels, names, preproc, procedural, registers, resets, selects, shadows, signedness, tokens,
-    types, unused, widths,
+    labels, names, portability, preproc, procedural, registers, resets, selects, shadows,
+    signedness, tokens, types, unused, widths,
 };
 use crate::widths::{Decided, Width};
 use crate::{Level, Linter};
@@ -608,6 +608,13 @@ pub static RULES: &[Rule] = &[
         check: Check::Tree(preproc::uvm_macro_semicolon),
         options: &[],
     },
+    Rule {
+        name: "assignment-pattern-cast",
+        group: Group::Portability,
+        summary: "a cast of an untyped assignment pattern, `s_t'('{...})`, which Verilator 5.054 rejects; `s_t'{...}` means the same",
+        check: Check::Tree(portability::assignment_pattern_cast),
+        options: &[],
+    },
 ];
 
 /// One lint rule.
@@ -770,14 +777,18 @@ pub enum Group {
     Lowrisc,
     /// A construct a project may choose to forbid. Allowed by default.
     Restriction,
+    /// Legal SystemVerilog that some front end rejects, each rule naming
+    /// the tool and the version that does. Allowed by default.
+    Portability,
 }
 
 impl Group {
-    pub const ALL: [Group; 4] = [
+    pub const ALL: [Group; 5] = [
         Group::Correctness,
         Group::Suspicious,
         Group::Lowrisc,
         Group::Restriction,
+        Group::Portability,
     ];
 
     /// The group called `name`, as configuration spells it.
@@ -791,6 +802,7 @@ impl Group {
             Group::Suspicious => "suspicious",
             Group::Lowrisc => "lowrisc",
             Group::Restriction => "restriction",
+            Group::Portability => "portability",
         }
     }
 
@@ -799,7 +811,7 @@ impl Group {
         match self {
             Group::Correctness => Level::Deny,
             Group::Suspicious | Group::Lowrisc => Level::Warn,
-            Group::Restriction => Level::Allow,
+            Group::Restriction | Group::Portability => Level::Allow,
         }
     }
 }

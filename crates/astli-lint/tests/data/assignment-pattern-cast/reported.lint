@@ -1,0 +1,5 @@
+27:14: [assignment-pattern-cast] a cast to `s_t` of an assignment pattern (write the typed pattern, `s_t'{...}`)
+28:14: [assignment-pattern-cast] a cast to `s_t` of an assignment pattern (write the typed pattern, `s_t'{...}`)
+29:16: [assignment-pattern-cast] a cast to `p::s_t` of an assignment pattern (write the typed pattern, `p::s_t'{...}`)
+30:16: [assignment-pattern-cast] a cast to `p::s_t` of an assignment pattern (write the typed pattern, `p::s_t'{...}`)
+31:14: [assignment-pattern-cast] a cast to `c#(.W(2))::w_t` of an assignment pattern (write the typed pattern, `c#(.W(2))::w_t'{...}`)

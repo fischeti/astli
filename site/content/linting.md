@@ -28,6 +28,7 @@ Every rule belongs to a group, which gives it its default level:
 | `suspicious` | `warn` | Legal code that is usually a mistake, such as `always @*`, or a `case` whose items leave a value unmatched. |
 | `lowrisc` | `warn` | The conventions of the [lowRISC style guide](https://github.com/lowRISC/style-guides/blob/master/VerilogCodingStyle.md): naming, layout, and a `default` item in a `case`. |
 | `restriction` | `allow` | Policies a project may choose, such as one module per file, a module or package in every `.sv` file, or `begin`/`end` around every body. |
+| `portability` | `allow` | Legal SystemVerilog that a tool you may run rejects, such as a cast of an assignment pattern, which Verilator rejects. Each rule names the tool, and its version and error where these are known. |
 
 A rule that matches a check in [Verible](https://github.com/chipsalliance/verible) has Verible's name. The [lint rule reference](reference/lint-rules.md) lists every rule.
 
@@ -210,6 +211,19 @@ names = ["DV_ASSERT", "DV_ASSERT_*"]  # another library's assertion macros
 ```
 
 Each entry is a name, or a pattern with a `*` for at least one character, matched in the case written: `ASSERT_*` does not match `` `ASSERT `` itself. `forbid-macro` reports each use of a macro, not its `` `define `` or an `` `ifdef `` on it, nor a use inside another macro's definition. `forbid-attribute` never reports `astli_allow`. To let bare assertions through under a formal harness, set the rule's level by path in `[lint.paths]`.
+
+## Portability
+
+The `portability` rules report legal SystemVerilog that some tool rejects, each with the rewrite every tool accepts. Turn them on when the tool is one you run, so you find out from `lint` rather than late in a long run:
+
+```toml
+[lint]
+warn = ["portability"]
+```
+
+Each rule names the tool that rejects the construct: with the version and error where it was reproduced, or as reported where it couldn't be. A rule whose tool has since been fixed is dropped.
+
+`assignment-pattern-cast` reports a cast of an untyped assignment pattern, `s_t'('{f: 4'h1})`, which Verilator 5.054 rejects with "Assignment pattern member not underneath a supported construct: CAST". Its fix writes the typed pattern, `s_t'{f: 4'h1}`, which means the same.
 
 ## Waivers
 
