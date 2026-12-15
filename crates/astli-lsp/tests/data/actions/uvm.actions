@@ -1,3 +1,8 @@
+uvm.sv 2:1-2:6 file-without-design-element
+  quickfix "Waive `file-without-design-element` here"
+    @@ -2 +2 @@
+    -class uvm_fix;
+    +(* astli_allow = "file-without-design-element" *) class uvm_fix;
 uvm.sv 4:5-4:40 undefined-macro
   nothing
 uvm.sv 4:40-4:41 uvm-macro-semicolon

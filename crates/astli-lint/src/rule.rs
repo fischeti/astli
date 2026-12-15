@@ -504,6 +504,13 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "file-without-design-element",
+        group: Group::Restriction,
+        summary: "a `.sv` or `.v` file that declares no module, interface, program, package, primitive, config or checker",
+        check: Check::Tree(files::file_without_design_element),
+        options: &[],
+    },
+    Rule {
         name: "forbid-async-reset",
         group: Group::Restriction,
         summary: "a flop's process that waits for a reset's edge besides its clock's",

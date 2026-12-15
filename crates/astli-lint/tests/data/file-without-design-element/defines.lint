@@ -1,0 +1,1 @@
+2:1: [file-without-design-element] a source file that declares no module, package or other design element (name it as a header, `.svh`, or put what it declares in a package)
