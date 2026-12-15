@@ -1,7 +1,7 @@
 //! Keywords and names that are a finding wherever they stand, even in code
 //! the parser kept as written.
 
-use astli_syntax::SyntaxKind::{DEFPARAM_KW, REG_KW, SYSTEM_IDENT};
+use astli_syntax::SyntaxKind::{DEFPARAM_KW, MACRO_ARG, REG_KW, SYSTEM_IDENT};
 
 use crate::rule::Cx;
 
@@ -348,8 +348,14 @@ pub(crate) fn invalid_system_task_function(cx: &mut Cx) {
 /// `reg` is Verilog's variable, which says nothing of a register: an
 /// `always` block's combinational output was one too. `logic` is the same
 /// type and says no more than it means.
+///
+/// A macro's argument is left alone: the definition may paste it into a
+/// name, as `` name``_t ``, and the tree does not say whether it does.
 pub(crate) fn forbid_reg(cx: &mut Cx) {
     for keyword in cx.tokens(REG_KW) {
+        if (keyword.parent_ancestors()).any(|node| node.kind() == MACRO_ARG) {
+            continue;
+        }
         let diagnostic = cx
             .diagnostic(keyword.text_range(), "`reg` instead of `logic`")
             .pointing("write `logic`")
