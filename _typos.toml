@@ -1,0 +1,3 @@
+# The EDA vendor, which the portability lint rules name.
+[default.extend-words]
+synopsys = "synopsys"

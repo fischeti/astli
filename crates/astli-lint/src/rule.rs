@@ -629,6 +629,13 @@ pub static RULES: &[Rule] = &[
         check: Check::Tree(portability::assignment_pattern_cast),
         options: &[],
     },
+    Rule {
+        name: "parenthesized-member-select",
+        group: Group::Portability,
+        summary: "a member selected from a parenthesized expression, `(s).f`, reported rejected by Synopsys VCS or RTL Architect, and rejected by Verible",
+        check: Check::Tree(portability::parenthesized_member_select),
+        options: &[],
+    },
 ];
 
 /// One lint rule.

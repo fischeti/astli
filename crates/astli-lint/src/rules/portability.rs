@@ -1,9 +1,9 @@
 //! Legal SystemVerilog that a named front end rejects, each with the
 //! rewrite every tool accepts.
 
-use astli_syntax::SyntaxElement;
 use astli_syntax::SyntaxKind::{ESCAPED_IDENT, IDENT, L_PAREN, R_PAREN};
-use astli_syntax::ast::{AssignmentPattern, AstNode, CastExpr, Expr, ParenExpr};
+use astli_syntax::ast::{AssignmentPattern, AstNode, CastExpr, Expr, FieldExpr, ParenExpr};
+use astli_syntax::{SyntaxElement, SyntaxToken};
 use rowan::TextRange;
 
 use crate::rule::Cx;
@@ -52,6 +52,88 @@ pub(crate) fn assignment_pattern_cast(cx: &mut Cx) {
             diagnostic = (diagnostic.fix(cx.span(before), "")).fix(cx.span(after), "");
         }
         cx.report(diagnostic);
+    }
+}
+
+/// A member selected from a parenthesized expression, `(s).f`, was seen
+/// rejected by Synopsys VCS or RTL Architect, version unknown, and not
+/// reproduced; Verible's parser rejects it too, at the `.`, as reproduced
+/// with a build of 2026-06-09. Verilator 5.054 and slang 12.2 accept it.
+/// Whether `f` is a struct's field, a method or an interface's member is
+/// not in the tree, so a `.name` after parentheses is reported whatever it
+/// names; the rewrite every tool accepts assigns the expression to a signal
+/// and selects from that. Where the parentheses hold only a name, or a
+/// select of one, they change nothing and the fix deletes them. A macro's
+/// body and its arguments are text the tree never parses, so neither is
+/// reported.
+pub(crate) fn parenthesized_member_select(cx: &mut Cx) {
+    for field in cx.nodes::<FieldExpr>() {
+        let Some(Expr::ParenExpr(paren)) = field.expr() else {
+            continue;
+        };
+        let member = match (field.field(), field.macro_call()) {
+            (Some(name), _) => name.text_range(),
+            (None, Some(call)) => Cx::range(call.syntax()),
+            (None, None) => continue,
+        };
+        let member = &cx.tree.source()[member];
+        let range = Cx::range(field.syntax());
+        let paren_range = Cx::range(paren.syntax());
+        let redundant = innermost(&paren).filter(is_name).map(|inner| {
+            let inner = Cx::range(inner.syntax());
+            (
+                TextRange::new(paren_range.start(), inner.start()),
+                TextRange::new(inner.end(), paren_range.end()),
+            )
+        });
+        let mut diagnostic = cx.diagnostic(
+            range,
+            format!("`.{member}` selected from a parenthesized expression"),
+        );
+        // What the fix deletes is the parentheses; a comment among them is
+        // kept by offering no fix.
+        match redundant {
+            Some((before, after))
+                if only_punctuation(cx, before) && only_punctuation(cx, after) =>
+            {
+                diagnostic = (diagnostic
+                    .pointing("the parentheses hold a name, and select the same without them"))
+                .fix(cx.span(before), "")
+                .fix(cx.span(after), "");
+            }
+            _ => {
+                diagnostic = diagnostic.pointing(format!(
+                    "assign the expression to a signal and select `.{member}` from that"
+                ));
+            }
+        }
+        cx.report(diagnostic.note(
+            "reported rejected by Synopsys VCS or RTL Architect, and rejected by Verible's parser",
+        ));
+    }
+}
+
+/// The expression inside any number of parentheses around it.
+fn innermost(paren: &ParenExpr) -> Option<Expr> {
+    match sole(paren)? {
+        Expr::ParenExpr(it) => innermost(&it),
+        it => Some(it),
+    }
+}
+
+/// Whether `expr` is a name, a hierarchical or package-scoped one, or a
+/// select of one: what reads the same with parentheses around it as
+/// without, before a `.`.
+fn is_name(expr: &Expr) -> bool {
+    let ident = |token: Option<SyntaxToken>| {
+        token.is_some_and(|name| matches!(name.kind(), IDENT | ESCAPED_IDENT))
+    };
+    match expr {
+        Expr::NameRef(it) => ident(it.name()),
+        Expr::FieldExpr(it) => ident(it.field()) && it.expr().is_some_and(|it| is_name(&it)),
+        Expr::ScopeExpr(it) => ident(it.member()) && it.expr().is_some_and(|it| is_name(&it)),
+        Expr::IndexExpr(it) => it.base().is_some_and(|it| is_name(&it)),
+        _ => false,
     }
 }
 
