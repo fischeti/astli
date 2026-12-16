@@ -341,6 +341,20 @@ fn astli_toml_sets_a_rules_options() {
     );
     let flagged = driver(&fixture).args(["lint", "top.sv"]);
     assert!(flagged.status.success(), "{}", stderr(&flagged));
+
+    // A name no identifier begins with may follow a prefix.
+    fixture.file(
+        "astli.toml",
+        "[package]\nname = \"3d_link\"\n\n\
+         [lint.rules.module-name-style]\npatterns = [\"blk_{package}_*\"]\n",
+    );
+    let digit = driver(&fixture).args(["lint", "top.sv"]);
+    assert!(
+        stderr(&digit)
+            .contains("module `top` is not lower_snake_case starting with `blk_3d_link_`"),
+        "{}",
+        stderr(&digit)
+    );
 }
 
 #[test]
@@ -659,8 +673,8 @@ fn an_astli_toml_a_command_cannot_read_is_refused_with_its_path() {
             "[lint.rules.mixed-signedness]\nconversions = [\"no\"]\n",
             "`conversions`: is `true` or `false`",
         ),
-        // `{package}` stands for a name only a package that names itself
-        // as an identifier may begin with has.
+        // `{package}` stands for the name of a package that has one, and
+        // a pattern with it in place must match some identifier.
         (
             lint,
             "[lint.rules.instance-name-style]\npatterns = [\"{package}_*\"]\n",
@@ -669,8 +683,14 @@ fn an_astli_toml_a_command_cannot_read_is_refused_with_its_path() {
         (
             lint,
             "[package]\nname = \"common-cells\"\n\n\
-             [lint.rules.unused-signal]\nignore = [\"{package}_*\"]\n",
-            "cannot begin a SystemVerilog identifier",
+             [lint.rules.unused-signal]\nignore = [\"blk_{package}_*\"]\n",
+            "`blk_common-cells_*` in the package `common-cells`, which no SystemVerilog identifier matches",
+        ),
+        (
+            lint,
+            "[package]\nname = \"3d_link\"\n\n\
+             [lint.rules.module-name-style]\npatterns = [\"{package}_*\"]\n",
+            "`{package}_*` is `3d_link_*` in the package `3d_link`",
         ),
         (fmt, "[fmt]\ntabs = true\n", "tabs"),
         (fmt, "[fmt]\nexclude = [\"rtl/[ab\"]\n", "rtl/[ab"),

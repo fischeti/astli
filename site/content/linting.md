@@ -319,7 +319,7 @@ A pattern has a `*`, which stands for any part of the name, such as `gen_*`, `*_
 patterns = ["{package}_*"]
 ```
 
-In a package named `fifo`, this asks for `fifo_*`. Set in a [workspace](workspaces.md#one-style) root, it means each member's own name in that member. It works in every option that holds patterns: `patterns`, `port-name-suffix`'s lists, `ignore` and `allow`. A pattern with `{package}` is an error when the package has no `name`, when its name cannot begin a SystemVerilog identifier (`common-cells`, say, since an identifier holds no `-`), or when the files are in no package at all.
+In a package named `fifo`, this asks for `fifo_*`. Set in a [workspace](workspaces.md#one-style) root, it means each member's own name in that member. It works in every option that holds patterns: `patterns`, `port-name-suffix`'s lists, `ignore` and `allow`. A pattern with `{package}` is an error when the package has no `name`, when the pattern, the name in place, matches no SystemVerilog identifier (`{package}_*` in a package named `common-cells`, since an identifier holds no `-`, or in one named `3d_link`, since an identifier begins with no digit, though `blk_{package}_*` is fine there), or when the files are in no package at all.
 
 Where each block's top is named after the block and everything else starts with its name, list both:
 
