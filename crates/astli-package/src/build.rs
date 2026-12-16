@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -37,12 +38,23 @@ pub struct Profile {
     pub assert: bool,
     /// The threads the simulation runs on.
     pub threads: NonZeroU32,
-    /// Each simulator's own flags, `[profile.NAME.<simulator>] args`,
-    /// passed after every flag astli passes.
-    pub args: BTreeMap<Simulator, Vec<String>>,
-    /// What every run of a top each simulator built gets,
-    /// `[profile.NAME.<simulator>] run-args`, before the run's own.
-    pub run_args: BTreeMap<Simulator, Vec<String>>,
+    /// Each simulator's own table, `[profile.NAME.<simulator>]`, where a
+    /// manifest writes one.
+    pub tools: BTreeMap<Simulator, Tool>,
+}
+
+/// A `[profile.NAME.<simulator>]` table, and where it was written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tool {
+    /// The simulator's own flags, `args`, passed after every flag astli
+    /// passes.
+    pub args: Vec<String>,
+    /// What every run of a top the simulator built gets, `run-args`,
+    /// before the run's own.
+    pub run_args: Vec<String>,
+    /// The directory of the manifest that wrote the table, which the
+    /// simulator runs in, so that a path in `args` is read from there.
+    pub dir: PathBuf,
 }
 
 impl Profile {
@@ -55,8 +67,7 @@ impl Profile {
             trace: false,
             assert: true,
             threads: NonZeroU32::MIN,
-            args: BTreeMap::new(),
-            run_args: BTreeMap::new(),
+            tools: BTreeMap::new(),
         }
     }
 
@@ -73,28 +84,80 @@ impl Profile {
 
     /// The flags the profile gives `simulator`, none if it gives it none.
     pub fn args_for(&self, simulator: Simulator) -> &[String] {
-        self.args.get(&simulator).map_or(&[], Vec::as_slice)
+        self.tools.get(&simulator).map_or(&[], |it| &it.args)
     }
 
     /// What the profile gives every run of a top `simulator` built.
     pub fn run_args_for(&self, simulator: Simulator) -> &[String] {
-        self.run_args.get(&simulator).map_or(&[], Vec::as_slice)
+        self.tools.get(&simulator).map_or(&[], |it| &it.run_args)
+    }
+
+    /// The directory `simulator` runs in, that of the manifest that wrote
+    /// its table, if one did.
+    pub fn dir_for(&self, simulator: Simulator) -> Option<&Path> {
+        self.tools.get(&simulator).map(|it| it.dir.as_path())
     }
 }
 
-/// The profiles a build chooses from, as the root's `[profile]` sets them
-/// over their defaults.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The profiles a build chooses from, as a manifest's `[profile]` writes
+/// them. What it does not write is a profile's default, or, read
+/// [`over`](Profiles::over) another manifest's, that one's.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Profiles {
-    pub dev: Profile,
-    pub release: Profile,
+    pub dev: WrittenProfile,
+    pub release: WrittenProfile,
 }
 
-impl Default for Profiles {
-    fn default() -> Profiles {
+impl Profiles {
+    /// These profiles written over `under`'s: each knob these write, and
+    /// each simulator's table whole, so that a table's paths stay relative
+    /// to the one manifest that wrote it.
+    pub fn over(&self, under: &Profiles) -> Profiles {
         Profiles {
-            dev: Profile::dev(),
-            release: Profile::release(),
+            dev: self.dev.over(&under.dev),
+            release: self.release.over(&under.release),
+        }
+    }
+
+    /// The `dev` profile, its default where nothing is written.
+    pub fn dev(&self) -> Profile {
+        self.dev.on(Profile::dev())
+    }
+
+    /// The `release` profile, its default where nothing is written.
+    pub fn release(&self) -> Profile {
+        self.release.on(Profile::release())
+    }
+}
+
+/// A `[profile.NAME]` table: only what it writes, so that the rest is
+/// another manifest's, or the profile's default.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WrittenProfile {
+    pub trace: Option<bool>,
+    pub assert: Option<bool>,
+    pub threads: Option<NonZeroU32>,
+    pub tools: BTreeMap<Simulator, Tool>,
+}
+
+impl WrittenProfile {
+    fn over(&self, under: &WrittenProfile) -> WrittenProfile {
+        let mut tools = under.tools.clone();
+        tools.extend(self.tools.clone());
+        WrittenProfile {
+            trace: self.trace.or(under.trace),
+            assert: self.assert.or(under.assert),
+            threads: self.threads.or(under.threads),
+            tools,
+        }
+    }
+
+    fn on(&self, default: Profile) -> Profile {
+        Profile {
+            trace: self.trace.unwrap_or(default.trace),
+            assert: self.assert.unwrap_or(default.assert),
+            threads: self.threads.unwrap_or(default.threads),
+            tools: self.tools.clone(),
         }
     }
 }
@@ -149,47 +212,49 @@ pub(crate) struct BuildSection {
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct ProfileSection {
-    dev: Written,
-    release: Written,
+    dev: WrittenSection,
+    release: WrittenSection,
 }
 
 impl ProfileSection {
-    pub(crate) fn read(self) -> Profiles {
+    /// The profiles of the manifest in `dir`.
+    pub(crate) fn read(self, dir: &Path) -> Profiles {
         Profiles {
-            dev: self.dev.over(Profile::dev()),
-            release: self.release.over(Profile::release()),
+            dev: self.dev.read(dir),
+            release: self.release.read(dir),
         }
     }
 }
 
-/// A `[profile.NAME]` table: what it does not write, the profile's default
-/// keeps.
+/// A `[profile.NAME]` table, as written.
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
-struct Written {
+struct WrittenSection {
     trace: Option<bool>,
     assert: Option<bool>,
     threads: Option<NonZeroU32>,
-    verilator: Flags,
+    verilator: Option<Flags>,
 }
 
-impl Written {
-    fn over(self, default: Profile) -> Profile {
-        let mut profile = Profile {
-            trace: self.trace.unwrap_or(default.trace),
-            assert: self.assert.unwrap_or(default.assert),
-            threads: self.threads.unwrap_or(default.threads),
-            ..default
-        };
-        // Only what is written, so that a profile is its default until then.
-        let Flags { args, run_args } = self.verilator;
-        if !args.is_empty() {
-            profile.args.insert(Simulator::Verilator, args);
+impl WrittenSection {
+    fn read(self, dir: &Path) -> WrittenProfile {
+        let tools = (self.verilator.into_iter())
+            .map(|Flags { args, run_args }| {
+                let dir = dir.to_path_buf();
+                let tool = Tool {
+                    args,
+                    run_args,
+                    dir,
+                };
+                (Simulator::Verilator, tool)
+            })
+            .collect();
+        WrittenProfile {
+            trace: self.trace,
+            assert: self.assert,
+            threads: self.threads,
+            tools,
         }
-        if !run_args.is_empty() {
-            profile.run_args.insert(Simulator::Verilator, run_args);
-        }
-        profile
     }
 }
 

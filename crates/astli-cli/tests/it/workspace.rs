@@ -45,7 +45,7 @@ fn a_member_shares_the_roots_patches_and_build_and_is_told_what_it_holds_unread(
     fixture.file(
         "ws/ip/other/astli.toml",
         "[package]\nname = 'other'\n\n[resolve]\npinned = ['nothing']\n\n[build]\n\n\
-         [tool.regtool]\nfiles = []\n",
+         [profile.dev]\nthreads = 2\n\n[tool.regtool]\nfiles = []\n",
     );
     fixture.file("ws/ip/other/.astli/patch.toml", "[patch]\n");
     fixture.file("ws/.astli/build/verilator/dev/soc/tb/Vtb", "");
@@ -66,6 +66,8 @@ fn a_member_shares_the_roots_patches_and_build_and_is_told_what_it_holds_unread(
         ),
         "{said}"
     );
+    // A member's profiles are read for its own builds.
+    assert!(!said.contains("[profile]"), "{said}");
     assert!(!said.contains("[tool]"), "{said}");
     assert!(
         said.contains("ws/ip/other/.astli/patch.toml` is not read"),
@@ -113,6 +115,79 @@ fn verilator_a_member_builds_into_the_workspace_root_under_its_name() {
 /// What `output` printed, every path with `/`.
 fn slashed(output: &Output) -> String {
     stdout(output).replace('\\', "/")
+}
+
+#[test]
+fn verilator_a_member_builds_its_own_tests_with_its_own_profile_tables() {
+    let fixture = Fixture::new("verilator-member-profile");
+    let model = |value: u32| format!("extern \"C\" int f() {{ return {value}; }}\n");
+    // A test that fails unless `f` is the model it expects: `release`'s
+    // where the run says it is one, and `dev`'s otherwise.
+    let test = |name: &str, dev: u32, release: u32| {
+        format!(
+            "(* astli_test *)\nmodule {name};\n\
+             \x20 import \"DPI-C\" function int f();\n\
+             \x20 initial begin\n\
+             \x20   automatic int want = $test$plusargs(\"release\") ? {release} : {dev};\n\
+             \x20   if (f() != want) $fatal(1, \"f is %0d, not %0d\", f(), want);\n\
+             \x20   $finish;\n\
+             \x20 end\n\
+             endmodule\n"
+        )
+    };
+    fixture.file(
+        "astli.toml",
+        "[workspace]\n\n\
+         [profile.dev.verilator]\nargs = [\"model/model.cc\"]\n\n\
+         [profile.release.verilator]\nargs = [\"model/model.cc\"]\nrun-args = [\"+release\"]\n",
+    );
+    fixture.file("model/model.cc", &model(1));
+    // Its own `dev` table, whose path is its own model; `release` is the
+    // root's.
+    fixture.file(
+        "ip/a/astli.toml",
+        "[package]\nname = \"a\"\ndev = [\"tb/**\"]\n\n\
+         [profile.dev.verilator]\nargs = [\"model/model.cc\"]\n",
+    );
+    fixture.file("ip/a/model/model.cc", &model(2));
+    fixture.file("ip/a/rtl/leaf.sv", "module leaf;\nendmodule\n");
+    fixture.file("ip/a/tb/tb_a.sv", &test("tb_a", 2, 1));
+    // No table of its own: the root's.
+    fixture.file("ip/b/astli.toml", "[package]\nname = \"b\"\n");
+    fixture.file("ip/b/tb_b.sv", &test("tb_b", 1, 1));
+    // `a` only as a dependency, whose profile is not this build's.
+    fixture.file(
+        "ip/c/astli.toml",
+        "[package]\nname = \"c\"\n\n[dependencies]\na = { path = \"../a\" }\n",
+    );
+    fixture.file("ip/c/tb_c.sv", &test("tb_c", 1, 1));
+    let in_member = |member: &str, args: &[&str]| {
+        driver(&fixture)
+            .dir(fixture.path().join("ip").join(member))
+            .args(args)
+    };
+
+    let all = driver(&fixture).args(["test", "--workspace"]);
+    let a = in_member("a", &["test"]);
+    let a_release = in_member("a", &["test", "--release"]);
+    let b = in_member("b", &["test"]);
+    let c = in_member("c", &["test"]);
+
+    let said = said_in(&fixture, &all);
+    assert!(all.status.success(), "{said}");
+    assert!(said.contains("Passed `a tb_a`"), "{said}");
+    assert!(said.contains("Passed `b tb_b`"), "{said}");
+    assert!(said.contains("Passed `c tb_c`"), "{said}");
+    // The workspace's runs built what each member's own would.
+    for (output, test) in [(&a, "tb_a"), (&b, "tb_b"), (&c, "tb_c")] {
+        let said = said_in(&fixture, output);
+        assert!(output.status.success(), "{said}");
+        assert!(said.contains(&format!("Passed `{test}`")), "{said}");
+        assert!(!said.contains("Building"), "{said}");
+    }
+    let said = said_in(&fixture, &a_release);
+    assert!(a_release.status.success(), "{said}");
+    assert!(said.contains("Building `tb_a`"), "{said}");
 }
 
 #[test]

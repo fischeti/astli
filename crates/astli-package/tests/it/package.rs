@@ -316,11 +316,12 @@ fn a_build_takes_verilator_and_the_default_profiles() {
     let package = root_at(&manifest).tables;
 
     assert_eq!(package.simulator, Simulator::Verilator);
-    assert_eq!(package.profiles.dev, Profile::dev());
-    assert_eq!(package.profiles.release, Profile::release());
-    assert!(!package.profiles.dev.trace && !package.profiles.release.trace);
-    assert_eq!(package.profiles.dev.threads.get(), 1);
-    assert_eq!(package.profiles.release.threads.get(), 4);
+    let (dev, release) = (package.profiles.dev(), package.profiles.release());
+    assert_eq!(dev, Profile::dev());
+    assert_eq!(release, Profile::release());
+    assert!(!dev.trace && !release.trace);
+    assert_eq!(dev.threads.get(), 1);
+    assert_eq!(release.threads.get(), 4);
     assert_eq!(package.tests.timeout, None);
     assert_eq!(package.tests.seeds, None);
 }
@@ -348,20 +349,24 @@ fn a_profile_keeps_the_defaults_it_does_not_write() {
     assert_eq!(package.tests.timeout, Some(Duration::from_secs(90)));
     assert_eq!(package.tests.seeds.map(|it| it.get()), Some(8));
 
-    let dev = &package.profiles.dev;
+    let dev = &package.profiles.dev();
     assert_eq!((dev.threads.get(), dev.trace), (2, false));
-    let release = &package.profiles.release;
+    let release = &package.profiles.release();
     assert_eq!((release.threads.get(), release.trace), (4, true));
     assert_eq!(
         release.args_for(Simulator::Verilator),
         ["--x-initial", "fast"]
     );
-    assert!(dev.args.is_empty());
     assert_eq!(
         release.run_args_for(Simulator::Verilator),
         ["+verilator+rand+reset+2"]
     );
-    assert!(dev.run_args.is_empty());
+    assert!(dev.tools.is_empty());
+    // The simulator reads the table's paths from the manifest's directory.
+    assert_eq!(
+        release.dir_for(Simulator::Verilator),
+        Some(root_at(&manifest).package.root.as_path())
+    );
 }
 
 #[test]

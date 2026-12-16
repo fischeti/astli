@@ -106,7 +106,7 @@ What has to be the same for the whole workspace lives in the root's manifest and
 | `[resolve] pinned` | `[dependencies]` and `[dev-dependencies]` |
 | patches, `.astli/patch.toml` | `[features]` and `[overrides]` |
 | `[described.NAME]` | `[top.NAME]` |
-| `[build]` and `[profile.NAME]` | |
+| `[build]` | `[profile.NAME]`, over the root's |
 | `.astli/build` | |
 
 A member's manifest holding one of the root's tables, or a member's own patches, gets a warning that they are not read: move what should count to the root.
@@ -145,6 +145,34 @@ indent = 4                       # and the root's width
 - **`{package}` is the member's name.** A naming pattern the root sets as `"{package}_*"` asks for `dma_*` in `ip/dma`, so a convention of prefixing names with the block's name is written once. See [Naming styles](linting.md#naming-styles).
 
 `--config` names the whole configuration, and nothing is inherited then.
+
+## Profiles
+
+A command builds with the `[profile.NAME]` of the package it acts on over the root's. A member that needs Verilator flags of its own for its tests, such as a DPI model, writes them in its own manifest:
+
+```toml
+# astli.toml at the root
+[workspace]
+
+[profile.dev.verilator]
+args = ["--x-assign", "unique"]
+
+[profile.release.verilator]
+args = ["--x-assign", "fast"]
+```
+
+```toml
+# ip/mem/astli.toml
+[package]
+name = "mem"
+
+[profile.dev.verilator]
+args = ["dv/backdoor.vlt", "dv/backdoor.c"]   # relative to ip/mem
+```
+
+- **A tool's table is replaced whole.** Built in `ip/mem`, `dev` gets only the member's `args`, not the root's as well: Verilator runs in the directory of the manifest that wrote its table, so each path in `args` is relative to that one manifest.
+- **What the member does not write is the root's.** `release` above is the root's table, run at the root, and a knob such as `threads` the member does not set is the root's.
+- **Only for the member's own builds.** A package built as another's dependency, a member required by `path` too, never contributes its profile. With `--workspace`, each package's tests build with its own.
 
 ## One resolution
 

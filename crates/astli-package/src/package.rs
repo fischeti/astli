@@ -220,9 +220,10 @@ impl Manifest {
 
 /// What a manifest says that only a run at its package reads, never a
 /// dependent: a dependency's would change the design of a package that
-/// never chose it. In a workspace, `pinned`, `described`, `simulator` and
-/// `profiles` are the workspace root's for every package of it; the rest
-/// are each package's own.
+/// never chose it. In a workspace, `pinned`, `described` and `simulator`
+/// are the workspace root's for every package of it; a package's
+/// `profiles` are written [`over`](Profiles::over) the workspace root's;
+/// the rest are each package's own.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RootTables {
     /// The dependencies whose requirement, as this package writes it, is the
@@ -238,7 +239,8 @@ pub struct RootTables {
     pub default_top: Option<String>,
     /// The simulator a build drives, `[build] simulator`.
     pub simulator: Simulator,
-    /// What a build under each profile asks of the simulator.
+    /// What a build under each profile asks of the simulator, as the
+    /// manifest writes it.
     pub profiles: Profiles,
     /// What applies to every test, `[test]`.
     pub tests: Tests,
@@ -291,7 +293,7 @@ const DESIGN_TABLES: [&str; 6] = [
 
 /// The tables of a member's manifest that nothing reads, since the
 /// workspace root's are read for every package of it.
-const SHARED_TABLES: [&str; 4] = ["resolve", "described", "build", "profile"];
+const SHARED_TABLES: [&str; 3] = ["resolve", "described", "build"];
 
 impl Root {
     /// The package `dir` is in: the nearest directory at or above it that
@@ -411,7 +413,7 @@ impl Root {
             },
             default_top,
             simulator: build.simulator,
-            profiles: profile.read(),
+            profiles: profile.read(&package.root),
             tests: match is_virtual {
                 true => Tests::default(),
                 false => Tests {
