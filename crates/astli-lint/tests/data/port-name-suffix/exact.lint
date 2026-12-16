@@ -1,0 +1,2 @@
+7:16: [port-name-suffix] port `rst` is not `clk`, nor ends in `_i`
+8:16: [port-name-suffix] port `clk2` is not `clk`, nor ends in `_i`

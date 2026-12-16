@@ -22,10 +22,12 @@ pub struct RuleOption {
 pub enum OptionKind {
     /// The cases a name may be in, any one of them.
     Cases,
-    /// The patterns a name may match, any one of them.
+    /// The patterns a name may match, any one of them, each with a `*`
+    /// for the rest of the name or naming one name exactly.
     Patterns,
     /// The patterns of the names a rule leaves alone, any one of them,
-    /// which may be none.
+    /// which may be none, each as [`Patterns`](OptionKind::Patterns) holds
+    /// them.
     Ignored,
     /// Whether a rule lets something through: one value, `true` or
     /// `false`.
@@ -93,20 +95,13 @@ impl Value {
         }
         let values = values.iter().map(|it| it.as_ref());
         match kind {
-            OptionKind::Names => values
-                .map(|it| match it.contains('*') {
-                    true => Pattern::parse(it),
-                    false => Ok(Pattern::exact(it)),
-                })
-                .collect::<Result<_, _>>()
-                .map(Value::Patterns),
             OptionKind::Cases => values
                 .map(Case::named)
                 .collect::<Result<_, _>>()
                 .map(Value::Cases),
-            OptionKind::Patterns | OptionKind::Ignored => (values.map(Pattern::parse))
-                .collect::<Result<_, _>>()
-                .map(Value::Patterns),
+            OptionKind::Patterns | OptionKind::Ignored | OptionKind::Names => {
+                Ok(Value::Patterns(values.map(Pattern::parse).collect()))
+            }
             OptionKind::Flag | OptionKind::Marker | OptionKind::Choices(_) => {
                 unreachable!("parsed above")
             }
@@ -199,7 +194,8 @@ fn camel(name: &str, first: fn(u8) -> bool) -> bool {
 /// A name with fixed text around and between parts each `*` stands for,
 /// written `gen_*`, `*_i` or `*unused*`. A `*` may stand for nothing, but
 /// the stem, what lies between the text the pattern starts and ends with,
-/// is at least one character.
+/// is at least one character. Without a `*`, as `dma`, it is exact: it
+/// matches that name alone, and has no stem.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pattern {
     /// The text around each `*`, in order: one more than there are `*`s.
@@ -207,34 +203,30 @@ pub struct Pattern {
 }
 
 impl Pattern {
-    pub fn parse(text: &str) -> Result<Pattern, String> {
-        if !text.contains('*') {
-            return Err(format!(
-                "`{text}` is not a pattern, which has a `*` for the rest of the name"
-            ));
-        }
-        Ok(Pattern {
+    pub fn parse(text: &str) -> Pattern {
+        Pattern {
             pieces: text.split('*').map(Into::into).collect(),
-        })
+        }
     }
 
-    /// The pattern that matches `name` alone.
-    pub(crate) fn exact(name: &str) -> Pattern {
-        Pattern {
-            pieces: Box::new([name.into()]),
+    /// The one name the pattern matches, if it has no `*`.
+    pub fn exact(&self) -> Option<&str> {
+        match &*self.pieces {
+            [only] => Some(only),
+            _ => None,
         }
     }
 
     /// Whether `name` is the one an [`exact`](Pattern::exact) pattern says,
     /// or any other pattern's match.
-    pub(crate) fn matches(&self, name: &str) -> bool {
-        match &*self.pieces {
-            [only] => **only == *name,
-            _ => self.stem(name).is_some(),
+    pub fn matches(&self, name: &str) -> bool {
+        match self.exact() {
+            Some(exact) => exact == name,
+            None => self.stem(name).is_some(),
         }
     }
 
-    /// The stem of `name`, if `name` matches.
+    /// The stem of `name`, if `name` matches and the pattern has a `*`.
     pub fn stem<'n>(&self, name: &'n str) -> Option<&'n str> {
         let (first, rest) = self.pieces.split_first()?;
         let (last, between) = rest.split_last()?;
@@ -258,7 +250,7 @@ impl Pattern {
                 .map(|it| it.to_lowercase().into())
                 .collect(),
         };
-        lower.stem(&name.to_lowercase()).is_some()
+        lower.matches(&name.to_lowercase())
     }
 
     /// The text before and after the one `*`, if the pattern has one.
@@ -336,8 +328,9 @@ impl<'a> Options<'a> {
     }
 }
 
-/// How a rule wants a name: matching one of `patterns`, with what the `*`
-/// stands for in one of `cases`. No cases means any.
+/// How a rule wants a name: equal to one of `patterns` without a `*`, or
+/// matching one with, with what the `*` stands for in one of `cases`. No
+/// cases means any.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Style<'a> {
     pub cases: &'a [Case],
@@ -347,7 +340,13 @@ pub(crate) struct Style<'a> {
 impl Style<'_> {
     /// Whether `name` is in the style.
     pub fn holds(&self, name: &str) -> bool {
-        self.stems(name).any(|stem| self.cased(stem))
+        self.exact(name) || self.stems(name).any(|stem| self.cased(stem))
+    }
+
+    /// Whether `name` is one a pattern without a `*` names, which no case
+    /// applies to, since nothing in it stands for the rest of a name.
+    pub fn exact(&self, name: &str) -> bool {
+        self.patterns.iter().any(|it| it.exact() == Some(name))
     }
 
     /// What `*` stands for in each pattern `name` matches.
@@ -361,39 +360,59 @@ impl Style<'_> {
     }
 
     /// What a name not in the style is not, after the name: `is not
-    /// lower_snake_case ending in `_t``, `does not start with `gen_``.
+    /// lower_snake_case ending in `_t``, `does not start with `gen_``, `is
+    /// not `dma`, nor starts with `dma_``.
     pub fn describe(&self) -> String {
         let quoted = |it: &dyn fmt::Display| format!("`{it}`");
+        let (exact, starred): (Vec<&Pattern>, Vec<&Pattern>) =
+            self.patterns.iter().partition(|it| it.exact().is_some());
         let listed = |each: &dyn Fn(&Pattern) -> String| {
-            let all: Vec<String> = self.patterns.iter().map(each).collect();
+            let all: Vec<String> = starred.iter().map(|it| each(it)).collect();
             either(&all, "or")
         };
         // Of patterns with one `*` each, the text before and after it.
-        let affixes: Option<Vec<(&str, &str)>> =
-            self.patterns.iter().map(Pattern::affixes).collect();
+        let affixes: Option<Vec<(&str, &str)>> = starred.iter().map(|it| it.affixes()).collect();
         let all = |bare: fn(&(&str, &str)) -> bool| {
             affixes.as_ref().is_some_and(|it| it.iter().all(bare))
         };
-        // What the patterns ask, as a verb after `does not` and as one after
-        // a case.
+        // What the patterns ask, as a verb after `does not`, as one after
+        // `nor`, and as one after a case.
         let affixes = if all(|(prefix, suffix)| prefix.is_empty() && suffix.is_empty()) {
             None
         } else if all(|(prefix, _)| prefix.is_empty()) {
             Some((
                 "end in",
+                "ends in",
                 "ending in",
                 listed(&|it| quoted(&it.affixes().unwrap().1)),
             ))
         } else if all(|(_, suffix)| suffix.is_empty()) {
             Some((
                 "start with",
+                "starts with",
                 "starting with",
                 listed(&|it| quoted(&it.affixes().unwrap().0)),
             ))
         } else {
-            Some(("match", "matching", listed(&|it| quoted(it))))
+            Some(("match", "matches", "matching", listed(&|it| quoted(it))))
         };
         let cases: Vec<String> = self.cases.iter().map(ToString::to_string).collect();
+        if !exact.is_empty() {
+            let names: Vec<String> = exact.iter().map(|it| quoted(it)).collect();
+            let is = format!("is not {}", either(&names, "or"));
+            // A case applies only to what a `*` stands for, so it is said
+            // only of the patterns with one.
+            return match (starred.is_empty(), cases.is_empty(), affixes) {
+                (true, ..) => is,
+                (false, true, Some((_, verb, _, list))) => format!("{is}, nor {verb} {list}"),
+                (false, false, Some((.., after_case, list))) => {
+                    format!("{is}, nor {} {after_case} {list}", either(&cases, "or"))
+                }
+                (false, false, None) => format!("{is}, nor {}", either(&cases, "or")),
+                // Every name of at least one character passes.
+                (false, true, None) => "is empty".to_string(),
+            };
+        }
         let is = match cases.as_slice() {
             [] => None,
             [case] => Some(format!("is not {case}")),
@@ -401,9 +420,9 @@ impl Style<'_> {
             more => Some(format!("is none of {}", either(more, "or"))),
         };
         match (is, affixes) {
-            (Some(is), Some((_, after_case, list))) => format!("{is} {after_case} {list}"),
+            (Some(is), Some((.., after_case, list))) => format!("{is} {after_case} {list}"),
             (Some(is), None) => is,
-            (None, Some((verb, _, list))) => format!("does not {verb} {list}"),
+            (None, Some((verb, _, _, list))) => format!("does not {verb} {list}"),
             // Every name of at least one character passes.
             (None, None) => "is empty".to_string(),
         }
@@ -439,10 +458,7 @@ mod tests {
 
     fn style(cases: &[&str], patterns: &[&str]) -> (Vec<Case>, Vec<Pattern>) {
         let cases = cases.iter().map(|it| Case::named(it).unwrap()).collect();
-        let patterns = patterns
-            .iter()
-            .map(|it| Pattern::parse(it).unwrap())
-            .collect();
+        let patterns = patterns.iter().map(|it| Pattern::parse(it)).collect();
         (cases, patterns)
     }
 
@@ -459,6 +475,20 @@ mod tests {
         assert!(!style.holds("data"));
         // The stem is never empty.
         assert!(!style.holds("i_"));
+    }
+
+    #[test]
+    fn a_style_holds_an_exact_name_in_any_case() {
+        let (cases, patterns) = style(&["lower_snake_case"], &["Dma", "dma_*"]);
+        let style = Style {
+            cases: &cases,
+            patterns: &patterns,
+        };
+        assert!(style.holds("Dma"));
+        assert!(style.holds("dma_ctrl"));
+        assert!(!style.holds("dma"));
+        assert!(!style.holds("dma_Ctrl"));
+        assert!(!style.holds("Dmax"));
     }
 
     #[test]
@@ -490,6 +520,35 @@ mod tests {
                 &["u_*"],
                 "is none of lower_snake_case, camelCase or ALL_CAPS starting with `u_`",
             ),
+            // A case says nothing of a name without a `*`.
+            (&[], &["dma"], "is not `dma`"),
+            (
+                &["lower_snake_case"],
+                &["dma", "top"],
+                "is not `dma` or `top`",
+            ),
+            (
+                &[],
+                &["dma", "dma_*"],
+                "is not `dma`, nor starts with `dma_`",
+            ),
+            (&[], &["dma", "*_dma"], "is not `dma`, nor ends in `_dma`"),
+            (
+                &[],
+                &["dma", "dma_*", "*_dma"],
+                "is not `dma`, nor matches `dma_*` or `*_dma`",
+            ),
+            (
+                &["lower_snake_case"],
+                &["dma", "dma_*"],
+                "is not `dma`, nor lower_snake_case starting with `dma_`",
+            ),
+            (
+                &["CamelCase", "ALL_CAPS"],
+                &["Dma", "Top", "*"],
+                "is not `Dma` or `Top`, nor CamelCase or ALL_CAPS",
+            ),
+            (&[], &["dma", "*"], "is empty"),
         ];
         for (named, written, expected) in cases {
             let (cases, patterns) = style(named, written);
@@ -502,10 +561,17 @@ mod tests {
     }
 
     #[test]
-    fn a_pattern_has_a_star() {
-        assert!(Pattern::parse("gen_").is_err());
-        assert_eq!(Pattern::parse("*_i").unwrap().to_string(), "*_i");
-        assert_eq!(Pattern::parse("a**b").unwrap().to_string(), "a**b");
+    fn a_pattern_without_a_star_is_exact() {
+        let exact = Pattern::parse("gen_");
+        assert_eq!(exact.exact(), Some("gen_"));
+        assert!(exact.matches("gen_"));
+        assert!(!exact.matches("gen_a"));
+        assert_eq!(exact.stem("gen_"), None);
+        assert!(exact.matches_ignoring_case("GEN_"));
+        assert_eq!(exact.to_string(), "gen_");
+        assert_eq!(Pattern::parse("*_i").exact(), None);
+        assert_eq!(Pattern::parse("*_i").to_string(), "*_i");
+        assert_eq!(Pattern::parse("a**b").to_string(), "a**b");
     }
 
     #[test]
@@ -542,14 +608,14 @@ mod tests {
             ("*_nc", "x_nc_y", None),
         ];
         for (pattern, name, stem) in rows {
-            let parsed = Pattern::parse(pattern).unwrap();
+            let parsed = Pattern::parse(pattern);
             assert_eq!(parsed.stem(name), stem, "`{pattern}` against `{name}`");
         }
     }
 
     #[test]
     fn a_pattern_may_match_ignoring_case() {
-        let pattern = Pattern::parse("*Unused*").unwrap();
+        let pattern = Pattern::parse("*Unused*");
         assert!(pattern.matches_ignoring_case("spare_UNUSED"));
         assert!(pattern.matches_ignoring_case("unused"));
         assert!(!pattern.matches_ignoring_case("spare"));

@@ -310,7 +310,7 @@ patterns = ["u_*"]
 case = ["camelCase"]
 ```
 
-A pattern has at least one `*`, which stands for any part of the name, such as `gen_*`, `*_i` or `*_if_*`. What lies between the pattern's text at its start and at its end must not be empty, and it must be in one of the cases listed: `lower_snake_case`, `ALL_CAPS`, `CamelCase` or `camelCase`. An option you set replaces its default instead of adding to it.
+A pattern has a `*`, which stands for any part of the name, such as `gen_*`, `*_i` or `*_if_*`. What lies between the pattern's text at its start and at its end must not be empty, and it must be in one of the cases listed: `lower_snake_case`, `ALL_CAPS`, `CamelCase` or `camelCase`. An entry without a `*` names one name exactly, and the cases do not apply to it, since no part of it is left to check: `patterns = ["u_"]` asks for an instance named `u_` and nothing else, so a forgotten `*` shows as a finding on every instance. An option you set replaces its default instead of adding to it.
 
 `{package}` in a pattern stands for the name of the package being linted, so a convention of prefixing names with the block's name is written once:
 
@@ -320,6 +320,20 @@ patterns = ["{package}_*"]
 ```
 
 In a package named `fifo`, this asks for `fifo_*`. Set in a [workspace](workspaces.md#one-style) root, it means each member's own name in that member. It works in every option that holds patterns: `patterns`, `port-name-suffix`'s lists, `ignore` and `allow`. A pattern with `{package}` is an error when the package has no `name`, when its name cannot begin a SystemVerilog identifier (`common-cells`, say, since an identifier holds no `-`), or when the files are in no package at all.
+
+Where each block's top is named after the block and everything else starts with its name, list both:
+
+```toml
+[lint.rules.module-name-style]
+patterns = ["{package}", "{package}_*"]
+```
+
+In a package named `dma`:
+
+```systemverilog
+module dma;        // matches "{package}"
+module dma_ctrl;   // matches "{package}_*", `ctrl` checked against `case`
+```
 
 The [lint rule reference](reference/lint-rules.md#options) lists the options each rule takes, with their defaults, and `astli lint --list` prints them under each rule.
 

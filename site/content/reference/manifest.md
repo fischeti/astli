@@ -269,9 +269,9 @@ inout  = ["io_*"]
 | Key | Rules | Description |
 | :--- | :--- | :--- |
 | `case` | the `*-name-style` rules | Casings the name's body may take: `lower_snake_case`, `ALL_CAPS`, `CamelCase`, `camelCase`. |
-| `patterns` | the `*-name-style` rules, `generate-label-prefix` | Patterns the name must match, each with at least one `*`; what the name holds from the first `*` to the last is its body. |
-| `input`, `output`, `inout` | `port-name-suffix` | Patterns a port of that direction must match. |
-| `ignore` | `unused-signal`, `unused-parameter`, `unused-type`, `unused-subroutine`, `unused-genvar` | Patterns of names never reported, matched ignoring case. An empty list reports every name. |
+| `patterns` | the `*-name-style` rules, `generate-label-prefix` | Patterns the name must match, each spelled out or with a `*`; what the name holds from the first `*` to the last is its body, and a name spelled out has none, so `case` does not apply to it. |
+| `input`, `output`, `inout` | `port-name-suffix` | Patterns a port of that direction must match, each spelled out or with a `*`. |
+| `ignore` | `unused-signal`, `unused-parameter`, `unused-type`, `unused-subroutine`, `unused-genvar` | Names never reported, each spelled out or a pattern with a `*`, matched ignoring case. An empty list reports every name. |
 | `formals` | `shadowed-declaration` | `true` to report a function's or task's formal that is named as a signal around it as well. `false` by default. |
 | `allow` | `unknown-system-name` | System task and function names never reported, each spelled out or a pattern with a `*`, matched exactly. An empty list reports every name the standard does not have. |
 | `allow` | `conditional-macro` | Macros an `` `ifdef ``, `` `ifndef `` or `` `elsif `` may test, each spelled out or a pattern with a `*`, matched exactly. Empty by default, so that every macro the file does not define is reported. |

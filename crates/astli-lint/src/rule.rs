@@ -697,7 +697,7 @@ const IGNORE: RuleOption = RuleOption {
     key: "ignore",
     kind: OptionKind::Ignored,
     default: &["*unused*"],
-    summary: "the patterns of the names it never reports, matched ignoring case",
+    summary: "the names it never reports, each spelled out or with a `*` for the rest, matched ignoring case",
 };
 
 /// Whether a subroutine's formals count among what is reported.
@@ -777,7 +777,7 @@ const fn patterns(default: &'static [&'static str]) -> RuleOption {
         key: "patterns",
         kind: OptionKind::Patterns,
         default,
-        summary: "the patterns a name may match, `*` for the rest of it",
+        summary: "the names a name may be, each spelled out or with a `*` for the rest",
     }
 }
 
@@ -787,7 +787,7 @@ const fn directed(key: &'static str, default: &'static [&'static str]) -> RuleOp
         key,
         kind: OptionKind::Patterns,
         default,
-        summary: "the patterns a port of that direction may match",
+        summary: "the names a port of that direction may have, each spelled out or with a `*` for the rest",
     }
 }
 
