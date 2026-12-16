@@ -280,7 +280,7 @@ inout  = ["io_*"]
 | `marker` | `missing-doc-comment` | A string, what a line comment starts with to be a doc comment. `"///"` by default. |
 | `names` | `forbid-attribute`, `forbid-macro` | Attribute or macro names reported, each spelled out or a pattern with a `*`, matched exactly. Empty by default, so that nothing is reported. `forbid-attribute` never reports `astli_allow`. |
 
-In `patterns`, `input`, `output`, `inout`, `ignore`, `allow` and `names`, `{package}` stands for the name of the package being linted: in a workspace member, the member's, also in a pattern the root sets. It is an error when that package has no `name`, when the name cannot begin a SystemVerilog identifier, or when the files linted are in no package.
+In `patterns`, `input`, `output`, `inout`, `ignore`, `allow` and `names`, `{package}` stands for the name of the package being linted: in a workspace member, the member's, also in a pattern the root sets. It is an error when that package has no `name`, when the pattern, the name in place, matches no SystemVerilog identifier, or when the files linted are in no package.
 
 See [Naming styles](../linting.md#naming-styles) for each rule's defaults.
 

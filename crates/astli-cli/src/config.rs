@@ -345,12 +345,6 @@ fn package_name(target: &Target) -> Result<PackageName> {
     };
     let package = package.package;
     Ok(match package.manifest.name {
-        // A name that cannot begin an identifier makes a pattern no name
-        // matches, a mistake rather than a style.
-        Some(name) if !begins_identifier(&name) => Err(format!(
-            "{} cannot begin a SystemVerilog identifier",
-            mark::name(name)
-        )),
         Some(name) => Ok(name),
         None => Err(match &package.manifest_path {
             Some(manifest) => format!(
@@ -363,14 +357,17 @@ fn package_name(target: &Target) -> Result<PackageName> {
     })
 }
 
-/// Whether an identifier may begin with `name`: a letter or `_`, then
-/// letters, digits, `_` and `$`.
-fn begins_identifier(name: &str) -> bool {
-    let mut bytes = name.bytes();
-    bytes
-        .next()
-        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
-        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'$')
+/// Whether an identifier may match `pattern`: one of letters, digits, `_`
+/// and `$`, beginning with a letter or `_`. The text before its first `*`
+/// is where a name begins, and a `*` may stand for what begins it.
+fn identifiable(pattern: &str) -> bool {
+    let part = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'$';
+    let begins = |b: u8| b.is_ascii_alphabetic() || b == b'_';
+    pattern.bytes().all(|b| b == b'*' || part(b))
+        && pattern
+            .bytes()
+            .next()
+            .is_none_or(|b| b == b'*' || begins(b))
 }
 
 /// Sets each option `rules` holds in `config`, over what it was, each
@@ -438,7 +435,19 @@ fn named(
         )
     })?;
     for value in &mut values {
-        *value = value.replace(PLACEHOLDER, name);
+        let written = std::mem::replace(value, value.replace(PLACEHOLDER, name));
+        // A pattern no name matches is a mistake rather than a style, and
+        // where the package's name stands decides whether it is one:
+        // `3d_link` cannot begin a name, but may follow `blk_`.
+        if written != *value && !identifiable(value) {
+            return Err(format!(
+                "{}: {} is {} in the package {}, which no SystemVerilog identifier matches",
+                mark::code(key),
+                mark::code(&written),
+                mark::code(&*value),
+                mark::name(name)
+            ));
+        }
     }
     Ok(values)
 }
