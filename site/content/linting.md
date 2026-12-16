@@ -209,10 +209,11 @@ warn = ["forbid-assertion", "forbid-attribute", "forbid-macro"]
 names = ["clock"]  # (* clock = "clk_i" *)
 
 [lint.rules.forbid-macro]
-names = ["DV_ASSERT", "DV_ASSERT_*"]  # another library's assertion macros
+names = ["*ASSERT*", "*ASSUME*"]  # every library's assertion macros
+allow = ["PRJ_*"]                 # but the project's own
 ```
 
-Each entry is a name, or a pattern with a `*` for at least one character, matched in the case written: `ASSERT_*` does not match `` `ASSERT `` itself. `forbid-macro` reports each use of a macro, not its `` `define `` or an `` `ifdef `` on it, nor a use inside another macro's definition. `forbid-attribute` never reports `astli_allow`. To let bare assertions through under a formal harness, set the rule's level by path in `[lint.paths]`.
+Each entry is a name, or a pattern with a `*` for at least one character, matched in the case written: `ASSERT_*` does not match `` `ASSERT `` itself. A name `allow` matches is never reported, though `names` matches it too, since a pattern can only include names. `forbid-macro` reports each use of a macro, not its `` `define `` or an `` `ifdef `` on it, nor a use inside another macro's definition. `forbid-attribute` never reports `astli_allow`. To let bare assertions through under a formal harness, set the rule's level by path in `[lint.paths]`.
 
 ## Doc comments
 

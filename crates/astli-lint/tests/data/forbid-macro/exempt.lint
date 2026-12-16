@@ -1,0 +1,3 @@
+9:3: [forbid-macro] the macro `ASSERT`
+10:3: [forbid-macro] the macro `DV_ASSERT_KNOWN`
+13:3: [forbid-macro] the macro `ASSUME`

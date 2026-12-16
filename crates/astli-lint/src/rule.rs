@@ -541,16 +541,16 @@ pub static RULES: &[Rule] = &[
     Rule {
         name: "forbid-attribute",
         group: Group::Restriction,
-        summary: "an attribute whose name `names` lists, other than `astli_allow`",
+        summary: "an attribute whose name `names` lists and `allow` does not, other than `astli_allow`",
         check: Check::Tree(forbidden::forbid_attribute),
-        options: &[FORBIDDEN_NAMES],
+        options: &[FORBIDDEN_NAMES, FORBIDDEN_ALLOW],
     },
     Rule {
         name: "forbid-macro",
         group: Group::Restriction,
-        summary: "a use of a macro whose name `names` lists",
+        summary: "a use of a macro whose name `names` lists and `allow` does not",
         check: Check::Tree(forbidden::forbid_macro),
-        options: &[FORBIDDEN_NAMES],
+        options: &[FORBIDDEN_NAMES, FORBIDDEN_ALLOW],
     },
     Rule {
         name: "forbid-negative-array-dim",
@@ -742,6 +742,15 @@ const FORBIDDEN_NAMES: RuleOption = RuleOption {
     kind: OptionKind::Names,
     default: &[],
     summary: "the names, each spelled out or with a `*` for the rest, that it reports",
+};
+
+/// The names a forbidding rule never reports though `names` matches them: a
+/// project's own among another library's, which a pattern can only include.
+const FORBIDDEN_ALLOW: RuleOption = RuleOption {
+    key: "allow",
+    kind: OptionKind::Names,
+    default: &[],
+    summary: "the names, each spelled out or with a `*` for the rest, that it never reports, though `names` matches them",
 };
 
 /// What `missing-doc-comment` asks a doc comment of: a module, and each
