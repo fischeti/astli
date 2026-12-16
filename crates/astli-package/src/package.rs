@@ -250,6 +250,9 @@ pub struct RootTables {
 /// [workspace](crate::Workspace).
 #[derive(Debug, Clone, PartialEq)]
 pub struct WorkspaceTable {
+    /// Paths and patterns, relative to the root, for the directories that
+    /// are its members, or `None` to find them by walking the repository.
+    pub members: Option<Vec<String>>,
     /// Patterns, relative to the root and matched as `exclude`'s are, for
     /// the directories whose manifests are not its members.
     pub exclude: Vec<String>,
@@ -375,6 +378,7 @@ impl Root {
         } = File::deserialize(Deserializer::from(table))
             .map_err(|err| Error::unparsed(path, err))?;
         let workspace = workspace.map(|table| WorkspaceTable {
+            members: table.members,
             exclude: table.exclude,
             is_virtual: package.is_none(),
         });
@@ -447,6 +451,9 @@ impl Root {
                 "workspace.exclude",
                 &workspace.exclude,
             )?;
+            for member in workspace.members.iter().flatten() {
+                crate::workspace::member_pattern(&package.manifest_path, member)?;
+            }
         }
         let unread = match is_virtual {
             true => tables_of(&written, &DESIGN_TABLES),
@@ -875,6 +882,7 @@ impl DependencyFile {
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 struct WorkspaceSection {
+    members: Option<Vec<String>>,
     exclude: Vec<String>,
 }
 

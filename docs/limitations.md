@@ -1001,6 +1001,32 @@ directory, where the C++ compiler and linker run. **Revisit when** the
 manifest names C and C++ sources, include directories and libraries of its
 own (#313). **Where** `astli-cli/src/cmd/build.rs` (`named`)
 
+### A listed member holding a `.git` finds no workspace from inside
+
+`[workspace] members` may name a directory holding a `.git`, a submodule
+say, and a run elsewhere in the workspace counts it a member; but a run
+inside it looks for a workspace only as far as its own repository's root,
+so it is a package of its own there, with a lock of its own. Looking past a
+`.git` file would find, from a git worktree checked out inside another
+checkout, a workspace the worktree is no part of. **Revisit when** a
+listed submodule is worked on in place often enough to matter: a `.git`
+file whose `gitdir` is under the enclosing repository's `.git/modules`
+marks a submodule apart from a worktree. **Where**
+`astli-package/src/workspace.rs` (`workspaces_above`)
+
+### A run in a member reads every member, though it needs only the root
+
+A `Workspace` holds its members read, so a run in a member that reads only
+the workspace root's tables, `fmt` and `lint` for its `[fmt]` and `[lint]`,
+expands `[workspace] members` and reads each member's manifest all the same,
+or without the list walks the repository. Whether the package is a member is
+told from its path alone (P35); only what comes after costs the rest. With
+the list that is a few directories and a manifest per member, tens of
+milliseconds on hundreds of members. **Revisit when** that shows in a
+profile: the members would be read on first use, as `Target` reads the
+workspace. **Where** `astli-package/src/workspace.rs` (`Workspace::find`),
+`astli-cli/src/config.rs` (`read`)
+
 ## Language server
 
 ### A buffer is found by its path as spelled, not by the file
