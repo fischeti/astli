@@ -252,8 +252,10 @@ astli snapshot common_cells  # pin the pushed patch commit, drop the patch
   `--lockfile PATH` keeps its lock elsewhere, also with only a `Bender.yml`.
 - An `astli.toml` with a `[workspace]` table is a workspace root: every
   `astli.toml` below it is a member, but those `[workspace] exclude` names.
-  The lock, `[resolve]`, patches, `[described]`, `[build]`, `[profile]` and
+  The lock, `[resolve]`, patches, `[described]`, `[build]` and
   `.astli/build` are the root's alone; put them there, not in a member.
+  A member's `[profile.NAME.verilator]` replaces the root's table whole
+  for that member's own builds, its paths relative to the member.
   A command inside a member resolves the whole workspace and builds that
   member's design. `-p NAME` acts on the workspace package of that name
   from anywhere in it, as if run there (`fmt`, `lint`, `check`, `tree`,

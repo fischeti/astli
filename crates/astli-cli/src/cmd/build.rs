@@ -140,9 +140,11 @@ pub(crate) struct Builder {
     pub(crate) backend: Backend,
     profile_name: &'static str,
     profile: Profile,
-    /// Where the workspace's builds are, or the package's outside one, and
-    /// the directory the simulator runs in, whose manifest set the profile.
+    /// Where the workspace's builds are, or the package's outside one.
     root: PathBuf,
+    /// The directory the simulator runs in: that of the manifest that wrote
+    /// the profile's table for it, or else `root`.
+    at: PathBuf,
     /// The files the profile's `args` name, whose bytes the build is made
     /// from as much as the design's.
     named: Vec<PathBuf>,
@@ -154,18 +156,24 @@ impl Builder {
     /// The builder of the package `plan` discovered, with the profile,
     /// tracing and simulator `sim` asks for, which it finds unless `found`
     /// holds it from another package's builder, and leaves there.
+    ///
+    /// The profiles are the package's written over the workspace root's: a
+    /// package chose its own, where a dependency's would change a design
+    /// that never chose it, so only the package built is read.
     pub(crate) fn new(plan: &Plan, sim: &SimArgs, found: &mut Option<Backend>) -> Result<Builder> {
         let (Some((package, _)), Some(shared)) = (plan.packages(), plan.shared()) else {
             return Err(Error::failed("a build is of a package's top"));
         };
+        let profiles = package.tables.profiles.over(&shared.tables.profiles);
         let (profile_name, mut profile) = match sim.release {
-            true => ("release", shared.tables.profiles.release.clone()),
-            false => ("dev", shared.tables.profiles.dev.clone()),
+            true => ("release", profiles.release()),
+            false => ("dev", profiles.dev()),
         };
         profile.trace |= sim.trace;
         let root = shared.package.root.clone();
         let simulator = sim.sim.unwrap_or(shared.tables.simulator);
-        let named = named(profile.args_for(simulator), &root);
+        let at = (profile.dir_for(simulator)).map_or_else(|| root.clone(), Path::to_path_buf);
+        let named = named(profile.args_for(simulator), &at);
         let backend = match found.take() {
             Some(backend) if backend.simulator() == simulator => backend,
             _ => Backend::find(simulator)?,
@@ -176,6 +184,7 @@ impl Builder {
             profile_name,
             profile,
             root,
+            at,
             named,
             package_dir: dir_name(&package.package),
         })
@@ -233,7 +242,7 @@ impl Builder {
         let dir = self.dir(listed);
         std::fs::create_dir_all(&dir).map_err(|err| Error::io(&dir, err))?;
         let args = backend.args(listed, &dir, &self.profile);
-        let fingerprint = fingerprint(backend, &args, &self.inputs(listed), listed)?;
+        let fingerprint = fingerprint(backend, &args, &self.at, &self.inputs(listed), listed)?;
         let stamp = dir.join("fingerprint");
         let built = std::fs::read_to_string(&stamp).is_ok_and(|it| it == fingerprint);
         let executable = backend.executable(&dir, &top.module);
@@ -264,7 +273,7 @@ impl Builder {
             status!("Building", "{shown} {how}");
         }
         let started = Instant::now();
-        backend.build(listed, &dir, &args, &self.root, jobs)?;
+        backend.build(listed, &dir, &args, &self.at, jobs)?;
         drop(spinner);
         let took = started.elapsed().as_secs_f64();
         let took_file = dir.join(TOOK);
@@ -388,12 +397,14 @@ fn named(args: &[String], root: &Path) -> Vec<PathBuf> {
 }
 
 /// What a build is made from: astli's version and the simulator's, the
-/// arguments the simulator is given and the file list it reads, and the
-/// path and bytes of every file in `inputs`. A build with the fingerprint
-/// of the last one has nothing to do.
+/// arguments the simulator is given, the directory `at` it reads their
+/// relative paths from, and the file list it reads, and the path and bytes
+/// of every file in `inputs`. A build with the fingerprint of the last one
+/// has nothing to do.
 fn fingerprint(
     backend: &Backend,
     args: &[OsString],
+    at: &Path,
     inputs: &[&Path],
     listed: &Listed,
 ) -> Result<String> {
@@ -403,6 +414,7 @@ fn fingerprint(
     let mut parts: Vec<&[u8]> = vec![
         env!("CARGO_PKG_VERSION").as_bytes(),
         backend.version().as_bytes(),
+        at.as_os_str().as_encoded_bytes(),
         &listed.text,
     ];
     parts.extend(args.iter().map(|arg| arg.as_encoded_bytes()));
