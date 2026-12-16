@@ -1880,3 +1880,39 @@ fn two_members_of_one_name_are_refused() {
         "{said}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn of_several_directories_the_member_walk_cannot_read_the_first_is_told() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new("workspace-unreadable");
+    fixture.dir(".git");
+    fixture.file("astli.toml", "[workspace]\n");
+    let dirs = ["a", "b", "c"].map(|name| fixture.dir(&format!("ip/{name}")));
+    let mode = |dir: &Path, mode: u32| {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode))
+            .expect("permissions to change");
+    };
+    for dir in &dirs {
+        mode(dir, 0o000);
+    }
+    // A user who reads every directory regardless, as root does, meets none.
+    let readable = std::fs::read_dir(&dirs[0]).is_ok();
+
+    let told: Vec<String> = (0..4)
+        .map(|_| match workspace(fixture.path()) {
+            Ok(_) => String::new(),
+            Err(err) => err.to_string().replace('\\', "/"),
+        })
+        .collect();
+    for dir in &dirs {
+        mode(dir, 0o755);
+    }
+
+    if readable {
+        return;
+    }
+    assert!(told[0].contains("ip/a"), "{told:?}");
+    assert!(told.iter().all(|it| *it == told[0]), "{told:?}");
+}
