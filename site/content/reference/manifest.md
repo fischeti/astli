@@ -274,6 +274,8 @@ inout  = ["io_*"]
 | `ignore` | `unused-signal`, `unused-parameter`, `unused-type`, `unused-subroutine`, `unused-genvar` | Patterns of names never reported, matched ignoring case. An empty list reports every name. |
 | `formals` | `shadowed-declaration` | `true` to report a function's or task's formal that is named as a signal around it as well. `false` by default. |
 | `allow` | `unknown-system-name` | System task and function names never reported, each spelled out or a pattern with a `*`, matched exactly. An empty list reports every name the standard does not have. |
+| `allow` | `conditional-macro` | Macros an `` `ifdef ``, `` `ifndef `` or `` `elsif `` may test, each spelled out or a pattern with a `*`, matched exactly. Empty by default, so that every macro the file does not define is reported. |
+| `allow` | `forbid-attribute`, `forbid-macro` | Attribute or macro names never reported, though `names` matches them, each spelled out or a pattern with a `*`, matched exactly. Empty by default. |
 | `items` | `missing-doc-comment` | What needs a doc comment: `module`, `parameter`, or both, as by default. |
 | `marker` | `missing-doc-comment` | A string, what a line comment starts with to be a doc comment. `"///"` by default. |
 | `names` | `forbid-attribute`, `forbid-macro` | Attribute or macro names reported, each spelled out or a pattern with a `*`, matched exactly. Empty by default, so that nothing is reported. `forbid-attribute` never reports `astli_allow`. |

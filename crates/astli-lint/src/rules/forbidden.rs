@@ -33,8 +33,7 @@ pub(crate) fn forbid_assertion(cx: &mut Cx) {
 /// another ignores. The waiver attribute is never one: forbidding it would
 /// forbid waiving this rule.
 pub(crate) fn forbid_attribute(cx: &mut Cx) {
-    let names = cx.options.patterns("names");
-    if names.is_empty() {
+    if cx.options.patterns("names").is_empty() {
         return;
     }
     for spec in cx.nodes::<AttributeSpec>() {
@@ -42,7 +41,7 @@ pub(crate) fn forbid_attribute(cx: &mut Cx) {
             continue;
         };
         let text = name.text().strip_prefix('\\').unwrap_or(name.text());
-        if text == crate::waiver::ALLOW || !names.iter().any(|it| it.matches(text)) {
+        if text == crate::waiver::ALLOW || !forbidden(cx, text) {
             continue;
         }
         let message = format!("the attribute `{text}`");
@@ -57,8 +56,7 @@ pub(crate) fn forbid_attribute(cx: &mut Cx) {
 /// where it is used. A `` `define `` and an `` `ifdef `` name the macro
 /// without using it.
 pub(crate) fn forbid_macro(cx: &mut Cx) {
-    let names = cx.options.patterns("names");
-    if names.is_empty() {
+    if cx.options.patterns("names").is_empty() {
         return;
     }
     for token in cx.tokens(TICK_IDENT) {
@@ -70,10 +68,16 @@ pub(crate) fn forbid_macro(cx: &mut Cx) {
             continue;
         }
         let name = &token.text()[1..];
-        if !names.iter().any(|it| it.matches(name)) {
+        if !forbidden(cx, name) {
             continue;
         }
         let message = format!("the macro `{name}`");
         cx.report(cx.diagnostic(token.text_range(), message));
     }
+}
+
+/// Whether `name` is one `names` forbids and `allow` does not let through.
+fn forbidden(cx: &Cx, name: &str) -> bool {
+    let matches = |key| (cx.options.patterns(key).iter()).any(|it| it.matches(name));
+    matches("names") && !matches("allow")
 }
