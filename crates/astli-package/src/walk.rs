@@ -298,7 +298,7 @@ pub(crate) fn literal(pattern: &str) -> PathBuf {
 }
 
 /// The characters that make a part of a pattern a glob rather than a name.
-const WILDCARDS: [char; 5] = ['*', '?', '[', '{', '\\'];
+pub(crate) const WILDCARDS: [char; 5] = ['*', '?', '[', '{', '\\'];
 
 /// `pattern` with its fixed part read as a path, so that `./hw/`, `hw/x/..`
 /// and `hw` name the same directory; the root, `.`, names every file.

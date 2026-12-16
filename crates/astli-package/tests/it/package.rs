@@ -264,6 +264,18 @@ fn a_malformed_pattern_is_refused() {
         workspace.contains("`workspace.exclude`: `ip/[ab`"),
         "{workspace}"
     );
+    let members = refusal(&fixture, "[workspace]\nmembers = [\"ip/[ab\"]\n");
+    let above = refusal(&fixture, "[workspace]\nmembers = [\"../ip\"]\n");
+    let git = refusal(&fixture, "[workspace]\nmembers = [\".git/x\"]\n");
+    assert!(
+        members.contains("`workspace.members`: `ip/[ab`"),
+        "{members}"
+    );
+    assert!(
+        above.contains("`workspace.members`: `../ip`: leaves the workspace root"),
+        "{above}"
+    );
+    assert!(git.contains("is inside `.git` or `.astli`"), "{git}");
 }
 
 #[test]
@@ -273,7 +285,7 @@ fn an_unknown_key_or_table_is_refused() {
     let key = refusal(&fixture, "[package]\nsource = [\"hw\"]\n");
     let table = refusal(&fixture, "[dev_dependencies]\naxi = {}\n");
     let entry = refusal(&fixture, "[dependencies]\naxi = { branch = \"main\" }\n");
-    let workspace = refusal(&fixture, "[workspace]\nmembers = [\"ip\"]\n");
+    let workspace = refusal(&fixture, "[workspace]\nmember = [\"ip\"]\n");
 
     assert!(key.contains("unknown field `source`"), "{key}");
     assert!(
@@ -281,7 +293,7 @@ fn an_unknown_key_or_table_is_refused() {
         "{table}"
     );
     assert!(entry.contains("unknown field `branch`"), "{entry}");
-    assert!(workspace.contains("unknown field `members`"), "{workspace}");
+    assert!(workspace.contains("unknown field `member`"), "{workspace}");
 }
 
 #[test]
@@ -407,7 +419,7 @@ fn an_unknown_profile_simulator_or_knob_is_refused() {
         "[top.tb]\nparameters = {}\n",
         "[resolve]\npin = [\"axi\"]\n",
         "[described.cells]\nsource = []\n",
-        "[workspace]\nmembers = []\n",
+        "[workspace]\nmember = []\n",
     ] {
         let manifest = fixture.file("astli.toml", text);
         assert!(Root::read(&manifest).is_err(), "{text}");
@@ -1915,4 +1927,122 @@ fn of_several_directories_the_member_walk_cannot_read_the_first_is_told() {
     }
     assert!(told[0].contains("ip/a"), "{told:?}");
     assert!(told.iter().all(|it| *it == told[0]), "{told:?}");
+}
+
+#[test]
+fn members_names_the_members_by_path_and_pattern_and_reads_no_more() {
+    let fixture = Fixture::new("workspace-members");
+    fixture.dir(".git");
+    fixture.file(
+        "astli.toml",
+        "[workspace]\nmembers = [\"ip/*\", \"./chip/top/\", \"ip/{mem,io}/*\", \"lib/**/core\", \"later/*\", \".\"]\n\
+         exclude = [\"ip/mem\", \"ip/io\", \"ip/vendor\"]\n",
+    );
+    fixture.file("ip/a/astli.toml", "[package]\nname = \"a\"\n");
+    fixture.file("ip/README.md", "");
+    // Excluded, but not what is named below it.
+    fixture.file("ip/mem/pkg/astli.toml", "");
+    fixture.file("ip/vendor/astli.toml", "");
+    // The list says what it means: neither ignored nor another repository
+    // leaves a listed directory out.
+    fixture.file(".gitignore", "ip/b/\n");
+    fixture.file("ip/b/astli.toml", "");
+    fixture.file("ip/c/.git", "gitdir: ../../.git/modules/c\n");
+    fixture.file("ip/c/astli.toml", "");
+    fixture.file("chip/top/astli.toml", "");
+    fixture.file("lib/x/y/core/astli.toml", "");
+    fixture.file("lib/core/astli.toml", "");
+    // Not listed, so a package of its own, a workspace of its own too.
+    fixture.file("ip/a/sub/astli.toml", "");
+    fixture.file("tools/astli.toml", "[workspace]\n");
+    fixture.file(".astli/patch/a/astli.toml", "");
+
+    let root = workspace(fixture.path())
+        .expect("found")
+        .expect("a workspace");
+    let member = workspace(&fixture.path().join("lib/x/y/core"))
+        .expect("found")
+        .expect("a workspace");
+    let unlisted = workspace(&fixture.path().join("ip/a/sub")).expect("found");
+    let excluded = workspace(&fixture.path().join("ip/vendor")).expect("found");
+    let tools = workspace(&fixture.path().join("tools"))
+        .expect("found")
+        .expect("a workspace of its own");
+
+    assert_eq!(
+        member_roots(&root),
+        [
+            "chip/top",
+            "ip/a",
+            "ip/b",
+            "ip/c",
+            "ip/mem/pkg",
+            "lib/core",
+            "lib/x/y/core"
+        ]
+    );
+    assert_eq!(member_roots(&member), member_roots(&root));
+    assert!(unlisted.is_none(), "{unlisted:?}");
+    assert!(excluded.is_none(), "{excluded:?}");
+    assert_eq!(tools.root.package.root, fixture.path().join("tools"));
+}
+
+#[test]
+fn a_member_named_without_a_manifest_or_a_path_to_nothing_is_refused() {
+    let fixture = Fixture::new("workspace-members-missing");
+    fixture.dir(".git");
+    fixture.file("ip/a/astli.toml", "");
+    fixture.file("ip/b/b.sv", "");
+    let refused = |members: &str| {
+        fixture.file(
+            "astli.toml",
+            &format!("[workspace]\nmembers = [{members}]\n"),
+        );
+        let said = workspace(&fixture.path().join("ip/a")).expect_err("refused");
+        // Compared with `/`, which Windows prints as `\`.
+        said.to_string().replace('\\', "/")
+    };
+
+    let unwritten = refused("\"ip/*\"");
+    let nowhere = refused("\"ip/a\", \"ip/c\"");
+    let file = refused("\"ip/a\", \"ip/b/b.sv\"");
+    let inner = refused("\"ip/a\", \"ip/a/..\"");
+
+    assert!(
+        unwritten.contains("`workspace.members`: `ip/*`: names `ip/b`, which holds no astli.toml"),
+        "{unwritten}"
+    );
+    assert!(
+        nowhere.contains("`workspace.members`: `ip/c`: names no directory"),
+        "{nowhere}"
+    );
+    assert!(
+        file.contains("`workspace.members`: `ip/b/b.sv`: names no directory"),
+        "{file}"
+    );
+    assert!(inner.contains("leaves the workspace root"), "{inner}");
+}
+
+#[test]
+fn a_workspace_or_a_name_among_listed_members_is_refused() {
+    let fixture = Fixture::new("workspace-members-nested");
+    fixture.dir(".git");
+    fixture.file("astli.toml", "[workspace]\nmembers = [\"ip/*\"]\n");
+    fixture.file("ip/a/astli.toml", "[package]\nname = \"a\"\n");
+    fixture.file("ip/b/astli.toml", "[package]\nname = \"a\"\n");
+    let twice = workspace(fixture.path()).expect_err("refused").to_string();
+    fixture.file("ip/b/astli.toml", "[workspace]\n");
+    fixture.file("ip/b/core/astli.toml", "");
+    let nested = workspace(&fixture.path().join("ip/b/core"))
+        .expect_err("refused")
+        .to_string();
+
+    assert!(
+        twice.contains("`a` is also the name of the package at"),
+        "{twice}"
+    );
+    assert!(
+        nested.contains("`[workspace]` inside the workspace at"),
+        "{nested}"
+    );
 }

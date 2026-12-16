@@ -81,7 +81,7 @@ There is one `astli.lock`, beside the root's manifest, and it is the same whiche
 
 ## Members
 
-`astli` finds the members by walking down from the root. It leaves out:
+Without a list, `astli` finds the members by walking down from the root. It leaves out:
 
 - a directory a `.gitignore` names, as it does when [finding a package's files](packages.md#source-file-discovery);
 - a directory holding a `.git` of its own, such as a submodule, which is another repository;
@@ -93,6 +93,26 @@ exclude = ["vendor/**"]
 ```
 
 A member may sit inside another. Two packages of one workspace may not share a name, and a `[workspace]` table inside a workspace that does not exclude it is an error: a workspace has one root.
+
+### Naming the members
+
+The walk reads every directory of the repository, software, documentation and synthesis runs among them, so in a large repository, or on a network file system, it can cost most of a second on every command. `[workspace] members` names the members instead, as paths and glob patterns relative to the root, and `astli` then reads only what the list names:
+
+```toml
+[workspace]
+members = ["ip/*", "ip/common/*", "chip/*", "ip/mem/pkg"]
+exclude = ["ip/common"]
+```
+
+Each directory an entry names is a member, but one `exclude` matches. With a list, `exclude` is matched against each directory the list names, not against the directories above it, so excluding `ip/common`, which `ip/*` names and which holds no manifest, leaves the blocks inside it that `ip/common/*` names. A pattern keeps most of what the walk gives: a new block under `ip/` is a member without editing the list.
+
+- **Every directory named needs an `astli.toml`.** A directory `ip/*` matches without one, `ip/docs` say, is an error naming the entry, so a block that loses its manifest fails loudly rather than dropping out of the workspace. Name such a directory in `exclude`. A path written out that does not exist is an error too; a pattern that matches nothing, such as `chip/*` before the first chip, is not.
+- **Patterns match directories.** A file a pattern matches is passed over. A pattern does not look inside `.git` or `.astli`.
+- **The list says what it means.** A `.gitignore` or a `.git` of its own does not leave a listed directory out, so a submodule is a member when the list names it. A command run inside such a submodule stays in its own repository, though, and finds no workspace above it; use `-p` from the rest of the workspace.
+- **A package the list does not name is its own**, with a lock of its own, as an excluded one is.
+- **`**` costs a walk.** `*` reads one directory, and a path reads none; `lib/**/core` reads everything below `lib` to find each `core`. Every directory `**` alone matches needs a manifest, so `ip/**` is seldom what you want.
+
+Whether the package a command runs in is a member is told from its path against `members` and `exclude`, without reading the rest of the repository.
 
 One member uses another the way it would use any directory on disk, with a [`path` dependency](dependencies.md#specifying-dependency-sources). The root above depends on both blocks so that its own design holds them; a member that no package requires is still a member, resolved and checked with the rest.
 

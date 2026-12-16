@@ -687,3 +687,107 @@ fn p_chooses_the_manifest_add_remove_and_bender_export_write() {
     assert!(ws.join("ip/other/Bender.yml").is_file());
     assert!(!ws.join("Bender.yml").exists());
 }
+
+/// A repository whose virtual root lists its members: `ip/*` but
+/// `ip/vendor` and `ip/common`, the blocks in `ip/common`, `chip/top` by
+/// path, and a core anywhere below `lib`. Among
+/// them `ip/ignored`, which a `.gitignore` names, and `ip/sub`, which holds
+/// a `.git`; `ip/dma/configs/small` is listed by nothing.
+fn listed_workspace(fixture: &Fixture) {
+    std::fs::create_dir_all(fixture.path().join(".git")).expect("a repository");
+    fixture.file(
+        "astli.toml",
+        "[workspace]\nmembers = ['ip/*', 'ip/common/*', 'chip/top', 'lib/**/core']\n\
+         exclude = ['ip/vendor', 'ip/common']\n",
+    );
+    fixture.file(".gitignore", "ip/ignored/\n");
+    fixture.file("ip/sub/.git", "gitdir: ../../.git/modules/sub\n");
+    fixture.file("ip/vendor/vendor.sv", "");
+    for (dir, name) in [
+        ("ip/dma", "dma"),
+        ("ip/common/cells", "cells"),
+        ("ip/ignored", "ignored"),
+        ("ip/sub", "sub"),
+        ("chip/top", "top"),
+        ("lib/a/b/core", "core"),
+        ("ip/dma/configs/small", "small"),
+    ] {
+        fixture.file(
+            &format!("{dir}/astli.toml"),
+            &format!("[package]\nname = '{name}'\n"),
+        );
+        fixture.file(
+            &format!("{dir}/{name}.sv"),
+            &format!("module {name};\nendmodule\n"),
+        );
+    }
+}
+
+#[test]
+fn members_names_the_members_and_p_and_workspace_choose_among_them() {
+    let fixture = Fixture::new("workspace-members");
+    listed_workspace(&fixture);
+    let in_dir =
+        |dir: &str, args: &[&str]| driver(&fixture).dir(fixture.path().join(dir)).args(args);
+
+    let every = in_dir(".", &["tree", "--workspace"]);
+    let chosen = in_dir("ip/dma", &["tree", "-p", "core"]);
+    let ignored = in_dir("ip/ignored", &["tree", "-p", "sub"]);
+    let unlisted = in_dir("ip/dma/configs/small", &["tree", "-p", "dma"]);
+    let alone = in_dir("ip/dma/configs/small", &["tree", "--workspace"]);
+
+    assert!(every.status.success(), "{}", stderr(&every));
+    assert_eq!(
+        stdout(&every),
+        "top\n\ncells\n\ndma\n\nignored\n\nsub\n\ncore\n"
+    );
+    assert!(chosen.status.success(), "{}", stderr(&chosen));
+    assert_eq!(stdout(&chosen), "core\n");
+    assert!(ignored.status.success(), "{}", stderr(&ignored));
+    assert_eq!(stdout(&ignored), "sub\n");
+    // A package below the root the list does not name is a package of
+    // its own.
+    assert!(!unlisted.status.success());
+    assert!(
+        stderr(&unlisted).contains("`--package` chooses among the packages of a workspace"),
+        "{}",
+        stderr(&unlisted)
+    );
+    assert!(alone.status.success(), "{}", stderr(&alone));
+    assert_eq!(stdout(&alone), "small\n");
+}
+
+#[test]
+fn a_member_named_without_a_manifest_or_a_path_to_nothing_is_refused() {
+    let fixture = Fixture::new("workspace-members-refused");
+    listed_workspace(&fixture);
+    let tree = || {
+        driver(&fixture)
+            .dir(fixture.path().join("ip/dma"))
+            .args(["tree"])
+    };
+
+    fixture.file("ip/docs/README.md", "");
+    let unwritten = tree();
+    fixture.file(
+        "astli.toml",
+        "[workspace]\nmembers = ['ip/dma', 'ip/gone']\n",
+    );
+    let nowhere = tree();
+
+    assert!(!unwritten.status.success());
+    let said = said_in(&fixture, &unwritten);
+    assert!(
+        said.contains(
+            "<dir>/astli.toml: `workspace.members`: `ip/*`: names `ip/docs`, which holds no \
+             astli.toml: write one, or name the directory in `workspace.exclude`"
+        ),
+        "{said}"
+    );
+    assert!(!nowhere.status.success());
+    let said = said_in(&fixture, &nowhere);
+    assert!(
+        said.contains("`workspace.members`: `ip/gone`: names no directory"),
+        "{said}"
+    );
+}

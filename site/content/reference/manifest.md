@@ -61,7 +61,8 @@ pinned = ["common_cells"]
 exclude = ["src/fpga/**"]
 
 [workspace]
-exclude = ["vendor/**"]
+members = ["ip/*"]
+exclude = ["ip/vendor"]
 
 [fmt]
 width = 100
@@ -217,11 +218,12 @@ See [Describing unmanifested dependencies](../dependencies.md#describing-unmanif
 
 ## `[workspace]`
 
-Makes the package the root of a workspace: every `astli.toml` below it in the same repository is a member, and they share one lock. The table may be empty. A manifest with `[workspace]` and no `[package]` is a virtual root, which holds no files of its own; of its other tables only `[resolve]`, `[described.NAME]`, `[build]`, `[profile.NAME]`, `[fmt]` and `[lint]` are read. A member's `[fmt]` and `[lint]` apply over the root's; see [One style](../workspaces.md#one-style).
+Makes the package the root of a workspace: every `astli.toml` below it in the same repository is a member, or with `members` each directory it names, and they share one lock. The table may be empty. A manifest with `[workspace]` and no `[package]` is a virtual root, which holds no files of its own; of its other tables only `[resolve]`, `[described.NAME]`, `[build]`, `[profile.NAME]`, `[fmt]` and `[lint]` are read. A member's `[fmt]` and `[lint]` apply over the root's; see [One style](../workspaces.md#one-style).
 
 | Key | Default | Description |
 | :--- | :--- | :--- |
-| `exclude` | `[]` | Glob patterns of directories, relative to the manifest, whose `astli.toml` is not a member. |
+| `members` | none | Paths and glob patterns of directories, relative to the manifest, each a member; every directory named must hold an `astli.toml`. Without it, every `astli.toml` below is found by walking the repository. See [Naming the members](../workspaces.md#naming-the-members). |
+| `exclude` | `[]` | Glob patterns of directories, relative to the manifest, whose `astli.toml` is not a member. Without `members`, the walk does not enter them; with it, each is matched against a directory the list names, not those above it. |
 
 See [Workspaces](../workspaces.md).
 
