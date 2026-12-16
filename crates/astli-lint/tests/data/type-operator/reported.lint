@@ -1,0 +1,7 @@
+7:27: [type-operator] `type(...)` outside a type parameter's value (name the type, through a `typedef` or the type the operand was declared with)
+14:11: [type-operator] `type(...)` outside a type parameter's value (name the type, through a `typedef` or the type the operand was declared with)
+16:7: [type-operator] `type(...)` outside a type parameter's value (name the type, through a `typedef` or the type the operand was declared with)
+20:14: [type-operator] `type(...)` outside a type parameter's value (name the type, through a `typedef` or the type the operand was declared with)
+22:19: [type-operator] `type(...)` outside a type parameter's value (name the type, through a `typedef` or the type the operand was declared with)
+22:30: [type-operator] `type(...)` outside a type parameter's value (name the type, through a `typedef` or the type the operand was declared with)
+23:25: [type-operator] `type(...)` outside a type parameter's value (name the type, through a `typedef` or the type the operand was declared with)

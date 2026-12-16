@@ -643,6 +643,13 @@ pub static RULES: &[Rule] = &[
         check: Check::Tree(portability::parenthesized_member_select),
         options: &[],
     },
+    Rule {
+        name: "type-operator",
+        group: Group::Portability,
+        summary: "`type(...)` outside a type parameter's value, as `var type(a) b;`, reported rejected by Synopsys VCS or RTL Architect",
+        check: Check::Tree(portability::type_operator),
+        options: &[],
+    },
 ];
 
 /// One lint rule.

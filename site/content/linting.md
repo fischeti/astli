@@ -257,6 +257,8 @@ Each rule names the tool that rejects the construct: with the version and error 
 
 `parenthesized-member-select` reports a member selected from a parenthesized expression, `(s).f`, which Synopsys VCS or RTL Architect was reported to reject (version unknown, not reproduced), and which Verible's parser rejects with `syntax error at token "."`. Whether `f` is a field, a method or an interface's signal is not known to `lint`, so any `.name` after the parentheses is reported. Assign the expression to a signal and select from that. Where the parentheses hold only a name or a select of one, as in `(a[1]).f`, they change nothing, and the fix removes them.
 
+`type-operator` reports `type(...)` anywhere but as a type parameter's value, as in `var type(a) b;`, a typedef, a cast or a comparison of types, which Synopsys VCS or RTL Architect was reported to reject (version unknown, not reproduced). Name the type instead, through a `typedef` or the type the operand was declared with. The default of a type parameter, `parameter type T = type(a)`, and a type parameter's value in a `#(...)`, `#(.T(type(a)))`, are not reported.
+
 ## Waivers
 
 `(* astli_allow *)` waives rules for the construct it is attached to and everything inside it:

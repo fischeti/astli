@@ -1,9 +1,12 @@
 //! Legal SystemVerilog that a named front end rejects, each with the
 //! rewrite every tool accepts.
 
-use astli_syntax::SyntaxKind::{ESCAPED_IDENT, IDENT, L_PAREN, R_PAREN};
+use astli_syntax::SyntaxKind::{
+    ARG, ARG_LIST, DECLARATOR, ESCAPED_IDENT, HASH, IDENT, L_PAREN, PAREN_EXPR, R_PAREN,
+};
 use astli_syntax::ast::{
-    AssignmentPattern, AstNode, CastExpr, Expr, FieldExpr, Instantiation, ParenExpr,
+    AssignmentPattern, AstNode, CastExpr, Expr, FieldExpr, Instantiation, ParamDecl, ParenExpr,
+    TypeReference,
 };
 use astli_syntax::{SyntaxElement, SyntaxToken};
 use rowan::TextRange;
@@ -173,6 +176,61 @@ pub(crate) fn assignment_pattern_port(cx: &mut Cx) {
                 .note("reported rejected by Synopsys VCS or RTL Architect");
             cx.report(diagnostic);
         }
+    }
+}
+
+/// `type(...)` anywhere but as a type parameter's value, `var type(a) b;`,
+/// was seen rejected by Synopsys VCS or RTL Architect, version unknown,
+/// and not reproduced; Verilator 5.054 and slang 12.2 accept it. As a type
+/// parameter's value it was not seen rejected: the default a `parameter
+/// type` declares, or what a `#(...)` gives a parameter. Anywhere else,
+/// declaring, casting, comparing, the rewrite every tool accepts names the
+/// type, through a `typedef` or the type the operand was declared with. A
+/// macro's body and its arguments are text the tree never parses, so
+/// neither is reported.
+pub(crate) fn type_operator(cx: &mut Cx) {
+    for reference in cx.nodes::<TypeReference>() {
+        if type_parameter_value(&reference) {
+            continue;
+        }
+        let diagnostic = cx
+            .diagnostic(
+                Cx::range(reference.syntax()),
+                "`type(...)` outside a type parameter's value",
+            )
+            .pointing(
+                "name the type, through a `typedef` or the type the operand was declared with",
+            )
+            .note("reported rejected by Synopsys VCS or RTL Architect");
+        cx.report(diagnostic);
+    }
+}
+
+/// Whether `reference` is, inside any parentheses, the value of a type
+/// parameter: its default, or what a `#(...)` gives it, by name or by
+/// position.
+fn type_parameter_value(reference: &TypeReference) -> bool {
+    let mut node = reference.syntax().clone();
+    while let Some(parent) = node.parent().filter(|it| it.kind() == PAREN_EXPR) {
+        node = parent;
+    }
+    let Some(parent) = node.parent() else {
+        return false;
+    };
+    match parent.kind() {
+        DECLARATOR => (parent.parent())
+            .and_then(ParamDecl::cast)
+            .is_some_and(|decl| decl.type_token().is_some()),
+        ARG => (parent.parent())
+            .filter(|list| list.kind() == ARG_LIST)
+            .and_then(|list| {
+                std::iter::successors(list.prev_sibling_or_token(), |it| {
+                    it.prev_sibling_or_token()
+                })
+                .find(|it| !it.kind().is_trivia())
+            })
+            .is_some_and(|it| it.kind() == HASH),
+        _ => false,
     }
 }
 
