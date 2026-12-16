@@ -60,6 +60,7 @@ A fix doesn't change what the code means. It only rewrites the text it has to, s
 | `comparison-parentheses` | Parenthesizes a comparison inside `&&` or `\|\|`, as `(a == b) && c` |
 | `mixed-operator-parentheses` | Parenthesizes the operator that binds tighter, as `a \|\| (b && c)` |
 | `unused-waiver` | Removes the name from `astli_allow`, or the whole attribute with its last name |
+| `parenthesized-member-select` | Removes the parentheses before a `.`, as `s.f` for `(s).f`, where they hold only a name or a select of one |
 
 ## Rules that read the whole design
 
@@ -251,6 +252,8 @@ warn = ["portability"]
 Each rule names the tool that rejects the construct: with the version and error where it was reproduced, or as reported where it couldn't be. A rule whose tool has since been fixed is dropped.
 
 `assignment-pattern-cast` reports a cast of an untyped assignment pattern, `s_t'('{f: 4'h1})`, which Verilator 5.054 rejects with "Assignment pattern member not underneath a supported construct: CAST". Its fix writes the typed pattern, `s_t'{f: 4'h1}`, which means the same.
+
+`parenthesized-member-select` reports a member selected from a parenthesized expression, `(s).f`, which Synopsys VCS or RTL Architect was reported to reject (version unknown, not reproduced), and which Verible's parser rejects with `syntax error at token "."`. Whether `f` is a field, a method or an interface's signal is not known to `lint`, so any `.name` after the parentheses is reported. Assign the expression to a signal and select from that. Where the parentheses hold only a name or a select of one, as in `(a[1]).f`, they change nothing, and the fix removes them.
 
 ## Waivers
 
