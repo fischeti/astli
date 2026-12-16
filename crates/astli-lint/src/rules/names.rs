@@ -142,8 +142,9 @@ pub(crate) fn constraint_name_style(cx: &mut Cx) {
             continue;
         };
         let text = name.text();
-        let named = (style.stems(text))
-            .any(|stem| style.cased(stem) && stem.split('_').all(|word| !word.is_empty()));
+        let named = style.exact(text)
+            || (style.stems(text))
+                .any(|stem| style.cased(stem) && stem.split('_').all(|word| !word.is_empty()));
         if !named {
             let message = format!("constraint `{text}` {}", style.describe());
             cx.report(cx.diagnostic(name.text_range(), message));

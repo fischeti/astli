@@ -523,11 +523,15 @@ fn a_member_formats_and_lints_over_the_workspace_roots_style() {
     assert!(said.contains("legacy/old_flop.sv:"), "{said}");
 
     // A pattern's `{package}` is the name of the package linted, the
-    // member's in its run, where the root's tables are its too.
+    // member's in its run, where the root's tables are its too, and one
+    // without a `*` names that name alone: each block's top.
     let root = std::fs::read_to_string(ws.join("astli.toml")).expect("the root's");
     fixture.file(
         "ws/astli.toml",
-        &format!("{root}\n[lint.rules.instance-name-style]\npatterns = ['{{package}}_*']\n"),
+        &format!(
+            "{root}\n[lint.rules.instance-name-style]\npatterns = ['{{package}}_*']\n\n\
+             [lint.rules.module-name-style]\npatterns = ['{{package}}', '{{package}}_*']\n"
+        ),
     );
     let prefixed = at_root(&["lint", "--workspace"]);
     let said = stderr(&prefixed);
@@ -537,6 +541,12 @@ fn a_member_formats_and_lints_over_the_workspace_roots_style() {
     );
     assert!(
         said.contains("instance `u_cells` is not lower_snake_case starting with `dma_`"),
+        "{said}"
+    );
+    assert!(!said.contains("module `soc`"), "{said}");
+    assert!(!said.contains("module `dma`"), "{said}");
+    assert!(
+        said.contains("module `w` is not `dma`, nor lower_snake_case starting with `dma_`"),
         "{said}"
     );
 

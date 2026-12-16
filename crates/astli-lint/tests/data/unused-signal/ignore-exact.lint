@@ -1,0 +1,2 @@
+4:23: [unused-signal] signal `spare_q` is never read
+4:32: [unused-signal] signal `my_spare` is never read

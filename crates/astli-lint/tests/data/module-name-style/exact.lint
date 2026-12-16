@@ -1,0 +1,3 @@
+10:8: [module-name-style] module `Dma` is not `dma`, nor lower_snake_case starting with `dma_`
+13:8: [module-name-style] module `dma_Ctrl` is not `dma`, nor lower_snake_case starting with `dma_`
+16:8: [module-name-style] module `dmax` is not `dma`, nor lower_snake_case starting with `dma_`
