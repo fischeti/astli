@@ -630,6 +630,13 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "assignment-pattern-key",
+        group: Group::Portability,
+        summary: "a scoped name or a cast as an assignment pattern's key, `'{p::A: 1}`, reported rejected by Synopsys VCS or RTL Architect",
+        check: Check::Tree(portability::assignment_pattern_key),
+        options: &[],
+    },
+    Rule {
         name: "assignment-pattern-port",
         group: Group::Portability,
         summary: "an untyped assignment pattern connected to a port, `.p('{...})`, reported rejected by Synopsys VCS or RTL Architect",

@@ -6,7 +6,7 @@ use astli_syntax::SyntaxKind::{
 };
 use astli_syntax::ast::{
     AssignmentPattern, AstNode, CastExpr, Expr, FieldExpr, Instantiation, ParamDecl, ParenExpr,
-    TypeReference,
+    PatternItem, TypeReference,
 };
 use astli_syntax::{SyntaxElement, SyntaxToken};
 use rowan::TextRange;
@@ -56,6 +56,51 @@ pub(crate) fn assignment_pattern_cast(cx: &mut Cx) {
         if only_punctuation(cx, before) && only_punctuation(cx, after) {
             diagnostic = (diagnostic.fix(cx.span(before), "")).fix(cx.span(after), "");
         }
+        cx.report(diagnostic);
+    }
+}
+
+/// A key of an assignment pattern that is a scoped name, `'{p::A: 1}`, by
+/// a package, `$unit` or a class, or a cast, `'{int'(0): 1}`, was seen
+/// rejected by Synopsys VCS or RTL Architect, version unknown, and not
+/// reproduced; Verilator 5.054 and slang 12.2 accept it. A key may be a
+/// type, a member or an index, so a front end may read a scoped name as a
+/// type before it is resolved; that happens in reading the pattern, so a
+/// key is reported wherever it is written, a testbench's or an assertion's
+/// too. The rewrite every tool accepts keys by the bare name, imported
+/// from its package, or writes the items by position. There is no fix: an
+/// import changes what names mean around the pattern, and writing by
+/// position needs the keys' values. Only the key as written is judged, not
+/// one in parentheses, which no report covers. A macro's body and its
+/// arguments are text the tree never parses, so neither is reported.
+pub(crate) fn assignment_pattern_key(cx: &mut Cx) {
+    for item in cx.nodes::<PatternItem>() {
+        let Some(key) = item.key() else {
+            continue;
+        };
+        let (message, pointing) = match &key {
+            Expr::ScopeExpr(key) => {
+                let Some(member) = key.member() else {
+                    continue;
+                };
+                (
+                    "a scoped name as an assignment pattern's key",
+                    format!(
+                        "key by the bare name, `{}`, or write the items by position",
+                        member.text()
+                    ),
+                )
+            }
+            Expr::CastExpr(_) => (
+                "a cast as an assignment pattern's key",
+                "key by the value, or write the items by position".to_string(),
+            ),
+            _ => continue,
+        };
+        let diagnostic = cx
+            .diagnostic(Cx::range(key.syntax()), message)
+            .pointing(pointing)
+            .note("reported rejected by Synopsys VCS or RTL Architect");
         cx.report(diagnostic);
     }
 }
