@@ -253,6 +253,8 @@ Each rule names the tool that rejects the construct: with the version and error 
 
 `assignment-pattern-cast` reports a cast of an untyped assignment pattern, `s_t'('{f: 4'h1})`, which Verilator 5.054 rejects with "Assignment pattern member not underneath a supported construct: CAST". Its fix writes the typed pattern, `s_t'{f: 4'h1}`, which means the same.
 
+`assignment-pattern-port` reports an untyped assignment pattern connected to a port of an instance, by name or by position, `.cfg_i('{default: '0})`, which Synopsys VCS or RTL Architect was reported to reject (version unknown, not reproduced). Write a typed pattern of the port's type, `cfg_t'{default: '0}`, or connect a signal of that type. A parameter's value and a subroutine's argument are not reported.
+
 `parenthesized-member-select` reports a member selected from a parenthesized expression, `(s).f`, which Synopsys VCS or RTL Architect was reported to reject (version unknown, not reproduced), and which Verible's parser rejects with `syntax error at token "."`. Whether `f` is a field, a method or an interface's signal is not known to `lint`, so any `.name` after the parentheses is reported. Assign the expression to a signal and select from that. Where the parentheses hold only a name or a select of one, as in `(a[1]).f`, they change nothing, and the fix removes them.
 
 ## Waivers

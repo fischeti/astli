@@ -1,0 +1,5 @@
+23:23: [assignment-pattern-port] an untyped assignment pattern connected to port `cfg_i` (write a typed pattern of the port's type, `T'{...}`, or connect a signal of that type)
+24:21: [assignment-pattern-port] an untyped assignment pattern connected to a port (write a typed pattern of the port's type, `T'{...}`, or connect a signal of that type)
+25:25: [assignment-pattern-port] an untyped assignment pattern connected to port `cfg_i` (write a typed pattern of the port's type, `T'{...}`, or connect a signal of that type)
+26:25: [assignment-pattern-port] an untyped assignment pattern connected to port `cfg_i` (write a typed pattern of the port's type, `T'{...}`, or connect a signal of that type)
+26:51: [assignment-pattern-port] an untyped assignment pattern connected to a port (write a typed pattern of the port's type, `T'{...}`, or connect a signal of that type)

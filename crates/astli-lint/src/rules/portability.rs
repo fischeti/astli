@@ -2,7 +2,9 @@
 //! rewrite every tool accepts.
 
 use astli_syntax::SyntaxKind::{ESCAPED_IDENT, IDENT, L_PAREN, R_PAREN};
-use astli_syntax::ast::{AssignmentPattern, AstNode, CastExpr, Expr, FieldExpr, ParenExpr};
+use astli_syntax::ast::{
+    AssignmentPattern, AstNode, CastExpr, Expr, FieldExpr, Instantiation, ParenExpr,
+};
 use astli_syntax::{SyntaxElement, SyntaxToken};
 use rowan::TextRange;
 
@@ -137,6 +139,53 @@ fn is_name(expr: &Expr) -> bool {
     }
 }
 
+/// An untyped assignment pattern connected to a port of an instance, by
+/// name or by position, `.cfg_i('{default: '0})`, was seen rejected by
+/// Synopsys VCS or RTL Architect, version unknown, and not reproduced;
+/// Verilator 5.054 and slang 12.2 accept it. The pattern takes its type
+/// from the port, which the tree does not know, so there is no fix: the
+/// rewrite every tool accepts writes the port's type before the pattern,
+/// or connects a signal of that type. A parameter's value and a
+/// subroutine's argument are not ports, and are not reported. A macro's
+/// body and its arguments are text the tree never parses, so neither is
+/// reported.
+pub(crate) fn assignment_pattern_port(cx: &mut Cx) {
+    for instantiation in cx.nodes::<Instantiation>() {
+        let args = (instantiation.instances())
+            .filter_map(|instance| instance.arg_list())
+            .flat_map(|list| list.args());
+        for arg in args {
+            let Some(pattern) = arg.exprs().next().and_then(untyped_pattern) else {
+                continue;
+            };
+            let port = match arg.name() {
+                Some(name) => format!("port `{}`", name.text()),
+                None => "a port".to_string(),
+            };
+            let diagnostic = cx
+                .diagnostic(
+                    Cx::range(pattern.syntax()),
+                    format!("an untyped assignment pattern connected to {port}"),
+                )
+                .pointing(
+                    "write a typed pattern of the port's type, `T'{...}`, or connect a signal of that type",
+                )
+                .note("reported rejected by Synopsys VCS or RTL Architect");
+            cx.report(diagnostic);
+        }
+    }
+}
+
+/// The untyped assignment pattern `expr` is, inside any number of
+/// parentheses around it.
+fn untyped_pattern(expr: Expr) -> Option<AssignmentPattern> {
+    match expr {
+        Expr::ParenExpr(it) => pattern(&it),
+        Expr::AssignmentPattern(it) if it.expr().is_none() => Some(it),
+        _ => None,
+    }
+}
+
 /// Whether a cast to `ty` is to a type a typed pattern may name: a name,
 /// or one scoped by a package or a class, which may be parameterised. A
 /// keyword, as `signed` or `int`, and a size, as `8` or `(W)`, are not.
@@ -155,12 +204,7 @@ fn names_type(ty: &Expr) -> bool {
 /// The untyped assignment pattern `operand` holds, inside any number of
 /// parentheses around it.
 fn pattern(operand: &ParenExpr) -> Option<AssignmentPattern> {
-    let inner = sole(operand)?;
-    match inner {
-        Expr::ParenExpr(it) => pattern(&it),
-        Expr::AssignmentPattern(it) if it.expr().is_none() => Some(it),
-        _ => None,
-    }
+    untyped_pattern(sole(operand)?)
 }
 
 /// The one expression `paren` holds, and nothing else but its parentheses.

@@ -630,6 +630,13 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "assignment-pattern-port",
+        group: Group::Portability,
+        summary: "an untyped assignment pattern connected to a port, `.p('{...})`, reported rejected by Synopsys VCS or RTL Architect",
+        check: Check::Tree(portability::assignment_pattern_port),
+        options: &[],
+    },
+    Rule {
         name: "parenthesized-member-select",
         group: Group::Portability,
         summary: "a member selected from a parenthesized expression, `(s).f`, reported rejected by Synopsys VCS or RTL Architect, and rejected by Verible",
