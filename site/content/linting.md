@@ -131,7 +131,7 @@ Some code is left alone on purpose:
 
 Two more rules read the widths a top builds, and report what has the same result whatever the signals hold:
 
-- `constant-comparison`: an unsigned value compared with a literal `0` by `>=` or `<`, as in `a >= 0`; a constant outside what the other side's width can hold, as in `a == 16` with a 4-bit `a`; or the same signal on both sides, as in `b == b`. A comparison of two constants, such as two parameters, is left alone, and so is `a >= Base` where a parameter `Base` is 0.
+- `constant-comparison`: an unsigned value compared with a literal `0` by `>=` or `<`, as in `a >= 0`; a constant outside what the other side's width can hold, as in `a == 16` with a 4-bit `a`; or the same signal on both sides, as in `b == b`. A comparison of two constants, such as two parameters, is left alone, and so is `a >= Base` where a parameter `Base` is 0, or `a[m] == a[0]` in the iteration of a generate loop where `m` is 0.
 - `shift-overflow`: a shift by a constant at least as wide as what its operand is computed at, as in `y = a << 8` with an 8-bit `y`, which is always 0. A shift whose amount a parameter sets is reported only in the instances where it shifts every bit out.
 
 Neither rule reports what a branch the parameters rule out holds, in a generate `if`, a procedural `if` or a `?:`.

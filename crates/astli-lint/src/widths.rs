@@ -745,11 +745,15 @@ impl<'a> Walk<'a> {
     }
 
     /// Whether `a` and `b` are the same operand, as written: one signal,
-    /// or one member or select of it, by the same constants.
+    /// or one member or select of it, by the same constants. A constant of
+    /// literals alone is the same by its value; one that names a genvar or
+    /// a parameter is the same only by those names, as `m` and `0` are
+    /// equal in one iteration of a loop but not as written.
     fn same(&self, frame: &Frame, a: ExprId, b: ExprId) -> bool {
         let elaboration = self.elaboration;
         let hir = &elaboration.design()[frame.file];
-        if self.constant(frame, a) && self.constant(frame, b) {
+        let constants = self.constant(frame, a) && self.constant(frame, b);
+        if constants && self.literal(frame, a) && self.literal(frame, b) {
             let (Value::Bits(a), Value::Bits(b)) = (self.walked.eval(a), self.walked.eval(b))
             else {
                 return false;
@@ -783,6 +787,25 @@ impl<'a> Walk<'a> {
                 },
             ) => name.text == other_name.text && self.same(frame, *base, *other),
             (
+                ExprKind::Unary { op, operand },
+                ExprKind::Unary {
+                    op: other_op,
+                    operand: other,
+                },
+            ) if constants => op == other_op && self.same(frame, *operand, *other),
+            (
+                ExprKind::Binary { op, lhs, rhs },
+                ExprKind::Binary {
+                    op: other_op,
+                    lhs: other_lhs,
+                    rhs: other_rhs,
+                },
+            ) if constants => {
+                op == other_op
+                    && self.same(frame, *lhs, *other_lhs)
+                    && self.same(frame, *rhs, *other_rhs)
+            }
+            (
                 ExprKind::Select { base, index, range },
                 ExprKind::Select {
                     base: other,
@@ -799,6 +822,20 @@ impl<'a> Walk<'a> {
                         }
                         _ => false,
                     }
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether `expr` is of literals and operators alone, a value no
+    /// instance or iteration changes.
+    fn literal(&self, frame: &Frame, expr: ExprId) -> bool {
+        let hir = &self.elaboration.design()[frame.file];
+        match &hir[expr].kind {
+            ExprKind::Literal { .. } => true,
+            ExprKind::Unary { operand, .. } => self.literal(frame, *operand),
+            ExprKind::Binary { lhs, rhs, .. } => {
+                self.literal(frame, *lhs) && self.literal(frame, *rhs)
             }
             _ => false,
         }

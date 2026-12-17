@@ -621,8 +621,12 @@ wider comparison. It compares an unsigned operand only with a literal 0,
 as a parameter that is 0 at one instance's values is often the first of
 a list, as a base address is; and it takes two operands for the same only
 if each is one signal, or a member or a select of it by the same
-constants. **Revisit when** a design's bug hides in one. **Where**
-`astli-lint/src/widths.rs`
+constants: of literals alone by their value, and otherwise as written.
+`a[m] == a[0]` in the iteration where the genvar `m` is 0 is right in
+every other, as `a[N-1] == a[3]` is where `N` is 4 at another instance;
+what that misses is an index written two ways that agree at every
+value, as `N-1` and `N-2+1` do. **Revisit when** a design's bug hides
+in one. **Where** `astli-lint/src/widths.rs`
 
 ### Associative arrays, bounded queues and unpacked unions have no value
 
