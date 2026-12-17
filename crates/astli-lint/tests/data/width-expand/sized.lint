@@ -1,0 +1,2 @@
+20:19: [width-expand] `idx_i * 64'h4` is 64 bits wide, and is extended to the 128 of `wide_o`
+22:19: [width-expand] `a_i + 1` is 8 bits wide, and is extended to the 128 of `wide_o`
