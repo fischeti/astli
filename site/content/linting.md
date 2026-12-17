@@ -121,6 +121,8 @@ astli lint -f design.f --top chip_top
 
 Each finding names the instance path where the mismatch occurs. A signal reached through an instance, a generate block or an interface, such as `u_sub.y`, `g_lane[2].valid` or `bus.data`, has the width that instance gives it.
 
+A package has no parameters, so what it declares has the same widths wherever it is imported. Its parameters and functions are checked once, whether or not a top uses them, and a finding there names the package. This holds for every rule that needs a top.
+
 Some code is left alone on purpose:
 
 - A small literal takes the width of the expression it is in, as in `count <= count + 1` or `data = 0`.

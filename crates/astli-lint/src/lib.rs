@@ -83,7 +83,7 @@ pub use waiver::{INVALID_WAIVER, Waivers};
 
 use astli_parse::SyntaxTree;
 use astli_sema::{
-    Access, BodyId, Built, Elaboration, FileId, Resolution, ScopeId, SymbolRef, accesses,
+    Access, BodyId, Built, Elaboration, FileId, Frame, Resolution, ScopeId, SymbolRef, accesses,
 };
 use astli_text::{Diagnostic, Edit, Origins, Severity, apply};
 use rayon::prelude::*;
@@ -95,10 +95,10 @@ use options::Options;
 use rule::{Check, Cx, DesignCx};
 use widths::BuiltFindings;
 
-/// What the built rules read of each file in what `built` builds: what the
-/// width rules do if `widths`, and what the others do of its operations if
-/// `operations`. Typing a body is most of what either costs, so one walk
-/// of each serves both.
+/// What the built rules read of each file in what `built` builds, and in
+/// each package: what the width rules do if `widths`, and what the others
+/// do of its operations if `operations`. Typing a body is most of what
+/// either costs, so one walk of each serves both.
 fn walk(
     elaboration: &Elaboration,
     built: &Built,
@@ -109,8 +109,12 @@ fn walk(
         return (None, None);
     }
     let counters = operations.then(|| operations::counters(elaboration));
+    // A package has one value whatever reaches it, so what it declares is
+    // walked whether or not a top uses it.
+    let packages = Built::packages(elaboration);
+    let frames: Vec<&Frame> = built.frames().iter().chain(packages.frames()).collect();
     // Each frame is walked on its own, so they are walked apart.
-    let (found, operated): (Vec<_>, Vec<_>) = (built.frames().par_iter())
+    let (found, operated): (Vec<_>, Vec<_>) = (frames.par_iter())
         .map(|frame| {
             let walked = elaboration.walk(frame.body);
             let mut widths = widths.then(|| widths::Walk::new(elaboration, &walked));
