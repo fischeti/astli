@@ -515,7 +515,8 @@ A rule's `layer()` is what it reads: a `Tree`, a file of a `Design`, or
 what is `Built`, each made from the one before, so `needs` asks for a
 layer or one above it. `lint` runs the tree rules, and `Linter::lint` the
 design rules, and the built rules when the linter was given a `Built`.
-`Linter::new` walks `Built::frames` through `Elaboration`'s public
+`Linter::new` walks `Built::frames`, and those of `Built::packages`,
+whose values no top decides, through `Elaboration`'s public
 queries for the widths and the operations the built rules read, a frame on each thread, so
 the elaboration behind them is one pass and the rules run in parallel:
 what a width rule tolerates is the linter's, not sema's. Typing a body

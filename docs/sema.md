@@ -29,7 +29,8 @@ a definition's body has its parameters at their defaults.
 A lint rule declares the layer it reads: **tree** (one file's raw tree),
 **design** (a file of a design, expanded and lowered, its names resolved and
 each definition at its defaults) or **built** (what the tops build, so it runs
-only given them). The driver builds no more than the enabled rules ask for.
+only given them, and each package, which has one body whatever reaches it).
+The driver builds no more than the enabled rules ask for.
 
 ## Decisions
 

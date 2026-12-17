@@ -4,6 +4,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use astli_syntax::SyntaxKind::PACKAGE_KW;
 use parking_lot::Mutex;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -161,6 +162,29 @@ impl Built {
             );
         }
         built
+    }
+
+    /// Each package the design declares, built once. A package has no
+    /// parameters, so what it declares has one value whatever reaches it,
+    /// and needs no top to be built.
+    pub fn packages(elaboration: &Elaboration) -> Built {
+        let mut packages = Vec::new();
+        for (file, hir) in elaboration.design().files() {
+            for member in &hir[hir.root()].members {
+                if let Member::Declare(symbol) = member
+                    && let SymbolKind::Definition {
+                        keyword: PACKAGE_KW,
+                        ..
+                    } = hir[*symbol].kind
+                {
+                    packages.push(SymbolRef {
+                        file,
+                        symbol: *symbol,
+                    });
+                }
+            }
+        }
+        Built::at_defaults(elaboration, &packages)
     }
 
     /// Each body the tops build, once however often it is instantiated,
