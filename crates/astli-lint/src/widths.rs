@@ -398,24 +398,32 @@ impl<'a> Walk<'a> {
 
     /// The range of `expr`, not a constant, of width `own` by itself.
     /// Constants in it count only the bits of their values, as they would
-    /// by themselves: `a + 1` is as wide as `a`.
+    /// by themselves: `a + 1` is as wide as `a`. But an operand written with
+    /// a size makes the operation that wide: `a + 64'h1` is 64 bits.
     fn operation(&self, frame: &Frame, expr: ExprId, own: u32) -> Range {
         let hir = &self.elaboration.design()[frame.file];
         let range = |expr: ExprId| self.range(frame, expr).unwrap_or(Range::of(own));
-        let (least, room) = match &hir[expr].kind {
+        // The width an operand sizes its operation at: a constant written
+        // without a size, nothing.
+        let written = |operand: Range| match operand.room {
+            u32::MAX => 0,
+            _ => operand.own,
+        };
+        let (least, room, written) = match &hir[expr].kind {
             ExprKind::Binary { op, lhs, rhs } => {
                 let (lhs, rhs) = (range(*lhs), range(*rhs));
                 let least = lhs.least.max(rhs.least);
+                let both = written(lhs).max(written(rhs));
                 match *op {
-                    PLUS | MINUS => (least, lhs.grows.max(rhs.grows).saturating_add(1)),
-                    STAR => (least, lhs.grows.saturating_add(rhs.grows)),
+                    PLUS | MINUS => (least, lhs.grows.max(rhs.grows).saturating_add(1), both),
+                    STAR => (least, lhs.grows.saturating_add(rhs.grows), both),
                     // A shift left fills what it is taken at, as a power may.
-                    LT_LT | LT_LT_LT | STAR_STAR => (lhs.least, u32::MAX),
-                    GT_GT | GT_GT_GT => (lhs.least, lhs.grows),
+                    LT_LT | LT_LT_LT | STAR_STAR => (lhs.least, u32::MAX, written(lhs)),
+                    GT_GT | GT_GT_GT => (lhs.least, lhs.grows, written(lhs)),
                     _ if Operator::of(*op) == Some(Operator::Context) => {
-                        (least, lhs.grows.max(rhs.grows))
+                        (least, lhs.grows.max(rhs.grows), both)
                     }
-                    _ => (own, own),
+                    _ => (own, own, 0),
                 }
             }
             ExprKind::Conditional {
@@ -456,22 +464,23 @@ impl<'a> Walk<'a> {
             }
             ExprKind::Unary { op: PLUS, operand } => {
                 let operand = range(*operand);
-                (operand.least, operand.grows)
+                (operand.least, operand.grows, written(operand))
             }
             ExprKind::Unary {
                 op: MINUS | TILDE,
                 operand,
             } => {
-                let least = range(*operand).least;
-                (least, least)
+                let operand = range(*operand);
+                (operand.least, operand.least, written(operand))
             }
-            _ => (own, own),
+            _ => (own, own, 0),
         };
         let least = least.min(own);
-        let room = room.max(least);
+        let width = written.min(own).max(least);
+        let room = room.max(width);
         Range {
             least,
-            own: least,
+            own: width,
             room,
             grows: room,
         }
