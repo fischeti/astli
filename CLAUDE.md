@@ -59,11 +59,12 @@ formatter.
   never published.
 - `scripts/fetch-corpus.sh` — populates the gitignored `corpus/` and
   `sv-tests/`, at the commits it pins, and `eda-benchmarks/`, PULP's EDA
-  benchmark designs at the release it pins, and copies in the `astli.toml`
+  benchmark designs, and `rtl-bench/`, craft-eda's, each at the release it
+  pins, and copies in the `astli.toml`
   and `astli.lock` `scripts/corpus/` holds for a repo, beside the
   `check.txt` the `corpus_packages` test holds it to;
-  `scripts/eda-benchmarks/check.txt` is what `corpus_benchmarks` holds
-  each benchmark variant to. `scripts/sv-tests.py` scores astli against
+  `scripts/eda-benchmarks/check.txt` and `scripts/rtl-bench/check.txt` are
+  what the `corpus_benchmarks` tests hold each benchmark variant to. `scripts/sv-tests.py` scores astli against
   `sv-tests/`.
   `scripts/consts-oracle.py` holds a repository's or a filelist's constant
   values to `slang`'s, through `pyslang`, `scripts/tree-oracle.py` its
