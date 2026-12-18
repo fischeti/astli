@@ -104,7 +104,7 @@ jobs:
   # The corpus gates: real code at the commits `fetch-corpus.sh` pins, held
   # to the ratchets the `corpus_*` tests name. The repos are fetched each run
   # rather than cached, since the cache is the builds'; only the benchmark
-  # designs' tarball, 11 MB, is kept. Without `slang` on the path, the
+  # designs' tarballs, 17 MB together, are kept. Without `slang` on the path, the
   # formatter's comparison with it skips.
   corpus:
     runs-on: ubuntu-latest
@@ -124,7 +124,7 @@ jobs:
       - uses: actions/cache@v6.1.0
         with:
           path: ~/.cache/astli-corpus
-          key: eda-benchmarks-${{ hashFiles('scripts/fetch-corpus.sh') }}
+          key: benchmarks-${{ hashFiles('scripts/fetch-corpus.sh') }}
       - run: scripts/fetch-corpus.sh
       # The gates live in each crate's `it` binary, so the unit tests' release
       # binaries need not be built.

@@ -2,6 +2,7 @@
 /corpus
 /sv-tests
 /eda-benchmarks
+/rtl-bench
 /reference
 # Made by scripts/site.sh.
 /site/build

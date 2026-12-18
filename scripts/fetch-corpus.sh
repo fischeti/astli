@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 #
 # Populates the gitignored `corpus/` with real SystemVerilog to test against,
-# `sv-tests/` with the conformance suite `scripts/sv-tests.py` runs, and
-# `eda-benchmarks/` with PULP's EDA benchmark designs.
+# `sv-tests/` with the conformance suite `scripts/sv-tests.py` runs,
+# `eda-benchmarks/` with PULP's EDA benchmark designs, and `rtl-bench/` with
+# craft-eda's.
 # Each repo is pinned, and gets the `astli.toml` and `astli.lock` that
 # `scripts/corpus/` holds for it, if any: a manifest describes one commit of
 # its repo, so the pin moves on purpose, with the manifest in the same
 # commit. Records the commit of each repo in corpus/MANIFEST.
 #
-#     scripts/fetch-corpus.sh [--sv-tests | --eda-benchmarks | --repo NAME]
+#     scripts/fetch-corpus.sh [--sv-tests | --eda-benchmarks | --rtl-bench | --repo NAME]
 #
-# `--sv-tests` fetches the suite alone, `--eda-benchmarks` the designs
-# alone, and `--repo` the corpus repo of that name alone, as CI does.
+# `--sv-tests` fetches the suite alone, `--eda-benchmarks` and `--rtl-bench`
+# those designs alone, and `--repo` the corpus repo of that name alone, as
+# CI does.
 #
 # Deliberately small. Add repos when there is a question they would answer.
 
@@ -48,6 +50,13 @@ benchmarks="https://github.com/pulp-platform/eda-benchmarks"
 benchmarks_version="0.2.0"
 benchmarks_sha256="0ba4f7711e2e841387537f3a7a4f96f95259fc0edfa87cf464182dd8357025b1"
 
+# Upstream RTL as written, each variant with its filelist, top, include
+# directories and defines in `MANIFEST.toml`. Kept out of `corpus/` since
+# much of it is generated, by Chisel and register tools, rather than written.
+rtlbench="https://github.com/craft-eda/rtl-bench"
+rtlbench_version="0.1.0"
+rtlbench_sha256="115304f09226058afe2d269a2fb4ce36a222d1b167700e4f786ff230a4ea2f65"
+
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 corpus="$root/corpus"
 
@@ -64,26 +73,40 @@ fetch() {
     git -C "$dir" reset --hard FETCH_HEAD
 }
 
-# The tarball is kept in `$benchmarks_cache` and checked against its
-# checksum each time, so that one download serves every fetch: CI caches the
+# A tarball is kept in `$tarball_cache` and checked against its checksum
+# each time, so that one download serves every fetch: CI caches the
 # directory. The designs are extracted afresh all the same, as the repos are
 # reset.
-benchmarks_cache="${XDG_CACHE_HOME:-$HOME/.cache}/astli-corpus"
+tarball_cache="${XDG_CACHE_HOME:-$HOME/.cache}/astli-corpus"
 
-fetch_benchmarks() {
-    echo "==> eda-benchmarks"
-    local tarball="$benchmarks_cache/pulp-benchmarks-v$benchmarks_version.tar.gz"
-    mkdir -p "$benchmarks_cache"
-    if ! echo "$benchmarks_sha256  $tarball" | shasum -a 256 -c --status 2>/dev/null; then
+# The release asset `$2` of the repo `$1`, extracted into `$4`, checked
+# against the SHA-256 `$3`.
+fetch_tarball() {
+    local url="$1" asset="$2" sha256="$3" dir="$4"
+    echo "==> $(basename "$dir")"
+    local tarball="$tarball_cache/$(basename "$asset")"
+    mkdir -p "$tarball_cache"
+    if ! echo "$sha256  $tarball" | shasum -a 256 -c --status 2>/dev/null; then
         # Release downloads fail now and then with a 5xx, which a retry
         # usually gets past.
-        curl -fsSL --retry 5 -o "$tarball" \
-            "$benchmarks/releases/download/v$benchmarks_version/pulp-benchmarks-v$benchmarks_version.tar.gz"
-        echo "$benchmarks_sha256  $tarball" | shasum -a 256 -c --quiet
+        curl -fsSL --retry 5 -o "$tarball" "$url/releases/download/$asset"
+        echo "$sha256  $tarball" | shasum -a 256 -c --quiet
     fi
-    rm -rf "$root/eda-benchmarks"
-    mkdir "$root/eda-benchmarks"
-    tar -xzf "$tarball" -C "$root/eda-benchmarks" --strip-components 1
+    rm -rf "$dir"
+    mkdir "$dir"
+    tar -xzf "$tarball" -C "$dir" --strip-components 1
+}
+
+fetch_benchmarks() {
+    fetch_tarball "$benchmarks" \
+        "v$benchmarks_version/pulp-benchmarks-v$benchmarks_version.tar.gz" \
+        "$benchmarks_sha256" "$root/eda-benchmarks"
+}
+
+fetch_rtlbench() {
+    fetch_tarball "$rtlbench" \
+        "v$rtlbench_version/rtl-bench-v$rtlbench_version.tar.gz" \
+        "$rtlbench_sha256" "$root/rtl-bench"
 }
 
 # The repo `$1` names, of `repos`, with the manifests `scripts/corpus/`
@@ -102,6 +125,11 @@ fetch_repo() {
 
 if [ "${1:-}" = --eda-benchmarks ]; then
     fetch_benchmarks
+    exit 0
+fi
+
+if [ "${1:-}" = --rtl-bench ]; then
+    fetch_rtlbench
     exit 0
 fi
 
@@ -138,6 +166,7 @@ find "$corpus/uvm" -mindepth 1 -maxdepth 1 ! -name src ! -name .git ! -name 'LIC
     -exec rm -rf {} +
 
 fetch_benchmarks
+fetch_rtlbench
 
 {
     echo "# Fetched $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -148,6 +177,7 @@ fetch_benchmarks
     done
     printf '%s\t%s\t%s\n' sv-tests "$(git -C "$root/sv-tests" rev-parse HEAD)" "$svtests"
     printf '%s\tv%s\t%s\n' eda-benchmarks "$benchmarks_version" "$benchmarks"
+    printf '%s\tv%s\t%s\n' rtl-bench "$rtlbench_version" "$rtlbench"
 } >"$corpus/MANIFEST"
 
 echo

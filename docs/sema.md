@@ -251,6 +251,21 @@ The driver builds no more than the enabled rules ask for.
   parameter is converted, as `--compat=vcs` and simulators have it, since
   otherwise `slang` leaves RedMulE's casts unbuilt. Measured at v0.2.0.
 
+- **`rtl-bench`:** craft-eda's benchmark designs, upstream RTL kept as
+  written and generated RTL as its generator wrote it, each variant with
+  its filelist, top, include directories and defines, are fetched beside
+  the corpus too. Their own CI elaborates each with `slang`, so every error
+  `scripts/rtl-bench/check.txt` holds is astli's. At v0.1.0 BlackParrot
+  checks clean; the other four stop short of elaboration. BOOM and
+  OpenTitan list some files twice, which `check` takes as two
+  declarations. OpenTitan lists `prim_assert.sv` among its sources for its
+  macros to reach the files after it, which needs one compilation unit
+  ([D17](plan.md#4-decisions)). Vortex names an instance
+  `` __buffer_ex`__LINE__ ``, a macro's expansion joined to the identifier
+  before it. Wally lists wrappers of TSMC memory macros its configuration
+  never instantiates, and no stub declares the macros
+  ([S65](#decisions)).
+
 - **Mistakes:** the corpus compiles, so it cannot show an error `check`
   misses. `scripts/check-mutants.py` makes one mistake at a time in a
   benchmark, at a place sampled from what `slang` elaborates of it, and
