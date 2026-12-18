@@ -125,7 +125,14 @@ impl Built {
                 continue;
             };
             let name = &hir[owner].name.text;
-            let certain = !elaboration.design().is_declared_twice(name);
+            let design = elaboration.design();
+            let certain = match hir[owner].kind {
+                SymbolKind::Definition {
+                    keyword: PACKAGE_KW,
+                    ..
+                } => !design.is_ambiguous(name),
+                _ => !design.is_declared_twice(name),
+            };
             if certain {
                 built.definitions.insert(SymbolRef {
                     file,

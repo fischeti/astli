@@ -33,7 +33,7 @@ use crate::term;
 pub struct Pickle {
     #[usage(flatten)]
     pub sources: Sources,
-    /// Retain only the files required to build the specified top-level module (can be repeated)
+    /// Retain only the files required to build the specified top-level module or package (can be repeated)
     #[usage(long)]
     pub top: Vec<String>,
     /// Topologically sort files so dependencies precede their dependents

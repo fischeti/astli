@@ -13,7 +13,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use astli_index::{Index, Summary};
+use astli_index::{Declares, Index, Summary};
 use astli_text::clean;
 use usage_rs::{Args, RunWith, ValueEnum};
 
@@ -38,7 +38,7 @@ pub struct Files {
     pub package: PackageArg,
     #[usage(flatten)]
     pub features: FeatureArgs,
-    /// Retain only files required to build the specified top module or [top.NAME] table (can be repeated)
+    /// Retain only files required to build the specified top module, package or [top.NAME] table (can be repeated)
     #[usage(long)]
     pub top: Vec<String>,
     /// Topologically sort files so dependencies precede their dependents (always, for a package)
@@ -119,7 +119,10 @@ impl RunWith<Ctx<'_>> for Files {
             return Ok(());
         }
 
-        chosen.unambiguous(|name| index.declaration(name).is_some())?;
+        chosen.unambiguous(|name| match index.declaration(name)?.1.declares {
+            Declares::Package => Some("a package"),
+            _ => Some("a module"),
+        })?;
         let kept = listing::kept(run, &index, &tops, &plan.shown(None, Whose::Own))?;
         if !tops.is_empty() {
             listing::foreign_binds(run, &plan, &index, &kept);

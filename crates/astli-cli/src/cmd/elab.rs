@@ -49,7 +49,7 @@ pub struct Elab {
     pub package: PackageArg,
     #[usage(flatten)]
     pub features: FeatureArgs,
-    /// Elaborate from the specified root module or [top.NAME] table (can be repeated)
+    /// Elaborate from the specified root module, package or [top.NAME] table (can be repeated)
     #[usage(long)]
     pub top: Vec<String>,
     /// Set a parameter as NAME=VALUE in each top that declares it, over what its [top.NAME] table sets (can be repeated)

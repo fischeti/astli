@@ -52,7 +52,8 @@ pub enum Points {
 
 impl Top {
     /// The top `name` names among a package's `tables`: the table of that
-    /// name, or else the module, which then needs nothing defined. A point's name
+    /// name, or else the module or package, which then needs nothing
+    /// defined. A point's name
     /// names its test's table or module, and the point.
     pub fn of(tables: &RootTables, name: &str) -> Top {
         let mut top = Top::module(name);
@@ -315,17 +316,18 @@ impl Chosen {
         Ok(chosen)
     }
 
-    /// Refuses a table chosen whose name `declared` says is also a module's
-    /// other than the one it builds, since which of the two `--top` means is
-    /// a guess.
-    pub fn unambiguous(&self, declared: impl Fn(&str) -> bool) -> Result {
-        let Some(Top { name, module, .. }) =
-            (self.tops.iter()).find(|top| top.module != top.name && declared(&top.name))
+    /// Refuses a table chosen whose name `declared` says is also that of a
+    /// module or a package, as "a module" or "a package", other than what
+    /// it builds, since which of the two `--top` means is a guess.
+    pub fn unambiguous(&self, declared: impl Fn(&str) -> Option<&'static str>) -> Result {
+        let Some((Top { name, module, .. }, what)) = (self.tops.iter())
+            .filter(|top| top.module != top.name)
+            .find_map(|top| Some((top, declared(&top.name)?)))
         else {
             return Ok(());
         };
         Err(term::error(format!(
-            "{} is a module, and the name of {}, which builds {}",
+            "{} is {what}, and the name of {}, which builds {}",
             mark::name(name),
             mark::code(format!("top.{name}")),
             mark::name(module)
@@ -579,7 +581,7 @@ pub fn refused(err: TopError, module: &str) -> term::Problem {
     let of = |name: &str| format!("{} of {}", mark::name(name), mark::name(module));
     match err {
         TopError::NoTop => term::error(format!(
-            "no module, interface or program is called {}",
+            "no module, interface, program or package is called {}",
             mark::name(module)
         )),
         TopError::NoParameter(name) => term::error(format!(

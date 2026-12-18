@@ -58,7 +58,7 @@ pub struct Check {
     pub members: Members,
     #[usage(flatten)]
     pub features: FeatureArgs,
-    /// Elaborate hierarchy starting from the specified root module or [top.NAME] table (can be repeated)
+    /// Elaborate hierarchy starting from the specified root module, package or [top.NAME] table (can be repeated)
     #[usage(long)]
     pub top: Vec<String>,
     /// Also elaborate every point of every test the package marks

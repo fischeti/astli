@@ -370,7 +370,7 @@ elaboration.body_at(file, scope);             // BodyId: the defaults what a sco
 elaboration.unassigned(body, process.body);   // Vec<Unassigned>: each variable a path through a process leaves unassigned
 elaboration.blocks(body);                     // Arc<[BodyId]>: the generate blocks a body builds, its instances aside
 
-let top = elaboration.top("soc_top")?;        // Option<BodyId>, a definition at its defaults
+let top = elaboration.top("soc_top")?;        // Option<BodyId>, a definition at its defaults, else a package
 let set = [("Depth", TopSetting::Literal("16".into()))];  // the text of a literal, as `-G` takes it
 let top = elaboration.top_with("tb_fifo", &set)?;          // Result<BodyId, TopError>
 elaboration.top_values(top, "Mode")?;         // Result<Vec<TopValue>>: an enum's members, a bit's 0 and 1
