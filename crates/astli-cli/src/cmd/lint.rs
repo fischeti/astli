@@ -77,7 +77,7 @@ pub struct Lint {
     /// Automatically apply safe fixes for supported lint findings in place
     #[usage(long)]
     pub fix: bool,
-    /// Elaborate from the specified root module or [top.NAME] table for hierarchical lint rules (can be repeated)
+    /// Elaborate from the specified root module, package or [top.NAME] table for hierarchical lint rules (can be repeated)
     #[usage(long)]
     pub top: Vec<String>,
     /// Also elaborate every point of every test the package marks, for hierarchical lint rules

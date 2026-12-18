@@ -400,7 +400,7 @@ fn check_workspace_checks_every_table_of_a_member_and_goes_on_past_it() {
     assert!(!output.status.success());
     let said = stderr(&output);
     assert!(
-        said.contains("`other`: no module, interface or program is called `gone`"),
+        said.contains("`other`: no module, interface, program or package is called `gone`"),
         "{said}"
     );
     assert!(said.contains("missing"), "{said}");
@@ -415,7 +415,7 @@ fn check_workspace_checks_every_table_of_a_member_and_goes_on_past_it() {
         "{said}"
     );
     assert!(
-        said.contains(r#""message":"`other`: no module, interface or program is called"#),
+        said.contains(r#""message":"`other`: no module, interface, program or package is called"#),
         "{said}"
     );
     assert!(said.contains(r#""code":"unknown-port""#), "{said}");

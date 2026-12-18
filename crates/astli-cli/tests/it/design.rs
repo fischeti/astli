@@ -166,6 +166,45 @@ fn check_with_a_top_reports_only_the_files_it_reaches() {
 }
 
 #[test]
+fn a_package_can_be_a_top() {
+    let fixture = Fixture::new("top-package");
+    fixture.file("astli.toml", "[package]\nname = \"top_package\"\n");
+    fixture.file(
+        "rtl/base_pkg.sv",
+        "package base_pkg;\n  localparam int W = 4;\nendpackage\n",
+    );
+    fixture.file(
+        "rtl/p_pkg.sv",
+        "package p_pkg;\n\
+         \x20 import base_pkg::*;\n\
+         \x20 typedef enum logic [1:0] {A, B} e_t;\n\
+         \x20 localparam e_t E = 2'd3;\n\
+         endpackage\n",
+    );
+    fixture.file("rtl/m.sv", "module m;\n  gone u ();\nendmodule\n");
+
+    let files = driver(&fixture).args(["files", "--top", "p_pkg"]);
+    let check = driver(&fixture).args(["check", "--top", "p_pkg", "--diag", "short"]);
+
+    // It needs what it imports, and nothing that imports it.
+    assert!(files.status.success(), "{}", stderr(&files));
+    let listed = stdout(&files);
+    let lines: Vec<&str> = listed.lines().collect();
+    assert!(
+        lines.len() == 2
+            && Path::new(lines[0]).ends_with("rtl/base_pkg.sv")
+            && Path::new(lines[1]).ends_with("rtl/p_pkg.sv"),
+        "{listed}"
+    );
+    assert!(!check.status.success());
+    let said = stderr(&check);
+    assert!(
+        said.contains("p_pkg.sv:4:22: error[incompatible-type]") && !said.contains("m.sv"),
+        "{said}"
+    );
+}
+
+#[test]
 fn check_with_a_top_refuses_what_files_refuses_in_a_dependency() {
     let fixture = Fixture::new("check-top-redeclared");
     fixture.file("root/top.sv", "module top;\n  ip u_ip ();\nendmodule\n");

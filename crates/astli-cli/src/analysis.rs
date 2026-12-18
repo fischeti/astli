@@ -124,7 +124,14 @@ impl Analysis {
             true => Elaboration::new(design),
             false => Elaboration::with_tops(design, &modules),
         };
-        chosen.unambiguous(|name| elaboration.design().definition(name).is_some())?;
+        chosen.unambiguous(|name| {
+            let design = elaboration.design();
+            match (design.definition(name), design.package(name)) {
+                (Some(_), _) => Some("a module"),
+                (None, Some(_)) => Some("a package"),
+                (None, None) => None,
+            }
+        })?;
         let files = elaboration.design().files().map(|(file, _)| file).collect();
         let mut elaborated = Vec::with_capacity(chosen.tops.len());
         let mut wrong = 0;

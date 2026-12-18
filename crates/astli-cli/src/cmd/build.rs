@@ -42,7 +42,7 @@ pub struct Build {
     pub package: PackageArg,
     #[usage(flatten)]
     pub features: FeatureArgs,
-    /// Build the specified top module or [top.NAME] table
+    /// Build the specified top module, package or [top.NAME] table
     #[usage(long)]
     pub top: Option<String>,
     #[usage(flatten)]

@@ -17,7 +17,7 @@ const WIDEST: u32 = 64;
 /// Why a top cannot be built as asked, or one of its parameters set so.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TopError {
-    /// No module, interface or program has the name.
+    /// No module, interface, program or package has the name.
     NoTop,
     /// The top has no parameter of this name.
     NoParameter(String),
@@ -114,7 +114,7 @@ impl Elaboration {
         name: &str,
         parameters: &[(impl AsRef<str>, TopSetting)],
     ) -> Result<BodyId, TopError> {
-        let definition = self.design.definition(name).ok_or(TopError::NoTop)?;
+        let definition = self.design.top(name).ok_or(TopError::NoTop)?;
         let mut set = Vec::new();
         for (name, setting) in parameters {
             let name = name.as_ref();

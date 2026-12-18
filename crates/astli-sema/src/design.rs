@@ -275,6 +275,14 @@ impl Design {
         self.definitions.get(name).copied()
     }
 
+    /// What a top called `name` builds: the module, interface or program so
+    /// called, else the package. A package's name is in a namespace of its
+    /// own, so one may share it with a design element, which is the one
+    /// built.
+    pub fn top(&self, name: &str) -> Option<SymbolRef> {
+        self.definition(name).or_else(|| self.package(name))
+    }
+
     /// The definition the instance `at` is of: a module, interface, program
     /// or checker declared in a definition around it, or a checker imported
     /// there, else the one a file declares at its top level. A `bind`'s

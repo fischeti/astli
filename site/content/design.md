@@ -58,6 +58,8 @@ Without `--top`, `astli check` checks every module on its own, at its default pa
 
 With `--top`, it builds the instance tree from the top, as a simulator would. Every instance gets the parameters it is given, and every generate condition and loop is decided. What the tree does not build is not checked, so a testbench no top reaches cannot fail the run.
 
+A package can be a top too, as in `astli check --top my_pkg`. It instantiates nothing, so the run checks the package and the packages it imports, and nothing else. A module, interface or program of the same name is the one built.
+
 ```sh
 # Discover modules that are not instantiated by anything else in the design
 astli files -f design.f --emit tops

@@ -174,7 +174,9 @@ fn refused(index: &Index, elaboration: &Elaboration, top: &str) -> Option<String
     }
     match elaboration.top(top) {
         Some(_) => None,
-        None => Some(format!("no module, interface or program is called `{top}`")),
+        None => Some(format!(
+            "no module, interface, program or package is called `{top}`"
+        )),
     }
 }
 

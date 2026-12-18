@@ -303,11 +303,11 @@ impl Elaboration {
         children.into()
     }
 
-    /// The body of the module, interface or program `name` as a top: its
-    /// parameters at their defaults, and what the `defparam`s and `bind`s
-    /// whose paths start at it change.
+    /// The body of the module, interface, program or package `name` as a
+    /// top, as [`Design::top`] finds it: its parameters at their defaults,
+    /// and what the `defparam`s and `bind`s whose paths start at it change.
     pub fn top(&self, name: &str) -> Option<BodyId> {
-        self.top_set(self.design.definition(name)?, Vec::new())
+        self.top_set(self.design.top(name)?, Vec::new())
     }
 
     /// The body of `definition` as the top, with the parameters `set` given
