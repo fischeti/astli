@@ -751,7 +751,7 @@ impl<'a> Expander<'a> {
                 return self.report(diagnostics::include_not_found(&name, at));
             }
         };
-        let text = match self.reader.read(&path) {
+        let text = match self.reader.read(&path).and_then(astli_text::within_limit) {
             Ok(text) => text,
             Err(err) => {
                 self.kept(&tokens, directive, frame);

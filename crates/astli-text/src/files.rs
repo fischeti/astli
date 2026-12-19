@@ -1,7 +1,7 @@
 //! File reading abstractions and path normalization.
 
 use std::collections::HashMap;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
 /// Where files are read from: the disk, an editor's unsaved buffers, or a
@@ -18,6 +18,29 @@ pub trait Reader: Sync {
     fn read(&self, path: &Path) -> io::Result<String>;
 }
 
+/// The most bytes a file may hold: an offset into one has to fit a `u32`,
+/// and no source written or generated comes near it.
+pub const MAX_FILE_LEN: u64 = 1 << 30;
+
+/// `text`, or an error if it holds more than [`MAX_FILE_LEN`] bytes: the
+/// limit [`Disk`] keeps, for text another [`Reader`] read.
+pub fn within_limit(text: String) -> io::Result<String> {
+    match text.len() as u64 > MAX_FILE_LEN {
+        true => Err(too_long()),
+        false => Ok(text),
+    }
+}
+
+fn too_long() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::FileTooLarge,
+        format!(
+            "longer than {} MiB, the most a file may hold",
+            MAX_FILE_LEN >> 20
+        ),
+    )
+}
+
 /// The filesystem.
 pub struct Disk;
 
@@ -25,8 +48,8 @@ pub struct Disk;
 const LFS_POINTER: &str = "version https://git-lfs.github.com/spec/v1";
 
 impl Reader for Disk {
-    /// Anything but a directory: an include of a device such as `/dev/null`
-    /// reads as any file does.
+    /// Anything but a directory, so that an include of a device is found,
+    /// and [`read`](Reader::read) reads it or says why not.
     fn exists(&self, path: &Path) -> bool {
         std::fs::metadata(path).is_ok_and(|it| !it.is_dir())
     }
@@ -36,7 +59,25 @@ impl Reader for Disk {
     /// why. The error says what fetches the file: `git lfs pull` in a git
     /// working copy, and outside one, which a dependency's checkout is,
     /// asking for its LFS files.
+    ///
+    /// A device or a pipe is read only to find it empty, as `/dev/null`
+    /// is, which a file includes to include nothing: one that is not may
+    /// never end, as `/dev/zero` does not, and its length says nothing of
+    /// what it holds.
     fn read(&self, path: &Path) -> io::Result<String> {
+        let metadata = std::fs::metadata(path)?;
+        if !metadata.is_file() {
+            return match std::fs::File::open(path)?.read(&mut [0])? {
+                0 => Ok(String::new()),
+                _ => Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "not a regular file, such as a device or a pipe, and not empty",
+                )),
+            };
+        }
+        if metadata.len() > MAX_FILE_LEN {
+            return Err(too_long());
+        }
         let text = std::fs::read_to_string(path)?;
         if !is_lfs_pointer(&text) {
             return Ok(text);
@@ -94,4 +135,20 @@ pub fn clean(path: &Path) -> PathBuf {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn a_device_is_read_only_if_it_is_empty() {
+        // `/dev/zero` would be read until memory ran out.
+        let err = Disk.read(Path::new("/dev/zero")).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{err}");
+        assert!(Disk.exists(Path::new("/dev/zero")));
+        // Including `/dev/null` includes nothing.
+        assert_eq!(Disk.read(Path::new("/dev/null")).unwrap(), "");
+    }
 }

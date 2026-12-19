@@ -159,9 +159,11 @@ directories, then the build's files for the one path that ends in the name;
 two such paths are `include-ambiguous`, and the directive is kept.
 `Build::resolve` is that search, over a `Reader`, and whatever lists the
 headers a file needs calls it too. The first candidate the reader holds is
-the file: one that cannot be read, a Git LFS pointer, a permission or text
-that is not UTF-8, is `include-not-found` with the reason, as a compiler
-would stop at it rather than look on. The store (`Origins::add_included`)
+the file: one that cannot be read, a Git LFS pointer, a permission, text
+that is not UTF-8, a device or pipe that is not empty, as `/dev/null`
+is, since it may never end, or more than
+`MAX_FILE_LEN` bytes from any reader, is `include-not-found` with the
+reason, as a compiler would stop at it rather than look on. The store (`Origins::add_included`)
 is handed the path and text, and refuses a path already open in the chain.
 §22.4
 searches only the include directories (and the working directory, which a

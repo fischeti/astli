@@ -96,7 +96,7 @@ mod origins;
 mod span;
 
 pub use diagnostic::{Code, Diagnostic, Edit, Label, Severity};
-pub use files::{Disk, Reader, clean, is_lfs_pointer};
+pub use files::{Disk, MAX_FILE_LEN, Reader, clean, is_lfs_pointer, within_limit};
 pub use fix::apply;
 pub use lines::Lines;
 pub use origins::{Expansion, ExpansionId, Origins};
