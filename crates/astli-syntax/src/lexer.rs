@@ -337,6 +337,17 @@ pub fn name_text(text: &str) -> &str {
     text.strip_prefix('\\').unwrap_or(text).trim_end()
 }
 
+/// `name`, as [`name_text`] gives it, spelled as an identifier: as it is
+/// where it lexes as one plain identifier, and escaped otherwise, as a name
+/// holding a `.` or a keyword's spelling must be. Names joined by `.` then
+/// make a path no other names make: `\a.b ` is not `a` then `b`.
+pub fn spelled_name(name: &str) -> std::borrow::Cow<'_, str> {
+    match tokenize(name).as_slice() {
+        [ident, eof] if ident.kind == IDENT && eof.start as usize == name.len() => name.into(),
+        _ => format!("\\{name} ").into(),
+    }
+}
+
 /// Tokenizes `source` with the default reserved keyword set.
 pub fn tokenize(source: &str) -> Vec<Token> {
     Lexer::new(source).tokenize()
