@@ -1,0 +1,7 @@
+top
+  \a.b : leaf
+  plain: leaf
+  a
+    b: leaf
+  \module 
+    \c[0] : leaf

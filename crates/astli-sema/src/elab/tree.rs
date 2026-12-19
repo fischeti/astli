@@ -7,6 +7,7 @@ use std::fmt::Write;
 use std::sync::Arc;
 
 use astli_syntax::SyntaxKind::*;
+use astli_syntax::spelled_name;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::expr::{merge, truth};
@@ -67,7 +68,8 @@ pub struct Child {
     /// An instance's name, or a generate block's: its label, or `genblk`
     /// and the construct's place among the body's, with `[i]` for a loop's
     /// iteration. An undecided construct's names each arm's block, joined by
-    /// `, `.
+    /// `, `. A name no plain identifier spells is escaped, as `\a.b `, so
+    /// that names joined by `.` make one path only.
     pub name: Box<str>,
     pub kind: ChildKind,
 }
@@ -700,7 +702,7 @@ impl Elaboration {
         let mut constructs = 0;
         let named = |scope: ScopeId, constructs: usize| -> Box<str> {
             match hir[scope].owner {
-                Some(owner) => hir[owner].name.text.clone(),
+                Some(owner) => spelled_name(&hir[owner].name.text).into(),
                 None => format!("genblk{constructs}").into(),
             }
         };
@@ -721,7 +723,7 @@ impl Elaboration {
                 Member::Declare(symbol) if !instances || hir[*symbol].name.text.is_empty() => {}
                 Member::Declare(symbol) => match &hir[*symbol].kind {
                     SymbolKind::Instance(Instance { gate: Some(_), .. }) => children.push(Child {
-                        name: hir[*symbol].name.text.clone(),
+                        name: spelled_name(&hir[*symbol].name.text).into(),
                         kind: ChildKind::Gate {
                             symbol: SymbolRef {
                                 file: cx.file,
@@ -792,7 +794,7 @@ impl Elaboration {
     /// instance's is, though its overrides are evaluated in `cx`'s body.
     fn instance(&self, cx: Cx<'static>, symbol: SymbolId, instance: &Instance) -> Child {
         let hir = &self.design[cx.file];
-        let name = hir[symbol].name.text.clone();
+        let name = spelled_name(&hir[symbol].name.text).into();
         let symbol = SymbolRef {
             file: cx.file,
             symbol,
@@ -988,10 +990,10 @@ impl Elaboration {
             },
             SymbolKind::Instance(_) => Some(self.child(holder, at)?.1),
             SymbolKind::Block(scope) => {
-                let name = &self.design.symbol(at).name.text;
+                let name = spelled_name(&self.design.symbol(at).name.text);
                 let name: Box<str> = match index {
                     Some(index) => format!("{name}[{}]", self.integer(cx, index).ok()?).into(),
-                    None => name.clone(),
+                    None => name.into(),
                 };
                 let children = self.children(holder);
                 children.iter().find_map(|child| match child.kind {

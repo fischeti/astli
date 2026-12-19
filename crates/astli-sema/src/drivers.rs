@@ -15,6 +15,7 @@ use std::hash::Hash;
 use std::ops::Range;
 
 use astli_syntax::SyntaxKind::{self, *};
+use astli_syntax::spelled_name;
 use astli_text::{Diagnostic, Label, Severity, Span};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -717,7 +718,7 @@ impl Located<'_> {
             SymbolKind::Instance(instance) => {
                 let home = design.symbol(at).scope;
                 let (_, path) = self.frames.iter().rev().find(|(scope, _)| *scope == home)?;
-                let name = &design.symbol(at).name.text;
+                let name = spelled_name(&design.symbol(at).name.text);
                 match (&*instance.dims, index) {
                     ([], None) => Some(Target::One(format!("{path}.{name}").into())),
                     ([_], Some(at)) => {

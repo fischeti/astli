@@ -104,7 +104,7 @@ mod lexer;
 mod tree;
 
 pub use kind::SyntaxKind;
-pub use lexer::{Token, name_text, tokenize};
+pub use lexer::{Token, name_text, spelled_name, tokenize};
 pub use tree::{
     SyntaxElement, SyntaxNode, SyntaxToken, SystemVerilog, child_token, comment_after,
     comments_above, first_significant, last_significant, significant_child_tokens,
