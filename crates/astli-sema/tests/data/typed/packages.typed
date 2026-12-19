@@ -1,0 +1,30 @@
+top (frame 0)
+  data data: logic [11:0]
+  data bits: logic [7:0]
+  assign
+    bits = math_pkg::clog2(math_pkg::Width): logic [7:0]
+      bits: logic [7:0] at top.bits
+      give width, states to logic [7:0] = 8'd4
+        math_pkg::clog2(math_pkg::Width): bit [31:0] = 32'd4 to n
+          math_pkg::clog2: bit [31:0] at math_pkg::clog2
+          math_pkg::Width: bit [31:0] = 32'd12 at math_pkg::Width
+  assign
+    data = math_pkg::Width: logic [11:0]
+      data: logic [11:0] at top.data
+      give width, states to logic [11:0] = 12'd12
+        math_pkg::Width: bit [31:0] = 32'd12 at math_pkg::Width
+math_pkg (frame 0)
+  parameter Width: bit [31:0] = 32'd12
+    give sign to bit [31:0] = 32'd12
+      12: bit signed [31:0] = 32'sd12
+  subroutine clog2
+    return
+      give sign to bit [31:0]
+        ((n <= 1) ? 0 : $clog2(n)): bit signed [31:0]
+          (n <= 1): bit
+            n: bit [31:0] at math_pkg.n
+            1: bit [31:0], own bit signed [31:0] = 32'd1
+          0: bit signed [31:0] = 32'sd0
+          $clog2(n): bit signed [31:0]
+            $clog2: bit signed [31:0]
+            n: bit [31:0] at math_pkg.n

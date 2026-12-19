@@ -763,6 +763,25 @@ corpus has no `alias`. **Revisit when** a design uses one to join nets
 that are driven apart. **Where** `astli-sema/src/drivers.rs`,
 `astli-sema/src/check.rs`
 
+### A typed body does not type what a `bind` adds, nor an array's connections
+
+An instance a `bind` adds stands at the end of the typed body of the
+frame it is added to, with its body and frame, but its overrides and
+connections are written in the `bind`'s file, and are not typed there.
+An array of instances gives each element a part of what a connection
+holds, so its connections stand by themselves, not given to the port's
+type ([S81](sema.md#decisions)). **Revisit when** a reader of typed
+bodies emits a design that binds, or an array of instances. **Where**
+`astli-sema/src/typed.rs`
+
+### A file's top level has no typed body
+
+A name declared at a file's top level, outside any package, stands at the
+file's body in a typed body, but no `Built` has a frame for that body, so
+nothing types its declarations ([S81](sema.md#decisions)). **Revisit
+when** a reader of typed bodies meets a design that declares at the top
+level. **Where** `astli-sema/src/built.rs`
+
 ### An unnamed generate block after a region left as written may be misnumbered
 
 A generate construct the parser kept as written is not counted, so an

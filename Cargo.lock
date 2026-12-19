@@ -311,6 +311,7 @@ dependencies = [
  "rayon",
  "rowan",
  "rustc-hash 2.1.4",
+ "toml",
 ]
 
 [[package]]

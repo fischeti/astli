@@ -335,6 +335,7 @@ let found = astli_sema::check(&elaboration, file, Some(&built));
 let found = astli_sema::check_built(&elaboration, &built);  // Vec<(FileId, Diagnostic)>
 built.frames();                                      // &[Frame]: each body built, then its blocks, each naming its parent
 built.bodies(&design, definition);                   // each Frame of a distinct body the tops build for it
+built.frame_of(body);                                // Option<usize>: the frame of a body built for sure
 ```
 
 `check` resolves the file, compares each instance with its definition, and
@@ -417,6 +418,44 @@ twelve bytes, and `Value` and `Ty` are no larger for it. An `Unknown` is
 equal to every other and hashes as nothing, so two bodies that differ only
 in why a parameter is unknown still share, and no memo splits on a reason;
 `reason()` is the one way to tell two apart.
+
+```rust
+use astli_sema::typed::{TypedBody, ExprKind, Place};
+let typed = TypedBody::new(&elaboration, &built, frame);  // one frame of a Built, typed
+let all = TypedBody::each(&elaboration, &built, |typed| …);  // Vec<R>: f of each frame's, in parallel
+let packages = Built::packages(&elaboration);  // the packages, a frame each, typed the same way
+typed.members();                              // &[Member]: in source order, each generate construct its blocks
+typed[expr].ty;                               // Ty: what its value has where it stands
+typed[expr].value;                            // Option<Box<Value>>: where it is a constant, folded there
+typed.operands(expr, |operand| …);            // what its kind holds, in order
+typed.dump(&elaboration, &built);             // a line per member, statement and expression
+```
+
+The typed body is what a reader below the HIR walks, a synthesis frontend
+or a check of what is built, so that none of them works out the queries'
+answers again or holds them to each other: one frame of a `Built`, its
+members in source order, each generate construct replaced by the blocks it
+builds, each instance with its child's body and frame and a connection for
+each of its definition's ports, in the definition's order. Its statements
+and expressions are arenas of its own, addressed by `typed::StmtId` and
+`typed::ExprId`, each node keeping the HIR id it stands for, so a span or
+a message is the HIR's. An expression carries its own type and the type
+its value has, and a conversion is a node, `ExprKind::Convert`, saying
+what it changes, width, signing, states or the kind of type, and `How`
+its bits move: an operand extended on the left, a value given to a
+target, a stream left-aligned in one, or a value unpacked into a stream,
+which a lowering to hardware has to tell apart. A constant
+carries its value at its type there, and keeps its operands. A name
+carries a `Place`, the frame and the symbol, so that each iteration of a
+generate loop has its own variables; a package's member is at the
+package's body, whose frame `Built::packages` holds. It is built by one walk of a frame,
+from `Walked::context`, `eval_in` and the elaboration's queries, holds no
+state between runs, and is dropped by its reader: `each` builds one frame
+per task, so a thread holds one at a time. A body is shared by the
+instances given the same values, but its typed body is per frame, as
+each frame's names are its own places. `typed` is a module rather than
+names at the crate's root, as its `Member`, `Expr` and `Stmt` stand
+beside the HIR's.
 
 `Bits` is an integral value of any width with four states
 a bit, and carries the standard's operators. A `Ty` is structural: a

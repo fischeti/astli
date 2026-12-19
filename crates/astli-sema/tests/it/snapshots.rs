@@ -17,7 +17,9 @@
 //! parameter's value, a continuous assignment, a process's expression
 //! statement and an `if`'s condition has where it stands, in a `.context`; `unknown/*.sv`, each
 //! region it leaves opaque, and each value and type unknown at a
-//! definition's defaults with its reason, in an `.unknown`.
+//! definition's defaults with its reason, in an `.unknown`; `typed/*.sv`
+//! built from the definition called `top`, the typed body of each frame in
+//! a `.typed`, then each package's.
 //!
 //! A case must parse whole, so that sema is tested on the tree it is for,
 //! except one named `unparsed*.sv`, for what the parser keeps as written;
@@ -40,6 +42,7 @@ use std::sync::Arc;
 
 use astli_parse::{Parsed, parse_expanded};
 use astli_preproc::{Build, Session};
+use astli_sema::typed::TypedBody;
 use astli_sema::{
     BodyId, Built, Design, Driver, Elaboration, ExprId, ExprKind, Hir, Member, Parameter, Reason,
     Resolution, Root, ScopeId, SiteKind, Sites, StmtKind, SymbolKind, SymbolRef, TopError,
@@ -114,6 +117,23 @@ fn snapshots_tree() {
         let elaboration = elaborated(parsed);
         let top = elaboration.top("top").expect("a case has a `top`");
         elaboration.dump(top)
+    });
+}
+
+#[test]
+fn snapshots_typed() {
+    snapshots("typed", "typed", |_, parsed| {
+        let elaboration = elaborated(parsed);
+        let top = elaboration.top("top").expect("a case has a `top`");
+        let built = [
+            Built::new(&elaboration, &[top]),
+            Built::packages(&elaboration),
+        ];
+        (built.iter())
+            .flat_map(|built| {
+                TypedBody::each(&elaboration, built, |typed| typed.dump(&elaboration, built))
+            })
+            .collect()
     });
 }
 

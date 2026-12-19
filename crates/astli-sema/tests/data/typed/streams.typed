@@ -1,0 +1,56 @@
+top (frame 0)
+  declare clk: logic
+  declare en: logic
+  declare a: logic [7:0]
+  declare b: logic [7:0]
+  declare wide: logic [23:0]
+  data equal: logic [15:0]
+  data wider: logic [19:0]
+  data narrower: logic [11:0]
+  data hi: logic [7:0]
+  data lo: logic [7:0]
+  data q: logic [7:0]
+  assign
+    equal = {>> {a, b}}: logic [15:0]
+      equal: logic [15:0] at top.equal
+      {>> {a, b}}: logic [15:0]
+        a: logic [7:0] at top.a
+        b: logic [7:0] at top.b
+  assign
+    wider = {>> {a, b}}: logic [19:0]
+      wider: logic [19:0] at top.wider
+      give stream width to logic [19:0]
+        {>> {a, b}}: logic [15:0]
+          a: logic [7:0] at top.a
+          b: logic [7:0] at top.b
+  assign
+    narrower = {<< 8 {a, b}}: logic [11:0]
+      narrower: logic [11:0] at top.narrower
+      give stream width to logic [11:0]
+        {<< 8 {a, b}}: logic [15:0]
+          8: bit signed [31:0] = 32'sd8
+          a: logic [7:0] at top.a
+          b: logic [7:0] at top.b
+  assign
+    {>> {hi, lo}} = wide: logic [15:0]
+      {>> {hi, lo}}: logic [15:0]
+        hi: logic [7:0] at top.hi
+        lo: logic [7:0] at top.lo
+      unpack width to logic [15:0]
+        wide: logic [23:0] at top.wide
+  always_ff
+    @
+      posedge
+      clk: logic at top.clk
+      then
+        begin
+          if
+            (en &&& a[0]): logic
+              en: logic at top.en
+              a[0]: logic
+                a: logic [7:0] at top.a
+                0: bit signed [31:0] = 32'sd0
+            then
+              q <= b: logic [7:0]
+                q: logic [7:0] at top.q
+                b: logic [7:0] at top.b
