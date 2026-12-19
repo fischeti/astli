@@ -511,12 +511,27 @@ impl Printer<'_> {
                 self.branch(*body);
             }
             StmtKind::Foreach { scope, array, body } => {
-                let variables =
-                    (self.hir[*scope].members.iter()).filter_map(|member| match member {
-                        Member::Declare(symbol) => Some(self.hir[*symbol].name.text.to_string()),
-                        _ => None,
-                    });
-                let variables = list(variables);
+                // A position left empty stays empty: `a[i, , k]`.
+                let mut positions: Vec<String> = Vec::new();
+                for member in &self.hir[*scope].members {
+                    let Member::Declare(symbol) = member else {
+                        continue;
+                    };
+                    let symbol = &self.hir[*symbol];
+                    if let SymbolKind::Variable(Data {
+                        ty:
+                            Type {
+                                kind: TypeKind::Index { dim, .. },
+                                ..
+                            },
+                        ..
+                    }) = &symbol.kind
+                    {
+                        positions.resize(*dim, String::new());
+                    }
+                    positions.push(symbol.name.text.to_string());
+                }
+                let variables = positions.join(", ");
                 self.line(format_args!("foreach ({}[{variables}])", self.expr(*array)));
                 self.branch(*body);
             }
@@ -787,6 +802,7 @@ impl Printer<'_> {
                 });
                 format!("matched({}{})", self.expr(*value), path.collect::<String>())
             }
+            TypeKind::Index { array, dim } => format!("index({}, {dim})", self.expr(*array)),
             TypeKind::Opaque(opaque) => opaque_text(self.hir, opaque),
         };
         format!("{kind}{}", self.dims(&ty.dims))

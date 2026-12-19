@@ -1,0 +1,11 @@
+p
+  89:18: Order: bit signed [31:0] = 32'sd12345
+  90:18: Down: bit signed [31:0] = 32'sd321
+  91:18: PackedDims: bit signed [31:0] = 32'sd6
+  92:18: Fill: bit signed [31:0] = 32'sd12
+  93:18: QueueSum: bit signed [31:0] = 32'sd20
+  94:18: DynamicRows: bit signed [31:0] = 32'sd6
+  95:18: Length: bit signed [31:0] = 32'sd7
+  96:18: FirstOver: bit signed [31:0] = 32'sd4
+  97:18: InnerDynamic: bit signed [31:0] = unknown
+  98:18: Keys: bit signed [31:0] = unknown

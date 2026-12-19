@@ -186,11 +186,15 @@ impl Hir {
 
     /// The expressions a type is written with: what names it, its struct's
     /// members' and its enum's base, and its dimensions. An enum's members
-    /// are declarations, and what a pattern variable's type is the type of
-    /// is where it is matched.
+    /// are declarations, what a pattern variable's type is the type of is
+    /// where it is matched, and the array a `foreach`'s variable indexes is
+    /// where the loop stands.
     fn type_children(&self, ty: &Type, f: &mut impl FnMut(Node)) {
         match &ty.kind {
-            TypeKind::Implicit { .. } | TypeKind::Builtin { .. } | TypeKind::Matched { .. } => {}
+            TypeKind::Implicit { .. }
+            | TypeKind::Builtin { .. }
+            | TypeKind::Matched { .. }
+            | TypeKind::Index { .. } => {}
             TypeKind::Named(expr) | TypeKind::TypeOf(expr) => f(Node::Expr(*expr)),
             TypeKind::Enum(id) => self.type_children(&self[*id].base, f),
             TypeKind::Struct { fields, .. } => {
