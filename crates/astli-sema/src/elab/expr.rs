@@ -261,11 +261,7 @@ impl Elaboration {
         let own = self.self_type(cx, expr);
         let value = match (target, &own) {
             (Ty::Unknown, _) | (_, Ty::Unknown) => return Value::Unknown,
-            (Ty::Packed(target), Ty::Packed(own)) => {
-                let width = target.width.max(own.width);
-                let ty = Packed::vector(width, own.signed, own.four_state);
-                self.eval_at(cx, expr, &Ty::Packed(ty))
-            }
+            (Ty::Packed(_), Ty::Packed(_)) => self.eval_at(cx, expr, &assigned_type(target, &own)),
             (_, own) => self.eval_at(cx, expr, own),
         };
         self.convert(value, target)
@@ -274,12 +270,20 @@ impl Elaboration {
     /// `expr` evaluated where the expression around it has type `ty`: at
     /// least as wide as its own, and signed only if the expression is.
     pub(super) fn eval_at(&self, cx: Cx, expr: ExprId, ty: &Ty) -> Value {
+        #[cfg(test)]
+        let recording = super::context::tests::record(cx, expr, ty);
+        #[cfg(not(test))]
+        let recording = false;
         if *ty == Ty::Unknown {
             return Value::Unknown;
         }
         // A walk keeps what an expression is at its own type, which is what
-        // most operands are taken at.
-        let Some(kept) = cx.kept.filter(|_| self.self_type(cx, expr) == *ty) else {
+        // most operands are taken at. A test recording what each operand is
+        // taken at evaluates all of it.
+        let Some(kept) = cx
+            .kept
+            .filter(|_| !recording && self.self_type(cx, expr) == *ty)
+        else {
             return self.value_at(cx, expr, ty);
         };
         if let Some(value) = kept.values.borrow().get(&expr) {
@@ -775,6 +779,20 @@ pub(crate) fn merge(a: &Ty, b: &Ty) -> Ty {
         (Ty::Class(_), Ty::Null) => a.clone(),
         (Ty::Null, Ty::Class(_)) => b.clone(),
         _ => Ty::Unknown,
+    }
+}
+
+/// The type a value of type `own` is evaluated at before it is converted to
+/// `target`: an integral one narrower than the target at the target's
+/// width, with its own signing and states, so that what it computes keeps
+/// the bits the target holds; any other at its own.
+pub(crate) fn assigned_type(target: &Ty, own: &Ty) -> Ty {
+    match (target, own) {
+        (Ty::Unknown, _) | (_, Ty::Unknown) => Ty::Unknown,
+        (Ty::Packed(target), Ty::Packed(own)) if own.width < target.width => {
+            Ty::Packed(Packed::vector(target.width, own.signed, own.four_state))
+        }
+        (_, own) => own.clone(),
     }
 }
 

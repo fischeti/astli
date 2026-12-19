@@ -22,6 +22,7 @@
 //! cycle, a function that runs too long.
 
 mod call;
+mod context;
 mod coverage;
 mod expr;
 mod format;
@@ -44,6 +45,7 @@ use crate::hir::*;
 use crate::resolve::{Names, Resolution};
 use crate::types::{ArrayTy, ClassTy, DynamicTy, EnumTy, MemberTy, Packed, Shape, StructTy, Ty};
 use crate::value::{Bits, Literal, Value};
+pub use context::{Context, Root};
 pub use coverage::{CaseValue, Coverage, Matched};
 pub use expr::Operator;
 use expr::{four_state, literal_type};

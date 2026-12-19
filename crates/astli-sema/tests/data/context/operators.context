@@ -1,0 +1,99 @@
+top
+  15:34: 8'hff + 8'h01: bit [7:0] -> bit [8:0] -> logic [8:0] = 9'd256
+  15:34: 8'hff: bit [7:0] -> bit [8:0] = 9'd255
+  15:42: 8'h01: bit [7:0] -> bit [8:0] = 9'd1
+  16:33: 8'hff + 8'h01: bit [7:0] -> logic [7:0] = 8'd0
+  16:33: 8'hff: bit [7:0] = 8'd255
+  16:41: 8'h01: bit [7:0] = 8'd1
+  17:37: 4'b1 << 3'd4: bit [3:0] -> bit [31:0] -> bit [31:0] = 32'd16
+  17:37: 4'b1: bit [3:0] -> bit [31:0] = 32'd1
+  17:45: 3'd4: bit [2:0] = 3'd4
+  18:37: 4'sd15 + 4'd1: bit [3:0] -> bit [7:0] -> logic [7:0] = 8'd16
+  18:37: 4'sd15: bit signed [3:0] -> bit [7:0] = 8'd15
+  18:46: 4'd1: bit [3:0] -> bit [7:0] = 8'd1
+  19:38: -4'sd1: bit signed [3:0] -> bit signed [15:0] -> logic [15:0] = 16'd65535
+  19:39: 4'sd1: bit signed [3:0] -> bit signed [15:0] = 16'sd1
+  20:31: 4'hf == 8'h0f: bit -> logic = 1'd1
+  20:31: 4'hf: bit [3:0] -> bit [7:0] = 8'd15
+  20:39: 8'h0f: bit [7:0] = 8'd15
+  21:35: 1'b1 ? 4'hf : 8'h01: bit [7:0] -> logic [7:0] = 8'd15
+  21:35: 1'b1: bit [0:0] = 1'd1
+  21:42: 4'hf: bit [3:0] -> bit [7:0] = 8'd15
+  21:49: 8'h01: bit [7:0] = 8'd1
+  22:36: {4'ha, 4'hb} + 1'b1: bit [7:0] -> bit [11:0] -> logic [11:0] = 12'd172
+  22:36: {4'ha, 4'hb}: bit [7:0] -> bit [11:0] = 12'd171
+  22:37: 4'ha: bit [3:0] = 4'd10
+  22:43: 4'hb: bit [3:0] = 4'd11
+  22:51: 1'b1: bit [0:0] -> bit [11:0] = 12'd1
+  24:10: wide = a * b + 16'd3: logic [15:0] = unknown
+  24:10: wide: logic [15:0] = unknown
+  24:17: a * b + 16'd3: logic [15:0] -> logic [15:0] = unknown
+  24:17: a * b: logic [7:0] -> logic [15:0] = unknown
+  24:17: a: logic [7:0] -> logic [15:0] = unknown
+  24:21: b: logic [7:0] -> logic [15:0] = unknown
+  24:25: 16'd3: bit [15:0] -> logic [15:0] = 16'd3
+  25:10: flag = a < wide: logic = unknown
+  25:10: flag: logic = unknown
+  25:17: a < wide: logic -> logic = unknown
+  25:17: a: logic [7:0] -> logic [15:0] = unknown
+  25:21: wide: logic [15:0] = unknown
+  26:10: n = sel << 2'd1: logic [7:0] = unknown
+  26:10: n: logic [7:0] = unknown
+  26:14: sel << 2'd1: logic [3:0] -> logic [7:0] -> logic [7:0] = unknown
+  26:14: sel: logic [3:0] -> logic [7:0] = unknown
+  26:21: 2'd1: bit [1:0] = 2'd1
+  27:10: sw = s + 8'sd1: logic signed [15:0] = unknown
+  27:10: sw: logic signed [15:0] = unknown
+  27:15: s + 8'sd1: logic signed [7:0] -> logic signed [15:0] -> logic signed [15:0] = unknown
+  27:15: s: logic signed [7:0] -> logic signed [15:0] = unknown
+  27:19: 8'sd1: bit signed [7:0] -> logic signed [15:0] = 16'sd1
+  28:10: n = flag ? a : sel: logic [7:0] = unknown
+  28:10: n: logic [7:0] = unknown
+  28:14: flag ? a : sel: logic [7:0] -> logic [7:0] = unknown
+  28:14: flag: logic = unknown
+  28:21: a: logic [7:0] = unknown
+  28:25: sel: logic [3:0] -> logic [7:0] = unknown
+  29:10: wide = {a, b} & ~sel: logic [15:0] = unknown
+  29:10: wide: logic [15:0] = unknown
+  29:17: {a, b} & ~sel: logic [15:0] -> logic [15:0] = unknown
+  29:17: {a, b}: logic [15:0] = unknown
+  29:18: a: logic [7:0] = unknown
+  29:21: b: logic [7:0] = unknown
+  29:26: ~sel: logic [3:0] -> logic [15:0] = unknown
+  29:27: sel: logic [3:0] -> logic [15:0] = unknown
+  30:10: flag = sel inside {[4'd1 : 4'd3], 8'hff}: logic = unknown
+  30:10: flag: logic = unknown
+  30:17: sel inside {[4'd1 : 4'd3], 8'hff}: logic -> logic = unknown
+  30:17: sel: logic [3:0] -> logic [7:0] = unknown
+  30:29: [4'd1 : 4'd3]: unknown = unknown
+  30:30: 4'd1: bit [3:0] -> logic [7:0] = 8'd1
+  30:37: 4'd3: bit [3:0] -> logic [7:0] = 8'd3
+  30:44: 8'hff: bit [7:0] -> logic [7:0] = 8'd255
+  31:10: n = signed'(sel) + s: logic [7:0] = unknown
+  31:10: n: logic [7:0] = unknown
+  31:14: signed'(sel) + s: logic signed [7:0] -> logic [7:0] = unknown
+  31:14: signed'(sel): logic signed [3:0] -> logic signed [7:0] = unknown
+  31:22: sel: logic [3:0] = unknown
+  31:29: s: logic signed [7:0] = unknown
+  32:10: wide = 4'(a) + b: logic [15:0] = unknown
+  32:10: wide: logic [15:0] = unknown
+  32:17: 4'(a) + b: logic [7:0] -> logic [15:0] -> logic [15:0] = unknown
+  32:17: 4'(a): logic [3:0] -> logic [15:0] = unknown
+  32:20: a: logic [7:0] -> logic [3:0] = unknown
+  32:25: b: logic [7:0] -> logic [15:0] = unknown
+  37:10: wide = widen(a + 8'd1): logic [15:0] = unknown
+  37:10: wide: logic [15:0] = unknown
+  37:17: widen(a + 8'd1): logic [15:0] -> logic [15:0] = unknown
+  37:17: widen: logic [15:0] = unknown
+  37:23: a + 8'd1: logic [7:0] -> logic [15:0] -> logic [15:0] = unknown
+  37:23: a: logic [7:0] -> logic [15:0] = unknown
+  37:27: 8'd1: bit [7:0] -> logic [15:0] = 16'd1
+  40:5: n = 0: logic [7:0] = unknown
+  40:5: n: logic [7:0] = unknown
+  40:9: 0: bit signed [31:0] -> logic [7:0] = 8'd0
+  41:5: n += sel: logic [7:0] = unknown
+  41:5: n: logic [7:0] = unknown
+  41:10: sel: logic [3:0] -> logic [7:0] = unknown
+  42:5: n <<= 2'd2: logic [7:0] = unknown
+  42:5: n: logic [7:0] = unknown
+  42:11: 2'd2: bit [1:0] = 2'd2

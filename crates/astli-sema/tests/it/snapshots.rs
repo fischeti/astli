@@ -12,7 +12,10 @@
 //! checked as built from `top`, each error in a `.check`; `top/*.sv`, a top
 //! built as each of its `//>` lines asks, what it gives in a `.top`;
 //! `sites/*.sv`, with the `.svh` beside it that it may include, what stands
-//! at each offset a `// ^` line marks in either, in a `.sites`.
+//! at each offset a `// ^` line marks in either, in a `.sites`;
+//! `context/*.sv` elaborated, the type and value each expression of a
+//! parameter's value, a continuous assignment and a process's expression
+//! statement has where it stands, in a `.context`.
 //!
 //! A case must parse whole, so that sema is tested on the tree it is for,
 //! except one named `unparsed*.sv`, for what the parser keeps as written;
@@ -36,9 +39,9 @@ use std::sync::Arc;
 use astli_parse::{Parsed, parse_expanded};
 use astli_preproc::{Build, Session};
 use astli_sema::{
-    BodyId, Built, Design, Driver, Elaboration, ExprId, ExprKind, Hir, Member, Resolution, ScopeId,
-    SiteKind, Sites, StmtKind, SymbolKind, SymbolRef, TopError, TopSetting, TopValue, accesses,
-    check, check_built, lower,
+    BodyId, Built, Design, Driver, Elaboration, ExprId, ExprKind, Hir, Member, Parameter,
+    Resolution, Root, ScopeId, SiteKind, Sites, StmtKind, SymbolKind, SymbolRef, TopError,
+    TopSetting, TopValue, accesses, check, check_built, lower,
 };
 use astli_syntax::SyntaxKind::VERBATIM;
 use astli_testing::snapshots;
@@ -72,6 +75,11 @@ fn snapshots_consts() {
 #[test]
 fn snapshots_types() {
     snapshots("types", "types", typed);
+}
+
+#[test]
+fn snapshots_context() {
+    snapshots("context", "context", contexted);
 }
 
 #[test]
@@ -661,4 +669,91 @@ fn types_in(
             _ => {}
         }
     }
+}
+
+/// Each definition the case declares, and in the order written, each
+/// expression of a parameter's value, a continuous assignment and an
+/// expression statement of a process, with its own type, the type it is
+/// evaluated at and what it is given to, where they differ, and its value
+/// there. A parameter's value where it stands is the parameter's.
+fn contexted(session: &Session, parsed: &Parsed) -> String {
+    let elaboration = elaborated(parsed);
+    let design = elaboration.design();
+    let (file, hir) = design.files().next().unwrap();
+    let origins = session.origins();
+    let at = |span: Span| origins.line_col(span.src_id, span.start);
+
+    let mut out = String::new();
+    for member in &hir[hir.root()].members {
+        let Member::Declare(definition) = member else {
+            continue;
+        };
+        let SymbolKind::Definition { scope, .. } = hir[*definition].kind else {
+            continue;
+        };
+        let body = (elaboration.body(SymbolRef {
+            file,
+            symbol: *definition,
+        }))
+        .expect("a definition has a body");
+        let walked = elaboration.walk(body);
+        writeln!(out, "{}", hir[*definition].name.text).unwrap();
+        let mut write = |root: ExprId, stands: Root| {
+            walked.context(root, stands, |context| {
+                let span = hir[context.expr].span;
+                let mut types = context.own.to_string();
+                if context.ty != context.own {
+                    write!(types, " -> {}", context.ty).unwrap();
+                }
+                if let Some(target) = &context.target {
+                    write!(types, " -> {target}").unwrap();
+                }
+                let value = walked.eval_in(&context);
+                let text = origins.slice(span);
+                writeln!(out, "  {}: {text}: {types} = {value}", at(span)).unwrap();
+            });
+        };
+        let mut stmts = Vec::new();
+        for member in &hir[scope].members {
+            match member {
+                Member::Declare(symbol) => {
+                    if let SymbolKind::Parameter(Parameter {
+                        is_type: false,
+                        value: Some(value),
+                        ..
+                    }) = hir[*symbol].kind
+                    {
+                        let ty = elaboration.type_of(body, *symbol);
+                        let mut root = None;
+                        walked.context(value, Root::Given(&ty), |context| {
+                            root.get_or_insert(context);
+                        });
+                        let given = walked.eval_in(&root.expect("a root is given"));
+                        assert_eq!(
+                            given,
+                            elaboration.value(body, *symbol),
+                            "{}",
+                            hir[*symbol].name.text
+                        );
+                        write(value, Root::Given(&ty));
+                    }
+                }
+                Member::Assign(assignments) => {
+                    for &assignment in assignments {
+                        write(assignment, Root::Own);
+                    }
+                }
+                Member::Process(process) => stmts.push(process.body),
+                _ => {}
+            }
+        }
+        while let Some(stmt) = stmts.pop() {
+            match &hir[stmt].kind {
+                StmtKind::Expr(expr) => write(*expr, Root::Own),
+                StmtKind::Block { stmts: inner, .. } => stmts.extend(inner.iter().rev()),
+                _ => {}
+            }
+        }
+    }
+    out
 }
