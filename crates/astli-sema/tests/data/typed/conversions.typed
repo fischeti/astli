@@ -1,0 +1,70 @@
+top (frame 0)
+  data a: logic [3:0]
+  data b: logic [7:0]
+  data s: logic signed [7:0]
+  data two: bit [7:0]
+  data r: real
+  data i: bit signed [31:0]
+  declare IDLE: state_t = 2'd0
+  declare BUSY: state_t = 2'd1
+  declare state_t: state_t
+  data state: state_t
+  assign
+    b = a: logic [7:0]
+      b: logic [7:0] at top.b
+      convert width to logic [7:0]
+        a: logic [3:0] at top.a
+  assign
+    s = b: logic signed [7:0]
+      s: logic signed [7:0] at top.s
+      give sign to logic signed [7:0]
+        b: logic [7:0] at top.b
+  assign
+    two = b: bit [7:0]
+      two: bit [7:0] at top.two
+      give states to bit [7:0]
+        b: logic [7:0] at top.b
+  assign
+    b = (a + a): logic [7:0]
+      b: logic [7:0] at top.b
+      (a + a): logic [7:0], own logic [3:0]
+        convert width to logic [7:0]
+          a: logic [3:0] at top.a
+        convert width to logic [7:0]
+          a: logic [3:0] at top.a
+  assign
+    b = ({a, a} * 2): logic [7:0]
+      b: logic [7:0] at top.b
+      give width to logic [7:0]
+        ({a, a} * 2): logic [31:0]
+          convert width to logic [31:0]
+            {a, a}: logic [7:0]
+              a: logic [3:0] at top.a
+              a: logic [3:0] at top.a
+          2: logic [31:0], own bit signed [31:0] = 32'd2
+  always_comb
+    begin
+      r = i: real
+        r: real at top.r
+        give type to real
+          i: bit signed [31:0] at top.i
+      i = r: bit signed [31:0]
+        i: bit signed [31:0] at top.i
+        give type to bit signed [31:0]
+          r: real at top.r
+      state = IDLE: state_t
+        state: state_t at top.state
+        IDLE: state_t = 2'd0 at top.IDLE
+      b = state: logic [7:0]
+        b: logic [7:0] at top.b
+        convert width to logic [7:0]
+          state: state_t at top.state
+      if
+        (a == b): logic
+          convert width to logic [7:0]
+            a: logic [3:0] at top.a
+          b: logic [7:0] at top.b
+        then
+          i = 0: bit signed [31:0]
+            i: bit signed [31:0] at top.i
+            0: bit signed [31:0] = 32'sd0

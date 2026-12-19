@@ -1,0 +1,33 @@
+top (frame 0)
+  data rows: array [0:3] of logic [7:0]
+  data sums: array [0:3] of logic [7:0]
+  data by_name: unknown (not modelled: associative array)
+  always_comb
+    begin
+      foreach
+        rows: array [0:3] of logic [7:0] at top.rows
+        local i: bit signed [31:0]
+        do
+          sums[i] = (rows[i] + i): logic [7:0]
+            sums[i]: logic [7:0]
+              sums: array [0:3] of logic [7:0] at top.sums
+              i: bit signed [31:0] at top.i
+            give width to logic [7:0]
+              (rows[i] + i): logic [31:0]
+                convert width to logic [31:0]
+                  rows[i]: logic [7:0]
+                    rows: array [0:3] of logic [7:0] at top.rows
+                    i: bit signed [31:0] at top.i
+                convert sign, states to logic [31:0]
+                  i: bit signed [31:0] at top.i
+  initial
+    begin
+      foreach
+        by_name: unknown (not modelled: associative array) at top.by_name
+        local key: unknown (not modelled: associative array)
+        do
+          by_name[key] = 0: unknown (not modelled: associative array)
+            by_name[key]: unknown (not modelled: associative array)
+              by_name: unknown (not modelled: associative array) at top.by_name
+              key: unknown (not modelled: associative array) at top.key
+            0: unknown (not modelled: associative array), own bit signed [31:0] = unknown (not modelled: associative array)

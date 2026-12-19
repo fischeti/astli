@@ -1,0 +1,48 @@
+top (frame 0)
+  data q: logic [3:0]
+  block g[0] (frame 1)
+  block g[1] (frame 2)
+top.g[0] (frame 1)
+  declare i: logic signed [31:0] = 32'sd0
+  implicit seen: logic
+  data d: logic
+  assign
+    d = q[i]: logic
+      d: logic at top.g[0].d
+      q[i]: logic
+        q: logic [3:0] at top.q
+        i: logic signed [31:0] = 32'sd0 at top.g[0].i
+  assign
+    q[(i + 2)] = d: logic
+      q[(i + 2)]: logic
+        q: logic [3:0] at top.q
+        (i + 2): logic signed [31:0] = 32'sd2
+          i: logic signed [31:0] = 32'sd0 at top.g[0].i
+          2: logic signed [31:0], own bit signed [31:0] = 32'sd2
+      d: logic at top.g[0].d
+  assign
+    seen = d: logic
+      seen: logic at top.g[0].seen
+      d: logic at top.g[0].d
+top.g[1] (frame 2)
+  declare i: logic signed [31:0] = 32'sd1
+  implicit seen: logic
+  data d: logic
+  assign
+    d = q[i]: logic
+      d: logic at top.g[1].d
+      q[i]: logic
+        q: logic [3:0] at top.q
+        i: logic signed [31:0] = 32'sd1 at top.g[1].i
+  assign
+    q[(i + 2)] = d: logic
+      q[(i + 2)]: logic
+        q: logic [3:0] at top.q
+        (i + 2): logic signed [31:0] = 32'sd3
+          i: logic signed [31:0] = 32'sd1 at top.g[1].i
+          2: logic signed [31:0], own bit signed [31:0] = 32'sd2
+      d: logic at top.g[1].d
+  assign
+    seen = d: logic
+      seen: logic at top.g[1].seen
+      d: logic at top.g[1].d

@@ -1,0 +1,32 @@
+top (frame 0)
+  data narrow: logic [1:0]
+  data wide: logic [7:0]
+  data b: logic
+  data c: logic
+  instance u of child (frame 1)
+    override W
+      8: bit signed [31:0] = 32'sd8
+    port input a: logic [7:0]
+      convert width to logic [7:0]
+        narrow: logic [1:0] at top.narrow
+    port input b: logic by .* top.b
+    port output y: logic [7:0]
+      wide: logic [7:0] at top.wide
+    port input c: logic
+      c: logic at top.c
+    port input d: logic by .* nowhere
+top.u (frame 1)
+  parameter W: bit signed [31:0] = 32'sd8
+    4: bit signed [31:0] = 32'sd4
+  declare a: logic [7:0]
+  declare b: logic
+  declare y: logic [7:0]
+  declare c: logic
+  declare d: logic
+  assign
+    y = (b ? a : '0): logic [7:0]
+      y: logic [7:0] at top.u.y
+      (b ? a : '0): logic [7:0]
+        b: logic at top.u.b
+        a: logic [7:0] at top.u.a
+        '0: logic [7:0], own logic = 8'd0
