@@ -145,6 +145,11 @@ closes, and onto a `/` a line comment to the end of the body's line: the
 standard leaves them two tokens, but the tools such code targets read a
 comment, and common_cells builds a synthesis pragma that quotes an argument
 so. The comment is one token, trivia to the parser, its text substituted.
+A `` `name `` written right after a name, as `` u_`__LINE__ ``, continues
+it where what it expands to begins as a name would go on: the standard
+joins only with ` `` `, but other tools read `u_5`, and macros name each
+instance they write so. Joined only where written side by side, so
+`` `TYPE`NAME `` stays two names.
 
 **Includes** are walked at top level wherever the directive is, because the
 text is a file and not substitution text. The include chain is recorded per

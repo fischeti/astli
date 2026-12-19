@@ -384,43 +384,6 @@ src/hw/top_earlgrey/rtl/autogen/chip_earlgrey_asic.sv:46:3: error[undefined-macr
 src/hw/top_earlgrey/rtl/autogen/chip_earlgrey_asic.sv:925:20: error[undefined-macro]: `PAD2AST_WIRES is not defined
 error: 1 name declared more than once is used
 $ cd designs/vortex && astli check --top Vortex -f variants/default/synth.f
-src/hw/rtl/VX_cluster.sv:645:5: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/VX_socket.sv:1173:5: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/Vortex.sv:496:5: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/cache/VX_cache_bank.sv:1072:5: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/cache/VX_cache_init.sv:119:9: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/cache/VX_cache_init.sv:120:9: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/cache/VX_cache_tags.sv:184:9: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/cache/VX_cache_tags.sv:185:9: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/cache/VX_cache_tags.sv:186:9: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/cache/VX_cache_tags.sv:187:9: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/cache/VX_cache_tags.sv:212:9: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/cache/VX_cache_tags.sv:228:9: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/cache/VX_cache_tags.sv:272:13: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/cache/VX_cache_tags.sv:273:13: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/cache/VX_cache_tags.sv:274:13: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/cache/VX_cache_tags.sv:288:13: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/core/VX_backend_slice.sv:128:5: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/core/VX_backend_slice.sv:129:5: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/core/VX_commit_slice.sv:78:5: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/core/VX_issue.sv:81:9: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/core/VX_issue.sv:82:9: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/core/VX_scheduler.sv:162:5: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/core/VX_scheduler.sv:260:5: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/core/VX_warp_shared_unit.sv:197:5: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/core/VX_wctl_unit.sv:123:5: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/core/VX_wctl_unit.sv:124:5: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/libs/VX_stream_omega.sv:209:9: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/libs/VX_stream_omega.sv:210:9: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/libs/VX_stream_omega.sv:237:9: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/libs/VX_stream_omega.sv:238:9: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/libs/VX_stream_xbar.sv:221:5: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/libs/VX_stream_xbar.sv:222:5: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/mem/VX_lmem_unit.sv:482:5: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/mem/VX_lmem_unit.sv:483:5: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/mem/VX_mem_req_pending.sv:50:5: error[not-parsed]: not valid SystemVerilog
-src/hw/rtl/mem/VX_mem_req_pending.sv:51:5: error[not-parsed]: not valid SystemVerilog
-error: 16 of 179 files have errors
 $ cd designs/wally && astli check --top wallypipelinedcorewrapper -f variants/rv64gc/synth.f
 src/src/generic/mem/ram1p1rwbe_64x128.sv:29:3: error[unknown-definition]: no module, interface or program is called `TS1N28HPCPSVTB64X128M4SW`
 src/src/generic/mem/ram1p1rwbe_64x22.sv:30:3: error[unknown-definition]: no module, interface or program is called `TS1N28HPCPSVTB64X44M4SW`
