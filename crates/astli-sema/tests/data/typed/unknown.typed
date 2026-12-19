@@ -1,0 +1,25 @@
+top (frame 0)
+  parameter Runtime: bit signed [31:0] = unknown (runtime)
+    give sign to bit signed [31:0]
+      $urandom: bit [31:0]
+  parameter Unresolved: bit signed [31:0] = unknown (unresolved)
+    give type to bit signed [31:0]
+      (Nowhere + 1): unknown (unresolved)
+        Nowhere: unknown (unresolved) at nowhere
+        1: unknown (unresolved), own bit signed [31:0] = unknown (unresolved)
+  data q: logic [7:0]
+  assign
+    q = Runtime: logic [7:0]
+      q: logic [7:0] at top.q
+      give width, sign, states to logic [7:0] = unknown (runtime)
+        Runtime: bit signed [31:0] = unknown (runtime) at top.Runtime
+  assign
+    q = Unresolved: logic [7:0]
+      q: logic [7:0] at top.q
+      give width, sign, states to logic [7:0] = unknown (unresolved)
+        Unresolved: bit signed [31:0] = unknown (unresolved) at top.Unresolved
+  assign
+    q = Nowhere: logic [7:0]
+      q: logic [7:0] at top.q
+      give type to logic [7:0]
+        Nowhere: unknown (unresolved) at nowhere

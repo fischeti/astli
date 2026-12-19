@@ -1,0 +1,39 @@
+top (frame 0)
+  declare maybe_t: maybe_t
+  data v: maybe_t
+  data y: logic [7:0]
+  initial
+    begin
+      if
+        local n: logic [7:0]
+        (v matches tagged Valid .n): bit
+          v: maybe_t at top.v
+          tagged Valid .n: unknown (not modelled: tagged union)
+            .n: unknown (invalid)
+        then
+          y = n: logic [7:0]
+            y: logic [7:0] at top.y
+            n: logic [7:0] at top.n
+      case
+        v: maybe_t at top.v
+        item
+          local k: logic [7:0]
+          tagged Valid .k: unknown (not modelled: tagged union)
+            .k: unknown (invalid)
+          y = k: logic [7:0]
+            y: logic [7:0] at top.y
+            k: logic [7:0] at top.k
+        default
+          y = '0: logic [7:0]
+            y: logic [7:0] at top.y
+            '0: logic [7:0], own logic = 8'd0
+      y = ((v matches tagged Valid .w) ? w : 8'd1): logic [7:0]
+        y: logic [7:0] at top.y
+        ((v matches tagged Valid .w) ? w : 8'd1): logic [7:0]
+          local w: logic [7:0]
+          (v matches tagged Valid .w): bit
+            v: maybe_t at top.v
+            tagged Valid .w: unknown (not modelled: tagged union)
+              .w: unknown (invalid)
+          w: logic [7:0] at top.w
+          8'd1: logic [7:0], own bit [7:0] = 8'd1
