@@ -317,7 +317,7 @@ impl File<'_> {
         self.hint(Kind::Port, dot, || {
             let ty = agreed(analysed, at, |built| {
                 match elaboration.symbol_type(built, port) {
-                    Ty::Unknown => None,
+                    Ty::Unknown(_) => None,
                     ty => Some(value::shown(&ty)),
                 }
             });
@@ -436,7 +436,7 @@ fn across(
 fn said(analysed: &Analysed, body: BodyId, parameter: SymbolId) -> Option<String> {
     let elaboration = &analysed.elaboration;
     match elaboration.value(body, parameter) {
-        Value::Unknown => None,
+        Value::Unknown(_) => None,
         it => {
             let ty = elaboration.type_of(body, parameter);
             Some(value::said(elaboration, body, &ty, &it))

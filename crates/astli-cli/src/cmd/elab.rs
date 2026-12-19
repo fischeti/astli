@@ -325,7 +325,7 @@ fn parameter(parameter: &ParameterEntry) -> Json {
                 _ => None,
             };
             let value = match value {
-                Value::Unknown => Json::Null,
+                Value::Unknown(_) => Json::Null,
                 known => Json::str(known.to_string()),
             };
             fields.extend([

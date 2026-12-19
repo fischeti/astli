@@ -7,6 +7,7 @@ use std::sync::Arc;
 use astli_text::Span;
 
 use crate::design::{FileId, SymbolRef};
+use crate::unknown::{Reason, Unknown};
 
 /// The type of a declaration or an expression.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,8 +32,8 @@ pub enum Ty {
     /// `null`, which any handle may hold.
     Null,
     /// A type sema does not model, or cannot decide: an associative array,
-    /// a bounded queue, an interface.
-    Unknown,
+    /// a bounded queue, an interface. It keeps its reason.
+    Unknown(Unknown),
 }
 
 /// A class, by the declaration that names it.
@@ -182,7 +183,32 @@ impl Packed {
     }
 }
 
+/// Unknown for the reason of the first of `types` that is, else for
+/// `otherwise`: what an operation on values of them gives where it has no
+/// type.
+pub(crate) fn derived<'a>(types: impl IntoIterator<Item = &'a Ty>, otherwise: Reason) -> Ty {
+    let reason = types.into_iter().find_map(Ty::reason);
+    Ty::unknown(reason.unwrap_or(otherwise))
+}
+
 impl Ty {
+    pub fn unknown(reason: Reason) -> Ty {
+        Ty::Unknown(Unknown::new(reason))
+    }
+
+    /// Why it is unknown, if it is.
+    pub fn reason(&self) -> Option<Reason> {
+        match self {
+            Ty::Unknown(unknown) => Some(unknown.reason()),
+            _ => None,
+        }
+    }
+
+    /// Whether sema does not know it.
+    pub fn is_unknown(&self) -> bool {
+        matches!(self, Ty::Unknown(_))
+    }
+
     /// `int`: 32 bits, signed, two states.
     pub const INT: Ty = Ty::Packed(Packed::vector(32, true, false));
 
@@ -223,7 +249,7 @@ impl Ty {
             Ty::Array(array) => array.element.four_state(),
             Ty::Dynamic(dynamic) => dynamic.element.four_state(),
             Ty::Struct(ty) => ty.members.iter().any(|member| member.ty.four_state()),
-            Ty::Real { .. } | Ty::String | Ty::Class(_) | Ty::Null | Ty::Unknown => false,
+            Ty::Real { .. } | Ty::String | Ty::Class(_) | Ty::Null | Ty::Unknown(_) => false,
         }
     }
 
@@ -249,7 +275,7 @@ impl Ty {
             (Ty::Dynamic(a), Ty::Dynamic(b)) => {
                 a.queue == b.queue && a.element.equivalent(&b.element)
             }
-            (Ty::Unknown, _) | (_, Ty::Unknown) => true,
+            (Ty::Unknown(_), _) | (_, Ty::Unknown(_)) => true,
             _ => self == other,
         }
     }
@@ -282,7 +308,7 @@ impl Ty {
                     false => members.try_fold(0u64, |sum, bits| sum.checked_add(bits?)),
                 }
             }
-            Ty::String | Ty::Dynamic(_) | Ty::Class(_) | Ty::Null | Ty::Unknown => None,
+            Ty::String | Ty::Dynamic(_) | Ty::Class(_) | Ty::Null | Ty::Unknown(_) => None,
         }
     }
 
@@ -331,7 +357,7 @@ impl fmt::Display for Ty {
             Ty::Struct(ty) => write!(f, "{ty}"),
             Ty::Class(class) => f.write_str(&class.name),
             Ty::Null => f.write_str("null"),
-            Ty::Unknown => f.write_str("unknown"),
+            Ty::Unknown(_) => f.write_str("unknown"),
         }
     }
 }

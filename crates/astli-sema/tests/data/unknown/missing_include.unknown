@@ -1,0 +1,11 @@
+4:3: opaque include ()
+14:1: opaque include ()
+m
+  5:18: H = opaque include at 4:3
+  6:18: W = opaque include at 4:3
+  7:18: D = opaque include at 4:3
+  8:26: array_t: opaque include at 4:3
+  9:21: bus: opaque include at 4:3
+n
+  17:18: P = opaque include at 14:1
+  19:18: Q = opaque include at 14:1

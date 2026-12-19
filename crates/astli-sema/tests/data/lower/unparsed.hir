@@ -1,4 +1,4 @@
 module m
   var a: logic
-  opaque(primitive_like)
+  opaque verbatim(primitive_like)
   assign a = b

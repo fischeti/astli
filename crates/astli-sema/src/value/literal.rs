@@ -3,6 +3,7 @@
 use super::bits::{Bit, Bits};
 use super::{Value, string_bits};
 use crate::types::Ty;
+use crate::unknown::Reason;
 
 /// What a literal means, before the expression around it sizes it.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,7 +33,8 @@ impl Literal {
             Literal::Real(real) => Value::Real(*real),
             Literal::String(bytes) if *ty == Ty::String => Value::String(bytes.clone()),
             Literal::String(bytes) => Value::Bits(string_bits(bytes)),
-            Literal::Unknown => Value::Unknown,
+            // Malformed, which the lexer or the parser reports.
+            Literal::Unknown => Value::unknown(Reason::Invalid),
         }
     }
 }

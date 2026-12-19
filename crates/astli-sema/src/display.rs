@@ -1017,10 +1017,11 @@ fn list(items: impl Iterator<Item = impl Display>) -> String {
         .join(", ")
 }
 
-fn opaque_text(hir: &Hir, opaque: &Opaque) -> String {
+fn opaque_text(hir: &Hir, opaque: &OpaqueId) -> String {
     format!(
-        "opaque({})",
-        hir.spelled(opaque).collect::<Vec<_>>().join(" ")
+        "opaque {}({})",
+        hir[*opaque].construct,
+        hir.spelled(*opaque).collect::<Vec<_>>().join(" ")
     )
 }
 

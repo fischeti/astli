@@ -66,12 +66,12 @@ pub fn lower(parsed: &Parsed) -> Hir {
         }
     }
     // A definition holds what it misses itself.
-    let includes = lower.directives.includes.iter();
-    if includes
-        .clone()
-        .any(|at| !definitions.iter().any(|range| range.contains(*at)))
-    {
-        lower.hir.scopes[root.index()].opaque = true;
+    let includes = std::mem::take(&mut lower.directives.includes);
+    for include in includes {
+        let at = include.text_range().start();
+        if !definitions.iter().any(|range| range.contains(at)) {
+            lower.include(root, &include);
+        }
     }
     lower.hir
 }
@@ -201,8 +201,19 @@ impl Lower<'_> {
         }
     }
 
-    /// Every name spelled in `node` but `except`, the one it declares.
-    fn opaque(&mut self, node: &SyntaxNode, except: Option<&SyntaxToken>) -> Opaque {
+    /// `node` as a region not lowered, of its syntax kind, keeping every
+    /// name spelled in it but `except`, the one it declares.
+    fn opaque(&mut self, node: &SyntaxNode, except: Option<&SyntaxToken>) -> OpaqueId {
+        self.opaque_as(node, except, Construct::Syntax(node.kind()))
+    }
+
+    /// `node` as a region not lowered, standing for `construct`.
+    fn opaque_as(
+        &mut self,
+        node: &SyntaxNode,
+        except: Option<&SyntaxToken>,
+        construct: Construct,
+    ) -> OpaqueId {
         let names = (node.descendants_with_tokens())
             .filter_map(|element| element.into_token())
             .filter(|token| matches!(token.kind(), IDENT | ESCAPED_IDENT))
@@ -212,7 +223,32 @@ impl Lower<'_> {
                 self.expr(ExprKind::Loose(name.text), name.span)
             })
             .collect();
-        Opaque { names }
+        let span = self.span(node);
+        self.region(names, span, construct)
+    }
+
+    fn region(&mut self, names: Vec<ExprId>, span: Span, construct: Construct) -> OpaqueId {
+        self.hir.opaques.push(Opaque {
+            names,
+            span,
+            construct,
+        });
+        OpaqueId(self.hir.opaques.len() as u32 - 1)
+    }
+
+    /// A region over `node` that spells no name: what the tree leaves out
+    /// there, or a construct sema does not model.
+    fn empty(&mut self, node: &SyntaxNode, construct: Construct) -> OpaqueId {
+        let span = self.span(node);
+        self.region(Vec::new(), span, construct)
+    }
+
+    /// An `` `include `` not followed, a region in `scope` that may declare
+    /// anything there.
+    fn include(&mut self, scope: ScopeId, directive: &SyntaxToken) {
+        let span = self.token_span(directive);
+        let opaque = self.region(Vec::new(), span, Construct::Include);
+        self.push(scope, Member::Opaque(opaque));
     }
 
     fn opaque_member(&mut self, scope: ScopeId, node: &SyntaxNode) {
@@ -220,15 +256,30 @@ impl Lower<'_> {
         self.push(scope, Member::Opaque(opaque));
     }
 
+    fn opaque_member_as(&mut self, scope: ScopeId, node: &SyntaxNode, construct: Construct) {
+        let opaque = self.opaque_as(node, None, construct);
+        self.push(scope, Member::Opaque(opaque));
+    }
+
     /// Declares what `node` names, its body opaque.
     fn other(&mut self, scope: ScopeId, node: &SyntaxNode, name: Option<SyntaxToken>) {
+        self.other_as(scope, node, name, Construct::Syntax(node.kind()));
+    }
+
+    fn other_as(
+        &mut self,
+        scope: ScopeId,
+        node: &SyntaxNode,
+        name: Option<SyntaxToken>,
+        construct: Construct,
+    ) {
         match name {
             Some(name) => {
-                let body = self.opaque(node, Some(&name));
+                let body = self.opaque_as(node, Some(&name), construct);
                 let name = self.name(&name);
                 self.declare(scope, name, SymbolKind::Other(body));
             }
-            None => self.opaque_member(scope, node),
+            None => self.opaque_member_as(scope, node, construct),
         }
     }
 
@@ -647,13 +698,12 @@ impl Lower<'_> {
         self.timescale = self.timescale_at(scope, at).declared(node);
         // What an include not followed would have declared is unknown.
         let range = own_range(node);
-        if self
-            .directives
-            .includes
-            .iter()
-            .any(|at| range.contains(*at))
-        {
-            self.hir.scopes[body.index()].opaque = true;
+        let includes: Vec<SyntaxToken> = (self.directives.includes.iter())
+            .filter(|include| range.contains(include.text_range().start()))
+            .cloned()
+            .collect();
+        for include in includes {
+            self.include(body, &include);
         }
 
         let outer_ports = std::mem::take(&mut self.ports);
@@ -852,7 +902,7 @@ impl Lower<'_> {
         // `port.f` defines a method the port's interface declares, which the
         // module does not, so its body is left unchecked.
         if tokens().any(|token| token.kind() == DOT) {
-            return self.opaque_member(scope, node);
+            return self.opaque_member_as(scope, node, Construct::InterfaceMethod);
         }
         // A method defined outside its class, `C::f`, is declared in the
         // class; only a class has a constructor.
@@ -977,7 +1027,11 @@ impl Lower<'_> {
         // One that `extends` adds to the covergroup a base class declares,
         // whose cover points lowering does not find.
         let (Some(name), None) = (decl.name(), decl.extends_token()) else {
-            return self.other(scope, decl.syntax(), decl.name());
+            let construct = match decl.extends_token() {
+                Some(_) => Construct::CovergroupExtends,
+                None => Construct::Syntax(decl.syntax().kind()),
+            };
+            return self.other_as(scope, decl.syntax(), decl.name(), construct);
         };
         let name = self.name(&name);
         let body = self.scope(ScopeKind::Covergroup, Some(scope), None);
@@ -987,7 +1041,7 @@ impl Lower<'_> {
         // `@@(begin f)` samples as a method starts or ends, which is not
         // lowered.
         if let (Some(_), Some(block)) = (decl.at_at_token(), decl.paren_expr()) {
-            self.opaque_member(body, block.syntax());
+            self.opaque_member_as(body, block.syntax(), Construct::MethodEvent);
         }
         // Each cross declares `CrossValType` and `CrossQueueType` for the
         // functions in its body; they are declared beside those functions,
@@ -1000,7 +1054,7 @@ impl Lower<'_> {
             let span = self.span(cross.syntax());
             for text in ["CrossValType", "CrossQueueType"] {
                 let ty = Type {
-                    kind: TypeKind::Opaque(Opaque::default()),
+                    kind: TypeKind::Opaque(self.empty(cross.syntax(), Construct::CrossType)),
                     dims: Vec::new(),
                     packed: 0,
                 };
@@ -1116,7 +1170,11 @@ impl Lower<'_> {
                     values.extend(list.exprs().map(|value| self.expr_of(points, value)));
                 }
                 // A list a macro writes is not known.
-                Some(list) => values.push(self.opaque_expr(list.syntax())),
+                Some(list) => {
+                    let opaque = self.opaque_as(list.syntax(), None, Construct::MacroList);
+                    let span = self.span(list.syntax());
+                    values.push(self.expr(ExprKind::Opaque(opaque), span));
+                }
                 None => {}
             }
             for set in it.trans_sets() {
@@ -1478,8 +1536,9 @@ impl Lower<'_> {
                 continue;
             };
             let declarator = port.declarator();
+            // `.p({y, z})` or `.q()`, which names no port declared inside.
             let Some(name) = declarator.as_ref().and_then(|it| it.name()) else {
-                self.opaque_member(scope, &child);
+                self.opaque_member_as(scope, &child, Construct::PortExpression);
                 known = false;
                 continue;
             };
@@ -2120,7 +2179,7 @@ struct Directives {
     nettypes: Vec<(TextSize, bool)>,
     /// Each `` `include `` not followed: every one in a raw tree, and one an
     /// expansion could not find.
-    includes: Vec<TextSize>,
+    includes: Vec<SyntaxToken>,
     /// Each `` `timescale `` and `` `resetall ``, in order, and the time
     /// unit and precision it sets; `None` for the default.
     timescales: Vec<(TextSize, Option<Timescale>)>,
@@ -2145,7 +2204,7 @@ fn directives(root: &SyntaxNode) -> Directives {
                 let allows = tokens.next().is_none_or(|nettype| nettype.text() != "none");
                 nettypes.push((at, allows));
             }
-            "`include" => includes.push(at),
+            "`include" => includes.push(token),
             "`timescale" => {
                 let mut operands = String::new();
                 while let Some(operand) = tokens.next_if(|it| it.kind() == DIRECTIVE_TRIVIA) {

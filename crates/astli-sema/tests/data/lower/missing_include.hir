@@ -1,0 +1,4 @@
+module m
+  opaque include()
+  var a: logic
+opaque include()

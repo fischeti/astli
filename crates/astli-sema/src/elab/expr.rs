@@ -17,8 +17,9 @@ use super::{Cx, Elaboration, builtin};
 use crate::design::SymbolRef;
 use crate::hir::*;
 use crate::resolve::Resolution;
-use crate::types::{Packed, Shape, Ty};
-use crate::value::{Bit, Bits, Literal, Value, bits_string, string_bits};
+use crate::types::{self, Packed, Shape, Ty};
+use crate::unknown::Reason;
+use crate::value::{self, Bit, Bits, Literal, Value, bits_string, string_bits};
 
 impl Elaboration {
     /// `expr`'s type by itself, before the expression around it sizes it.
@@ -48,7 +49,7 @@ impl Elaboration {
             ExprKind::System(name) => self.system_type(cx, name, &[]),
             ExprKind::Name(_) | ExprKind::Scoped { .. } => match self.resolution(cx, expr) {
                 Some(Resolution::Declared(at)) => self.type_in(cx, at),
-                _ => Ty::Unknown,
+                _ => Ty::unknown(self.unresolved(cx, expr)),
             },
             ExprKind::Unary { op, operand } => match op {
                 // Arithmetic and bitwise operators take numbers alone.
@@ -59,7 +60,7 @@ impl Elaboration {
                 BANG | AMP | PIPE | CARET | TILDE_AMP | TILDE_PIPE | TILDE_CARET | CARET_TILDE => {
                     Ty::bit(self.self_type(cx, *operand).four_state())
                 }
-                _ => Ty::Unknown,
+                op => Ty::unknown(Reason::Unmodelled(Construct::Syntax(*op))),
             },
             ExprKind::Postfix { operand, .. } => self.self_type(cx, *operand),
             ExprKind::Binary { op, lhs, rhs } => match Operator::of(*op) {
@@ -85,7 +86,7 @@ impl Elaboration {
                 Some(Operator::Compare | Operator::Logical) => Ty::bit(
                     self.self_type(cx, *lhs).four_state() || self.self_type(cx, *rhs).four_state(),
                 ),
-                None => Ty::Unknown,
+                None => Ty::unknown(Reason::Unmodelled(Construct::Syntax(*op))),
             },
             ExprKind::Conditional {
                 then_value,
@@ -121,8 +122,8 @@ impl Elaboration {
                 // A character, a `byte`.
                 Ty::String if range.is_none() => Ty::Packed(Packed::vector(8, true, false)),
                 base => match self.selected(cx, &base, *index, *range) {
-                    Some(selected) => selected.ty,
-                    None => Ty::Unknown,
+                    Ok(selected) => selected.ty,
+                    Err(reason) => Ty::unknown(reason),
                 },
             },
             ExprKind::Member { base, name } => {
@@ -143,7 +144,7 @@ impl Elaboration {
                             shape: Shape::Enum(_),
                             ..
                         }) => method_type(&base, &name.text),
-                        _ => Ty::Unknown,
+                        _ => types::derived([&base], Reason::Unresolved),
                     },
                 }
             }
@@ -151,22 +152,24 @@ impl Elaboration {
             ExprKind::Concat(parts) => self.concat_type(cx, parts),
             ExprKind::Replication { count, concat } => {
                 match (self.count(cx, *count), self.self_type(cx, *concat)) {
-                    (Some(count), Ty::Packed(each)) => {
+                    (Ok(count), Ty::Packed(each)) => {
                         let width = u64::from(each.width) * count;
                         match width {
                             1.. if width <= u64::from(Bits::MAX_WIDTH) => {
                                 Ty::Packed(Packed::vector(width as u32, false, each.four_state))
                             }
-                            _ => Ty::Unknown,
+                            0 => Ty::unknown(Reason::Invalid),
+                            _ => Ty::unknown(Reason::Budget),
                         }
                     }
-                    _ => Ty::Unknown,
+                    (Err(reason), _) => Ty::unknown(reason),
+                    (_, each) => types::derived([&each], Reason::Invalid),
                 }
             }
             ExprKind::Cast { ty, operand } => match self.cast_target(cx, *ty, *operand) {
                 Cast::Signed(signed) => match self.self_type(cx, *operand) {
                     Ty::Packed(own) => Ty::Packed(Packed { signed, ..own }),
-                    _ => Ty::Unknown,
+                    own => types::derived([&own], Reason::Invalid),
                 },
                 Cast::To(ty) => ty,
             },
@@ -174,7 +177,7 @@ impl Elaboration {
             ExprKind::Pattern { ty: Some(ty), .. } => self.type_or_expr(cx, *ty),
             ExprKind::Inside { .. } => Ty::LOGIC,
             ExprKind::Assign { lhs, .. } => self.self_type(cx, *lhs),
-            _ => Ty::Unknown,
+            kind => Ty::unknown(self.unevaluated(cx, kind)),
         }
     }
 
@@ -244,10 +247,13 @@ impl Elaboration {
                 .iter()
                 .any(|&&arm| matches!(hir[arm].kind, ExprKind::Pattern { ty: None, .. })) =>
             {
-                return match truth(&self.eval_self(cx, *condition)) {
+                let condition = self.eval_self(cx, *condition);
+                return match truth(&condition) {
                     Some(Bit::One) => self.eval_assign(cx, *then_value, target),
                     Some(Bit::Zero) => self.eval_assign(cx, *else_value, target),
-                    _ => Value::Unknown,
+                    // An `x`, which would merge the two patterns bit by bit.
+                    Some(_) => Value::unknown(Reason::Unmodelled(Construct::Syntax(TERNARY_EXPR))),
+                    None => value::derived([&condition], Reason::Invalid),
                 };
             }
             (ExprKind::Concat(parts), Ty::Array(array)) => {
@@ -260,7 +266,7 @@ impl Elaboration {
         }
         let own = self.self_type(cx, expr);
         let value = match (target, &own) {
-            (Ty::Unknown, _) | (_, Ty::Unknown) => return Value::Unknown,
+            (Ty::Unknown(why), _) | (_, Ty::Unknown(why)) => return Value::Unknown(*why),
             (Ty::Packed(_), Ty::Packed(_)) => self.eval_at(cx, expr, &assigned_type(target, &own)),
             (_, own) => self.eval_at(cx, expr, own),
         };
@@ -274,8 +280,8 @@ impl Elaboration {
         let recording = super::context::tests::record(cx, expr, ty);
         #[cfg(not(test))]
         let recording = false;
-        if *ty == Ty::Unknown {
-            return Value::Unknown;
+        if let Ty::Unknown(why) = ty {
+            return Value::Unknown(*why);
         }
         // A walk keeps what an expression is at its own type, which is what
         // most operands are taken at. A test recording what each operand is
@@ -298,10 +304,12 @@ impl Elaboration {
         let hir = &self.design[cx.file];
         let value = match &hir[expr].kind {
             ExprKind::Literal { value, .. } => value.at(ty),
-            ExprKind::Time { value, .. } => value.map_or(Value::Unknown, Value::Real),
+            ExprKind::Time { value, .. } => {
+                value.map_or(Value::unknown(Reason::Invalid), Value::Real)
+            }
             ExprKind::Name(_) | ExprKind::Scoped { .. } => match self.resolution(cx, expr) {
                 Some(Resolution::Declared(at)) => self.symbol_value(cx, at),
-                _ => Value::Unknown,
+                _ => Value::unknown(self.unresolved(cx, expr)),
             },
             ExprKind::Unary { op, operand } => match op {
                 PLUS => return self.eval_at(cx, *operand, ty),
@@ -309,23 +317,26 @@ impl Elaboration {
                     return match self.eval_at(cx, *operand, ty) {
                         Value::Bits(bits) => Value::Bits(bits.neg()),
                         Value::Real(real) => Value::Real(-real),
-                        _ => Value::Unknown,
+                        value => value::derived([&value], Reason::Invalid),
                     };
                 }
                 TILDE => {
                     return match self.eval_at(cx, *operand, ty) {
                         Value::Bits(bits) => Value::Bits(bits.not()),
-                        _ => Value::Unknown,
+                        value => value::derived([&value], Reason::Invalid),
                     };
                 }
-                BANG => match truth(&self.eval_self(cx, *operand)) {
-                    Some(bit) => Value::Bits(Bits::bit_value(not(bit))),
-                    None => Value::Unknown,
-                },
+                BANG => {
+                    let value = self.eval_self(cx, *operand);
+                    match truth(&value) {
+                        Some(bit) => Value::Bits(Bits::bit_value(not(bit))),
+                        None => value::derived([&value], Reason::Invalid),
+                    }
+                }
                 PLUS_PLUS | MINUS_MINUS => self.step(cx, *operand, *op, true),
                 op => match self.eval_self(cx, *operand) {
                     Value::Bits(bits) => Value::Bits(Bits::bit_value(reduce(*op, &bits))),
-                    _ => Value::Unknown,
+                    value => value::derived([&value], Reason::Invalid),
                 },
             },
             ExprKind::Postfix { op, operand } => self.step(cx, *operand, *op, false),
@@ -336,17 +347,21 @@ impl Elaboration {
                 else_value,
                 ..
             } => {
-                return match truth(&self.eval_self(cx, *condition)) {
+                let condition = self.eval_self(cx, *condition);
+                return match truth(&condition) {
                     Some(Bit::One) => self.eval_at(cx, *then_value, ty),
                     Some(Bit::Zero) => self.eval_at(cx, *else_value, ty),
                     Some(_) => {
                         let then_value = self.eval_at(cx, *then_value, ty);
                         match (then_value, self.eval_at(cx, *else_value, ty)) {
                             (Value::Bits(a), Value::Bits(b)) => Value::Bits(a.merge(&b)),
-                            _ => Value::Unknown,
+                            (a, b) => value::derived(
+                                [&a, &b],
+                                Reason::Unmodelled(Construct::Syntax(TERNARY_EXPR)),
+                            ),
                         }
                     }
-                    None => Value::Unknown,
+                    None => value::derived([&condition], Reason::Invalid),
                 };
             }
             ExprKind::Select { base, index, range } => self.select(cx, *base, *index, *range),
@@ -358,12 +373,14 @@ impl Elaboration {
             ExprKind::Concat(parts) => self.concat(cx, parts),
             ExprKind::Replication { count, concat } => {
                 match (self.count(cx, *count), self.eval_self(cx, *concat)) {
-                    (Some(count @ 1..), Value::Bits(each))
+                    (Ok(count @ 1..), Value::Bits(each))
                         if u64::from(each.width()) * count <= u64::from(Bits::MAX_WIDTH) =>
                     {
                         Value::Bits(Bits::concat(std::iter::repeat_n(&each, count as usize)))
                     }
-                    _ => Value::Unknown,
+                    (Ok(1..), Value::Bits(_)) => Value::unknown(Reason::Budget),
+                    (Ok(_), each) => value::derived([&each], Reason::Invalid),
+                    (Err(reason), _) => Value::unknown(reason),
                 }
             }
             ExprKind::Cast {
@@ -372,7 +389,7 @@ impl Elaboration {
             } => match self.cast_target(cx, *target, *operand) {
                 Cast::Signed(signed) => match self.eval_self(cx, *operand) {
                     Value::Bits(bits) => Value::Bits(bits.with_signed(signed)),
-                    _ => Value::Unknown,
+                    value => value::derived([&value], Reason::Invalid),
                 },
                 Cast::To(target) => self.eval_assign(cx, *operand, &target),
             },
@@ -385,7 +402,7 @@ impl Elaboration {
             }
             ExprKind::Assign { op, lhs, rhs, .. } => match self.assign(cx, *op, *lhs, *rhs) {
                 Some(value) => value,
-                None => Value::Unknown,
+                None => Value::unknown(Reason::Runtime),
             },
             ExprKind::Inside { expr: tested, set } => {
                 let common = self.set_type(cx, *tested, set);
@@ -394,11 +411,11 @@ impl Elaboration {
                     .iter()
                     .map(|&item| self.in_item(cx, &tested, item, &common));
                 match any(matches) {
-                    Some(bit) => Value::Bits(Bits::bit_value(bit)),
-                    None => Value::Unknown,
+                    Ok(bit) => Value::Bits(Bits::bit_value(bit)),
+                    Err(reason) => Value::unknown(value::cause([&tested], reason)),
                 }
             }
-            _ => Value::Unknown,
+            kind => Value::unknown(self.unevaluated(cx, kind)),
         };
         operand(value, ty)
     }
@@ -426,20 +443,30 @@ impl Elaboration {
     }
 
     /// Whether `tested` is in `item`, a member of an `inside` set or a
-    /// `case … inside` label, both at `ty`: `None` if `item` cannot be
+    /// `case … inside` label, both at `ty`; why not if `item` cannot be
     /// evaluated, as a tolerance range is not.
-    pub(super) fn in_item(&self, cx: Cx, tested: &Value, item: ExprId, ty: &Ty) -> Option<Bit> {
+    pub(super) fn in_item(
+        &self,
+        cx: Cx,
+        tested: &Value,
+        item: ExprId,
+        ty: &Ty,
+    ) -> Result<Bit, Reason> {
         let hir = &self.design[cx.file];
         // Whether `tested` is `op` the bound, which `$` leaves open.
         let bound = |op, bound: ExprId| match hir[bound].kind {
-            ExprKind::Keyword(DOLLAR) => Some(Bit::One),
-            _ => compare(op, tested, &self.eval_at(cx, bound, ty)),
+            ExprKind::Keyword(DOLLAR) => Ok(Bit::One),
+            _ => {
+                let bound = self.eval_at(cx, bound, ty);
+                compare(op, tested, &bound)
+                    .ok_or_else(|| value::cause([tested, &bound], Reason::Invalid))
+            }
         };
         match &hir[item].kind {
             ExprKind::Range { op: COLON, lo, hi } => {
-                Some(and(bound(GT_EQ, *lo)?, bound(LT_EQ, *hi)?))
+                Ok(and(bound(GT_EQ, *lo)?, bound(LT_EQ, *hi)?))
             }
-            ExprKind::Range { .. } => None,
+            ExprKind::Range { .. } => Err(Reason::Unmodelled(Construct::ToleranceRange)),
             _ => match self.self_type(cx, item) {
                 Ty::Array(_) | Ty::Dynamic(_) => in_value(tested, self.eval_self(cx, item), ty),
                 _ => in_value(tested, self.eval_at(cx, item, ty), ty),
@@ -463,11 +490,12 @@ impl Elaboration {
                 let rhs = self.eval_at(cx, rhs, &common);
                 match compare(op, &lhs, &rhs) {
                     Some(bit) => operand(Value::Bits(Bits::bit_value(bit)), ty),
-                    None => Value::Unknown,
+                    None => value::derived([&lhs, &rhs], Reason::Invalid),
                 }
             }
             Some(Operator::Logical) => {
-                let lhs = truth(&self.eval_self(cx, lhs));
+                let left = self.eval_self(cx, lhs);
+                let lhs = truth(&left);
                 // The right side decides nothing once the left has.
                 let decided = match op {
                     AMP_AMP => lhs == Some(Bit::Zero),
@@ -475,10 +503,8 @@ impl Elaboration {
                     MINUS_GT => lhs == Some(Bit::Zero),
                     _ => false,
                 };
-                let rhs = match decided {
-                    true => None,
-                    false => truth(&self.eval_self(cx, rhs)),
-                };
+                let right = (!decided).then(|| self.eval_self(cx, rhs));
+                let rhs = right.as_ref().and_then(truth);
                 let bit = match (op, lhs, rhs) {
                     (AMP_AMP, Some(Bit::Zero), _) | (AMP_AMP, _, Some(Bit::Zero)) => Bit::Zero,
                     (PIPE_PIPE, Some(Bit::One), _) | (PIPE_PIPE, _, Some(Bit::One)) => Bit::One,
@@ -492,11 +518,11 @@ impl Elaboration {
                             _ => Bit::X,
                         },
                     },
-                    _ => return Value::Unknown,
+                    _ => return value::derived([&left].into_iter().chain(&right), Reason::Invalid),
                 };
                 operand(Value::Bits(Bits::bit_value(bit)), ty)
             }
-            None => Value::Unknown,
+            None => Value::unknown(Reason::Unmodelled(Construct::Syntax(op))),
         }
     }
 
@@ -545,7 +571,7 @@ impl Elaboration {
             (Value::Array(values), Ty::Array(array)) => {
                 let size = array.left.abs_diff(array.right) + 1;
                 if values.len() as u64 != size {
-                    return Value::Unknown;
+                    return Value::unknown(Reason::Invalid);
                 }
                 self.convert_elements(&values, &array.element)
             }
@@ -559,7 +585,7 @@ impl Elaboration {
                         .collect(),
                 )
             }
-            _ => Value::Unknown,
+            (value, target) => convert_unknown(&value, target),
         }
     }
 
@@ -569,7 +595,7 @@ impl Elaboration {
         let chars = u64::from(text.width().div_ceil(8));
         let size = size.unwrap_or(chars);
         if size > ELEMENTS {
-            return Value::Unknown;
+            return Value::unknown(Reason::Budget);
         }
         let wide = text.resize((chars * 8) as u32);
         Value::Array(
@@ -594,7 +620,7 @@ impl Elaboration {
             _ => true,
         };
         if !values.iter().all(equivalent) {
-            return Value::Unknown;
+            return Value::unknown(Reason::Invalid);
         }
         Value::Array(
             (values.iter())
@@ -606,16 +632,16 @@ impl Elaboration {
     // ------------------------------------------------------ concatenations
 
     /// A replication's count, if it is a constant that is not negative.
-    pub(super) fn count(&self, cx: Cx, count: ExprId) -> Option<u64> {
-        self.integer(cx, count)
-            .and_then(|count| u64::try_from(count).ok())
+    pub(super) fn count(&self, cx: Cx, count: ExprId) -> Result<u64, Reason> {
+        let count = self.integer(cx, count)?;
+        u64::try_from(count).map_err(|_| Reason::Invalid)
     }
 
     /// Whether `part` of a concatenation is a replication by zero, which
     /// stands for nothing there.
     fn empty(&self, cx: Cx, part: ExprId) -> bool {
         let hir = &self.design[cx.file];
-        matches!(hir[part].kind, ExprKind::Replication { count, .. } if self.count(cx, count) == Some(0))
+        matches!(hir[part].kind, ExprKind::Replication { count, .. } if self.count(cx, count) == Ok(0))
     }
 
     fn concat_type(&self, cx: Cx, parts: &[ExprId]) -> Ty {
@@ -631,14 +657,15 @@ impl Elaboration {
                     four_state |= part.four_state;
                 }
                 Ty::String => return Ty::String,
-                _ => return Ty::Unknown,
+                ty => return types::derived([&ty], Reason::Invalid),
             }
         }
         match width {
             1.. if width <= u64::from(Bits::MAX_WIDTH) => {
                 Ty::Packed(Packed::vector(width as u32, false, four_state))
             }
-            _ => Ty::Unknown,
+            0 => Ty::unknown(Reason::Invalid),
+            _ => Ty::unknown(Reason::Budget),
         }
     }
 
@@ -648,7 +675,7 @@ impl Elaboration {
             for &part in parts {
                 match self.eval_at(cx, part, &Ty::String) {
                     Value::String(part) => bytes.extend_from_slice(&part),
-                    _ => return Value::Unknown,
+                    value => return value::derived([&value], Reason::Invalid),
                 }
             }
             return Value::String(bytes.into());
@@ -660,11 +687,11 @@ impl Elaboration {
             }
             match self.eval_self(cx, part) {
                 Value::Bits(bits) => values.push(bits),
-                _ => return Value::Unknown,
+                value => return value::derived([&value], Reason::Invalid),
             }
         }
         match values.is_empty() {
-            true => Value::Unknown,
+            true => Value::unknown(Reason::Invalid),
             false => Value::Bits(Bits::concat(&values)),
         }
     }
@@ -687,24 +714,25 @@ impl Elaboration {
                         Cast::To(self.type_in(cx, at))
                     }
                     SymbolKind::Parameter(_) => self.width_cast(cx, target, operand),
-                    _ => Cast::To(Ty::Unknown),
+                    _ => Cast::To(Ty::unknown(Reason::Invalid)),
                 },
-                _ => Cast::To(Ty::Unknown),
+                _ => Cast::To(Ty::unknown(self.unresolved(cx, target))),
             },
             _ => self.width_cast(cx, target, operand),
         }
     }
 
     /// `W'(operand)`: `W` bits, its signing and states the operand's.
-    fn width_cast(&self, cx: Cx, width: ExprId, operand: ExprId) -> Cast {
-        let width = self
-            .integer(cx, width)
-            .and_then(|width| u32::try_from(width).ok());
+    fn width_cast(&self, cx: Cx, written: ExprId, operand: ExprId) -> Cast {
+        let width = (self.integer(cx, written))
+            .and_then(|width| u32::try_from(width).map_err(|_| Reason::Invalid));
         match (width, self.self_type(cx, operand)) {
-            (Some(width @ 1..), Ty::Packed(own)) if width <= Bits::MAX_WIDTH => Cast::To(
-                Ty::Packed(Packed::vector(width, own.signed, own.four_state)),
-            ),
-            _ => Cast::To(Ty::Unknown),
+            (Ok(width @ 1..), Ty::Packed(own)) if width <= Bits::MAX_WIDTH => Cast::To(Ty::Packed(
+                Packed::vector(width, own.signed, own.four_state),
+            )),
+            (Ok(1..), Ty::Packed(_)) => Cast::To(Ty::unknown(Reason::Budget)),
+            (Ok(_), own) => Cast::To(types::derived([&own], Reason::Invalid)),
+            (Err(reason), _) => Cast::To(Ty::unknown(reason)),
         }
     }
 }
@@ -778,7 +806,7 @@ pub(crate) fn merge(a: &Ty, b: &Ty) -> Ty {
         // `null` takes the handle's type.
         (Ty::Class(_), Ty::Null) => a.clone(),
         (Ty::Null, Ty::Class(_)) => b.clone(),
-        _ => Ty::Unknown,
+        _ => types::derived([a, b], Reason::Invalid),
     }
 }
 
@@ -788,7 +816,7 @@ pub(crate) fn merge(a: &Ty, b: &Ty) -> Ty {
 /// the bits the target holds; any other at its own.
 pub(crate) fn assigned_type(target: &Ty, own: &Ty) -> Ty {
     match (target, own) {
-        (Ty::Unknown, _) | (_, Ty::Unknown) => Ty::Unknown,
+        (Ty::Unknown(_), _) | (_, Ty::Unknown(_)) => types::derived([target, own], Reason::Invalid),
         (Ty::Packed(target), Ty::Packed(own)) if own.width < target.width => {
             Ty::Packed(Packed::vector(target.width, own.signed, own.four_state))
         }
@@ -802,7 +830,7 @@ pub(crate) fn assigned_type(target: &Ty, own: &Ty) -> Ty {
 fn numeric(ty: Ty) -> Ty {
     match ty {
         Ty::Packed(_) | Ty::Real { .. } => ty,
-        _ => Ty::Unknown,
+        _ => types::derived([&ty], Reason::Invalid),
     }
 }
 
@@ -868,7 +896,16 @@ pub(crate) fn operand(value: Value, ty: &Ty) -> Value {
         (Value::Bits(bits), Ty::String) => Value::String(bits_string(&bits)),
         (value @ Value::Array(_), Ty::Array(_) | Ty::Dynamic(_))
         | (value @ Value::Struct(_), Ty::Struct(_)) => value,
-        _ => Value::Unknown,
+        (value, ty) => convert_unknown(&value, ty),
+    }
+}
+
+/// What converting `value` to `ty` gives where it gives no value: the
+/// reason either is unknown for, the value's first.
+fn convert_unknown(value: &Value, ty: &Ty) -> Value {
+    match (value, ty) {
+        (Value::Unknown(why), _) | (_, Ty::Unknown(why)) => Value::Unknown(*why),
+        _ => Value::unknown(Reason::Invalid),
     }
 }
 
@@ -890,7 +927,7 @@ pub(crate) fn initial(ty: &Ty) -> Value {
             let size = array.left.abs_diff(array.right) + 1;
             match size <= ELEMENTS {
                 true => Value::Array((0..size).map(|_| initial(&array.element)).collect()),
-                false => Value::Unknown,
+                false => Value::unknown(Reason::Budget),
             }
         }
         Ty::Dynamic(_) => Value::Array(Arc::new([])),
@@ -901,7 +938,8 @@ pub(crate) fn initial(ty: &Ty) -> Value {
                 .collect(),
         ),
         // A handle holds `null`, which is no constant.
-        Ty::Class(_) | Ty::Null | Ty::Unknown => Value::Unknown,
+        Ty::Class(_) | Ty::Null => Value::unknown(Reason::Runtime),
+        Ty::Unknown(why) => Value::Unknown(*why),
     }
 }
 
@@ -980,13 +1018,13 @@ pub(crate) fn apply(op: SyntaxKind, lhs: Value, rhs: Value) -> Value {
             LT_LT | LT_LT_LT => a.shl(&b),
             GT_GT => a.shr(&b, false),
             GT_GT_GT => a.shr(&b, true),
-            _ => return Value::Unknown,
+            _ => return Value::unknown(Reason::Unmodelled(Construct::Syntax(op))),
         }),
         (Value::Real(a), b) => {
             let b = match b {
                 Value::Real(b) => b,
                 Value::Bits(b) => b.to_f64(),
-                _ => return Value::Unknown,
+                b => return value::derived([&b], Reason::Invalid),
             };
             Value::Real(match op {
                 PLUS => a + b,
@@ -994,10 +1032,10 @@ pub(crate) fn apply(op: SyntaxKind, lhs: Value, rhs: Value) -> Value {
                 STAR => a * b,
                 SLASH => a / b,
                 STAR_STAR => a.powf(b),
-                _ => return Value::Unknown,
+                _ => return Value::unknown(Reason::Invalid),
             })
         }
-        _ => Value::Unknown,
+        (a, b) => value::derived([&a, &b], Reason::Invalid),
     }
 }
 
@@ -1048,28 +1086,29 @@ fn singular(ty: &Ty) -> &Ty {
 
 /// Whether `tested` equals `member`, at `ty`, or an element of it if it is
 /// an unpacked array. An `x` or `z` in an integral member matches any bit.
-fn in_value(tested: &Value, member: Value, ty: &Ty) -> Option<Bit> {
+fn in_value(tested: &Value, member: Value, ty: &Ty) -> Result<Bit, Reason> {
     match member {
         Value::Array(elements) => {
             any((elements.iter()).map(|element| in_value(tested, element.clone(), ty)))
         }
         member => match (tested, operand(member, ty)) {
-            (Value::Bits(tested), Value::Bits(member)) => Some(tested.wildcard_eq(&member)),
-            (tested, member) => compare(EQ_EQ, tested, &member),
+            (Value::Bits(tested), Value::Bits(member)) => Ok(tested.wildcard_eq(&member)),
+            (tested, member) => compare(EQ_EQ, tested, &member)
+                .ok_or_else(|| value::cause([tested, &member], Reason::Invalid)),
         },
     }
 }
 
 /// Whether any of `matches` holds: 1 if one does, `x` if none does but one
-/// may, and `None` if none does and one is not known.
-fn any(matches: impl IntoIterator<Item = Option<Bit>>) -> Option<Bit> {
-    let mut result = Some(Bit::Zero);
+/// may, and why not, the first one's, if none does and one is not known.
+fn any(matches: impl IntoIterator<Item = Result<Bit, Reason>>) -> Result<Bit, Reason> {
+    let mut result = Ok(Bit::Zero);
     for matched in matches {
         match matched {
-            Some(Bit::One) => return Some(Bit::One),
-            Some(Bit::Zero) => {}
-            None => result = None,
-            Some(_) => result = result.map(|_| Bit::X),
+            Ok(Bit::One) => return Ok(Bit::One),
+            Ok(Bit::Zero) => {}
+            Err(reason) => result = result.and(Err(reason)),
+            Ok(_) => result = result.map(|_| Bit::X),
         }
     }
     result
@@ -1081,7 +1120,7 @@ pub(crate) fn truth(value: &Value) -> Option<Bit> {
         Value::Bits(bits) => Some(bits.truth()),
         Value::Real(real) => Some(Bit::from(*real != 0.0)),
         Value::String(bytes) => Some(Bit::from(!bytes.is_empty())),
-        Value::Array(_) | Value::Struct(_) | Value::Unknown => None,
+        Value::Array(_) | Value::Struct(_) | Value::Unknown(_) => None,
     }
 }
 
@@ -1128,6 +1167,6 @@ pub(crate) fn literal_type(literal: &Literal) -> Ty {
             let width = (bytes.len().max(1) * 8) as u32;
             Ty::Packed(Packed::vector(width, false, false))
         }
-        Literal::Unknown => Ty::Unknown,
+        Literal::Unknown => Ty::unknown(Reason::Invalid),
     }
 }

@@ -16,6 +16,7 @@ use crate::design::{BindTarget, Design, FileId, SymbolRef};
 use crate::hir::*;
 use crate::resolve::Resolution;
 use crate::types::Ty;
+use crate::unknown::Reason;
 use crate::value::Literal;
 use crate::value::{Bit, Bits, Value};
 
@@ -574,7 +575,7 @@ impl Elaboration {
                 if last.index.is_some() {
                     return None;
                 }
-                last.index = Some(self.integer(cx, index)?);
+                last.index = Some(self.integer(cx, index).ok()?);
                 return Some(steps);
             }
             _ => return None,
@@ -660,7 +661,7 @@ impl Elaboration {
                     }
                     _ => {
                         let value = self.value(body, parameter);
-                        let given = matches!(value, Value::Unknown)
+                        let given = matches!(value, Value::Unknown(_))
                             && self.given(body, parameter).is_some();
                         Key::Value(value, self.type_of(body, parameter), given)
                     }
@@ -843,9 +844,11 @@ impl Elaboration {
         let body = self.instantiate(definition, given, passed);
         let dims = (instance.dims.iter())
             .map(|dim| match dim {
-                Dim::Range(left, right) => Some((self.bound(cx, *left)?, self.bound(cx, *right)?)),
+                Dim::Range(left, right) => {
+                    Some((self.bound(cx, *left).ok()?, self.bound(cx, *right).ok()?))
+                }
                 Dim::Single(size) => {
-                    let size = self.integer(cx, *size).filter(|&size| size > 0)?;
+                    let size = self.integer(cx, *size).ok().filter(|&size| size > 0)?;
                     Some((0, size - 1))
                 }
                 Dim::Empty | Dim::Wildcard => None,
@@ -982,7 +985,7 @@ impl Elaboration {
             SymbolKind::Block(scope) => {
                 let name = &self.design.symbol(at).name.text;
                 let name: Box<str> = match index {
-                    Some(index) => format!("{name}[{}]", self.integer(cx, index)?).into(),
+                    Some(index) => format!("{name}[{}]", self.integer(cx, index).ok()?).into(),
                     None => name.clone(),
                 };
                 let children = self.children(holder);
@@ -1048,9 +1051,9 @@ impl Elaboration {
             }
             for &label in &arm.conditions {
                 match self.case_matches(cx, CASE_KW, &selector, label, &ty) {
-                    Some(true) => return Decision::Built(arm.body),
-                    Some(false) => {}
-                    None => return undecided(),
+                    Ok(true) => return Decision::Built(arm.body),
+                    Ok(false) => {}
+                    Err(_) => return undecided(),
                 }
             }
         }
@@ -1152,7 +1155,13 @@ impl Elaboration {
         }
         Some((
             at.symbol,
-            self.stepped(cx, &Run::default(), at.symbol, Value::Unknown, *init)?,
+            self.stepped(
+                cx,
+                &Run::default(),
+                at.symbol,
+                Value::unknown(Reason::Unset),
+                *init,
+            )?,
         ))
     }
 

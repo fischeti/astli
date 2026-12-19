@@ -157,7 +157,7 @@ impl Elaboration {
         else {
             return None;
         };
-        if *keyword == RANDCASE_KW || !matches!(self.eval_self(cx, *selector), Value::Unknown) {
+        if *keyword == RANDCASE_KW || !matches!(self.eval_self(cx, *selector), Value::Unknown(_)) {
             return None;
         }
         let Ty::Packed(packed) = self.self_type(cx, *selector) else {
@@ -187,7 +187,7 @@ impl Elaboration {
         // as it widens with zeros, which change no comparison, unless its
         // signing would.
         let labels: Vec<ExprId> = (items.iter().flat_map(|item| &item.labels).copied())
-            .filter(|&label| self.set_type(cx, *selector, &[label]) != Ty::Unknown)
+            .filter(|&label| !self.set_type(cx, *selector, &[label]).is_unknown())
             .collect();
         let typed = items.iter().map(|item| item.labels.len()).sum::<usize>() == labels.len();
         let common = match self.set_type(cx, *selector, &labels) {

@@ -10,6 +10,8 @@ pub use bits::{Bit, Bits};
 pub(crate) use literal::size;
 pub use literal::{Literal, literal};
 
+use crate::unknown::{Reason, Unknown};
+
 /// The value of a constant expression.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -23,12 +25,24 @@ pub enum Value {
     Struct(Arc<[Value]>),
     /// What sema cannot evaluate: it depends on what sema does not model,
     /// or on what only elaborating the design decides. It absorbs what is
-    /// computed from it, and is never an error: [unknown is
-    /// silent](crate#unknown-is-silent).
-    Unknown,
+    /// computed from it, keeping its reason, and is never an error:
+    /// [unknown is silent](crate#unknown-is-silent).
+    Unknown(Unknown),
 }
 
 impl Value {
+    pub fn unknown(reason: Reason) -> Value {
+        Value::Unknown(Unknown::new(reason))
+    }
+
+    /// Why it is unknown, if it is.
+    pub fn reason(&self) -> Option<Reason> {
+        match self {
+            Value::Unknown(unknown) => Some(unknown.reason()),
+            _ => None,
+        }
+    }
+
     /// Its integral value, if it has one.
     pub fn bits(&self) -> Option<&Bits> {
         match self {
@@ -66,9 +80,21 @@ impl fmt::Display for Value {
                 }
                 f.write_str("}")
             }
-            Value::Unknown => f.write_str("unknown"),
+            Value::Unknown(_) => f.write_str("unknown"),
         }
     }
+}
+
+/// Unknown for the reason of the first of `values` that is, else for
+/// `otherwise`: what an operation on them gives where it has no value.
+pub(crate) fn derived<'a>(values: impl IntoIterator<Item = &'a Value>, otherwise: Reason) -> Value {
+    Value::unknown(cause(values, otherwise))
+}
+
+/// The reason of the first of `values` that is unknown, else `otherwise`.
+pub(crate) fn cause<'a>(values: impl IntoIterator<Item = &'a Value>, otherwise: Reason) -> Reason {
+    let reason = values.into_iter().find_map(Value::reason);
+    reason.unwrap_or(otherwise)
 }
 
 /// A string as bits, eight a character, the first most significant; an

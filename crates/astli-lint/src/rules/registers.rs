@@ -503,7 +503,7 @@ impl<'a> Walk<'a> {
                 ExprKind::System(name) if is_type_query(name) => return true,
                 ExprKind::System(name) if !is_constant_function(name) => return false,
                 ExprKind::System(_) => {}
-                _ => return !matches!(self.elaboration.eval(self.body, id), Value::Unknown),
+                _ => return !matches!(self.elaboration.eval(self.body, id), Value::Unknown(_)),
             }
         }
         let mut constant = true;

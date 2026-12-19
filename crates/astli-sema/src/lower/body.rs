@@ -117,7 +117,10 @@ impl Lower<'_> {
                             // associative array's key, which the array's
                             // type decides.
                             let ty = Type {
-                                kind: TypeKind::Opaque(Opaque::default()),
+                                kind: TypeKind::Opaque(self.empty(
+                                    header.syntax(),
+                                    Construct::Syntax(header.syntax().kind()),
+                                )),
                                 ..Type::implicit()
                             };
                             let data = Data {
@@ -478,7 +481,8 @@ impl Lower<'_> {
             Some(property) => self.property(scope, property),
             None => {
                 let span = self.span(around);
-                self.expr(ExprKind::Opaque(Opaque::default()), span)
+                let opaque = self.empty(around, Construct::Syntax(around.kind()));
+                self.expr(ExprKind::Opaque(opaque), span)
             }
         }
     }
@@ -700,7 +704,8 @@ impl Lower<'_> {
             Some(condition) => self.paren(scope, &condition),
             None => {
                 let span = self.span(around);
-                self.expr(ExprKind::Opaque(Opaque::default()), span)
+                let opaque = self.empty(around, Construct::Syntax(around.kind()));
+                self.expr(ExprKind::Opaque(opaque), span)
             }
         }
     }
@@ -803,7 +808,8 @@ impl Lower<'_> {
             Some(inner) => inner,
             None => {
                 let span = self.span(paren.syntax());
-                self.expr(ExprKind::Opaque(Opaque::default()), span)
+                let opaque = self.empty(paren.syntax(), Construct::Syntax(PAREN_EXPR));
+                self.expr(ExprKind::Opaque(opaque), span)
             }
         }
     }
@@ -1197,15 +1203,19 @@ impl Lower<'_> {
                 match name {
                     Some(name) if self.hir[scope].kind == ScopeKind::Match => {
                         let name = self.name(&name);
-                        let data = Data {
-                            keyword: None,
-                            ty: Type {
-                                kind: TypeKind::Opaque(Opaque::default()),
-                                ..Type::implicit()
-                            },
-                            delay: None,
-                            init: None,
-                        };
+                        let data =
+                            Data {
+                                keyword: None,
+                                ty: Type {
+                                    kind: TypeKind::Opaque(self.empty(
+                                        bind.syntax(),
+                                        Construct::Syntax(bind.syntax().kind()),
+                                    )),
+                                    ..Type::implicit()
+                                },
+                                delay: None,
+                                init: None,
+                            };
                         ExprKind::Bind(Some(self.declare(scope, name, SymbolKind::Variable(data))))
                     }
                     Some(_) => return self.opaque_expr(bind.syntax()),

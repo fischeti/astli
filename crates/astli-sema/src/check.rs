@@ -859,7 +859,7 @@ fn known_struct(
         }) => ty,
         _ => return None,
     };
-    if ty.members.iter().any(|member| member.ty == Ty::Unknown) {
+    if ty.members.iter().any(|member| member.ty.is_unknown()) {
         return None;
     }
     if let Some(typedef) = ty.typedef {

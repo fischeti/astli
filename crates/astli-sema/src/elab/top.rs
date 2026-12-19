@@ -209,7 +209,7 @@ impl Elaboration {
         };
         let symbol = self.top_parameter(definition, name)?;
         match self.type_of(body, symbol) {
-            Ty::Unknown => Err(TopError::Unknown(name.into())),
+            Ty::Unknown(_) => Err(TopError::Unknown(name.into())),
             Ty::Packed(packed)
                 if packed.width <= WIDEST && !matches!(packed.shape, Shape::Struct(_)) =>
             {

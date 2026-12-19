@@ -306,7 +306,7 @@ impl Elaboration {
                 if direction.is_none_or(|direction| direction == INPUT_KW) {
                     let ty = match owner {
                         Some(owner) => self.type_of(owner, formal),
-                        None => Ty::Unknown,
+                        None => Ty::unknown(self.foreign(at)),
                     };
                     given.push((value, ty));
                 }

@@ -11,7 +11,8 @@ use super::{Cx, Elaboration};
 use crate::hir::*;
 use crate::resolve::Resolution;
 use crate::types::{ArrayTy, Packed, Shape, Ty};
-use crate::value::{Bit, Bits, Value};
+use crate::unknown::Reason;
+use crate::value::{self, Bit, Bits, Value};
 
 /// What a select takes of a value of some type.
 pub(crate) struct Selected {
@@ -61,7 +62,7 @@ impl Elaboration {
             }
             ExprKind::Select { base, index, range } => {
                 let (offset, bits, ty) = self.reached(cx, *base)?;
-                let selected = self.selected(cx, &ty, *index, *range)?;
+                let selected = self.selected(cx, &ty, *index, *range).ok()?;
                 let (first, width) = match selected.part {
                     Part::Bits {
                         offset: Some(first),
@@ -101,34 +102,38 @@ impl Elaboration {
     }
 
     /// What `[index]`, or `[index op end]` with a range, takes of a value of
-    /// type `base`.
+    /// type `base`, or why sema cannot tell.
     pub(super) fn selected(
         &self,
         cx: Cx,
         base: &Ty,
         index: ExprId,
         range: Option<(SyntaxKind, ExprId)>,
-    ) -> Option<Selected> {
+    ) -> Result<Selected, Reason> {
         let (left, right) = match base {
-            Ty::Packed(packed) => packed.range()?,
+            Ty::Packed(packed) => packed.range().ok_or(Reason::Invalid)?,
             Ty::Array(array) => (array.left, array.right),
-            _ => return None,
+            base => return Err(base.reason().unwrap_or(Reason::Invalid)),
         };
         // What is selected is the same whatever the index, and only where
         // it is depends on its value.
         let index = match self.eval_self(cx, index) {
-            Value::Bits(bits) => bits.to_i64(),
-            _ => None,
+            Value::Bits(bits) => bits.to_i64().ok_or(Reason::Invalid),
+            index => Err(value::cause([&index], Reason::Invalid)),
         };
         // The indices taken, lowest first; none where the index is unknown.
         let (low, count) = match range {
-            None => (index, 1),
+            None => (index.ok(), 1),
             Some((COLON, end)) => {
                 let (index, end) = (index?, self.integer(cx, end)?);
                 (Some(index.min(end)), index.abs_diff(end) + 1)
             }
             Some((op, width)) => {
-                let width = self.integer(cx, width).filter(|&width| width > 0)?;
+                let width = match self.integer(cx, width)? {
+                    width @ 1.. => width,
+                    _ => return Err(Reason::Invalid),
+                };
+                let index = index.ok();
                 let low = match op {
                     PLUS_COLON => index,
                     _ => index.map(|index| index - (width - 1)),
@@ -149,12 +154,13 @@ impl Elaboration {
                 let width = u64::from(element.width) * count;
                 let width = u32::try_from(width)
                     .ok()
-                    .filter(|&width| width <= Bits::MAX_WIDTH)?;
+                    .filter(|&width| width <= Bits::MAX_WIDTH)
+                    .ok_or(Reason::Budget)?;
                 let ty = match range {
                     None => element.clone(),
                     Some(_) => slice(&element, count),
                 };
-                Some(Selected {
+                Ok(Selected {
                     ty: Ty::Packed(ty),
                     part: Part::Bits {
                         offset: offset.map(|offset| offset * i64::from(element.width)),
@@ -175,7 +181,7 @@ impl Elaboration {
                         element: array.element.clone(),
                     })),
                 };
-                Some(Selected {
+                Ok(Selected {
                     ty,
                     part: Part::Elements {
                         first,
@@ -184,7 +190,7 @@ impl Elaboration {
                     },
                 })
             }
-            _ => None,
+            _ => unreachable!("the bounds are a packed or an unpacked array's"),
         }
     }
 
@@ -199,26 +205,29 @@ impl Elaboration {
         let ty = match self.self_type(cx, base) {
             // Indexed by its value's size, which its type does not know.
             Ty::Dynamic(dynamic) => match &value {
+                // A slice of an empty one.
                 Value::Array(values) if values.is_empty() => {
                     return match range {
                         None => initial(&dynamic.element),
-                        Some(_) => Value::Unknown,
+                        Some(_) => {
+                            Value::unknown(Reason::Unmodelled(Construct::Syntax(INDEX_EXPR)))
+                        }
                     };
                 }
                 Value::Array(values) => Ty::Array(Arc::new(dynamic.sized(values.len()))),
-                _ => return Value::Unknown,
+                value => return value::derived([value], Reason::Invalid),
             },
             ty => ty,
         };
         // An index sema cannot evaluate selects what it cannot either; one
         // with an unknown bit reads `x`.
-        if self.eval_self(cx, index) == Value::Unknown {
-            return Value::Unknown;
+        if let Value::Unknown(why) = self.eval_self(cx, index) {
+            return Value::Unknown(why);
         }
-        let Some(selected) = self.selected(cx, &ty, index, range) else {
-            return Value::Unknown;
-        };
-        take(value, &selected)
+        match self.selected(cx, &ty, index, range) {
+            Ok(selected) => take(value, &selected),
+            Err(reason) => Value::unknown(reason),
+        }
     }
 
     pub(super) fn member_value(&self, cx: Cx, base: ExprId, name: &str) -> Value {
@@ -233,7 +242,7 @@ impl Elaboration {
                     .with_signed(packed.signed),
             ),
             (Value::Struct(values), None, _) => values[member.index].clone(),
-            _ => Value::Unknown,
+            (value, _, _) => value::derived([&value], Reason::Invalid),
         }
     }
 
@@ -259,7 +268,7 @@ impl Elaboration {
             },
             ExprKind::Select { base, index, range } => {
                 let mut place = self.place(cx, *base)?;
-                let selected = self.selected(cx, &place.ty, *index, *range)?;
+                let selected = self.selected(cx, &place.ty, *index, *range).ok()?;
                 let step = match selected.part {
                     Part::Bits {
                         offset: Some(offset),
@@ -298,10 +307,10 @@ impl Elaboration {
     /// What `place` holds.
     fn read(&self, cx: Cx, place: &Place) -> Value {
         let Some(run) = cx.run else {
-            return Value::Unknown;
+            return Value::unknown(Reason::Runtime);
         };
         let Some(mut value) = run.locals.borrow().get(&place.symbol).cloned() else {
-            return Value::Unknown;
+            return Value::unknown(Reason::Runtime);
         };
         for step in &place.steps {
             value = match (*step, value) {
@@ -311,9 +320,9 @@ impl Elaboration {
                 (Step::Element(index), Value::Array(values)) => usize::try_from(index)
                     .ok()
                     .and_then(|index| values.get(index).cloned())
-                    .unwrap_or(Value::Unknown),
+                    .unwrap_or(Value::unknown(Reason::Invalid)),
                 (Step::Member(index), Value::Struct(values)) => values[index].clone(),
-                _ => Value::Unknown,
+                (_, value) => value::derived([&value], Reason::Invalid),
             };
         }
         match (value, &place.ty) {
@@ -361,7 +370,7 @@ impl Elaboration {
     /// before it otherwise.
     pub(super) fn step(&self, cx: Cx, operand: ExprId, op: SyntaxKind, prefix: bool) -> Value {
         let Some(place) = self.place(cx, operand) else {
-            return Value::Unknown;
+            return Value::unknown(Reason::Runtime);
         };
         let before = self.read(cx, &place);
         let after = match &before {
@@ -373,7 +382,7 @@ impl Elaboration {
                     bits.sub(&one)
                 })
             }
-            _ => Value::Unknown,
+            before => value::derived([before], Reason::Invalid),
         };
         self.write(cx, &place, after.clone());
         if prefix { after } else { before }
@@ -434,14 +443,14 @@ fn take(value: Value, selected: &Selected) -> Value {
             match (first, slice) {
                 (None, false) => initial(element),
                 (Some(first), false) => at(first),
-                (None, true) => Value::Unknown,
+                (None, true) => Value::unknown(Reason::Invalid),
                 (Some(first), true) if count <= ELEMENTS => {
                     Value::Array((0..count as i64).map(|k| at(first + k)).collect())
                 }
-                (Some(_), true) => Value::Unknown,
+                (Some(_), true) => Value::unknown(Reason::Budget),
             }
         }
-        _ => Value::Unknown,
+        (value, _) => value::derived([&value], Reason::Invalid),
     }
 }
 
@@ -457,7 +466,7 @@ fn put(slot: &mut Value, steps: &[Step], value: Value) {
             put(&mut part, rest, value);
             match part {
                 Value::Bits(part) => bits.write(offset, &part),
-                _ => *slot = Value::Unknown,
+                part => *slot = value::derived([&part], Reason::Invalid),
             }
         }
         (Step::Element(index), Value::Array(values)) => {
@@ -475,6 +484,6 @@ fn put(slot: &mut Value, steps: &[Step], value: Value) {
             put(&mut values[index], rest, value);
             *slot = Value::Struct(values.into());
         }
-        _ => *slot = Value::Unknown,
+        _ => *slot = value::derived([&*slot, &value], Reason::Invalid),
     }
 }

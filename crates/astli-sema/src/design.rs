@@ -8,10 +8,11 @@ use astli_syntax::SyntaxKind::{INTERFACE_KW, PACKAGE_KW};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::hir::{
-    Bind, BindId, Class, Data, ExprId, ExprKind, Hir, Member, Port, ScopeId, ScopeKind, Symbol,
-    SymbolId, SymbolKind, Type, TypeKind,
+    Bind, BindId, Class, Data, ExprId, ExprKind, Hir, Member, OpaqueId, Port, ScopeId, ScopeKind,
+    Symbol, SymbolId, SymbolKind, Type, TypeKind,
 };
 use crate::resolve::{CLASS_METHODS, Names, Object, Resolution, Resolver, STD, Searched};
+use crate::unknown::Reason;
 
 /// How deep `export`s may lead from one package to another before the
 /// answer is unknown, which a cycle of them would otherwise not give.
@@ -79,8 +80,9 @@ pub struct Design {
     ambiguous: FxHashSet<Box<str>>,
     /// The modules, interfaces and programs declared more than once.
     twice: FxHashSet<Box<str>>,
-    /// The names regions left opaque at the top of a file spell.
-    opaque: FxHashSet<Box<str>>,
+    /// The names regions left opaque at the top of a file spell, each with
+    /// the first region that spells it.
+    opaque: FxHashMap<Box<str>, (FileId, OpaqueId)>,
 }
 
 /// What a `bind` adds its instances to. A name alone is a definition, or
@@ -129,7 +131,7 @@ impl Design {
         let mut packages = FxHashMap::default();
         let mut ambiguous = FxHashSet::default();
         let mut twice = FxHashSet::default();
-        let mut opaque = FxHashSet::default();
+        let mut opaque = FxHashMap::default();
         let mut tables = Vec::with_capacity(files.len());
         let mut arms = FxHashMap::default();
         for (index, hir) in files.iter().enumerate() {
@@ -177,7 +179,9 @@ impl Design {
 
             for member in &hir[hir.root()].members {
                 if let Member::Opaque(body) = member {
-                    opaque.extend(hir.spelled(body).map(Box::from));
+                    for name in hir.spelled(*body) {
+                        opaque.entry(Box::from(name)).or_insert((file, *body));
+                    }
                 }
                 let Member::Declare(symbol) = member else {
                     continue;
@@ -558,7 +562,94 @@ impl Design {
     /// Whether a region some file leaves opaque at its top level spells
     /// `name`, which may be a module or package it declares.
     pub(crate) fn spelled_opaque(&self, name: &str) -> bool {
-        self.opaque.contains(name)
+        self.opaque.contains_key(name)
+    }
+
+    /// Why `name`, used in `scope` of `file`, is unknown where
+    /// [`lookup`](Design::lookup) finds it so: the first cause the lookup
+    /// meets, from the innermost scope out. A package an import names that
+    /// two files declare, or that leaves a region opaque; a region the
+    /// scope leaves opaque; a region a file's top level leaves opaque that
+    /// spells the name. Asked only once a name is unknown, so the lookup
+    /// itself keeps no reason.
+    pub(crate) fn hidden(&self, file: FileId, scope: ScopeId, name: &str) -> Reason {
+        let hir = &self[file];
+        let mut at = Some(scope);
+        while let Some(scope) = at {
+            if let Some(reason) = self.import_hides(file, scope, name) {
+                return reason;
+            }
+            // A class whose base sema cannot see.
+            if hir[scope].kind == ScopeKind::Class
+                && let Some(owner) = hir[scope].owner
+                && self.inherited(
+                    SymbolRef {
+                        file,
+                        symbol: owner,
+                    },
+                    name,
+                ) == Resolution::Unknown
+            {
+                return Reason::Unresolved;
+            }
+            if let Some(opaque) = hir.first_opaque(scope) {
+                return Reason::Opaque(file, opaque);
+            }
+            at = hir[scope].parent;
+        }
+        match self.opaque.get(name) {
+            Some(&(file, opaque)) => Reason::Opaque(file, opaque),
+            None => Reason::Unresolved,
+        }
+    }
+
+    /// Why an import of `scope` leaves `name` unknown, if one does: the
+    /// import of it by name, or the first wildcard import that may provide
+    /// it.
+    fn import_hides(&self, file: FileId, scope: ScopeId, name: &str) -> Option<Reason> {
+        let imports = || {
+            self[file][scope]
+                .members
+                .iter()
+                .filter_map(|member| match member {
+                    Member::Import(import) if !import.export => Some(import),
+                    _ => None,
+                })
+        };
+        let by_name =
+            imports().find(|import| import.item.as_ref().is_some_and(|it| &*it.text == name));
+        let import = by_name.or_else(|| {
+            imports()
+                .filter(|import| import.item.is_none())
+                .find(|import| self.member_of(&import.package.text, name, 0) == Resolution::Unknown)
+        })?;
+        Some(self.package_hides(file, &import.package.text))
+    }
+
+    /// Why a member of `package`, named in `file`, is unknown: two files
+    /// declare it, or it leaves a region opaque. One no file declares may
+    /// be declared by what `file` leaves opaque at its top level, as by a
+    /// header not found; one of no such file, or whose member is unknown
+    /// through what it exports, is unresolved.
+    pub(crate) fn package_hides(&self, file: FileId, package: &str) -> Reason {
+        let Some(at) = self.package(package) else {
+            let hir = &self[file];
+            return match hir.first_opaque(hir.root()) {
+                Some(opaque) => Reason::Opaque(file, opaque),
+                None => Reason::Unresolved,
+            };
+        };
+        if self.is_ambiguous(package) {
+            return Reason::Twice(at);
+        }
+        let hir = &self[at.file];
+        match hir[at.symbol].kind {
+            SymbolKind::Definition { scope, .. } => match hir.first_opaque(scope) {
+                Some(opaque) => Reason::Opaque(at.file, opaque),
+                None => Reason::Unresolved,
+            },
+            _ => Reason::Unresolved,
+        }
     }
 
     /// Whether more than one file declares the module, interface or program

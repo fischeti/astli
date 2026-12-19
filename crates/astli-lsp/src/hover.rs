@@ -540,7 +540,7 @@ fn kind(kind: &SymbolKind) -> String {
 /// sema does not know it. One named `name`, a typedef's own, is its width
 /// alone.
 fn typed(ty: &Ty, name: &str) -> Option<String> {
-    if *ty == Ty::Unknown {
+    if ty.is_unknown() {
         return None;
     }
     let says_width = matches!(

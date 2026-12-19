@@ -25,6 +25,7 @@ pub struct Hir {
     pub(crate) exprs: Vec<Expr>,
     pub(crate) binds: Vec<Bind>,
     pub(crate) enums: Vec<Enum>,
+    pub(crate) opaques: Vec<Opaque>,
 }
 
 macro_rules! ids {
@@ -62,6 +63,8 @@ ids! {
     BindId => binds: Bind;
     /// An [`Enum`] of a [`Hir`].
     EnumId => enums: Enum;
+    /// An [`Opaque`] region of a [`Hir`].
+    OpaqueId => opaques: Opaque;
 }
 
 impl Hir {
@@ -84,6 +87,11 @@ impl Hir {
 
     pub fn exprs(&self) -> impl Iterator<Item = (ExprId, &Expr)> {
         (self.exprs.iter().enumerate()).map(|(i, expr)| (ExprId(i as u32), expr))
+    }
+
+    /// Every region the file leaves opaque, in the order lowered.
+    pub fn opaques(&self) -> impl Iterator<Item = (OpaqueId, &Opaque)> {
+        (self.opaques.iter().enumerate()).map(|(i, opaque)| (OpaqueId(i as u32), opaque))
     }
 
     /// Every type the file writes: each declaration's, each where an
@@ -126,10 +134,21 @@ impl Hir {
     }
 
     /// How each name `opaque` spells is spelled.
-    pub fn spelled<'a>(&'a self, opaque: &'a Opaque) -> impl Iterator<Item = &'a str> {
-        (opaque.names.iter()).map(|&name| match &self[name].kind {
+    pub fn spelled(&self, opaque: OpaqueId) -> impl Iterator<Item = &str> {
+        (self[opaque].names.iter()).map(|&name| match &self[name].kind {
             ExprKind::Loose(text) => &**text,
             _ => unreachable!("an opaque region's names are loose"),
+        })
+    }
+
+    /// The first region `scope` holds as a member, which may declare
+    /// anything there: an `` `include `` not followed comes first, then
+    /// the rest in the order written. `None` where none does, though an
+    /// opaque statement of the scope's own may.
+    pub(crate) fn first_opaque(&self, scope: ScopeId) -> Option<OpaqueId> {
+        self[scope].members.iter().find_map(|member| match member {
+            Member::Opaque(opaque) => Some(*opaque),
+            _ => None,
         })
     }
 
@@ -237,7 +256,7 @@ pub enum Member {
     /// task's name alone where it has no parentheses. It runs wherever the
     /// scope is built.
     ElaborationTask(ExprId),
-    Opaque(Opaque),
+    Opaque(OpaqueId),
 }
 
 /// `bind`: instances it adds at the end of a definition's scope, whose
@@ -423,7 +442,7 @@ pub enum SymbolKind {
     Iterator,
     /// Anything else with a name and a body not lowered: a nettype, a
     /// configuration.
-    Other(Opaque),
+    Other(OpaqueId),
 }
 
 /// A class: a type whose objects hold its properties and run its methods,
@@ -681,7 +700,7 @@ pub enum TypeKind {
         value: ExprId,
         path: Vec<PatternStep>,
     },
-    Opaque(Opaque),
+    Opaque(OpaqueId),
 }
 
 /// An enum as written.
@@ -824,7 +843,7 @@ pub enum StmtKind {
         pass: Option<StmtId>,
         fail: Option<StmtId>,
     },
-    Opaque(Opaque),
+    Opaque(OpaqueId),
 }
 
 /// What a concurrent assertion checks, or a property or sequence declares:
@@ -1027,7 +1046,7 @@ pub enum ExprKind {
     /// A sequence or a property an operator builds. An expression is a
     /// sequence too, so one stands alone where a property may.
     Property(Property),
-    Opaque(Opaque),
+    Opaque(OpaqueId),
     /// A name an [`Opaque`] region spells, which may be a use of anything
     /// by that name: what it refers to is known, how it is used not.
     Loose(Box<str>),
@@ -1122,11 +1141,106 @@ pub struct PatternItem {
     pub value: ExprId,
 }
 
-/// A region not lowered: a `VERBATIM`, a construct not modelled yet, or, with no names, an `` `include `` not followed. What it
-/// means is unknown, so each name it spells may be a use of anything by that
-/// name, and an analysis must not conclude from its absence.
-#[derive(Debug, Clone, Default)]
+/// A region not lowered: a `VERBATIM`, a construct not modelled yet, or,
+/// with no names, an `` `include `` not followed. What it means is unknown,
+/// so each name it spells may be a use of anything by that name, and an
+/// analysis must not conclude from its absence.
+#[derive(Debug, Clone)]
 pub struct Opaque {
     /// Each a [`Loose`](ExprKind::Loose) name.
     pub names: Vec<ExprId>,
+    /// What it stands for, from its first token to its last; for an
+    /// `` `include ``, the directive.
+    pub span: Span,
+    pub construct: Construct,
+}
+
+/// What an opaque region stands for, or what sema does not model where it
+/// reads it: syntax of a kind it does not lower there, or a construct it
+/// names because the kind alone would not say. [`Display`](std::fmt::Display)
+/// gives each a short name, which stays as long as the construct does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Construct {
+    /// Syntax of this kind, as the parser has it: named by the kind, its
+    /// words in lower case and a `_DECL` dropped, `nettype` or `config`.
+    Syntax(SyntaxKind),
+    /// An `` `include `` the expansion did not find, which may declare
+    /// anything in its scope.
+    Include,
+    /// A port of a list of port names that is an expression rather than a
+    /// name: `.p({y, z})`, `.q()`, `{a, b}`.
+    PortExpression,
+    /// A subroutine of an interface defined in the module that uses it,
+    /// `task bus.put()`.
+    InterfaceMethod,
+    /// `CrossValType` and `CrossQueueType`, the types a cross declares for
+    /// the functions in its body.
+    CrossType,
+    /// A covergroup that `extends` one a base class declares.
+    CovergroupExtends,
+    /// `@@(begin f)`: a covergroup sampled as a method starts or ends.
+    MethodEvent,
+    /// A list of values a macro writes where a `bins` or a modport
+    /// expects `{…}`.
+    MacroList,
+    /// An associative array, `int a[string]`, which sema gives no type.
+    AssociativeArray,
+    /// A queue with a bound, `int q[$:7]`, which sema gives no type.
+    BoundedQueue,
+    /// An interface or a virtual interface as a type, which sema gives
+    /// none: what is read through one is found in the instance it is
+    /// connected to.
+    Interface,
+    /// A union: a pattern for one, which sema does not evaluate, and an
+    /// unpacked one, which holds no constant value.
+    Union,
+    /// A system function sema does not evaluate.
+    SystemFunction,
+    /// A method of an object, a string or an array that sema does not
+    /// evaluate.
+    Method,
+    /// A `$sformatf` specifier sema does not write: `%m`, `%t`, `%g`, and
+    /// those of raw bits, strengths and patterns.
+    FormatSpecifier,
+    /// A streaming concatenation, `{<< 8 {a}}`.
+    Stream,
+    /// A tagged union's member, `tagged Valid 5`.
+    Tagged,
+    /// A tolerance range of an `inside` set, `[8 +/- 2]`.
+    ToleranceRange,
+    /// A statement a constant function runs that sema does not: a
+    /// `randcase`, a `case … matches`, a `fork`, a wait, an assignment it
+    /// cannot place.
+    Statement,
+}
+
+impl std::fmt::Display for Construct {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = match self {
+            Construct::Syntax(kind) => {
+                let kind = format!("{kind:?}").to_lowercase();
+                let kind = kind.strip_suffix("_decl").unwrap_or(&kind);
+                return f.write_str(&kind.replace('_', " "));
+            }
+            Construct::Include => "include",
+            Construct::PortExpression => "port expression",
+            Construct::InterfaceMethod => "interface method",
+            Construct::CrossType => "cross type",
+            Construct::CovergroupExtends => "covergroup extends",
+            Construct::MethodEvent => "method event",
+            Construct::MacroList => "macro list",
+            Construct::AssociativeArray => "associative array",
+            Construct::BoundedQueue => "bounded queue",
+            Construct::Interface => "interface type",
+            Construct::Union => "union",
+            Construct::SystemFunction => "system function",
+            Construct::Method => "method",
+            Construct::FormatSpecifier => "format specifier",
+            Construct::Stream => "streaming concatenation",
+            Construct::Tagged => "tagged union",
+            Construct::ToleranceRange => "tolerance range",
+            Construct::Statement => "statement",
+        };
+        f.write_str(name)
+    }
 }

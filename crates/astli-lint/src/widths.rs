@@ -375,7 +375,7 @@ impl<'a> Walk<'a> {
                 },
                 Value::Bits(bits) if !bits.has_unknown() => Range::constant(needed(&bits), own),
                 // A constant sema cannot evaluate may need any of its bits.
-                Value::Unknown if self.constant(frame, expr) => Range {
+                Value::Unknown(_) if self.constant(frame, expr) => Range {
                     least: 1,
                     own,
                     room: u32::MAX,

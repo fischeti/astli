@@ -60,7 +60,7 @@ struct Said<'a> {
 impl Said<'_> {
     fn value(&mut self, ty: &Ty, value: &Value, depth: usize) {
         match (ty, value) {
-            (_, Value::Unknown) => self.out.push_str("unknown"),
+            (_, Value::Unknown(_)) => self.out.push_str("unknown"),
             (Ty::Packed(packed), Value::Bits(bits)) => self.packed(packed, bits, depth),
             (Ty::Struct(ty), Value::Struct(values))
                 if !ty.union && ty.members.len() == values.len() =>
@@ -142,14 +142,13 @@ impl Said<'_> {
             let symbol = design.symbol(member);
             // An enum declared in this body takes its parameters; one of a
             // package or of another definition has its own body.
-            let mut value = Value::Unknown;
-            if elaboration.scope(self.body).0 == member.file {
-                value = elaboration.value(self.body, member.symbol);
-            }
-            if value == Value::Unknown {
+            let here = (elaboration.scope(self.body).0 == member.file)
+                .then(|| elaboration.value(self.body, member.symbol))
+                .filter(|value| !matches!(value, Value::Unknown(_)));
+            let value = here.unwrap_or_else(|| {
                 let body = elaboration.body_at(member.file, symbol.scope);
-                value = elaboration.value(body, member.symbol);
-            }
+                elaboration.value(body, member.symbol)
+            });
             value
                 .bits()
                 .is_some_and(|it| it.resize(bits.width()).with_signed(false) == unsigned)

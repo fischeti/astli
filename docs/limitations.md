@@ -801,6 +801,28 @@ Past that, or 64 calls deep, its value is unknown
 ([S17](sema.md#decisions)). **Revisit when** a design needs more.
 **Where** `astli-sema/src/elab/call.rs`
 
+### Some hidden names lead to no region
+
+A name or `pkg::name` whose resolution is unknown leads to the region left
+opaque or the package two files declare that hides it, the first its
+lookup meets. Three causes lead nowhere closer than `Unresolved`: a class
+whose base sema cannot see, a member a package makes visible through what
+it exports, and a scope made opaque only by a statement of its own, which
+is no member to point at. Nor does a member `a.b` of an instance or a
+block whose scope holds a region. **Revisit when** a report at a root
+([D24](plan.md#4-decisions)) meets one of them. **Where** `Design::hidden`
+in `astli-sema/src/design.rs`
+
+### Some unknowns are `Invalid` for want of a closer reason
+
+A value or type unknown where no operand is gives `Invalid`, what the
+standard makes an error. A few of those are rather a shape sema has no
+case for: an expression kind evaluation does not reach, a pattern for a
+type with no slots, a conversion between two types it does not relate.
+**Revisit when** a report at a root names one wrongly. **Where**
+`Elaboration::unevaluated` in `astli-sema/src/elab.rs`, and the
+`value::derived` and `types::derived` fallbacks
+
 ### `$unit` is the file's own
 
 Each file is its own compilation unit ([D17](plan.md#4-decisions)), so a

@@ -43,8 +43,12 @@ use crate::bind::{self, Bound};
 use crate::design::{Design, FileId, SymbolRef};
 use crate::hir::*;
 use crate::resolve::{Names, Resolution};
-use crate::types::{ArrayTy, ClassTy, DynamicTy, EnumTy, MemberTy, Packed, Shape, StructTy, Ty};
-use crate::value::{Bits, Literal, Value};
+use crate::types::{
+    self, ArrayTy, ClassTy, DynamicTy, EnumTy, MemberTy, Packed, Shape, StructTy, Ty,
+};
+use crate::unknown::Reason;
+use crate::value::{self, Bits, Literal, Value};
+use call::system_reason;
 pub use context::{Context, Root};
 pub use coverage::{CaseValue, Coverage, Matched};
 pub use expr::Operator;
@@ -402,21 +406,25 @@ impl Elaboration {
             file: cx.file,
             symbol,
         };
-        if self.owner(cx, at) != Some(body) {
-            return Value::Unknown;
+        match self.owner(cx, at) {
+            Some(owner) if owner == body => {}
+            Some(_) => return Value::unknown(Reason::Invalid),
+            None => return Value::unknown(self.foreign(at)),
         }
-        self.values.get((body, symbol), Value::Unknown, || {
-            self.compute_value(cx, symbol)
-        })
+        self.values
+            .get((body, symbol), Value::unknown(Reason::Cycle), || {
+                self.compute_value(cx, symbol)
+            })
     }
 
     /// The type of a declaration of `body`'s: a parameter's, a typedef's, an
     /// enum member's, a net's, a variable's, a function's return type.
     pub fn type_of(&self, body: BodyId, symbol: SymbolId) -> Ty {
         let cx = self.cx(body);
-        self.types.get((body, symbol), Ty::Unknown, || {
-            self.compute_type(cx, symbol)
-        })
+        self.types
+            .get((body, symbol), Ty::unknown(Reason::Cycle), || {
+                self.compute_type(cx, symbol)
+            })
     }
 
     /// The type `expr`, written in `body`, has by itself, before the
@@ -619,6 +627,12 @@ impl Elaboration {
         self.design.names(cx.file).expr(expr)
     }
 
+    /// Why `expr`, a name that resolves to no declaration, has no value or
+    /// type: the region or the package that hides it, if one may.
+    fn unresolved(&self, cx: Cx, expr: ExprId) -> Reason {
+        self.design.names(cx.file).hidden(expr)
+    }
+
     // ------------------------------------------------------------- queries
 
     fn compute_value(&self, cx: Cx, symbol: SymbolId) -> Value {
@@ -635,7 +649,7 @@ impl Elaboration {
                 }
                 match self.source(cx, symbol, parameter.value) {
                     Some((from, value)) => self.eval_assign(from, value, &ty),
-                    None => Value::Unknown,
+                    None => Value::unknown(Reason::Unset),
                 }
             }
             SymbolKind::EnumMember { value, owner } => {
@@ -651,11 +665,21 @@ impl Elaboration {
                             let one = Bits::from_u64(previous.width(), previous.is_signed(), 1);
                             Value::Bits(previous.add(&one))
                         }
-                        _ => Value::Unknown,
+                        previous => value::derived([&previous], Reason::Invalid),
                     },
                 }
             }
-            _ => Value::Unknown,
+            SymbolKind::Other(opaque) => Value::unknown(Reason::Opaque(cx.file, *opaque)),
+            // A scope of the hierarchy, whose members a hierarchical name
+            // reads where it is built.
+            SymbolKind::Instance(_) | SymbolKind::Block(_) => Value::unknown(Reason::Undecided),
+            // A type, a definition: no value at all.
+            SymbolKind::Parameter(_)
+            | SymbolKind::Typedef(_)
+            | SymbolKind::Forward
+            | SymbolKind::Definition { .. }
+            | SymbolKind::Class(_) => Value::unknown(Reason::Invalid),
+            _ => Value::unknown(Reason::Runtime),
         }
     }
 
@@ -673,7 +697,7 @@ impl Elaboration {
                 ..
             }) => match self.source(cx, symbol, *value) {
                 Some((from, value)) => self.type_or_expr(from, value),
-                None => Ty::Unknown,
+                None => Ty::unknown(Reason::Unset),
             },
             SymbolKind::Parameter(parameter) => {
                 // Neither type nor range: the type of its value.
@@ -735,7 +759,9 @@ impl Elaboration {
             SymbolKind::Subroutine {
                 returns: Some(ty), ..
             } => self.resolve_type(cx, ty),
-            _ => Ty::Unknown,
+            SymbolKind::Other(opaque) => Ty::unknown(Reason::Opaque(cx.file, *opaque)),
+            SymbolKind::Instance(_) | SymbolKind::Block(_) => Ty::unknown(Reason::Undecided),
+            _ => Ty::unknown(Reason::Invalid),
         }
     }
 
@@ -769,7 +795,27 @@ impl Elaboration {
             // keep its genvar's type once more, though it is always this.
             Some(_) if matches!(self.design.symbol(at).kind, SymbolKind::Genvar(_)) => Ty::INTEGER,
             Some(body) => self.type_of(body, at.symbol),
-            None => Ty::Unknown,
+            None => Ty::unknown(self.foreign(at)),
+        }
+    }
+
+    /// Why `at` has no body seen from where it is read, as
+    /// [`owner`](Elaboration::owner) finds none: a member of a package two
+    /// files declare, or what another definition declares, which depends
+    /// on where that one is built.
+    pub(super) fn foreign(&self, at: SymbolRef) -> Reason {
+        let hir = &self.design[at.file];
+        let definition = hir.enclosing(self.design.symbol(at).scope, ScopeKind::Definition);
+        match definition.and_then(|scope| hir[scope].owner) {
+            Some(owner) if self.design.is_ambiguous(&hir[owner].name.text) => {
+                let name = &hir[owner].name.text;
+                let package = SymbolRef {
+                    file: at.file,
+                    symbol: owner,
+                };
+                Reason::Twice(self.design.package(name).unwrap_or(package))
+            }
+            _ => Reason::Undecided,
         }
     }
 
@@ -794,11 +840,11 @@ impl Elaboration {
                 }
                 body = held.parent;
             }
-            return Value::Unknown;
+            return Value::unknown(Reason::Undecided);
         }
         match self.owner(cx, at) {
             Some(body) => self.value(body, at.symbol),
-            None => Value::Unknown,
+            None => Value::unknown(self.foreign(at)),
         }
     }
 
@@ -819,7 +865,7 @@ impl Elaboration {
                 signing,
                 fields,
             } => self.struct_type(cx, *keyword == UNION_KW, *packed, *signing, fields),
-            TypeKind::Opaque(_) => Ty::Unknown,
+            TypeKind::Opaque(opaque) => Ty::unknown(Reason::Opaque(cx.file, *opaque)),
             TypeKind::TypeOf(expr) => self.type_or_expr(cx, *expr),
             TypeKind::Matched { value, path } => {
                 let whole = self.self_type(cx, *value);
@@ -831,10 +877,10 @@ impl Elaboration {
             true => base,
             false => match base {
                 Ty::Packed(base) => match self.packed_array(cx, base, packed) {
-                    Some(array) => Ty::Packed(array),
-                    None => return Ty::Unknown,
+                    Ok(array) => Ty::Packed(array),
+                    Err(reason) => return Ty::unknown(reason),
                 },
-                _ => return Ty::Unknown,
+                base => return types::derived([&base], Reason::Invalid),
             },
         };
         // The first unpacked dimension is the outermost.
@@ -854,8 +900,9 @@ impl Elaboration {
                 }));
                 continue;
             }
-            let Some((left, right)) = self.unpacked_bounds(cx, dim) else {
-                return Ty::Unknown;
+            let (left, right) = match self.unpacked_bounds(cx, dim) {
+                Ok(bounds) => bounds,
+                Err(reason) => return Ty::unknown(reason),
             };
             whole = Ty::Array(Arc::new(ArrayTy {
                 left,
@@ -869,7 +916,7 @@ impl Elaboration {
     /// `base` with the packed dimensions `dims`, the first the outermost. A
     /// scalar's signing is the whole array's, and its first dimension makes
     /// it a vector.
-    fn packed_array(&self, cx: Cx, base: Packed, dims: &[Dim]) -> Option<Packed> {
+    fn packed_array(&self, cx: Cx, base: Packed, dims: &[Dim]) -> Result<Packed, Reason> {
         let signed = matches!(base.shape, Shape::Scalar) && base.signed;
         let mut element = match base.shape {
             Shape::Scalar => None,
@@ -878,13 +925,13 @@ impl Elaboration {
         let mut width = u64::from(base.width);
         let mut shape = Shape::Scalar;
         for dim in dims.iter().rev() {
-            let Dim::Range(left, right) = dim else {
-                return None;
+            let Dim::Range(left, right) = *dim else {
+                return Err(Reason::Invalid);
             };
-            let (left, right) = (self.bound(cx, *left)?, self.bound(cx, *right)?);
+            let (left, right) = (self.bound(cx, left)?, self.bound(cx, right)?);
             width *= left.abs_diff(right) + 1;
             if width > u64::from(Bits::MAX_WIDTH) {
-                return None;
+                return Err(Reason::Budget);
             }
             shape = match element.take() {
                 None => Shape::Vector { left, right },
@@ -901,7 +948,7 @@ impl Elaboration {
                 shape: shape.clone(),
             });
         }
-        Some(Packed {
+        Ok(Packed {
             width: width as u32,
             signed,
             four_state: base.four_state,
@@ -910,21 +957,27 @@ impl Elaboration {
     }
 
     /// An unpacked dimension's bounds: `[left:right]`, or `[n]` as `[0:n-1]`.
-    /// `None` for a dynamic array, a queue or an associative array, whose
-    /// size is not a constant.
-    pub(crate) fn unpacked_bounds(&self, cx: Cx, dim: &Dim) -> Option<(i64, i64)> {
+    /// Why not for a bounded queue or an associative array, whose size is
+    /// not a constant, or a bound sema cannot evaluate.
+    pub(crate) fn unpacked_bounds(&self, cx: Cx, dim: &Dim) -> Result<(i64, i64), Reason> {
         let hir = &self.design[cx.file];
-        match dim {
-            Dim::Range(left, right) => Some((self.bound(cx, *left)?, self.bound(cx, *right)?)),
-            Dim::Single(size) => match hir[*size].kind {
-                ExprKind::Keyword(_) | ExprKind::Type(_) => None,
-                _ if !self.is_constant_size(cx, *size) => None,
-                _ => {
-                    let size = self.integer(cx, *size).filter(|&size| size > 0)?;
-                    Some((0, size - 1))
-                }
+        let associative = Err(Reason::Unmodelled(Construct::AssociativeArray));
+        match *dim {
+            Dim::Range(left, _) if matches!(hir[left].kind, ExprKind::Keyword(DOLLAR)) => {
+                Err(Reason::Unmodelled(Construct::BoundedQueue))
+            }
+            Dim::Range(left, right) => Ok((self.bound(cx, left)?, self.bound(cx, right)?)),
+            Dim::Single(size) => match hir[size].kind {
+                ExprKind::Keyword(_) | ExprKind::Type(_) => associative,
+                _ if !self.is_constant_size(cx, size) => associative,
+                _ => match self.integer(cx, size)? {
+                    size @ 1.. => Ok((0, size - 1)),
+                    _ => Err(Reason::Invalid),
+                },
             },
-            Dim::Empty | Dim::Wildcard => None,
+            Dim::Wildcard => associative,
+            // A dynamic array's, which is not reached here.
+            Dim::Empty => Err(Reason::Invalid),
         }
     }
 
@@ -969,7 +1022,7 @@ impl Elaboration {
         let mut four_state = false;
         for member in &members {
             let Ty::Packed(member) = &member.ty else {
-                return Ty::Unknown;
+                return types::derived([&member.ty], Reason::Invalid);
             };
             widths.push(member.width);
             four_state |= member.four_state;
@@ -990,7 +1043,8 @@ impl Elaboration {
                     members,
                 })),
             }),
-            _ => Ty::Unknown,
+            Some(0) => Ty::unknown(Reason::Invalid),
+            _ => Ty::unknown(Reason::Budget),
         }
     }
 
@@ -1013,7 +1067,7 @@ impl Elaboration {
                 })),
                 ..base
             }),
-            _ => Ty::Unknown,
+            base => types::derived([&base], Reason::Invalid),
         }
     }
 
@@ -1036,7 +1090,7 @@ impl Elaboration {
             _ => name,
         };
         let Some(Resolution::Declared(at)) = self.resolution(cx, name) else {
-            return Ty::Unknown;
+            return Ty::unknown(self.unresolved(cx, name));
         };
         let symbol = self.design.symbol(at);
         match symbol.kind {
@@ -1047,7 +1101,12 @@ impl Elaboration {
                 name: symbol.name.text.clone(),
                 class: at,
             })),
-            _ => Ty::Unknown,
+            SymbolKind::Definition {
+                keyword: INTERFACE_KW,
+                ..
+            } => Ty::unknown(Reason::Unmodelled(Construct::Interface)),
+            SymbolKind::Other(opaque) => Ty::unknown(Reason::Opaque(at.file, opaque)),
+            _ => Ty::unknown(Reason::Invalid),
         }
     }
 
@@ -1066,7 +1125,7 @@ impl Elaboration {
                     }
                     _ => self.self_type(cx, expr),
                 },
-                _ => Ty::Unknown,
+                _ => Ty::unknown(self.unresolved(cx, expr)),
             },
             ExprKind::Select { .. } => match self.dimensioned_type(cx, expr) {
                 Some(ty) => ty,
@@ -1101,10 +1160,10 @@ impl Elaboration {
         dims.reverse();
         Some(match self.type_or_expr(cx, at) {
             Ty::Packed(element) => match self.packed_array(cx, element, &dims) {
-                Some(array) => Ty::Packed(array),
-                None => Ty::Unknown,
+                Ok(array) => Ty::Packed(array),
+                Err(reason) => Ty::unknown(reason),
             },
-            _ => Ty::Unknown,
+            element => types::derived([&element], Reason::Invalid),
         })
     }
 
@@ -1113,28 +1172,51 @@ impl Elaboration {
         self.design[cx.file][expr].kind.is_fill()
     }
 
-    /// `expr` as a constant integer, if it is one and fits.
-    fn integer(&self, cx: Cx, expr: ExprId) -> Option<i64> {
+    /// Why an expression of `kind`, which sema does not evaluate, has no
+    /// value or type.
+    fn unevaluated(&self, cx: Cx, kind: &ExprKind) -> Reason {
+        match kind {
+            ExprKind::Opaque(opaque) => Reason::Opaque(cx.file, *opaque),
+            ExprKind::Loose(_) => Reason::Unresolved,
+            ExprKind::Stream { .. } => Reason::Unmodelled(Construct::Stream),
+            ExprKind::Tagged { .. } => Reason::Unmodelled(Construct::Tagged),
+            ExprKind::With { .. } => Reason::Unmodelled(Construct::Method),
+            // A handle, or what solving constraints gives.
+            ExprKind::Keyword(NULL_KW | THIS_KW | SUPER_KW | NEW_KW)
+            | ExprKind::Constrained { .. } => Reason::Runtime,
+            ExprKind::System(name) => system_reason(name),
+            ExprKind::Keyword(keyword) => Reason::Unmodelled(Construct::Syntax(*keyword)),
+            // A type, a range, a property, a pattern with nothing to
+            // take its type from: nothing with a value of its own.
+            _ => Reason::Invalid,
+        }
+    }
+
+    /// `expr` as a constant integer, or why it is none.
+    fn integer(&self, cx: Cx, expr: ExprId) -> Result<i64, Reason> {
         match self.eval_self(cx, expr) {
-            Value::Bits(bits) => bits.to_i64(),
-            _ => None,
+            // One with an unknown bit, or too wide, is no integer.
+            Value::Bits(bits) => bits.to_i64().ok_or(Reason::Invalid),
+            value => Err(value::cause([&value], Reason::Invalid)),
         }
     }
 
     /// `expr` as a dimension's bound, an `int`: an unsigned value that fits
     /// 32 bits is read as one, so `N-1` of an `int unsigned N = 0` is -1,
     /// and `[N-1:0]` two bits rather than four billion, as `slang` has it.
-    fn bound(&self, cx: Cx, expr: ExprId) -> Option<i64> {
-        let Value::Bits(bits) = self.eval_self(cx, expr) else {
-            return None;
+    fn bound(&self, cx: Cx, expr: ExprId) -> Result<i64, Reason> {
+        let bits = match self.eval_self(cx, expr) {
+            Value::Bits(bits) => bits,
+            value => return Err(value::cause([&value], Reason::Invalid)),
         };
-        match bits.is_signed() {
+        let bound = match bits.is_signed() {
             true => bits.to_i64().filter(|&bound| i32::try_from(bound).is_ok()),
             false => bits
                 .to_u64()
                 .and_then(|bound| u32::try_from(bound).ok())
                 .map(|bound| i64::from(bound as i32)),
-        }
+        };
+        bound.ok_or(Reason::Invalid)
     }
 }
 
@@ -1153,7 +1235,7 @@ pub(crate) fn builtin(keyword: SyntaxKind, signing: Option<SyntaxKind>) -> Ty {
         REAL_KW | REALTIME_KW => return Ty::REAL,
         SHORTREAL_KW => return Ty::SHORTREAL,
         STRING_KW => return Ty::String,
-        _ => return Ty::Unknown,
+        _ => return Ty::unknown(Reason::Unmodelled(Construct::Syntax(keyword))),
     };
     let signed = match signing {
         Some(SIGNED_KW) => true,
@@ -1166,18 +1248,20 @@ pub(crate) fn builtin(keyword: SyntaxKind, signing: Option<SyntaxKind>) -> Ty {
 /// The part of a value of type `ty` a pattern's `step` takes apart.
 fn matched(ty: &Ty, step: &PatternStep) -> Ty {
     match step {
-        PatternStep::Tagged(name) | PatternStep::Member(name) => {
-            expr::member(ty, name).map_or(Ty::Unknown, |member| member.ty)
-        }
+        PatternStep::Tagged(name) | PatternStep::Member(name) => match expr::member(ty, name) {
+            Some(member) => member.ty,
+            None => types::derived([ty], Reason::Invalid),
+        },
         PatternStep::Position(at) => match ty {
             Ty::Packed(Packed {
                 shape: Shape::Struct(ty),
                 ..
             })
-            | Ty::Struct(ty) => {
-                (ty.members.get(*at)).map_or(Ty::Unknown, |member| member.ty.clone())
-            }
-            _ => Ty::Unknown,
+            | Ty::Struct(ty) => match ty.members.get(*at) {
+                Some(member) => member.ty.clone(),
+                None => Ty::unknown(Reason::Invalid),
+            },
+            ty => types::derived([ty], Reason::Invalid),
         },
     }
 }
