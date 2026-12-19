@@ -1,0 +1,52 @@
+top (frame 0)
+  parameter W: bit signed [31:0] = 32'sd5
+    ($clog2(pkg::Depth) + 1): bit signed [31:0] = 32'sd5
+      $clog2(pkg::Depth): bit signed [31:0] = 32'sd4
+        $clog2: bit signed [31:0]
+        pkg::Depth: bit [31:0] = 32'd16 at pkg::Depth
+      1: bit signed [31:0] = 32'sd1
+  data count: logic [4:0]
+  data wide: logic [7:0]
+  subroutine twice
+    return
+      (x * 2): bit signed [31:0]
+        x: bit signed [31:0] at top.x
+        2: bit signed [31:0] = 32'sd2
+  assign
+    wide = (W + 3'd7): logic [7:0]
+      wide: logic [7:0] at top.wide
+      give width, states to logic [7:0] = 8'd12
+        (W + 3'd7): bit [31:0] = 32'd12
+          convert sign to bit [31:0] = 32'd5
+            W: bit signed [31:0] = 32'sd5 at top.W
+          3'd7: bit [31:0], own bit [2:0] = 32'd7
+  assign
+    wide = twice(W): logic [7:0]
+      wide: logic [7:0] at top.wide
+      give width, sign, states to logic [7:0] = 8'd10
+        twice(W): bit signed [31:0] = 32'sd10 to x
+          twice: bit signed [31:0] at top.twice
+          W: bit signed [31:0] = 32'sd5 at top.W
+  assign
+    count = (count + 1'b1): logic [4:0]
+      count: logic [4:0] at top.count
+      (count + 1'b1): logic [4:0]
+        count: logic [4:0] at top.count
+        1'b1: logic [4:0], own bit [0:0] = 5'd1
+  always_ff
+    @
+      posedge
+      count[0]: logic
+        count: logic [4:0] at top.count
+        0: bit signed [31:0] = 32'sd0
+      then
+        wide <= #1 count: logic [7:0]
+          #
+            1: bit signed [31:0] = 32'sd1
+          wide: logic [7:0] at top.wide
+          convert width to logic [7:0]
+            count: logic [4:0] at top.count
+pkg (frame 0)
+  parameter Depth: bit [31:0] = 32'd16
+    give sign to bit [31:0] = 32'd16
+      16: bit signed [31:0] = 32'sd16

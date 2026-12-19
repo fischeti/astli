@@ -19,6 +19,19 @@ impl Display for Hir {
     }
 }
 
+impl Hir {
+    /// `expr` written out as [`Display`] writes it, every operation
+    /// parenthesised.
+    pub(crate) fn expr_text(&self, expr: ExprId) -> String {
+        let printer = Printer {
+            hir: self,
+            out: String::new(),
+            depth: 0,
+        };
+        printer.expr(expr)
+    }
+}
+
 struct Printer<'a> {
     hir: &'a Hir,
     out: String,

@@ -564,6 +564,13 @@ impl Elaboration {
         Cx::new(body, self.scope(body).0)
     }
 
+    /// The body a generate block's `body` is built in: the one around it,
+    /// or for a loop's block the iteration holding its genvar; `None` for a
+    /// definition's, a package's or a file's.
+    pub(crate) fn parent(&self, body: BodyId) -> Option<BodyId> {
+        self.bodies.get(body.index()).parent
+    }
+
     fn given(&self, body: BodyId, symbol: SymbolId) -> Option<Given> {
         self.bodies.get(body.index()).given.get(&symbol).cloned()
     }
@@ -583,7 +590,7 @@ impl Elaboration {
     /// declaring it. `None` for what another definition declares, which only
     /// a hierarchical name reaches, and for a member of a package more than
     /// one file declares, which one a compiler keeps being a guess.
-    fn owner(&self, cx: Cx, at: SymbolRef) -> Option<BodyId> {
+    pub(crate) fn owner(&self, cx: Cx, at: SymbolRef) -> Option<BodyId> {
         let hir = &self.design[at.file];
         // The scopes around `at`, out to its definition's or its file's.
         let mut scope = self.design.symbol(at).scope;

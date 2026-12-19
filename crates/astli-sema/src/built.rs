@@ -43,6 +43,8 @@ pub struct Built {
     /// Each body built for a definition, once however often it is
     /// instantiated, followed by the generate blocks built inside it.
     frames: Vec<Frame>,
+    /// Each frame's place in `frames`, by its body.
+    by_body: FxHashMap<BodyId, usize>,
     /// The tops built for sure.
     tops: Vec<BodyId>,
     /// The generate blocks walked.
@@ -232,6 +234,12 @@ impl Built {
         &self.frames
     }
 
+    /// The frame of `body`, by its place in [`frames`](Built::frames):
+    /// `None` for a body the walk did not build for sure, or did not enter.
+    pub fn frame_of(&self, body: BodyId) -> Option<usize> {
+        self.by_body.get(&body).copied()
+    }
+
     /// The frames of the bodies the tops build for `definition` of
     /// `design`, each a distinct body: instances whose parameters are equal
     /// share one, and its frame's path is the first that reaches it.
@@ -355,6 +363,7 @@ impl Built {
         let (file, scope) = elaboration.scope(body);
         let id = self.frames.len();
         if certain {
+            self.by_body.insert(body, id);
             self.frames.push(Frame {
                 name,
                 path: path.clone(),

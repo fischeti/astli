@@ -951,7 +951,7 @@ impl Elaboration {
     /// one; a generate block's, or an iteration's of a loop's; or that of
     /// the interface instance an interface port is connected to. `None`
     /// where it is not built, or sema cannot tell which is.
-    pub(super) fn hierarchy(&self, cx: Cx, expr: ExprId) -> Option<BodyId> {
+    pub(crate) fn hierarchy(&self, cx: Cx, expr: ExprId) -> Option<BodyId> {
         let hir = &self.design[cx.file];
         let (head, selects) = self.design.head(cx.file, expr);
         let Some(Resolution::Declared(at)) = self.resolution(cx, head) else {

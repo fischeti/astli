@@ -26,3 +26,4 @@ astli-text.workspace = true
 astli-testing.workspace = true
 astli-index.workspace = true
 astli-preproc.workspace = true
+toml.workspace = true

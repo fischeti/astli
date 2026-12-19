@@ -1,0 +1,10 @@
+top (frame 0)
+  parameter W: bit signed [31:0] = 32'sd8
+    8: bit signed [31:0] = 32'sd8
+  declare y: logic [7:0]
+  block wide (frame 1)
+top.wide (frame 1)
+  assign
+    y = '1: logic [7:0]
+      y: logic [7:0] at top.y
+      '1: logic [7:0], own logic = 8'd255
