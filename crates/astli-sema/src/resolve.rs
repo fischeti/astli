@@ -1053,6 +1053,8 @@ impl<'d> Resolver<'d> {
             TypeKind::TypeOf(name) => self.expr(scope, *name),
             // The value is walked where it is matched.
             TypeKind::Matched { .. } => {}
+            // The array is walked where the loop stands.
+            TypeKind::Index { .. } => {}
             // Its members are walked where they are declared.
             TypeKind::Enum(id) => self.ty(scope, &self.hir[*id].base),
             TypeKind::Struct { fields, .. } => {

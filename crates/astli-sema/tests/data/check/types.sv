@@ -3,7 +3,7 @@
 // otherwise; a generate arm its defaults do not build is not checked. A
 // package, and the classes and functions it declares, has one body, and
 // what typing rejects there is an error. An associative array, and a
-// foreach's variable, which has the type of the array's index, have none
+// foreach's variable over one, which has the type of its index, have none
 // sema knows, so nothing is said of them.
 package p;
   typedef enum logic [1:0] {Idle, Busy} state_e;

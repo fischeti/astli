@@ -614,6 +614,8 @@ impl Walk<'_> {
             TypeKind::Named(name) | TypeKind::TypeOf(name) => self.expr(*name, READ),
             // The value is read where it is matched.
             TypeKind::Matched { .. } => {}
+            // The array is read where the loop stands.
+            TypeKind::Index { .. } => {}
             TypeKind::Enum(id) => self.ty(&self.hir[*id].base),
             TypeKind::Struct { fields, .. } => {
                 for field in fields {

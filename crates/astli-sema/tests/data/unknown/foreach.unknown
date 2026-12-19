@@ -1,0 +1,7 @@
+15:3: opaque nettype ()
+loops
+  9:22: bus: not modelled: interface type
+  14:7: by_name: not modelled: associative array
+  24:22: key: not modelled: associative array
+  27:23: i: not modelled: interface type
+  29:22: j: opaque nettype at 15:3

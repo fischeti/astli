@@ -630,6 +630,32 @@ impl Elaboration {
                     }
                 }
             }
+            StmtKind::Foreach { scope, array, body } => {
+                // The variable of each dimension up to the last one walked,
+                // `None` where its position is left empty.
+                let mut dims = Vec::new();
+                for member in &hir[*scope].members {
+                    if let Member::Declare(symbol) = member
+                        && let SymbolKind::Variable(Data {
+                            ty:
+                                Type {
+                                    kind: TypeKind::Index { dim, .. },
+                                    ..
+                                },
+                            ..
+                        }) = &hir[*symbol].kind
+                    {
+                        dims.resize(*dim, None);
+                        dims.push(Some(*symbol));
+                    }
+                }
+                let ty = self.self_type(cx, *array);
+                let value = self.eval_self(cx, *array);
+                match self.foreach(cx, &ty, &value, &dims, *body) {
+                    Flow::Break | Flow::Continue => Flow::Next,
+                    flow => flow,
+                }
+            }
             StmtKind::Loop {
                 keyword,
                 condition,
@@ -664,6 +690,74 @@ impl Elaboration {
             return Flow::Stop(Reason::Budget);
         }
         self.exec_opt(cx, body)
+    }
+
+    /// A `foreach` over the dimensions of `ty` that `dims` walks, the first
+    /// the outermost, each from its left bound to its right: `value` is the
+    /// array's, whose size is a dynamic array's, a queue's or a string's
+    /// bounds. A position left empty is not iterated, so what it holds has
+    /// no one size.
+    fn foreach(
+        &self,
+        cx: Cx,
+        ty: &Ty,
+        value: &Value,
+        dims: &[Option<SymbolId>],
+        body: Option<StmtId>,
+    ) -> Flow {
+        let Some((&variable, dims)) = dims.split_first() else {
+            return self.iteration(cx, body);
+        };
+        let (left, right, element) = match (ty, value) {
+            (Ty::Array(array), _) => (array.left, array.right, array.element.clone()),
+            (Ty::Packed(packed), _) => match packed.range() {
+                Some((left, right)) => (left, right, Ty::Packed(packed.element())),
+                None => return Flow::Stop(Reason::Invalid),
+            },
+            (Ty::Dynamic(dynamic), Value::Array(items)) => {
+                (0, items.len() as i64 - 1, dynamic.element.clone())
+            }
+            (Ty::String, Value::String(text)) => (
+                0,
+                text.len() as i64 - 1,
+                Ty::Packed(Packed::vector(8, true, false)),
+            ),
+            (Ty::Unknown(unknown), _) => return Flow::Stop(unknown.reason()),
+            (Ty::Dynamic(_) | Ty::String, value) => {
+                return Flow::Stop(value.reason().unwrap_or(Reason::Invalid));
+            }
+            _ => return Flow::Stop(Reason::Invalid),
+        };
+        let Some(variable) = variable else {
+            let sizeless = Value::unknown(Reason::Unmodelled(Construct::Statement));
+            return self.foreach(cx, &element, &sizeless, dims, body);
+        };
+        // An empty dynamic array, queue or string has its right bound -1.
+        if right < left && matches!(ty, Ty::Dynamic(_) | Ty::String) {
+            return Flow::Next;
+        }
+        let Some(run) = cx.run else {
+            return Flow::Stop(Reason::Invalid);
+        };
+        let step = if left <= right { 1 } else { -1 };
+        for at in 0..=left.abs_diff(right) {
+            let index = left + step * at as i64;
+            let index = Value::Bits(Bits::from_i64(32, true, index));
+            run.locals.borrow_mut().insert(variable, index);
+            // Only an unpacked array's elements are values of their own.
+            let element_value = match value {
+                Value::Array(items) => match items.get(at as usize) {
+                    Some(item) => item.clone(),
+                    None => Value::unknown(Reason::Invalid),
+                },
+                value => value.clone(),
+            };
+            match self.foreach(cx, &element, &element_value, dims, body) {
+                Flow::Next | Flow::Continue => {}
+                flow => return flow,
+            }
+        }
+        Flow::Next
     }
 
     /// `while`, `do … while`, `repeat` or `forever`.

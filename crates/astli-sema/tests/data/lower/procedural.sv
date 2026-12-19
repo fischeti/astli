@@ -10,6 +10,7 @@ module m;
     y = 0;
     for (int i = 0, j = 1; i < 4; i++, j--) y += i;
     foreach (arr[a, b]) arr[a][b] = 0;
+    foreach (arr[, b]) arr[0][b] = 1;
     unique case (sel)
       2'b00, 2'b01: y = 1;
       default: ;

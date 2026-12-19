@@ -636,6 +636,18 @@ known, but a constant function does not write one of its elements, and
 its methods but `size()` are unknown. **Revisit when** a design's constant needs one.
 **Where** `astli-sema/src/elab.rs`
 
+### A `foreach` over an associative array types none of its variables
+
+A `foreach`'s variable has the type of its array's index, an `int` or an
+associative array's key, and an associative array has no type sema knows,
+so the variable that walks its keys has none either, for the array's reason
+([S84](sema.md#decisions)); nor has a variable over a dimension inside one.
+A constant function's `foreach` over one is unknown, as is one whose
+position left empty holds a dynamic array, a queue or a string walked
+inside it, which has no one size. **Revisit when** associative arrays are
+typed: the key type is the declaration's `[T]`. **Where**
+`astli-sema/src/types.rs`, `astli-sema/src/elab/call.rs`
+
 ### A select outside its range is looked for only where expressions are typed
 
 `check` reports a constant index or slice outside an unpacked array of
