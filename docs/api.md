@@ -359,6 +359,9 @@ let walked = elaboration.walk(body);          // Walked: expr_type and eval, eac
 elaboration.conversions(frame, |conversion| …);  // each value a frame gives to a type, or compares
 elaboration.operations(frame, &walked, |operation| …);  // each operator, select, edge and enum member a frame holds
 walked.reaches(index, range);                 // Option<(i64, i64)>: the indices a constant select reaches
+walked.context(rhs, Root::Given(&ty), |context| …);  // each expression rhs evaluates, where it stands
+walked.eval_in(&context);                     // Value: at its context type, or converted to its target
+walked.case_type(selector, &labels);          // Ty: what a case's selector and labels are compared at
 elaboration.symbol_type(body, symbol_ref);    // Ty of a declaration the body sees
 elaboration.names(file);                      // &Names, the design's
 elaboration.reach(body, access.place?);       // Option<Range<u64>>: the bits a select names
@@ -388,7 +391,7 @@ blocks.enter(block);                          // bool: whether a walk keeping `b
 
 An `Elaboration` computes each answer when first asked and keeps it, so a
 query takes `&self` and one elaboration serves a whole design. It is
-`Sync`: threads share it and run its queries at once, each answer computed once or, when two ask at the same time, by both. An expression's own type and value are not kept, as most are asked once; a walk that asks at every level of an expression asks a `Walked` instead, which keeps them for one body and one thread. `conversions` walks one frame of a `Built` and gives each place a value is given to something of a type, or two are compared, with what it stands in, which is what typing checks and the width rules size; `operations` walks it again for each operator, select, edge and enum member, which typing checks too and the select and signedness rules read. A body is where values are computed, addressed by `BodyId`. A
+`Sync`: threads share it and run its queries at once, each answer computed once or, when two ask at the same time, by both. An expression's own type and value are not kept, as most are asked once; a walk that asks at every level of an expression asks a `Walked` instead, which keeps them for one body and one thread. A `Context` is an expression where it stands: its own type, the type the expression around it evaluates it at, and the target it is given to, if any; a conversion is where one differs from the next, so `a` in `wide = a * b + 16'd3` is converted from 8 bits to 16. It depends on the expressions around it, which the HIR does not link, so `context` walks down from a root the reader knows the place of: by itself, at a type, or given to a target, as each conversion is; given, an untyped pattern and a fill take the target's type. `eval_in` is the value there, `8'hff + 8'h01` given to 9 bits `9'h100` and to 8 bits 0. `conversions` walks one frame of a `Built` and gives each place a value is given to something of a type, or two are compared, with what it stands in, which is what typing checks and the width rules size; `operations` walks it again for each operator, select, edge and enum member, which typing checks too and the select and signedness rules read. A body is where values are computed, addressed by `BodyId`. A
 `Value` is `Unknown` where sema cannot evaluate, which is not the `x` a
 `Bits` may hold: `Bits` is an integral value of any width with four states
 a bit, and carries the standard's operators. A `Ty` is structural: a

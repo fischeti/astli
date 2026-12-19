@@ -74,8 +74,8 @@ pub use check::{check, check_built, is_constant_function, is_type_query};
 pub use conversions::{Conversion, ConversionKind};
 pub use design::{Design, FileId, SymbolRef};
 pub use elab::{
-    Blocks, BodyId, CaseValue, Child, ChildKind, Coverage, Elaboration, Matched, Operator,
-    TopError, TopSetting, TopValue, Walked,
+    Blocks, BodyId, CaseValue, Child, ChildKind, Context, Coverage, Elaboration, Matched, Operator,
+    Root, TopError, TopSetting, TopValue, Walked,
 };
 pub use hierarchy::{
     BodyEntry, ChildEntry, Connected, Connection, DefinitionEntry, EntryKind, Hierarchy,

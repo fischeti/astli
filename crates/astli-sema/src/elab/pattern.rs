@@ -24,6 +24,14 @@ struct Slots {
     whole: Whole,
 }
 
+/// What fills a slot of a pattern: an item assigned to it, or a default
+/// given to it.
+#[derive(Clone, Copy, PartialEq)]
+enum Filler {
+    Assign(ExprId),
+    Default(ExprId),
+}
+
 enum Whole {
     /// Bits side by side, the first slot most significant.
     Packed {
@@ -44,22 +52,7 @@ impl Elaboration {
         inherited: Option<ExprId>,
         target: &Ty,
     ) -> Value {
-        // A pattern for a dynamic array or a queue lists its elements, as
-        // many as it has.
-        if let Ty::Dynamic(dynamic) = target {
-            if items.iter().any(|item| item.key.is_some()) {
-                return Value::Unknown;
-            }
-            let positional = items.iter().map(|item| item.value).collect();
-            return match self.replicated(cx, positional) {
-                Some(values) if !values.is_empty() => {
-                    let fixed = Ty::Array(Arc::new(dynamic.sized(values.len())));
-                    self.pattern(cx, items, inherited, &fixed)
-                }
-                _ => Value::Unknown,
-            };
-        }
-        let Some(slots) = slots(target) else {
+        let Some(slots) = self.slots(cx, items, target) else {
             return Value::Unknown;
         };
         let Some(values) = self.fill(cx, items, inherited, &slots) else {
@@ -81,6 +74,23 @@ impl Elaboration {
         }
     }
 
+    /// The slots the pattern `items` fills as a value of type `target`. A
+    /// pattern for a dynamic array or a queue lists its elements, as many
+    /// as it has.
+    fn slots(&self, cx: Cx, items: &[PatternItem], target: &Ty) -> Option<Slots> {
+        let Ty::Dynamic(dynamic) = target else {
+            return slots(target);
+        };
+        if items.iter().any(|item| item.key.is_some()) {
+            return None;
+        }
+        let positional = items.iter().map(|item| item.value).collect();
+        match self.replicated(cx, positional)?.len() {
+            0 => None,
+            size => slots(&Ty::Array(Arc::new(dynamic.sized(size)))),
+        }
+    }
+
     /// The value of each slot.
     fn fill(
         &self,
@@ -89,6 +99,24 @@ impl Elaboration {
         inherited: Option<ExprId>,
         slots: &Slots,
     ) -> Option<Vec<Value>> {
+        let fillers = self.fillers(cx, items, inherited, slots)?;
+        (fillers.into_iter().zip(&slots.tys))
+            .map(|(filler, ty)| match filler? {
+                Filler::Assign(value) => Some(self.eval_assign(cx, value, ty)),
+                Filler::Default(value) => Some(self.defaulted(cx, value, ty)),
+            })
+            .collect()
+    }
+
+    /// What fills each slot, `None` for one nothing fills; `None` in all
+    /// where an item fits none.
+    fn fillers(
+        &self,
+        cx: Cx,
+        items: &[PatternItem],
+        inherited: Option<ExprId>,
+        slots: &Slots,
+    ) -> Option<Vec<Option<Filler>>> {
         let hir = &self.design[cx.file];
         let positional: Vec<ExprId> = (items.iter())
             .filter(|item| item.key.is_none())
@@ -102,15 +130,14 @@ impl Elaboration {
             if positional.len() != slots.tys.len() {
                 return None;
             }
-            let values = positional.iter().zip(&slots.tys);
             return Some(
-                values
-                    .map(|(&value, ty)| self.eval_assign(cx, value, ty))
+                (positional.into_iter())
+                    .map(|value| Some(Filler::Assign(value)))
                     .collect(),
             );
         }
 
-        let mut values: Vec<Option<Value>> = vec![None; slots.tys.len()];
+        let mut fillers: Vec<Option<Filler>> = vec![None; slots.tys.len()];
         let mut by_type: Vec<(Ty, ExprId)> = Vec::new();
         let mut default = inherited;
         for item in items {
@@ -132,14 +159,12 @@ impl Elaboration {
                         false => left - index,
                     };
                     let position = usize::try_from(position).ok()?;
-                    Some(position).filter(|&position| position < values.len())
+                    Some(position).filter(|&position| position < fillers.len())
                 }
                 _ => named,
             };
             match indexed {
-                Some(slot) => {
-                    values[slot] = Some(self.eval_assign(cx, item.value, &slots.tys[slot]))
-                }
+                Some(slot) => fillers[slot] = Some(Filler::Assign(item.value)),
                 // A value that names no member and indexes nothing is an
                 // error the pattern's compiler reports.
                 None if self.is_value(cx, key) => return None,
@@ -149,31 +174,80 @@ impl Elaboration {
                 },
             }
         }
-        let filled = values.into_iter().zip(&slots.tys).map(|(value, ty)| {
-            if let Some(value) = value {
-                return Some(value);
+        for (filler, ty) in fillers.iter_mut().zip(&slots.tys) {
+            if filler.is_some() {
+                continue;
             }
             // The last key of a type wins, as a later item overrides.
-            if let Some((_, value)) = by_type.iter().rev().find(|(it, _)| it == ty) {
-                return Some(self.eval_assign(cx, *value, ty));
-            }
-            Some(self.defaulted(cx, default?, ty))
-        });
-        filled.collect()
+            *filler = match by_type.iter().rev().find(|(it, _)| it == ty) {
+                Some((_, value)) => Some(Filler::Assign(*value)),
+                None => default.map(Filler::Default),
+            };
+        }
+        Some(fillers)
     }
 
     /// `default: value` given to a slot of type `ty`: assigned to it if it
     /// is a vector or of the value's own type, and to each of its members or
     /// elements otherwise.
     fn defaulted(&self, cx: Cx, value: ExprId, ty: &Ty) -> Value {
+        match self.spreads(cx, value, ty) {
+            true => self.pattern(cx, &[], Some(value), ty),
+            false => self.eval_assign(cx, value, ty),
+        }
+    }
+
+    /// Whether `default: value` given to a slot of type `ty` is given to
+    /// each of its members or elements rather than to it.
+    fn spreads(&self, cx: Cx, value: ExprId, ty: &Ty) -> bool {
         let aggregate = match ty {
             Ty::Packed(packed) => matches!(packed.shape, Shape::Array { .. } | Shape::Struct(_)),
             Ty::Array(_) | Ty::Struct(_) => true,
             _ => false,
         };
-        match aggregate && self.self_type(cx, value) != *ty {
-            true => self.pattern(cx, &[], Some(value), ty),
-            false => self.eval_assign(cx, value, ty),
+        aggregate && self.self_type(cx, value) != *ty
+    }
+
+    /// Each item of the pattern `items`, given as a value of type `target`
+    /// with `inherited` the default around it, and the type of each slot it
+    /// fills: once per type, as a default fills slots of many. An item that
+    /// fills no slot, or of a pattern whose slots sema cannot tell, fills
+    /// one of no type sema knows.
+    pub(super) fn pattern_items(
+        &self,
+        cx: Cx,
+        items: &[PatternItem],
+        inherited: Option<ExprId>,
+        target: &Ty,
+        f: &mut dyn FnMut(ExprId, &Ty),
+    ) {
+        let slots = self.slots(cx, items, target);
+        let fillers = (slots.as_ref()).and_then(|slots| self.fillers(cx, items, inherited, slots));
+        let mut given: Vec<(Filler, &Ty)> = Vec::new();
+        if let (Some(slots), Some(fillers)) = (&slots, &fillers) {
+            for (filler, ty) in fillers.iter().zip(&slots.tys) {
+                if let Some(filler) = *filler
+                    && !given.contains(&(filler, ty))
+                {
+                    given.push((filler, ty));
+                }
+            }
+        }
+        for &(filler, ty) in &given {
+            match filler {
+                Filler::Default(value) if self.spreads(cx, value, ty) => {
+                    self.pattern_items(cx, &[], Some(value), ty, f)
+                }
+                Filler::Assign(value) | Filler::Default(value) => f(value, ty),
+            }
+        }
+        for item in items {
+            let filled = |(filler, _): &(Filler, &Ty)| match filler {
+                Filler::Assign(value) | Filler::Default(value) => *value == item.value,
+            };
+            if !given.iter().any(filled) {
+                f(item.value, &Ty::Unknown);
+            }
         }
     }
 
