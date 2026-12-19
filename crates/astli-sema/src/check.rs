@@ -466,7 +466,27 @@ pub fn check_built(elaboration: &Elaboration, built: &Built) -> Vec<(FileId, Dia
     found.extend(elaboration_tasks(elaboration, built));
     found.extend(unset_parameters(elaboration, built));
     found.extend(connected_modports(elaboration, built));
+    found.extend(endless(elaboration, built));
     found
+}
+
+/// Each instance below which the tree never ends: no compiler builds it,
+/// and the walks stop there, so nothing below is checked.
+fn endless(elaboration: &Elaboration, built: &Built) -> Vec<(FileId, Diagnostic)> {
+    let design = elaboration.design();
+    (built.endless().iter())
+        .filter_map(|endless| {
+            let definition = design.instantiated(endless.instance)?;
+            let instance = &design.symbol(endless.instance).name;
+            let diagnostic = diagnostics::endless_instance(
+                &instance.text,
+                &design.symbol(definition).name.text,
+                endless.repeats,
+                instance.span,
+            );
+            Some((endless.instance.file, diagnostic))
+        })
+        .collect()
 }
 
 /// What each definition in what is built reaches through an interface

@@ -592,7 +592,7 @@ impl Through<'_> {
                             ..
                         }
                     ) && dims.as_ref().is_some_and(|dims| dims.is_empty());
-                    if ports.is_empty() && !self.touches(*inner_body) {
+                    if ports.is_empty() && !self.touches(*inner_body, depth + 1) {
                         continue;
                     }
                     let own = interface.then_some(&*inner);
@@ -607,8 +607,13 @@ impl Through<'_> {
         at.frames.pop();
     }
 
-    /// Whether below `body`, or in it, an interface is built or connected.
-    fn touches(&mut self, body: BodyId) -> bool {
+    /// Whether below `body`, or in it, an interface is built or connected,
+    /// `body` being `depth` down the tree, past which the walk goes no
+    /// deeper.
+    fn touches(&mut self, body: BodyId, depth: usize) -> bool {
+        if depth > Elaboration::DEPTH {
+            return false;
+        }
         if let Some(&touches) = self.touches.get(&body) {
             return touches;
         }
@@ -635,9 +640,12 @@ impl Through<'_> {
                     symbol,
                     body: inner,
                     ..
-                } => !elaboration.interface_connections(*symbol).is_empty() || self.touches(*inner),
+                } => {
+                    !elaboration.interface_connections(*symbol).is_empty()
+                        || self.touches(*inner, depth + 1)
+                }
                 ChildKind::Block { body: inner } => {
-                    self.built.entered(*inner) && self.touches(*inner)
+                    self.built.entered(*inner) && self.touches(*inner, depth + 1)
                 }
                 _ => false,
             };

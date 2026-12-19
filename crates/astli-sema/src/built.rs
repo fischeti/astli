@@ -47,6 +47,18 @@ pub struct Built {
     tops: Vec<BodyId>,
     /// The generate blocks walked.
     blocks: Blocks,
+    /// Each instance built for sure where the tree never ends, once.
+    endless: Vec<Endless>,
+}
+
+/// An instance where the tree the tops build never ends, as far as a walk
+/// can tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Endless {
+    pub instance: SymbolRef,
+    /// Whether it builds a body that holds it, which repeats the tree below
+    /// forever; otherwise the walk stopped at [`Elaboration::DEPTH`].
+    pub repeats: bool,
 }
 
 /// A body built, or a generate block built in one.
@@ -65,9 +77,16 @@ pub struct Frame {
     pub parent: Option<usize>,
 }
 
-/// An instance a body holds, to walk once the body's frames are made: its
-/// body, name and path, whether it is built for sure, and its depth.
-type Pending = (BodyId, Box<str>, Box<str>, bool, usize);
+/// An instance a body holds, to walk once the body's frames are made.
+struct Pending {
+    instance: SymbolRef,
+    body: BodyId,
+    name: Box<str>,
+    path: Box<str>,
+    /// Whether it is built for sure.
+    certain: bool,
+    depth: usize,
+}
 
 /// Elaborates the bodies below `tops` on every core, so that the walk
 /// after, which must go in order, finds each one's children made. It
@@ -141,7 +160,17 @@ impl Built {
                 built.tops.push(top);
             }
             let path = name.clone();
-            built.instance(elaboration, top, name.clone(), path, certain, &mut seen, 0);
+            let above = &mut Vec::new();
+            built.instance(
+                elaboration,
+                top,
+                name.clone(),
+                path,
+                certain,
+                &mut seen,
+                above,
+                0,
+            );
         }
         built
     }
@@ -242,7 +271,13 @@ impl Built {
         self.scopes.get(&(file, scope)).copied()
     }
 
-    /// Walks `body`, built for sure if `certain`.
+    /// Each instance built for sure where the tree never ends: one that
+    /// builds a body holding it, or one past [`Elaboration::DEPTH`].
+    pub(crate) fn endless(&self) -> &[Endless] {
+        &self.endless
+    }
+
+    /// Walks `body`, built for sure if `certain`, below the bodies `above`.
     #[allow(clippy::too_many_arguments)]
     fn instance(
         &mut self,
@@ -252,6 +287,7 @@ impl Built {
         path: Box<str>,
         certain: bool,
         seen: &mut FxHashSet<(BodyId, bool)>,
+        above: &mut Vec<BodyId>,
         depth: usize,
     ) {
         if depth > Elaboration::DEPTH || !seen.insert((body, certain)) {
@@ -270,9 +306,36 @@ impl Built {
             &mut instances,
             depth,
         );
-        for (body, name, path, certain, depth) in instances {
-            self.instance(elaboration, body, name, path, certain, seen, depth);
+        above.push(body);
+        for pending in instances {
+            let repeats = above.contains(&pending.body);
+            if pending.certain && (repeats || pending.depth > Elaboration::DEPTH) {
+                let endless = Endless {
+                    instance: pending.instance,
+                    repeats,
+                };
+                if !self
+                    .endless
+                    .iter()
+                    .any(|it| it.instance == endless.instance)
+                {
+                    self.endless.push(endless);
+                }
+            }
+            if repeats {
+                continue;
+            }
+            let Pending {
+                body,
+                name,
+                path,
+                certain,
+                depth,
+                ..
+            } = pending;
+            self.instance(elaboration, body, name, path, certain, seen, above, depth);
         }
+        above.pop();
     }
 
     /// Walks `body`, a body or a generate block built in the frame
@@ -304,6 +367,7 @@ impl Built {
         for child in elaboration.children(body).iter() {
             match &child.kind {
                 ChildKind::Instance {
+                    symbol,
                     definition,
                     body,
                     certain: sure,
@@ -315,7 +379,14 @@ impl Built {
                     }
                     let name = child.name.clone();
                     let path = format!("{path}.{name}").into();
-                    instances.push((*body, name, path, certain, depth + 1));
+                    instances.push(Pending {
+                        instance: *symbol,
+                        body: *body,
+                        name,
+                        path,
+                        certain,
+                        depth: depth + 1,
+                    });
                 }
                 ChildKind::Block { body } => {
                     let (_, scope) = elaboration.scope(*body);

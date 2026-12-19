@@ -221,6 +221,11 @@ impl Elaboration {
 
     /// What `body` holds once built: its instances, and its generate blocks
     /// that are built, in the order written.
+    ///
+    /// The tree may never end: a definition that instantiates itself with
+    /// a new parameter each time builds a new body each level down, and
+    /// one that does so with the same parameters holds its own body. A
+    /// reader that follows instances down stops at [`Elaboration::DEPTH`].
     pub fn children(&self, body: BodyId) -> Arc<[Child]> {
         self.children
             .get(body, Arc::new([]), || self.build_children(body))
@@ -1257,7 +1262,12 @@ impl Elaboration {
     fn dump_children(&self, body: BodyId, depth: usize, blocks: &mut Blocks, out: &mut String) {
         let indent = "  ".repeat(depth);
         if depth > Elaboration::DEPTH {
-            writeln!(out, "{indent}...").unwrap();
+            let deep = Elaboration::DEPTH;
+            writeln!(
+                out,
+                "{indent}... more than {deep} levels down, so it may never end"
+            )
+            .unwrap();
             return;
         }
         for child in self.children(body).iter() {
