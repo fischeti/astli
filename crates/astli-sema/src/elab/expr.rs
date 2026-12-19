@@ -86,6 +86,8 @@ impl Elaboration {
                 Some(Operator::Compare | Operator::Logical) => Ty::bit(
                     self.self_type(cx, *lhs).four_state() || self.self_type(cx, *rhs).four_state(),
                 ),
+                // A match is never `x`, whatever it compares.
+                None if *op == MATCHES_KW => Ty::BIT,
                 None => Ty::unknown(Reason::Unmodelled(Construct::Syntax(*op))),
             },
             ExprKind::Conditional {
@@ -150,6 +152,7 @@ impl Elaboration {
             }
             ExprKind::Call { callee, args } => self.call_type(cx, *callee, args),
             ExprKind::Concat(parts) => self.concat_type(cx, parts),
+            ExprKind::Stream { concat, .. } => self.stream_type(cx, *concat),
             ExprKind::Replication { count, concat } => {
                 match (self.count(cx, *count), self.self_type(cx, *concat)) {
                     (Ok(count), Ty::Packed(each)) => {
@@ -256,6 +259,7 @@ impl Elaboration {
                     None => value::derived([&condition], Reason::Invalid),
                 };
             }
+            (ExprKind::Stream { .. }, _) => return self.stream_into(cx, expr, target),
             (ExprKind::Concat(parts), Ty::Array(array)) => {
                 return self.unpacked_concat(cx, parts, array);
             }
@@ -371,6 +375,7 @@ impl Elaboration {
             },
             ExprKind::Call { callee, args } => self.call(cx, *callee, args),
             ExprKind::Concat(parts) => self.concat(cx, parts),
+            ExprKind::Stream { op, slice, concat } => self.stream(cx, *op, *slice, *concat),
             ExprKind::Replication { count, concat } => {
                 match (self.count(cx, *count), self.eval_self(cx, *concat)) {
                     (Ok(count @ 1..), Value::Bits(each))
@@ -498,7 +503,7 @@ impl Elaboration {
                 let lhs = truth(&left);
                 // The right side decides nothing once the left has.
                 let decided = match op {
-                    AMP_AMP => lhs == Some(Bit::Zero),
+                    AMP_AMP | AMP_AMP_AMP => lhs == Some(Bit::Zero),
                     PIPE_PIPE => lhs == Some(Bit::One),
                     MINUS_GT => lhs == Some(Bit::Zero),
                     _ => false,
@@ -506,11 +511,12 @@ impl Elaboration {
                 let right = (!decided).then(|| self.eval_self(cx, rhs));
                 let rhs = right.as_ref().and_then(truth);
                 let bit = match (op, lhs, rhs) {
-                    (AMP_AMP, Some(Bit::Zero), _) | (AMP_AMP, _, Some(Bit::Zero)) => Bit::Zero,
+                    (AMP_AMP | AMP_AMP_AMP, Some(Bit::Zero), _)
+                    | (AMP_AMP | AMP_AMP_AMP, _, Some(Bit::Zero)) => Bit::Zero,
                     (PIPE_PIPE, Some(Bit::One), _) | (PIPE_PIPE, _, Some(Bit::One)) => Bit::One,
                     (MINUS_GT, Some(Bit::Zero), _) | (MINUS_GT, _, Some(Bit::One)) => Bit::One,
                     (_, Some(a), Some(b)) => match op {
-                        AMP_AMP => and(a, b),
+                        AMP_AMP | AMP_AMP_AMP => and(a, b),
                         PIPE_PIPE => not(and(not(a), not(b))),
                         MINUS_GT => not(and(a, not(b))),
                         _ => match (a, b) {
@@ -696,6 +702,106 @@ impl Elaboration {
         }
     }
 
+    // ------------------------------------------------------------- streams
+
+    /// A stream's type: an unsigned vector as wide as what it streams,
+    /// four-state if any of it is. None where the size of an operand is
+    /// decided only by running, as a queue's is.
+    fn stream_type(&self, cx: Cx, concat: ExprId) -> Ty {
+        let ExprKind::Concat(parts) = &self.design[cx.file][concat].kind else {
+            return Ty::unknown(Reason::Invalid);
+        };
+        let mut width = 0u64;
+        let mut four_state = false;
+        for &part in parts {
+            if self.empty(cx, part) {
+                continue;
+            }
+            let ty = self.self_type(cx, part);
+            match streamed(&ty) {
+                Ok(bits) => width = width.saturating_add(bits),
+                Err(reason) => return Ty::unknown(reason),
+            }
+            four_state |= ty.four_state();
+        }
+        match width {
+            1.. if width <= u64::from(Bits::MAX_WIDTH) => {
+                Ty::Packed(Packed::vector(width as u32, false, four_state))
+            }
+            0 => Ty::unknown(Reason::Invalid),
+            _ => Ty::unknown(Reason::Budget),
+        }
+    }
+
+    /// `{op slice {…}}`: each operand's bits side by side, the first most
+    /// significant, and with `<<`, the blocks of `slice` bits from the
+    /// right put in the reverse order.
+    fn stream(&self, cx: Cx, op: SyntaxKind, slice: Option<ExprId>, concat: ExprId) -> Value {
+        let ExprKind::Concat(parts) = &self.design[cx.file][concat].kind else {
+            return Value::unknown(Reason::Invalid);
+        };
+        let mut values = Vec::new();
+        for &part in parts {
+            if self.empty(cx, part) {
+                continue;
+            }
+            match streamed_value(self.eval_self(cx, part)) {
+                Ok(bits) => values.push(bits),
+                Err(value) => return value::derived([&value], Reason::Invalid),
+            }
+        }
+        let stream = Bits::concat(&values);
+        // `>>` keeps the order, whatever the slice.
+        if op == GT_GT {
+            return Value::Bits(stream);
+        }
+        let size = match slice.map(|slice| self.slice_size(cx, slice)) {
+            None => 1,
+            Some(Ok(size)) => size.min(u64::from(stream.width())) as u32,
+            Some(Err(reason)) => return Value::unknown(reason),
+        };
+        let blocks: Vec<Bits> = (0..stream.width())
+            .step_by(size as usize)
+            .map(|lo| stream.slice(i64::from(lo), size.min(stream.width() - lo)))
+            .collect();
+        Value::Bits(Bits::concat(&blocks))
+    }
+
+    /// The bits of each block a `<<` stream reverses: those of a type, or
+    /// a constant above 0.
+    fn slice_size(&self, cx: Cx, slice: ExprId) -> Result<u64, Reason> {
+        if !self.is_value(cx, slice) {
+            let ty = self.type_or_expr(cx, slice);
+            return ty
+                .bits()
+                .ok_or_else(|| ty.reason().unwrap_or(Reason::Invalid));
+        }
+        match self.integer(cx, slice)? {
+            size @ 1.. => Ok(size as u64),
+            _ => Err(Reason::Invalid),
+        }
+    }
+
+    /// A stream given to something of type `target`: in a wider vector,
+    /// left-aligned, zeros filling it from the right. One given to a
+    /// narrower vector is an error, and one unpacked into an aggregate is
+    /// not evaluated.
+    fn stream_into(&self, cx: Cx, expr: ExprId, target: &Ty) -> Value {
+        match (self.eval_self(cx, expr), target) {
+            (Value::Bits(bits), Ty::Packed(into)) => match into.width.checked_sub(bits.width()) {
+                Some(0) => self.convert(Value::Bits(bits), target),
+                Some(fill) => {
+                    let zeros = Bits::filled(fill, false, Bit::Zero);
+                    self.convert(Value::Bits(Bits::concat([&bits, &zeros])), target)
+                }
+                None => Value::unknown(Reason::Invalid),
+            },
+            (Value::Bits(_), Ty::Unknown(why)) => Value::Unknown(*why),
+            (Value::Bits(_), _) => Value::unknown(Reason::Unmodelled(Construct::Stream)),
+            (value, _) => value,
+        }
+    }
+
     // --------------------------------------------------------------- casts
 
     /// What `target'(operand)` casts to.
@@ -770,7 +876,8 @@ impl Operator {
             LT_LT | LT_LT_LT | GT_GT | GT_GT_GT => Operator::Shift,
             EQ_EQ | BANG_EQ | EQ_EQ_EQ | BANG_EQ_EQ | EQ_EQ_QUESTION | BANG_EQ_QUESTION | LT
             | LT_EQ | GT | GT_EQ => Operator::Compare,
-            AMP_AMP | PIPE_PIPE | MINUS_GT | LT_MINUS_GT => Operator::Logical,
+            // A condition's `&&&` is `&&` between its clauses.
+            AMP_AMP | AMP_AMP_AMP | PIPE_PIPE | MINUS_GT | LT_MINUS_GT => Operator::Logical,
             _ => return None,
         })
     }
@@ -1112,6 +1219,48 @@ fn any(matches: impl IntoIterator<Item = Result<Bit, Reason>>) -> Result<Bit, Re
         }
     }
     result
+}
+
+/// How many bits a value of type `ty` streams: an integral one its own, an
+/// unpacked array or struct its elements', an unpacked union its first
+/// member's. Why not where that is not fixed or it is no stream of bits.
+fn streamed(ty: &Ty) -> Result<u64, Reason> {
+    match ty {
+        Ty::Packed(packed) => Ok(u64::from(packed.width)),
+        Ty::Array(array) => {
+            let size = array.left.abs_diff(array.right) + 1;
+            streamed(&array.element)?
+                .checked_mul(size)
+                .ok_or(Reason::Budget)
+        }
+        Ty::Struct(ty) if ty.union => match ty.members.first() {
+            Some(member) => streamed(&member.ty),
+            None => Err(Reason::Invalid),
+        },
+        Ty::Struct(ty) => ty.members.iter().try_fold(0u64, |sum, member| {
+            Ok(sum.saturating_add(streamed(&member.ty)?))
+        }),
+        // A string's length, a dynamic array's or a queue's size and the
+        // object a handle refers to are known only once the design runs.
+        Ty::String | Ty::Dynamic(_) | Ty::Class(_) | Ty::Null => Err(Reason::Runtime),
+        Ty::Real { .. } => Err(Reason::Invalid),
+        Ty::Unknown(why) => Err(why.reason()),
+    }
+}
+
+/// A streamed value's bits, an aggregate's elements or members side by
+/// side, the first most significant; the value itself if it has none.
+fn streamed_value(value: Value) -> Result<Bits, Value> {
+    match value {
+        Value::Bits(bits) => Ok(bits.with_signed(false)),
+        Value::Array(elements) | Value::Struct(elements) => {
+            let parts = (elements.iter())
+                .map(|element| streamed_value(element.clone()))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Bits::concat(&parts))
+        }
+        value => Err(value),
+    }
 }
 
 /// What a value is as a condition; `None` if it is not known.

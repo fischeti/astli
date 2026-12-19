@@ -1178,7 +1178,6 @@ impl Elaboration {
         match kind {
             ExprKind::Opaque(opaque) => Reason::Opaque(cx.file, *opaque),
             ExprKind::Loose(_) => Reason::Unresolved,
-            ExprKind::Stream { .. } => Reason::Unmodelled(Construct::Stream),
             ExprKind::Tagged { .. } => Reason::Unmodelled(Construct::Tagged),
             ExprKind::With { .. } => Reason::Unmodelled(Construct::Method),
             // A handle, or what solving constraints gives.

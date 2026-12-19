@@ -128,6 +128,12 @@ impl Elaboration {
                 self.given_to(cx, *then_value, target, f);
                 self.given_to(cx, *else_value, target, f);
             }
+            // A stream is left-aligned in a wider target rather than
+            // extended, so it is taken at its own type.
+            (ExprKind::Stream { .. }, _) => {
+                give(f, own.clone());
+                self.operands(cx, expr, &own, f);
+            }
             (ExprKind::Concat(parts), Ty::Array(array)) => {
                 give(f, target.clone());
                 for &part in parts {
@@ -268,6 +274,18 @@ impl Elaboration {
             ExprKind::Call { callee, args } => {
                 own(*callee, f);
                 self.arguments(cx, *callee, args, f);
+            }
+            // Each operand of a stream by itself, and its slice if that is
+            // no type: the braces around them are no value.
+            ExprKind::Stream { slice, concat, .. } => {
+                if let Some(slice) = slice.filter(|&slice| self.is_value(cx, slice)) {
+                    own(slice, f);
+                }
+                if let ExprKind::Concat(parts) = &hir[*concat].kind {
+                    for &part in parts {
+                        own(part, f);
+                    }
+                }
             }
             // None of these is a value.
             ExprKind::Type(_)

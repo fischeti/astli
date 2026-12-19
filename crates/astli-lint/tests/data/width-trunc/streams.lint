@@ -1,0 +1,2 @@
+11:16: [width-trunc] `{>>{a_i, a_i}}` is 16 bits wide, more than the 8 of `n_o`
+12:27: [width-trunc] `w_i` is 24 bits wide, and `{>>{x_o, y_o}}` takes only its leftmost 16
