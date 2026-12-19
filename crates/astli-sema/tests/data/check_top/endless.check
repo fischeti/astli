@@ -1,0 +1,3 @@
+6:19: error[endless-instance] `u_deeper` is built more than 128 levels down, so the tree may never end
+10:9: error[endless-instance] `u_again` builds `again`, which it already stands inside, so the tree never ends
+18:8: error[endless-instance] `u_ping` builds `ping`, which it already stands inside, so the tree never ends

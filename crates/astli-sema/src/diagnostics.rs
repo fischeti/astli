@@ -4,6 +4,7 @@
 use astli_syntax::SyntaxKind::{self, OUTPUT_KW};
 use astli_text::{Code, Diagnostic, Span};
 
+use crate::elab::Elaboration;
 use crate::hir::Name;
 use crate::types::{Packed, Shape, Ty};
 
@@ -148,6 +149,10 @@ pub const NOT_CONSTANT: Code = Code("not-constant");
 /// concatenation or replication, each of which must have a size; a
 /// warning.
 pub const UNSIZED_CONCAT: Code = Code("unsized-concat");
+
+/// An instance in what the tops build below which the tree never ends: it
+/// builds a body that holds it, or stands past the depth a walk goes to.
+pub const ENDLESS_INSTANCE: Code = Code("endless-instance");
 
 /// An elaboration-time `$fatal` or `$error` in what the tops build.
 pub const ELABORATION_ERROR: Code = Code("elaboration-error");
@@ -325,6 +330,36 @@ pub(crate) fn unset_parameter(
         format!("`{instance}` gives no value to `{parameter}`, which has no default"),
     )
     .label(declared, "declared without a default")
+}
+
+pub(crate) fn endless_instance(
+    instance: &str,
+    definition: &str,
+    repeats: bool,
+    at: Span,
+) -> Diagnostic {
+    match repeats {
+        true => Diagnostic::error(
+            ENDLESS_INSTANCE,
+            at,
+            format!("`{instance}` builds `{definition}`, which it already stands inside, so the tree never ends"),
+        )
+        .pointing(format!("with the parameters of the `{definition}` above it")),
+        false => Diagnostic::error(
+            ENDLESS_INSTANCE,
+            at,
+            format!(
+                "`{instance}` is built more than {} levels down, so the tree may never end",
+                Elaboration::DEPTH
+            ),
+        )
+        .pointing(format!("builds `{definition}`"))
+        .note(format!(
+            "nothing below is checked: a design that ends stays well within {} levels of \
+             instances and generate blocks",
+            Elaboration::DEPTH
+        )),
+    }
 }
 
 pub(crate) fn unset_top_parameter(top: &str, parameter: &str, declared: Span) -> Diagnostic {

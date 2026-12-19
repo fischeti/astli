@@ -439,7 +439,10 @@ declares, or a construct sema cannot decide. An instance says whether its
 definition is certain, which it is not where two files declare its name,
 so no walker tests that again. A walker stops at `Elaboration::DEPTH`, as a
 definition may instantiate itself, and every walk stops there, so what
-`check` sees is what `elab` shows. A walker also keeps a `Blocks`, which
+`check` sees is what `elab` shows. Bodies are shared, so a body has no depth
+of its own for `children` to stop at, and one built with the parameters of
+an instance above it holds its own body: the limit is the walker's, which
+`children` says. A walker also keeps a `Blocks`, which
 lets it enter `Elaboration::BLOCKS` generate blocks and no more: a body's
 children are built for whoever asks first, so the bound on nested loops
 is the walk's, and what one walk sees does not depend on another. Instances whose parameters are equal
