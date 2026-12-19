@@ -3,8 +3,8 @@
 > **Status:** lexer, preprocessor, parser, formatter v0, the crate APIs, file
 > selection and pickling, sv-tests, syntactic lint and names in a definition
 > done (M1–M9), then elaboration, discovery and terminal output (M11, M10,
-> M15), conformance and structure (M14, M18). M12, M13, M16, M17, M19 and
-> M20 are open.
+> M15), conformance and structure (M14, M18). M12, M13, M16, M17, M19, M20,
+> M21 and M22 are open.
 
 ## 1. What this is
 
@@ -17,7 +17,8 @@ line of Zurich's Zopfli and Brotli. Every library crate is prefixed `astli-`,
 Existing options are unsatisfying: `verible-verilog-format`'s output is not
 what I want, `slang` is excellent but C++ and not built for formatting, and the
 Rust attempts (`sv-parser`, `moore`, `svls`) are slow, abandoned, or not
-lossless.
+lossless. A tool written in Rust that needs an elaborated design links a
+C++ compiler, or runs one as a process of its own and reads what it writes.
 
 ### Objectives, in priority order
 
@@ -25,19 +26,33 @@ lossless.
    UVM-macro-heavy code and not only on textbook RTL.
 2. **A reusable lossless syntax layer** for a linter, an LSP, refactoring.
 3. **A standalone preprocessor crate.** The Rust ecosystem has nothing good.
-4. **Semantic analysis** for `astli lint` and `astli check`: name
+4. **A design read whole**, for `astli lint` and `astli check`: name
    resolution, constants, types, elaboration ([`sema.md`](sema.md)).
-5. **A design found, not listed:** `astli` run without a filelist, and in
-   time dependencies resolved as Cargo does ([`packages.md`](packages.md)).
-6. **A design built and run:** `astli build` and `astli run` drive a
-   simulator as Cargo drives `rustc`, keeping what it compiled
-   ([`build.md`](build.md)).
+   `check` reports what the standard makes an error, and says where astli
+   could not read the design, so a run that finds nothing has read all of
+   it ([D24](#4-decisions)).
+5. **A design found, not listed:** `astli` run without a filelist, and its
+   dependencies resolved as Cargo does ([`packages.md`](packages.md)).
+6. **A design built, run and tested:** `astli build`, `astli run` and
+   `astli test` drive a simulator as Cargo drives `rustc`, keeping what it
+   compiled ([`build.md`](build.md)).
+7. **A frontend other tools build on:** each body a design builds as one
+   typed view, elaborated, sized and resolved, with a reason wherever it is
+   unknown, so a synthesis or analysis tool written in Rust needs no C++
+   compiler beside it ([D23](#4-decisions)).
+8. **The hardware a design describes:** registers, latches and the logic
+   between them, inferred from each body and exact wherever astli reads the
+   design, for structural lint, clock and reset domain crossings, and the
+   tools that lower it further ([D23](#4-decisions), [D25](#4-decisions)).
 
 ### Non-goals
 
-- Simulating, synthesising, writing netlists: `build` drives a simulator,
-  it is not one.
-- Replacing `slang` as a compiler.
+- Optimising logic, mapping it to cells, writing netlists. The hardware
+  astli infers has one fixed form per construct, and every choice between
+  equivalent forms is its reader's.
+- A simulator: `build` drives one, it is not one. The typed view keeps what
+  one would run, statements in their order with their timing controls, and
+  nothing else is designed for one until it is an objective.
 - Full Annex A coverage before shipping; see [D3](#4-decisions).
 - A separate Verilog-95/2001 mode.
 
@@ -168,6 +183,9 @@ Output stays in the order files were named, so runs can be diffed. Measured
 | D20 | Expansion keeps each directive that means something after preprocessing, its tokens as trivia and the macros in its operands expanded: all but conditionals, `` `define ``, `` `undef ``, `` `undefineall ``, an `` `include `` it followed, and `` `__FILE__ ``/`` `__LINE__ `` | Dropping them loses a `` `timescale `` or `` `default_nettype `` from pickled or preprocessed output. An `` `include `` not found marks where text is missing, which sema must not assume away. As trivia they reach `render` and the expanded tree, and no reader of either needs to change. |
 | D21 | An encrypted envelope, `` `pragma protect begin_protected `` through `end_protected`, or VCS's `` `protected `` through `` `endprotected ``, lexes as one `ENVELOPE` token, which is trivia, raw and expanded alike. A construct still open at the end of the file, or a conditional with no `` `endif ``, with an envelope in it, is taken to close there, unreported; a definition one stands in or closes is `encrypted` in the HIR, and lint's unused and undriven rules leave it alone. `Summary::encrypted` flags the file, and `reachable` keeps it and what it needs whatever the tops | Ciphertext is neither code nor macros, and has to be written back byte for byte, which trivia is; lexed, it may hold what reads as a directive, a quote or a comment, so the lexer takes it before any of those can start. Decrypted, an envelope is replaced by plaintext that may hold anything, and vendors encrypt a file's body through its `endmodule` and include guard: an error there would be on every such file, and the module's header still declares its ports. What it declares, reads and drives is hidden, so the file is kept, as bender keeps one by default, and its signals are not judged. |
 | D22 | The fallback is raw mode's: there it keeps what only expansion could parse, a conditional that splits a construct or a macro standing for syntax, and what no compiler would take either. In expanded mode a construct the grammar cannot read is an error, `not-parsed`, at its first token | A raw file is every configuration at once, and the formatter must take each file a compiler takes in one of them ([D3](#4-decisions)). An expanded stream is what a compiler reads, so there the grammar may reject only what a compiler rejects. |
+| D23 | Below the HIR a design has two levels, each built from the one above, a body at a time, in parallel, and kept by no one but its reader. The **typed body** is behavioural: a body's members as built, each generate construct replaced by the blocks it builds, each expression at the type its context gives it with its conversions written out, each name resolved to the frame that declares it, and statements left as statements. The **word IR** is hardware: registers, latches and word-level operations lowered from a typed body's processes, one fixed form per construct and nothing optimised. It is exact: it computes what the RTL computes under synthesis semantics, two-state values with an undefined one for `x`, and no event schedule. A process that does not lower is one opaque node, which reads and writes what the process does and names it | Every reader of a built body typed it again, astli's own and a synthesis frontend outside it alike. Hardware needs less than the language has: a queue, a delay and a class never lower, so they stay at the level that holds statements, which is where a simulator would read them. A graph of dependencies alone would serve a crossing rule and nothing after it, and telling a synchronous reset from an enable that loads a constant already takes the process's real mux tree, so being exact costs a discipline, not a second lowering. An opaque node is read three ways: a lint rule takes it to depend on all it reads, a synthesis frontend refuses it, and a simulator would run the process behind it. CIRCT splits the same way, behavioural processes above its `comb` and `seq` dialects. |
+| D24 | What sema does not read, it says. An unknown still absorbs what is derived from it, and its root is a finding with its cause: a construct not modelled, a header not found, a declaration two files make, a budget spent. The libraries have no mode for it: an unknown carries its reason, and its reader decides. `check` reports each root, an error where a top builds it and a warning elsewhere, and one flag makes them all warnings; `lint` and the language server stay silent on them | Silence was chosen when sema read little of the language, and a false error cost more trust than a missed one. It reads most of it now, so what is left unknown is mostly astli's own gap, and a `check` that passes having skipped a module says something untrue. A tool that builds on astli must refuse what it cannot see, and can only if told. One root reported, not what follows from it, keeps a missing header one finding. `check`'s findings have no waiver, so a user who meets a gap needs the flag. |
+| D25 | Whether code is hardware is `lint`'s to say, not `check`'s, and only of a top its project says is synthesized: `synthesis = true` in its `[top.NAME]` table ([P32](packages.md#decisions)). Such a top is read as a synthesis tool reads it, with `SYNTHESIS` defined unless its `defines` say otherwise, a define of the table as any it writes, and a built rule reports what it builds that does not lower to the word IR. No other top is judged, and none is taken for hardware by where its file is | A class, a queue, a delay and an `initial` block are legal and read whole, and a testbench is made of them, so whether `check` passes one must not depend on it. Legal code that may still be a mistake is a lint's ([S73](sema.md#decisions)), with a level and a waiver. What is synthesized is a module in a configuration, not a module: under a testbench's table a design holds behavioural models, and under its synthesis table the macros that replace them, so the flag stands where a build's features and defines already do, and a model needs no word said of it. Every synthesis frontend defines `SYNTHESIS`, and without it a module holds simulation code none of them reads; as the table's own define, `files` writes it with the rest. Only the project knows which tops it means, as a package's `dev` files are not all of its testbenches. A synthesizable module instantiates none that is not, so all of what the top builds is judged. With `check` clean and the rule silent, the top's word IR holds no opaque node. |
 
 ## 5. Milestones
 
@@ -239,6 +257,19 @@ one is for, and where the design it produced is written down.
   conversions and signedness, and unused and shadowed names. Each goes in
   `check` where the standard requires it, in `lint` where it is a
   judgement ([`sema.md`](sema.md)).
+- **M21 — A frontend to build on.** The typed body of each frame a design
+  builds, read by `check`, the built lint rules and tools outside astli
+  alike, and every unknown reported at its root with its cause
+  ([D23](#4-decisions), [D24](#4-decisions)). Held to today's queries over
+  the corpus before any reader moves, and to a synthesis frontend reading
+  it in place of what a C++ compiler writes.
+- **M22 — Inferred hardware.** The word IR of each body
+  ([D23](#4-decisions)), grown from a graph of opaque processes to exact
+  ones a construct at a time, and clocks and resets followed through the
+  hierarchy from a summary of each body, never by flattening the design.
+  Then the rules over them: structural lint, what is not hardware
+  ([D25](#4-decisions)), and clock and reset domain crossings. Needs M21.
+  Held to a synthesis frontend's lowering on the designs both read.
 
 ### M6: `astli files` and `astli pickle`
 
