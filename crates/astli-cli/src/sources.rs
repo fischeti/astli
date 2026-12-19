@@ -17,7 +17,7 @@ use crate::term;
 
 /// Resolved source files and preprocessor build configuration.
 pub struct Resolved {
-    /// All resolved source file paths to process.
+    /// The source files, in the order named, each once.
     pub files: Vec<PathBuf>,
     /// The include directories, in the order named, each once: a directory
     /// searched again finds nothing its first search missed.
@@ -58,6 +58,12 @@ pub fn resolve(run: &Run, sources: &Sources, build: &BuildArgs) -> Result<Resolv
         .into());
     }
     files.extend(sources.files.iter().cloned());
+
+    // A file named again, however spelled, is read once, where it was first
+    // named, as other tools read it: read twice, everything it declares would
+    // be declared twice.
+    let mut seen = HashSet::new();
+    files.retain(|file| seen.insert(std::fs::canonicalize(file).unwrap_or_else(|_| file.clone())));
 
     // The flags' after the filelists', so that a flag wins.
     incdir.extend(build.incdirs());

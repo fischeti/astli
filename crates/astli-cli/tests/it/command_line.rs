@@ -95,6 +95,23 @@ fn one_filelist_names_another() {
     assert!(text.contains("a.sv ==="), "{text}");
     assert!(text.contains("b.sv ==="), "{text}");
 
+    // A file named again, by the other filelist or the command line, is read
+    // once, where it was first named.
+    fixture.file("again.f", "rtl/b.sv\nrtl/../rtl/a.sv\n");
+    let list = fixture.file("twice.f", "rtl/a.sv\n-F again.f\n");
+    let output = driver(&fixture).args([
+        "lex".as_ref(),
+        "-F".as_ref(),
+        list.as_os_str(),
+        "rtl/b.sv".as_ref(),
+    ]);
+    let text = stdout(&output);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(text.matches("a.sv ===").count(), 1, "{text}");
+    assert_eq!(text.matches("b.sv ===").count(), 1, "{text}");
+    assert!(text.find("a.sv ===") < text.find("b.sv ==="), "{text}");
+
     // One that is missing is reported at the line that names it.
     let outer = fixture.file("outer.f", "-F inner.f\n");
     fixture.file("inner.f", "rtl/a.sv\n-F missing.f\n");

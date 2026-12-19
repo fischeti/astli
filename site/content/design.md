@@ -50,6 +50,8 @@ astli check -f design.f -I include -D SIM  # Combine a filelist with additional 
 
 A filelist may name environment variables, as `$ROOT` or `${PROJ_DIR}`. One that is not set is an error.
 
+A file named more than once, by one filelist or several, is read once, where it is first named.
+
 ## Top-level modules and elaboration
 
 A **top** is the module elaboration starts from, usually the chip or the testbench, which nothing else instantiates.
