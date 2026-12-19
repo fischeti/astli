@@ -25,8 +25,19 @@ pub struct Width {
     /// operand.
     pub target: Span,
     pub change: Change,
+    /// Which side is a stream, if one is.
+    pub streamed: Option<Streamed>,
     /// Where in the tree it is built, the first place if several build it.
     pub path: Box<str>,
+}
+
+/// The side of an assignment that is a stream, whose bits stand at the left
+/// of the other's: a narrower stream is padded with zeros on its right, and
+/// a stream unpacks the leftmost bits of a wider value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Streamed {
+    Source,
+    Target,
 }
 
 #[derive(Debug, Clone)]
@@ -197,8 +208,17 @@ impl<'a> Walk<'a> {
         match conversion.kind {
             ConversionKind::Assign { op, lhs, rhs } => {
                 let target = self.walked.expr_type(lhs);
+                let into = matches!(hir[lhs].kind, ExprKind::Stream { .. });
                 match op {
-                    EQ | LT_EQ => self.assignment(frame, hir[lhs].span, &target, rhs, true),
+                    EQ | LT_EQ => self.given(
+                        frame,
+                        WidthKind::Assign,
+                        hir[lhs].span,
+                        &target,
+                        rhs,
+                        true,
+                        into,
+                    ),
                     // A shift's amount is no operand of its width, but may
                     // shift all of it out.
                     LT_LT_EQ | LT_LT_LT_EQ | GT_GT_EQ | GT_GT_GT_EQ => {
@@ -242,7 +262,7 @@ impl<'a> Walk<'a> {
                     definition: design.symbol(definition).name.text.clone(),
                 };
                 let target = self.elaboration.type_of(body, parameter);
-                self.given(frame, kind, hir[value].span, &target, value, true);
+                self.given(frame, kind, hir[value].span, &target, value, true, false);
             }
             ConversionKind::Return { function, value } => {
                 let kind = WidthKind::Return {
@@ -253,7 +273,7 @@ impl<'a> Walk<'a> {
                     symbol: function,
                 };
                 let target = self.elaboration.symbol_type(frame.body, at);
-                self.given(frame, kind, hir[value].span, &target, value, true);
+                self.given(frame, kind, hir[value].span, &target, value, true, false);
             }
             ConversionKind::Argument {
                 subroutine,
@@ -270,7 +290,7 @@ impl<'a> Walk<'a> {
                     symbol: formal,
                 };
                 let target = self.elaboration.symbol_type(frame.body, at);
-                self.given(frame, kind, hir[value].span, &target, value, true);
+                self.given(frame, kind, hir[value].span, &target, value, true, false);
             }
             ConversionKind::Connection {
                 definition,
@@ -300,11 +320,13 @@ impl<'a> Walk<'a> {
     /// `target = value`, the target of type `target`; truncated alone
     /// unless `extends`.
     fn assignment(&mut self, frame: &Frame, at: Span, target: &Ty, value: ExprId, extends: bool) {
-        self.given(frame, WidthKind::Assign, at, target, value, extends);
+        self.given(frame, WidthKind::Assign, at, target, value, extends, false);
     }
 
     /// `value` given to what `at` writes, of type `target`, as `kind`;
-    /// truncated alone unless `extends`.
+    /// truncated alone unless `extends`. `into` if what it is given to is
+    /// a stream.
+    #[allow(clippy::too_many_arguments)]
     fn given(
         &mut self,
         frame: &Frame,
@@ -313,6 +335,7 @@ impl<'a> Walk<'a> {
         target: &Ty,
         value: ExprId,
         extends: bool,
+        into: bool,
     ) {
         self.given_shifts(frame, target, value);
         let change = if matches!(target, Ty::Packed(_)) && self.rounded(frame, value) {
@@ -324,12 +347,18 @@ impl<'a> Walk<'a> {
             }
         };
         let hir = &self.elaboration.design()[frame.file];
+        let streamed = match (into, &hir[value].kind) {
+            (true, _) => Some(Streamed::Target),
+            (false, ExprKind::Stream { .. }) => Some(Streamed::Source),
+            _ => None,
+        };
         self.report(Width {
             file: frame.file,
             kind,
             source: hir[value].span,
             target: at,
             change,
+            streamed,
             path: frame.path.clone(),
         });
     }
@@ -572,6 +601,7 @@ impl<'a> Walk<'a> {
                 source: narrow,
                 target: wide,
             },
+            streamed: None,
             path: frame.path.clone(),
         });
     }
@@ -918,6 +948,7 @@ impl<'a> Walk<'a> {
             source: at,
             target: at,
             change,
+            streamed: None,
             path: frame.path.clone(),
         });
     }

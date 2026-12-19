@@ -6,7 +6,7 @@
 //! decide its result, its `CMPCONST` and `UNSIGNED`.
 
 use crate::rule::DesignCx;
-use crate::widths::{Change, Decided, DecidedKind, Width, WidthKind};
+use crate::widths::{Change, Decided, DecidedKind, Streamed, Width, WidthKind};
 
 /// A comparison whose operands' widths decide its result.
 pub(crate) fn constant_comparison(cx: &mut DesignCx) {
@@ -95,14 +95,33 @@ fn report(cx: &mut DesignCx, which: fn(Change) -> bool) {
 fn message(cx: &DesignCx, width: &Width) -> String {
     let (subject, object) = sides(cx, width);
     match width.change {
-        Change::Resized { source, target } => {
-            let done = if source > target {
-                "truncated"
-            } else {
-                "extended"
-            };
-            format!("{subject} is {source} bits wide, and is {done} to the {target} of {object}")
-        }
+        // A stream's bits stand at the left of what it is given to or
+        // unpacks. A stream wider than its target, or a value narrower than
+        // the stream it is unpacked into, is an error by the standard.
+        Change::Resized { source, target } => match (width.streamed, source > target) {
+            (Some(Streamed::Source), false) => format!(
+                "{subject} is {source} bits wide, and is padded with zeros on the right to the {target} of {object}"
+            ),
+            (Some(Streamed::Target), true) => format!(
+                "{subject} is {source} bits wide, and {object} takes only its leftmost {target}"
+            ),
+            (Some(Streamed::Source), true) => {
+                format!("{subject} is {source} bits wide, more than the {target} of {object}")
+            }
+            (Some(Streamed::Target), false) => {
+                format!("{subject} is {source} bits wide, fewer than the {target} {object} unpacks")
+            }
+            (None, true) => {
+                format!(
+                    "{subject} is {source} bits wide, and is truncated to the {target} of {object}"
+                )
+            }
+            (None, false) => {
+                format!(
+                    "{subject} is {source} bits wide, and is extended to the {target} of {object}"
+                )
+            }
+        },
         Change::Rounded => {
             format!("{subject} is a real, and is rounded to an integer for {object}")
         }

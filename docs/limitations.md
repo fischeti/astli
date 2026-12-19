@@ -795,6 +795,17 @@ are unknown, and so is a `case … inside` that reaches one; neither the
 corpus nor sv-tests writes one. **Revisit when** a constant needs it.
 **Where** `astli-sema/src/elab/expr.rs`
 
+### Part of a stream, and what one unpacks into, is unknown
+
+A stream's operand `a with [i +: n]` is left opaque, so the stream has no
+type even where the range is constant, and a stream given to an unpacked
+array, a struct or a string has no value ([S49](sema.md#decisions)); nor
+has a `matches` clause, which compares a value with a pattern. One that
+streams a queue, a dynamic array, a string or a handle has no type, as its
+size is known only once the design runs. **Revisit when** a constant or a
+width rule needs one. **Where** `astli-sema/src/elab/expr.rs`, and
+`with_call` in `astli-sema/src/lower/body.rs`
+
 ### A constant function runs at most a million statements
 
 Past that, or 64 calls deep, its value is unknown

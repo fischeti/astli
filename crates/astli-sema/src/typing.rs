@@ -362,6 +362,25 @@ impl<'a> Walk<'a> {
         let design = self.elaboration.design();
         let hir = self.hir();
         match conversion.kind {
+            // A stream unpacks the bits of whatever it is given into its
+            // operands, whatever their types, but needs as many as it has.
+            ConversionKind::Assign { lhs, rhs, .. }
+                if matches!(hir[lhs].kind, ExprKind::Stream { .. }) =>
+            {
+                let (stream, ty) = (self.walked.expr_type(lhs), self.walked.expr_type(rhs));
+                if let (Some(needed), Some(given)) = (stream.width(), ty.bits())
+                    && given < u64::from(needed)
+                {
+                    let reason = "a stream unpacks only what is as wide as it, or wider";
+                    self.report(incompatible(
+                        reason,
+                        &ty,
+                        &stream,
+                        Target::Assign,
+                        hir[rhs].span,
+                    ));
+                }
+            }
             ConversionKind::Assign { op, lhs, rhs } => {
                 let target = self.walked.expr_type(lhs);
                 match op {
@@ -407,6 +426,9 @@ impl<'a> Walk<'a> {
                 };
                 if !output {
                     return self.convert(&ty, connection, target);
+                }
+                if let ExprKind::Stream { .. } = hir[connection].kind {
+                    return;
                 }
                 let into = self.walked.expr_type(connection);
                 if let Some(reason) = mismatch(&into, &ty, None, false, hir) {
@@ -472,20 +494,12 @@ impl<'a> Walk<'a> {
             self.report(incompatible(reason, &ty, target, to, hir[source].span));
         } else if let Some((items, wanted, target, at)) = pattern_count(hir, target, source) {
             self.report(diagnostics::pattern_count(items, wanted, &target, at));
-        } else if let ExprKind::Stream { concat, .. } = hir[source].kind
-            && let Ty::Packed(into) = target
-            && let Ty::Packed(stream) = self.walked.expr_type(concat)
+        } else if let ExprKind::Stream { .. } = hir[source].kind
+            && let (Ty::Packed(into), Ty::Packed(stream)) = (target, &ty)
             && stream.width > into.width
         {
-            let streamed = Ty::Packed(stream);
             let reason = "a stream unpacks only into what is as wide as it, or wider";
-            self.report(incompatible(
-                reason,
-                &streamed,
-                target,
-                to,
-                hir[source].span,
-            ));
+            self.report(incompatible(reason, &ty, target, to, hir[source].span));
         }
     }
 
@@ -619,11 +633,14 @@ fn mismatch(
         Some(ExprKind::Concat(_) | ExprKind::Replication { .. } | ExprKind::Pattern { .. })
     );
     let fill = kind.is_some_and(ExprKind::is_fill);
+    // A stream converts to any type made of bits, an aggregate or a string
+    // as well as a vector.
+    let stream = matches!(kind, Some(ExprKind::Stream { .. }));
     match target {
         Ty::Packed(Packed {
             shape: Shape::Enum(_),
             ..
-        }) => (source != target)
+        }) => (source != target && !stream)
             .then_some("an enum takes only a value of its own type, or one cast to it"),
         Ty::Packed(_) => match source {
             Ty::String => Some("a string converts to an integral type only by a cast"),
@@ -644,15 +661,15 @@ fn mismatch(
         },
         Ty::String => match source {
             Ty::String => None,
-            Ty::Packed(_) if text || fill => None,
+            Ty::Packed(_) if text || fill || stream => None,
             Ty::Packed(_) => Some("a string takes an integral value only by a cast"),
             _ => Some("a string takes only text"),
         },
-        Ty::Struct(_) if shaped || fill => None,
+        Ty::Struct(_) if shaped || fill || stream => None,
         Ty::Struct(_) => {
             (source != target).then_some("an unpacked struct takes only a value of its own type")
         }
-        Ty::Array(_) if shaped || fill => None,
+        Ty::Array(_) if shaped || fill || stream => None,
         Ty::Array(array) => match source {
             // Text fills an array of bytes from its left, whatever its size.
             Ty::Packed(_) if text && array.element.is_byte() => None,

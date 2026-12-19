@@ -14,8 +14,8 @@
 //! `sites/*.sv`, with the `.svh` beside it that it may include, what stands
 //! at each offset a `// ^` line marks in either, in a `.sites`;
 //! `context/*.sv` elaborated, the type and value each expression of a
-//! parameter's value, a continuous assignment and a process's expression
-//! statement has where it stands, in a `.context`; `unknown/*.sv`, each
+//! parameter's value, a continuous assignment, a process's expression
+//! statement and an `if`'s condition has where it stands, in a `.context`; `unknown/*.sv`, each
 //! region it leaves opaque, and each value and type unknown at a
 //! definition's defaults with its reason, in an `.unknown`.
 //!
@@ -790,8 +790,8 @@ fn types_in(
 }
 
 /// Each definition the case declares, and in the order written, each
-/// expression of a parameter's value, a continuous assignment and an
-/// expression statement of a process, with its own type, the type it is
+/// expression of a parameter's value, a continuous assignment, and an
+/// expression statement or an `if`'s condition of a process, with its own type, the type it is
 /// evaluated at and what it is given to, where they differ, and its value
 /// there. A parameter's value where it stands is the parameter's.
 fn contexted(session: &Session, parsed: &Parsed) -> String {
@@ -869,6 +869,15 @@ fn contexted(session: &Session, parsed: &Parsed) -> String {
             match &hir[stmt].kind {
                 StmtKind::Expr(expr) => write(*expr, Root::Own),
                 StmtKind::Block { stmts: inner, .. } => stmts.extend(inner.iter().rev()),
+                StmtKind::If {
+                    condition,
+                    then_branch,
+                    else_branch,
+                    ..
+                } => {
+                    write(*condition, Root::Own);
+                    stmts.extend(else_branch.iter().chain(then_branch));
+                }
                 _ => {}
             }
         }

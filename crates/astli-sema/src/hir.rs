@@ -1202,7 +1202,8 @@ pub enum Construct {
     /// A `$sformatf` specifier sema does not write: `%m`, `%t`, `%g`, and
     /// those of raw bits, strengths and patterns.
     FormatSpecifier,
-    /// A streaming concatenation, `{<< 8 {a}}`.
+    /// A streaming concatenation, `{<< 8 {a}}`, given to an unpacked array,
+    /// a struct or a string, which sema does not fill from its bits.
     Stream,
     /// A tagged union's member, `tagged Valid 5`.
     Tagged,

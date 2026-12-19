@@ -1,0 +1,2 @@
+13:16: [width-expand] `{<<4{a_i, b_i}}` is 12 bits wide, and is padded with zeros on the right to the 16 of `w_o`
+14:27: [width-expand] `a_i` is 8 bits wide, fewer than the 16 `{>>{x_o, y_o}}` unpacks

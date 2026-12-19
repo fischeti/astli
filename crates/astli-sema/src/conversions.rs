@@ -290,10 +290,10 @@ impl<F: FnMut(Conversion)> Walk<'_, F> {
                 let (op, lhs, rhs) = (*op, *lhs, *rhs);
                 self.give(ConversionKind::Compare { op, lhs, rhs });
             }
-            // The right of `&&`, `||` or `->` is not evaluated where the
-            // left decides.
+            // The right of `&&`, `&&&`, `||` or `->` is not evaluated where
+            // the left decides.
             ExprKind::Binary {
-                op: op @ (AMP_AMP | PIPE_PIPE | MINUS_GT),
+                op: op @ (AMP_AMP | AMP_AMP_AMP | PIPE_PIPE | MINUS_GT),
                 lhs,
                 rhs,
             } => {
