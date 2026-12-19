@@ -700,6 +700,13 @@ pub enum TypeKind {
         value: ExprId,
         path: Vec<PatternStep>,
     },
+    /// A `foreach`'s variable: the index type of the dimension `dim` of
+    /// `array` it walks, counting from 0, unpacked dimensions before packed
+    /// ones.
+    Index {
+        array: ExprId,
+        dim: usize,
+    },
     Opaque(OpaqueId),
 }
 
@@ -795,7 +802,8 @@ pub enum StmtKind {
         body: Option<StmtId>,
     },
     Foreach {
-        /// Holds the loop variables.
+        /// Holds the loop variables, in the order written, each typed
+        /// [`TypeKind::Index`] by the dimension it walks.
         scope: ScopeId,
         array: ExprId,
         body: Option<StmtId>,

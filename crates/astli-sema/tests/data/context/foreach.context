@@ -1,0 +1,59 @@
+top
+  25:24: fixed[i] = i + 1: bit signed [31:0] = unknown
+  25:24: fixed[i]: bit signed [31:0] = unknown
+  25:24: fixed: array [0:3] of bit signed [31:0] = unknown
+  25:30: i: bit signed [31:0] = unknown
+  25:35: i + 1: bit signed [31:0] -> bit signed [31:0] = unknown
+  25:35: i: bit signed [31:0] = unknown
+  25:39: 1: bit signed [31:0] = 32'sd1
+  26:32: rows[i][j][k][l] = i < j: logic = unknown
+  26:32: rows[i][j][k][l]: logic = unknown
+  26:32: rows[i][j][k]: logic [7:0] = unknown
+  26:32: rows[i][j]: logic [3:0] [7:0] = unknown
+  26:32: rows[i]: array [0:2] of logic [3:0] [7:0] = unknown
+  26:32: rows: array [0:1] of array [0:2] of logic [3:0] [7:0] = unknown
+  26:37: i: bit signed [31:0] = unknown
+  26:40: j: bit signed [31:0] = unknown
+  26:43: k: bit signed [31:0] = unknown
+  26:46: l: bit signed [31:0] = unknown
+  26:51: i < j: bit -> logic = unknown
+  26:51: i: bit signed [31:0] = unknown
+  26:55: j: bit signed [31:0] = unknown
+  27:28: total = k: bit signed [31:0] = unknown
+  27:28: total: bit signed [31:0] = unknown
+  27:36: k: bit signed [31:0] -> bit signed [31:0] = unknown
+  28:26: total = j: bit signed [31:0] = unknown
+  28:26: total: bit signed [31:0] = unknown
+  28:34: j: bit signed [31:0] -> bit signed [31:0] = unknown
+  29:26: dynamic[i] = i: bit [7:0] = unknown
+  29:26: dynamic[i]: bit [7:0] = unknown
+  29:26: dynamic: dynamic array of bit [7:0] = unknown
+  29:34: i: bit signed [31:0] = unknown
+  29:39: i: bit signed [31:0] -> bit [7:0] = unknown
+  30:24: queue[i] = i: bit signed [15:0] = unknown
+  30:24: queue[i]: bit signed [15:0] = unknown
+  30:24: queue: queue of bit signed [15:0] = unknown
+  30:30: i: bit signed [31:0] = unknown
+  30:35: i: bit signed [31:0] -> bit signed [15:0] = unknown
+  31:23: total += i: bit signed [31:0] = unknown
+  31:23: total: bit signed [31:0] = unknown
+  31:32: i: bit signed [31:0] = unknown
+  32:31: holder.items[i] = i: logic [7:0] = unknown
+  32:31: holder.items[i]: logic [7:0] = unknown
+  32:31: holder.items: array [0:2] of logic [7:0] = unknown
+  32:31: holder: holder_t = unknown
+  32:44: i: bit signed [31:0] = unknown
+  32:49: i: bit signed [31:0] -> logic [7:0] = unknown
+  33:23: wide[i] = i: logic = unknown
+  33:23: wide[i]: logic = unknown
+  33:23: wide: logic [15:0] = unknown
+  33:28: i: bit signed [31:0] = unknown
+  33:33: i: bit signed [31:0] -> logic = unknown
+  34:33: total = g_block.values[i] + i: bit signed [31:0] = unknown
+  34:33: total: bit signed [31:0] = unknown
+  34:41: g_block.values[i] + i: bit signed [31:0] -> bit signed [31:0] = unknown
+  34:41: g_block.values[i]: bit signed [7:0] -> bit signed [31:0] = unknown
+  34:41: g_block.values: array [0:1] of bit signed [7:0] = unknown
+  34:41: g_block: unknown = unknown
+  34:56: i: bit signed [31:0] = unknown
+  34:61: i: bit signed [31:0] = unknown

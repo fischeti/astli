@@ -108,19 +108,23 @@ impl Lower<'_> {
                     Some((array, header)) => {
                         let loop_scope = self.scope(ScopeKind::Loop, Some(scope), None);
                         let array = self.expr_of(scope, array);
-                        let variables = (header.syntax().children_with_tokens())
+                        // Each variable walks the dimension of its position,
+                        // and a position left empty walks none.
+                        let mut dim = 0;
+                        let mut variables = Vec::new();
+                        for token in (header.syntax().children_with_tokens())
                             .filter_map(SyntaxElement::into_token)
-                            .filter(|token| matches!(token.kind(), IDENT | ESCAPED_IDENT));
-                        for variable in variables {
+                        {
+                            match token.kind() {
+                                COMMA => dim += 1,
+                                IDENT | ESCAPED_IDENT => variables.push((token, dim)),
+                                _ => {}
+                            }
+                        }
+                        for (variable, dim) in variables {
                             let name = self.name(&variable);
-                            // The array's index type, an `int` or an
-                            // associative array's key, which the array's
-                            // type decides.
                             let ty = Type {
-                                kind: TypeKind::Opaque(self.empty(
-                                    header.syntax(),
-                                    Construct::Syntax(header.syntax().kind()),
-                                )),
+                                kind: TypeKind::Index { array, dim },
                                 ..Type::implicit()
                             };
                             let data = Data {

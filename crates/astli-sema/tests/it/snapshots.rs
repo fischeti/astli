@@ -17,7 +17,8 @@
 //! parameter's value, a continuous assignment, a process's expression
 //! statement and an `if`'s condition has where it stands, in a `.context`; `unknown/*.sv`, each
 //! region it leaves opaque, and each value and type unknown at a
-//! definition's defaults with its reason, in an `.unknown`.
+//! definition's defaults, a `foreach`'s variables' among them, with its
+//! reason, in an `.unknown`.
 //!
 //! A case must parse whole, so that sema is tested on the tree it is for,
 //! except one named `unparsed*.sv`, for what the parser keeps as written;
@@ -41,9 +42,9 @@ use std::sync::Arc;
 use astli_parse::{Parsed, parse_expanded};
 use astli_preproc::{Build, Session};
 use astli_sema::{
-    BodyId, Built, Design, Driver, Elaboration, ExprId, ExprKind, Hir, Member, Parameter, Reason,
-    Resolution, Root, ScopeId, SiteKind, Sites, StmtKind, SymbolKind, SymbolRef, TopError,
-    TopSetting, TopValue, accesses, check, check_built, lower,
+    BodyId, Built, Design, Driver, Elaboration, ExprId, ExprKind, Hir, Member, Node, Parameter,
+    Reason, Resolution, Root, ScopeId, SiteKind, Sites, StmtId, StmtKind, SymbolId, SymbolKind,
+    SymbolRef, TopError, TopSetting, TopValue, accesses, check, check_built, lower,
 };
 use astli_syntax::SyntaxKind::VERBATIM;
 use astli_testing::snapshots;
@@ -575,8 +576,9 @@ fn evaluated(session: &Session, parsed: &Parsed) -> String {
 /// Each region the case leaves opaque, where it stands and what it stands
 /// for; then each definition it declares, and in the order written, each
 /// parameter, enum member, port, net, variable and typedef inside it whose
-/// value or type is unknown at the definition's defaults, and each right
-/// side of a continuous assignment, with the reason.
+/// value or type is unknown at the definition's defaults, each variable a
+/// process's `foreach` declares whose type is, and each right side of a
+/// continuous assignment, with the reason.
 fn unknowns(session: &Session, parsed: &Parsed) -> String {
     let elaboration = elaborated(parsed);
     let design = elaboration.design();
@@ -653,6 +655,18 @@ fn unknowns(session: &Session, parsed: &Parsed) -> String {
                         ));
                     }
                 }
+                Member::Process(process) => {
+                    for symbol in loop_variables(hir, process.body) {
+                        let declared = &hir[symbol];
+                        let span = declared.name.span;
+                        if let Some(why) = elaboration.type_of(body, symbol).reason() {
+                            lines.push((
+                                span.start,
+                                format!("  {}: {}: {}", at(span), declared.name.text, reason(why)),
+                            ));
+                        }
+                    }
+                }
                 Member::Assign(assignments) => {
                     for &assignment in assignments {
                         let ExprKind::Assign { rhs, .. } = hir[assignment].kind else {
@@ -681,6 +695,26 @@ fn unknowns(session: &Session, parsed: &Parsed) -> String {
         }
     }
     out
+}
+
+/// The variables each `foreach` in `stmt` declares.
+fn loop_variables(hir: &Hir, stmt: StmtId) -> Vec<SymbolId> {
+    let mut variables = Vec::new();
+    let mut stack = vec![stmt];
+    while let Some(stmt) = stack.pop() {
+        if let StmtKind::Foreach { scope, .. } = hir[stmt].kind {
+            variables.extend(hir[scope].members.iter().filter_map(|member| match member {
+                Member::Declare(symbol) => Some(*symbol),
+                _ => None,
+            }));
+        }
+        hir.stmt_children(stmt, |child| {
+            if let Node::Stmt(child) = child {
+                stack.push(child);
+            }
+        });
+    }
+    variables
 }
 
 /// Each definition the case declares, and in the order written, the type of
@@ -878,6 +912,7 @@ fn contexted(session: &Session, parsed: &Parsed) -> String {
                     write(*condition, Root::Own);
                     stmts.extend(else_branch.iter().chain(then_branch));
                 }
+                StmtKind::Foreach { body, .. } => stmts.extend(body),
                 _ => {}
             }
         }

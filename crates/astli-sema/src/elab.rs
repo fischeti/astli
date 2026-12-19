@@ -871,6 +871,7 @@ impl Elaboration {
                 let whole = self.self_type(cx, *value);
                 path.iter().fold(whole, |ty, step| matched(&ty, step))
             }
+            TypeKind::Index { array, dim } => self.self_type(cx, *array).index(*dim),
         };
         let (packed, unpacked) = ty.dims.split_at(ty.packed);
         let mut whole = match packed.is_empty() {

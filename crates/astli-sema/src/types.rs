@@ -312,6 +312,27 @@ impl Ty {
         }
     }
 
+    /// The type of a `foreach`'s variable that walks its `n`th dimension,
+    /// unpacked ones first, counting from 0: an `int`, as the standard
+    /// gives for a fixed-size array, packed or not, a dynamic array, a
+    /// queue and a string, which is one of bytes. Unknown for the reason
+    /// of a type on the way that sema does not know, and invalid past the
+    /// last dimension.
+    pub fn index(&self, n: usize) -> Ty {
+        let element = match self {
+            Ty::Unknown(_) => return self.clone(),
+            Ty::Array(array) => array.element.clone(),
+            Ty::Dynamic(dynamic) => dynamic.element.clone(),
+            Ty::String => Ty::Packed(Packed::vector(8, true, false)),
+            Ty::Packed(packed) if packed.range().is_some() => Ty::Packed(packed.element()),
+            _ => return Ty::unknown(Reason::Invalid),
+        };
+        match n {
+            0 => Ty::INT,
+            n => element.index(n - 1),
+        }
+    }
+
     /// The bounds of its `n`th dimension, unpacked ones first, counting from
     /// 1; what `$left` and its kind read. A dynamic array's own is its
     /// value's, which a type does not know.
