@@ -473,6 +473,26 @@ fn pasting_fuses_the_tokens_that_meet() {
 }
 
 #[test]
+fn a_macro_written_right_after_a_name_continues_it() {
+    // Macros name each instance they write so, and the tools they are
+    // written for read one name, though the standard joins only with `` ``.
+    let expanded = Expanded::new("`define I(m) m u_`__LINE__ ();\n`I(leaf)\n");
+    assert_eq!(expanded.text(), "leaf u_2 ();");
+
+    let expanded = Expanded::new("`define N 5\nx = u_`N + u_ `N;\n");
+    assert_eq!(expanded.text(), "x = u_5 + u_ 5;");
+    let call = expanded
+        .session
+        .origins()
+        .reported_at(expanded.only("u_5").span);
+    assert_eq!(expanded.session.origins().slice(call), "`N");
+
+    // What does not read as part of a name stays apart.
+    let expanded = Expanded::new("`define W [3:0]\nlogic`W x;\n");
+    assert_eq!(expanded.text(), "logic[3:0] x;");
+}
+
+#[test]
 fn a_pasted_token_is_spelled_in_no_file() {
     let expanded = Expanded::new("`define REG(n) reg_``n``_q\nx = `REG(addr);\n");
     let fused = expanded.only("reg_addr_q").span;

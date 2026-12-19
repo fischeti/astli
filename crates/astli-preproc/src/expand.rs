@@ -346,6 +346,12 @@ impl<'a> Expander<'a> {
                 self.emit(tokens, rest.at(at), frame);
                 at + 1
             }
+            TICK_IDENT if self.continues_name(tokens, rest) => {
+                let (end, right) =
+                    self.aside(|expander| expander.directive_or_reference(tokens, rest, frame));
+                self.join_name(right);
+                end
+            }
             TICK_IDENT => self.directive_or_reference(tokens, rest, frame),
             // The lexer takes an envelope to the end of the file if nothing
             // closes it, which is worth saying.
@@ -415,6 +421,60 @@ impl<'a> Expander<'a> {
                 let end = reference.tokens.end;
                 self.reference(&reference, frame);
                 end
+            }
+        }
+    }
+
+    /// Whether the `` `name `` that starts `rest` is written right after a
+    /// name, as in `` u_`__LINE__ ``, so that what it expands to may continue
+    /// that name. The standard joins tokens only with ` `` `, but the tools
+    /// such code is written for read the two as one, and macros rely on it
+    /// to give each instance they write a name of its own.
+    fn continues_name(&self, tokens: &[Token], rest: TokenSpan) -> bool {
+        let token = tokens[rest.start as usize];
+        let written = self
+            .origins
+            .spelled(Span::new(rest.src_id, token.start, token.end));
+        !pasted_onto(tokens, rest.start + 1, rest.end)
+            && self.out.last().is_some_and(|left| {
+                let left_written = self.origins.spelled(left.span);
+                (left.kind == IDENT || left.kind.is_keyword())
+                    && left_written.src_id == written.src_id
+                    && left_written.end == written.start
+            })
+    }
+
+    /// Writes `right`, what a `` `name `` written right after a name expanded
+    /// to, joining its first token onto that name if the two read as one.
+    fn join_name(&mut self, mut right: Vec<ExpandedToken>) {
+        let joins = match (self.out.last(), right.first()) {
+            (Some(left), Some(first)) => pastes(
+                self.origins.slice(left.span),
+                self.origins.slice(first.span),
+            ),
+            _ => false,
+        };
+        if joins {
+            let left = self.out.pop().expect("a name to join onto");
+            let first = right.remove(0);
+            let fused = format!(
+                "{}{}",
+                self.origins.slice(left.span),
+                self.origins.slice(first.span)
+            );
+            let from = self.origins.placed_by(first.span.src_id);
+            self.push_lexed(fused, from);
+        }
+        self.out.append(&mut right);
+    }
+
+    /// Writes the tokens `text` lexes to, which no file holds, as placed by
+    /// `from`.
+    fn push_lexed(&mut self, text: String, from: Option<ExpansionId>) {
+        let file = self.origins.add_synthesised(text);
+        for token in astli_syntax::tokenize(self.origins.text(file)) {
+            if token.kind != EOF {
+                self.push(token.kind, Span::new(file, token.start, token.end), from);
             }
         }
     }
@@ -1045,16 +1105,7 @@ impl<'a> Expander<'a> {
         {
             return self.pasted_call(fused, tokens, rest.with(end..rest.end), frame);
         }
-        let file = self.origins.add_synthesised(fused);
-        for token in astli_syntax::tokenize(self.origins.text(file)) {
-            if token.kind != EOF {
-                self.push(
-                    token.kind,
-                    Span::new(file, token.start, token.end),
-                    Some(id),
-                );
-            }
-        }
+        self.push_lexed(fused, Some(id));
         self.unexpanded_name = (named || right_named)
             && right.len() == 1
             && pasted_onto(tokens, end, rest.end)
