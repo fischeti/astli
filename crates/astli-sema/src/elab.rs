@@ -805,6 +805,18 @@ impl Elaboration {
         }
     }
 
+    /// Where the value of `at`, a parameter as `body` sees it, is written:
+    /// the override its instance gives, or its default, with the body that
+    /// evaluates it. `None` where no expression gives it one.
+    pub(crate) fn value_source(&self, body: BodyId, at: SymbolRef) -> Option<(BodyId, ExprId)> {
+        let SymbolKind::Parameter(parameter) = &self.design.symbol(at).kind else {
+            return None;
+        };
+        let owner = self.owner(self.cx(body), at)?;
+        let (from, expr) = self.source(self.cx(owner), at.symbol, parameter.value)?;
+        Some((from.body, expr))
+    }
+
     /// The type `at` has, seen from `cx`.
     fn type_in(&self, cx: Cx, at: SymbolRef) -> Ty {
         match self.owner(cx, at) {

@@ -45,20 +45,31 @@ test/frontend/tb_idma_desc64_top.sv:19:12: error[unknown-package]: no package is
 test/frontend/tb_idma_desc64_top.sv:738:31: error[unknown-package]: no package is called `idma_desc64_addrmap_pkg`
 test/frontend/tb_idma_inst64_compute.sv:651:1: error[unknown-definition]: no module, interface or program is called `idma_backend_r_init_rw_axi_rw_obi`
 test/include/tb_idma_mx_axi_mon_bind.svh:12:1: error[unknown-definition]: no module, interface or program is called `idma_backend_rw_axi`
+test/frontend/tb_idma_reg_frontend.sv:150:16: warning[unsupported-construct]: astli does not type `apb_vif`, an interface type
+test/idma_test.sv:188:16: warning[unsupported-construct]: astli does not type `mem`, an associative array
+test/idma_test.sv:358:31: warning[unsupported-construct]: astli does not type the method `find_first_index`
+test/idma_test.sv:377:35: warning[unsupported-construct]: astli does not type the method `find_first_index`
+test/idma_test.sv:634:11: warning[unsupported-construct]: astli does not type `idma`, an interface type
+test/idma_test.sv:644:15: warning[unsupported-construct]: astli does not type `idma`, an interface type
+test/idma_test.sv:817:11: warning[unsupported-construct]: astli does not type `nd_idma`, an interface type
+test/idma_test.sv:830:15: warning[unsupported-construct]: astli does not type `nd_idma`, an interface type
 test/midend/tb_idma_nd_midend.sv:11:1: error[include-not-found]: cannot find `idma/tracer_rw_axi.svh`
 test/midend/tb_idma_nd_midend.sv:394:5: error[unknown-definition]: no module, interface or program is called `idma_backend_rw_axi`
 test/midend/tb_idma_nd_midend.sv:449:9: error[undefined-macro]: `IDMA_TRACER_RW_AXI is not defined
 test/tb_idma_backend_multihead.sv:143:5: error[unknown-definition]: no module, interface or program is called `idma_backend_2r_axi_w_axi`
 test/tb_idma_backend_multihead_rw.sv:135:5: error[unknown-definition]: no module, interface or program is called `idma_backend_2rw_axi`
 test/tb_idma_mx_obi.sv:190:3: error[unknown-definition]: no module, interface or program is called `idma_backend_r_init_rw_axi_rw_obi`
+test/tb_idma_mx_obi.sv:243:15: warning[unsupported-construct]: astli does not type `exp_mem`, an associative array
 test/tb_idma_mx_obi.sv:491:1: error[unknown-definition]: no module, interface or program is called `idma_backend_r_init_rw_axi_rw_obi`
 test/tb_idma_mxnd.sv:62:3: error[unknown-definition]: no module, interface or program is called `idma_backend_rw_axi`
+test/tb_idma_mxnd.sv:101:15: warning[unsupported-construct]: astli does not type `exp_mem`, an associative array
 test/include/tb_idma_mx_axi_mon_bind.svh:12:1: error[unknown-definition]: no module, interface or program is called `idma_backend_rw_axi`
 test/tb_idma_mxneg.sv:37:3: error[unknown-definition]: no module, interface or program is called `idma_backend_rw_axi`
 test/include/tb_idma_mx_axi_mon_bind.svh:12:1: error[unknown-definition]: no module, interface or program is called `idma_backend_rw_axi`
 test/tb_idma_mxperf.sv:34:3: error[unknown-definition]: no module, interface or program is called `idma_backend_rw_axi`
 test/include/tb_idma_mx_axi_mon_bind.svh:12:1: error[unknown-definition]: no module, interface or program is called `idma_backend_rw_axi`
 test/tb_idma_mxplanar.sv:76:3: error[unknown-definition]: no module, interface or program is called `idma_backend_rw_axi`
+test/tb_idma_mxplanar.sv:115:15: warning[unsupported-construct]: astli does not type `exp_mem`, an associative array
 test/include/tb_idma_mx_axi_mon_bind.svh:12:1: error[unknown-definition]: no module, interface or program is called `idma_backend_rw_axi`
 test/tb_idma_mxquant.sv:42:3: error[unknown-definition]: no module, interface or program is called `idma_backend_rw_axi`
 test/include/tb_idma_mx_axi_mon_bind.svh:12:1: error[unknown-definition]: no module, interface or program is called `idma_backend_rw_axi`
@@ -70,5 +81,6 @@ test/tb_idma_transpose_b2b.sv:207:3: error[unknown-definition]: no module, inter
 test/tb_idma_transpose_nd.sv:261:3: error[unknown-definition]: no module, interface or program is called `idma_backend_rw_axi`
 test/tb_idma_transpose_obi.sv:133:3: error[unknown-definition]: no module, interface or program is called `idma_backend_rw_obi`
 test/tb_idma_transpose_tiles.sv:50:3: error[unknown-definition]: no module, interface or program is called `idma_backend_rw_axi`
+test/tb_idma_transpose_tiles.sv:96:16: warning[unsupported-construct]: astli does not type `exp_mem`, an associative array
 test/include/tb_idma_mx_axi_mon_bind.svh:12:1: error[unknown-definition]: no module, interface or program is called `idma_backend_rw_axi`
 error: 24 of 87 files have errors

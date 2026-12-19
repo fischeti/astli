@@ -3,7 +3,9 @@
 24:11: error[invalid-operand] `[]` does not take a `real`
 25:13: error[invalid-operand] `&` does not take a `real`
 26:20: error[invalid-operand] `%` does not take a `real`
+27:9: error[unsupported-construct] astli does not type the method `sum`
 27:30: error[invalid-operand] `&` does not take a `real`
+28:9: error[unsupported-construct] astli does not type a tagged union
 28:19: error[invalid-operand] `&` does not take a `real`
 31:27: error[invalid-operand] `&` does not take a `real`
 32:25: error[invalid-operand] `posedge` does not take a `real`

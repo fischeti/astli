@@ -96,7 +96,11 @@ astli check --top tb_fifo -G Depth=8   # with a top's parameter set
 
 `check` reports only what a conforming compiler would also reject: undeclared
 names, names used before their declaration or declared twice, missing modules, wrong ports and parameters, nets assigned in procedures, multiple drivers. Treat
-every error as real. It reports in the package's files and in those of its
+every error as real, but `unsupported-construct` and `evaluation-limit`,
+which say astli itself does not read a construct, so checks nothing that
+depends on it: not a bug in the design, and no reason to rewrite it. With
+`--top` they are errors outside a class; `--warn-unsupported` makes them
+warnings. It reports in the package's files and in those of its
 `path` dependencies, so an error there may be the package's to fix, such as
 a parameter it passes; a Git dependency's findings are not shown. Without `--top`, instances inside generate blocks are
 checked leniently, so pass `--top` for a complete check, or set
@@ -141,7 +145,8 @@ astli run -- +SEED=3         # build, then run with plusargs after --
 
 `build` needs Verilator 5 or later on the `PATH`, and a testbench written in
 SystemVerilog. It runs `check` on the top first and stops at an error, so fix
-what `check` reports before looking at Verilator's output. It writes to
+what `check` reports before looking at Verilator's output; what astli does
+not read is a warning there, and the build goes on. It writes to
 `.astli/build/verilator/<profile>/<package>/<top>/`, at the workspace root
 in a workspace: `files.f`, Verilator's output and
 the executable `V<module>`. Profiles are `[profile.dev]` and

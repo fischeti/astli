@@ -28,16 +28,20 @@ use crate::hir::*;
 use crate::operations::{Operation, OperationKind};
 use crate::resolve::Resolution;
 use crate::types::{Packed, Shape, Ty};
+use crate::unread::Roots;
 use crate::value::Value;
 
 /// What is mistyped in what `built` builds, once however many bodies
 /// build it: as warnings at `defaults`, where `built` holds definitions at
 /// their parameters' defaults, which may not be the values they are built
-/// with.
+/// with. With it, the root of each type that leaves a check undone, and of
+/// what leaves a generate construct undecided ([`unread`]): an error where
+/// the tops build it, so only with `tops` and not at `defaults`.
 pub(crate) fn built(
     built: &Built,
     elaboration: &Elaboration,
     defaults: bool,
+    tops: bool,
 ) -> Vec<(FileId, Diagnostic)> {
     let frames = built.frames();
     // Each frame is typed on its own, so they are walked apart.
@@ -45,17 +49,34 @@ pub(crate) fn built(
         .map(|frame| {
             let walked = elaboration.walk(frame.body);
             let mut walk = Walk::new(elaboration, frame.file, frame.body, &walked, defaults);
-            elaboration.conversions(frame, &walked, |conversion| walk.conversion(conversion));
-            elaboration.operations(frame, &walked, |operation| walk.operation(operation));
-            walk.found
+            let error = tops && !defaults;
+            // A check of one file tells what is in it; what the tops build
+            // is told file by file.
+            let local = !tops || defaults;
+            let mut roots = Roots::new(elaboration, frame.file, frame.body, &walked, error, local);
+            elaboration.conversions(frame, &walked, |conversion| {
+                roots.conversion(&conversion);
+                walk.conversion(conversion);
+            });
+            elaboration.operations(frame, &walked, |operation| {
+                roots.operation(&operation);
+                walk.operation(operation);
+            });
+            roots.undecided();
+            let roots = roots.found.into_iter().map(|(file, it)| (file, None, it));
+            let found = walk
+                .found
+                .into_iter()
+                .map(|(port, it)| (frame.file, port, it));
+            found.chain(roots).collect::<Vec<_>>()
         })
         .collect();
     let mut found = Vec::new();
     let mut seen = FxHashSet::default();
-    for (frame, walked) in frames.iter().zip(walked) {
-        for (port, diagnostic) in walked {
-            if seen.insert((frame.file, diagnostic.at, diagnostic.code, port)) {
-                found.push((frame.file, diagnostic));
+    for walked in walked {
+        for (file, port, diagnostic) in walked {
+            if seen.insert((file, diagnostic.at, diagnostic.code, port)) {
+                found.push((file, diagnostic));
             }
         }
     }
@@ -63,11 +84,14 @@ pub(crate) fn built(
 }
 
 /// What is mistyped in `file` outside what the tops build: each package,
-/// and, as warnings, each definition no top reaches, at its defaults.
+/// and, as warnings, each definition no top reaches, at its defaults. With
+/// it, the roots of what leaves a check undone there, errors in a package
+/// only where there are `tops`.
 pub(crate) fn at_defaults(
     elaboration: &Elaboration,
     file: FileId,
     reached: impl Fn(SymbolId) -> bool,
+    tops: bool,
 ) -> Vec<Diagnostic> {
     let hir = &elaboration.design()[file];
     let mut packages = Vec::new();
@@ -93,13 +117,16 @@ pub(crate) fn at_defaults(
         &Built::at_defaults(elaboration, &packages),
         elaboration,
         false,
+        tops,
     );
     let unreached = built(
         &Built::at_defaults(elaboration, &unreached),
         elaboration,
         true,
+        tops,
     );
     (packages.into_iter().chain(unreached))
+        .filter(|(at, _)| *at == file)
         .map(|(_, diagnostic)| diagnostic)
         .collect()
 }

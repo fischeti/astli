@@ -1,0 +1,2 @@
+31:3: warning[unsupported-construct] astli does not read an instantiation
+38:3: warning[unsupported-construct] astli does not read a bind directive

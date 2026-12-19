@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use astli_diag::resolve_all;
 use astli_lint::{Config, Layer, Linter, RULES, Waivers, lint};
 use astli_parse::SyntaxTree;
-use astli_sema::{check, check_built};
+use astli_sema::{UNSUPPORTED, check, check_built};
 use astli_text::{
     Diagnostic as Finding, Edit, LineCol, Lines, Origins, Reader, Severity, SourceId, Span,
 };
@@ -255,14 +255,18 @@ fn of_design(
             let mut found = Vec::new();
             if unit.checked {
                 found.extend(unit.parsed.iter().cloned());
-                found.extend(check(elaboration, unit.file, built));
-                found.extend(
-                    of_built
-                        .get(&unit.file.index())
-                        .into_iter()
-                        .flatten()
-                        .cloned(),
-                );
+                // What astli does not support is no fault of the buffer's,
+                // and an editor would show it on every such line.
+                let checked = (check(elaboration, unit.file, built).into_iter())
+                    .chain(
+                        of_built
+                            .get(&unit.file.index())
+                            .into_iter()
+                            .flatten()
+                            .cloned(),
+                    )
+                    .filter(|it| !UNSUPPORTED.contains(&it.code));
+                found.extend(checked);
             }
             let levels = snapshot.levels.get(&unit.path);
             if let (true, Some(linter), Some(levels)) = (unit.linted, &linter, levels) {

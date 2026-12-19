@@ -23,6 +23,11 @@
 //! for every one of them, a fetched dependency's too, since which
 //! declaration the build means is a guess whoever's files hold them.
 //!
+//! What astli does not read, sema reports at its root, an error where the
+//! tops build it; `--warn-unsupported` makes it a warning, and a build,
+//! which checks its tops here first, takes it as one and goes on, since the
+//! simulator may read it.
+//!
 //! Without `--top`, a package with `[top.NAME]` tables is checked from
 //! every one of them, and with `--tests` from every point of each test
 //! besides: one design for each set of defines they give, each as `--top`
@@ -30,12 +35,12 @@
 //! file, a finding several designs meet once. `-G` then sets a parameter in
 //! every top that declares it, and fails only where none does.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use astli_index::Index;
-use astli_sema::{Built, check, check_built};
-use astli_text::Diagnostic;
+use astli_sema::{Built, UNSUPPORTED, check, check_built};
+use astli_text::{Diagnostic, Severity};
 use rayon::prelude::*;
 use usage_rs::{Args, RunWith};
 
@@ -67,6 +72,9 @@ pub struct Check {
     /// Set a parameter as NAME=VALUE in each top that declares it, over what its [top.NAME] table sets (can be repeated)
     #[usage(short = 'G', long = "param")]
     pub param: Vec<String>,
+    /// Report what astli does not support, a construct it does not read or a limit it stops evaluating at, as a warning, not an error
+    #[usage(long)]
+    pub warn_unsupported: bool,
     #[usage(flatten)]
     pub build: BuildArgs,
 }
@@ -85,6 +93,10 @@ impl RunWith<Ctx<'_>> for Check {
             |out, target| {
                 let plan = Plan::new(target, &self.sources, &self.features, &self.build, run)?;
                 let mut designs = Designs::of(out, &plan, &self.top, self.tests, &self.param, run)?;
+                let unsupported = match self.warn_unsupported {
+                    true => Unsupported::Warning,
+                    false => Unsupported::Error,
+                };
                 if let [_] = designs.chosen.as_slice() {
                     let checked = designs.each(
                         out,
@@ -95,7 +107,7 @@ impl RunWith<Ctx<'_>> for Check {
                         |out, plan, analysis, flags| {
                             flags.check(analysis)?;
                             flags.undeclared("no top")?;
-                            checked(out, run, &plan, analysis)
+                            checked(out, run, &plan, analysis, unsupported)
                         },
                     )?;
                     return (checked.into_iter().next())
@@ -107,7 +119,7 @@ impl RunWith<Ctx<'_>> for Check {
                 let mut all = Found::default();
                 designs.each(out, plan, run, true, true, |_, plan, analysis, flags| {
                     flags.check(analysis)?;
-                    let found = found(run, &plan, analysis)?;
+                    let found = found(run, &plan, analysis, unsupported)?;
                     listed(run, &plan, index(analysis), found.told.as_deref());
                     all.add(found);
                     Ok(())
@@ -226,8 +238,14 @@ impl Checked {
 
 /// Checks `analysis`, the design `plan` holds, from its tops if it has
 /// any, reporting what it finds. Hands back how the check ends.
-fn checked(out: &mut Out, run: &Run, plan: &Plan, analysis: &mut Analysis) -> Result<Checked> {
-    let mut found = found(run, plan, analysis)?;
+fn checked(
+    out: &mut Out,
+    run: &Run,
+    plan: &Plan,
+    analysis: &mut Analysis,
+    unsupported: Unsupported,
+) -> Result<Checked> {
+    let mut found = found(run, plan, analysis, unsupported)?;
     let told = found.told.take();
     let checked = found.report(out)?;
     listed(run, plan, index(analysis), told.as_deref());
@@ -249,10 +267,51 @@ pub(crate) fn index(analysis: &Analysis) -> &Index {
     (analysis.index.as_ref()).expect("check summarizes every unit")
 }
 
+/// How a check tells what astli does not support, which sema reports an
+/// error where the tops build it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unsupported {
+    /// As sema reports it, saying how to make it a warning.
+    Error,
+    /// As a warning, as `--warn-unsupported` asks.
+    Warning,
+    /// As a warning, saying that the simulator may support it: a build,
+    /// which a construct astli does not read should not stop.
+    Build,
+}
+
+impl Unsupported {
+    /// `diagnostic`, told as this asks.
+    fn tell(self, mut diagnostic: Diagnostic) -> Diagnostic {
+        if !UNSUPPORTED.contains(&diagnostic.code) {
+            return diagnostic;
+        }
+        match (self, diagnostic.severity) {
+            (Unsupported::Error, Severity::Error) => diagnostic
+                .help("`--warn-unsupported` reports what astli does not support as a warning"),
+            (Unsupported::Error, _) => diagnostic,
+            (Unsupported::Warning, _) => {
+                diagnostic.severity = Severity::Warning;
+                diagnostic
+            }
+            (Unsupported::Build, _) => {
+                diagnostic.severity = Severity::Warning;
+                diagnostic.note("the simulator may read it, so the build goes on")
+            }
+        }
+    }
+}
+
 /// Checks `analysis`, the design `plan` holds, from its tops if it has
 /// any, and renders what it finds, taking what its expansion and parser
-/// reported. Hands back what was found.
-pub(crate) fn found(run: &Run, plan: &Plan, analysis: &mut Analysis) -> Result<Found> {
+/// reported, and telling what astli does not support as `unsupported`
+/// asks. Hands back what was found.
+pub(crate) fn found(
+    run: &Run,
+    plan: &Plan,
+    analysis: &mut Analysis,
+    unsupported: Unsupported,
+) -> Result<Found> {
     let tops = analysis.top_names();
     let elaboration = &analysis.elaboration;
     let index = analysis
@@ -322,6 +381,13 @@ pub(crate) fn found(run: &Run, plan: &Plan, analysis: &mut Analysis) -> Result<F
         .map(|&file| {
             let mut checked = std::mem::take(&mut found[file]);
             checked.sort_by_key(|diagnostic| (diagnostic.at.src_id, diagnostic.at.start));
+            // A root a check of the file and one of what the tops build
+            // both find is told once.
+            let mut seen = HashSet::new();
+            checked.retain(|it| {
+                !UNSUPPORTED.contains(&it.code) || seen.insert((it.at, it.code, it.message.clone()))
+            });
+            let checked = checked.into_iter().map(|it| unsupported.tell(it));
             // What the expansion and the parser said comes first, as they
             // found it.
             let mut all = std::mem::take(&mut parsed[file]);

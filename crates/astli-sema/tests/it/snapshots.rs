@@ -107,6 +107,9 @@ fn snapshots_check_top() {
                 .map(|(_, it)| it),
         );
         found.sort_by_key(|diagnostic| diagnostic.at.start);
+        // What astli does not support in a package both find, told once.
+        let mut seen = Vec::new();
+        found.retain(|it| !seen.contains(it) && (seen.push(it.clone()), true).1);
         render(session, &found)
     });
 }

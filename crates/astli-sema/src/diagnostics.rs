@@ -7,6 +7,7 @@ use astli_text::{Code, Diagnostic, Span};
 use crate::elab::Elaboration;
 use crate::hir::Name;
 use crate::types::{Packed, Shape, Ty};
+use crate::unread::Named;
 
 /// A name declared nowhere it could be.
 pub const UNDECLARED_NAME: Code = Code("undeclared-name");
@@ -159,6 +160,19 @@ pub const ELABORATION_ERROR: Code = Code("elaboration-error");
 
 /// An elaboration-time `$warning` in what the tops build.
 pub const ELABORATION_WARNING: Code = Code("elaboration-warning");
+
+/// What astli does not read, type or evaluate, where something needs it:
+/// an error where the tops build it, a warning elsewhere.
+pub const UNSUPPORTED_CONSTRUCT: Code = Code("unsupported-construct");
+
+/// What astli stops evaluating at a limit that keeps it from running
+/// without end, where something needs it: an error where the tops build
+/// it, a warning elsewhere.
+pub const EVALUATION_LIMIT: Code = Code("evaluation-limit");
+
+/// The codes of what astli does not read, which the language server does
+/// not report and `check --warn-unsupported` reports as warnings.
+pub const UNSUPPORTED: [Code; 2] = [UNSUPPORTED_CONSTRUCT, EVALUATION_LIMIT];
 
 pub(crate) fn undeclared_name(name: &str, at: Span) -> Diagnostic {
     Diagnostic::error(UNDECLARED_NAME, at, format!("`{name}` is not declared"))
@@ -685,4 +699,107 @@ pub(crate) fn elaboration_task(
         _ => Diagnostic::error(ELABORATION_ERROR, at, text),
     };
     diagnostic.pointing(format!("`{task}` in `{path}`"))
+}
+
+/// An error if `error`, else a warning.
+fn unsupported(code: Code, at: Span, message: String, error: bool) -> Diagnostic {
+    match error {
+        true => Diagnostic::error(code, at, message),
+        false => Diagnostic::warning(code, at, message),
+    }
+}
+
+/// A region holding `what`, which sema leaves opaque.
+pub(crate) fn unread_region(what: &str, at: Span, error: bool) -> Diagnostic {
+    let message = format!("astli does not read {what}");
+    unsupported(UNSUPPORTED_CONSTRUCT, at, message, error)
+        .pointing("not read")
+        .note("nothing it declares or does is checked, and a name in it may stand for anything")
+}
+
+/// A region that holds nothing, of `what`.
+pub(crate) fn untyped_region(what: &str, at: Span, error: bool) -> Diagnostic {
+    let message = match what {
+        "a paren expression" => "astli does not type empty parentheses".to_string(),
+        "a bind pattern" => "astli does not type a pattern's variable here".to_string(),
+        _ => format!("astli does not type {what}"),
+    };
+    unsupported(UNSUPPORTED_CONSTRUCT, at, message, error)
+        .pointing("no type")
+        .note("what is checked by its type is not")
+}
+
+/// What `named` is where it stands has no type sema gives it.
+pub(crate) fn untyped(named: &Named, at: Span, error: bool) -> Diagnostic {
+    let (code, message) = match named {
+        Named::Construct(what, callee) => (
+            UNSUPPORTED_CONSTRUCT,
+            construct("type", what, callee.as_deref()),
+        ),
+        Named::Limit => (
+            EVALUATION_LIMIT,
+            "astli stops typing this at a limit".to_string(),
+        ),
+    };
+    let found = unsupported(code, at, message, error).note("what is checked by its type is not");
+    limit(found, code)
+}
+
+/// What `named` is where it stands has no value sema gives it.
+pub(crate) fn unevaluated(named: &Named, at: Span, error: bool) -> Diagnostic {
+    let (code, message) = match named {
+        Named::Construct(what, callee) => (
+            UNSUPPORTED_CONSTRUCT,
+            construct("evaluate", what, callee.as_deref()),
+        ),
+        Named::Limit => (
+            EVALUATION_LIMIT,
+            "astli stops evaluating this at a limit".to_string(),
+        ),
+    };
+    let found = unsupported(code, at, message, error).note("what its value decides is not checked");
+    limit(found, code)
+}
+
+/// `name`, whose type is `what`, which sema does not type.
+pub(crate) fn declared_untyped(name: &str, what: &str, at: Span, error: bool) -> Diagnostic {
+    let message = format!("astli does not type `{name}`, {what}");
+    unsupported(UNSUPPORTED_CONSTRUCT, at, message, error)
+        .note("what is checked by its type is not")
+}
+
+/// `name`, whose type sema stops working out at a limit.
+pub(crate) fn declared_past_limit(name: &str, at: Span, error: bool) -> Diagnostic {
+    let message = format!("astli stops typing `{name}` at a limit");
+    let found = unsupported(EVALUATION_LIMIT, at, message, error)
+        .note("what is checked by its type is not");
+    limit(found, EVALUATION_LIMIT)
+}
+
+/// "astli does not `verb` `what`", or the subroutine `callee` it calls.
+fn construct(verb: &str, what: &str, callee: Option<&str>) -> String {
+    match (what, callee) {
+        ("a method", Some(callee)) => format!("astli does not {verb} the method `{callee}`"),
+        ("a system function", Some(callee)) => format!("astli does not {verb} `{callee}`"),
+        ("a format specifier", Some(callee)) => {
+            format!("astli does not {verb} a format specifier `{callee}` is given")
+        }
+        ("a statement", Some(callee)) => {
+            format!(
+                "`{callee}` runs a statement astli does not, so astli does not {verb} this call"
+            )
+        }
+        _ => format!("astli does not {verb} {what}"),
+    }
+}
+
+/// `found`, of `code`, with what the limits are where it is one.
+fn limit(found: Diagnostic, code: Code) -> Diagnostic {
+    match code == EVALUATION_LIMIT {
+        true => found.note(
+            "astli runs a constant function for at most a million statements and 64 nested calls, \
+             unrolls a generate loop for at most 65,536 blocks, and holds at most 16,777,216 bits in a value",
+        ),
+        false => found,
+    }
 }

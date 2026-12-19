@@ -39,6 +39,64 @@ fn check_reports_an_elaboration_error_only_where_a_top_builds_it() {
 }
 
 #[test]
+fn check_reports_what_astli_does_not_support_and_lint_does_not() {
+    let fixture = Fixture::new("check-unsupported");
+    let file = fixture.file(
+        "m.sv",
+        "module m (input logic clk_i);\n\
+         \x20 logic q;\n\
+         \x20 always_ff @(posedge clk_i) begin\n\
+         \x20   randsequence (main) main : { q <= 1'b1; }; endsequence\n\
+         \x20 end\n\
+         endmodule\n",
+    );
+    let run = |args: &[&str]| {
+        let mut all: Vec<&std::ffi::OsStr> = args.iter().map(std::ffi::OsStr::new).collect();
+        all.push(file.as_os_str());
+        driver(&fixture).args(all)
+    };
+    let at = "m.sv:4:5:";
+    let message = "[unsupported-construct]: astli does not read a randsequence statement";
+
+    // Where a top builds it, an error, with how to make it a warning.
+    let output = run(&["check", "--top", "m"]);
+    assert!(!output.status.success());
+    let said = stderr(&output);
+    assert!(said.contains("`--warn-unsupported`"), "{said}");
+    let output = run(&["check", "--diag", "short", "--top", "m"]);
+    let said = stderr(&output);
+    assert!(said.contains(&format!("{at} error{message}")), "{said}");
+
+    // Which the flag makes a warning.
+    let flagged = [
+        "check",
+        "--diag",
+        "short",
+        "--warn-unsupported",
+        "--top",
+        "m",
+    ];
+    let output = run(&flagged);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let said = stderr(&output);
+    assert!(said.contains(&format!("{at} warning{message}")), "{said}");
+
+    // As it is without a top, which says nothing is built.
+    let output = run(&["check", "--diag", "short"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let said = stderr(&output);
+    assert!(said.contains(&format!("{at} warning{message}")), "{said}");
+
+    // `lint` judges style, not what astli reads.
+    let output = run(&["lint", "--diag", "short"]);
+    assert!(
+        !stderr(&output).contains("unsupported"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
 fn files_with_nothing_named_reads_the_package() {
     let fixture = Fixture::new("discover-files");
     package(&fixture);

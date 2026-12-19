@@ -426,7 +426,7 @@ impl Built {
                         depth + 1,
                     );
                 }
-                ChildKind::Undecided { scopes } => {
+                ChildKind::Undecided { scopes, .. } => {
                     for &scope in scopes {
                         self.scopes.entry((file, scope)).or_insert(Fate::Undecided);
                     }

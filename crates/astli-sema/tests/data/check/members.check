@@ -1,4 +1,5 @@
 12:12: error[not-in-interface] interface `bus_if` declares no `reqq`
+25:18: warning[unsupported-construct] astli does not type `vif`, an interface type
 28:11: error[not-in-struct] struct `req_t` has no member `addrr`
 29:11: error[not-in-struct] union `u_t` has no member `c`
 30:12: error[not-in-interface] interface `bus_if` declares no `ackk`

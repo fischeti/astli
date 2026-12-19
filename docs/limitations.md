@@ -881,6 +881,30 @@ type with no slots, a conversion between two types it does not relate.
 `Elaboration::unevaluated` in `astli-sema/src/elab.rs`, and the
 `value::derived` and `types::derived` fallbacks
 
+### Some roots of an unknown `check` does not report
+
+`check` reports what it does not read at the root ([S83](sema.md#decisions)),
+but not every root: a root inside a constant function's body is told at the
+call only where the function runs a statement sema does not, and not
+otherwise; a type a typedef in another scope leaves unknown is not followed
+to the typedef; a parameter defined through itself (`Cycle`) and a walk of
+the instance tree past its depth or its blocks are not told; and a limit is
+told only where the tops build it, as a definition's defaults may run a
+loop no instance runs. Each leaves the check it would have fed undone, as
+before, but silent. **Revisit when** a design passes `check --top` with one
+of them hiding an error. **Where** `Roots` in `astli-sema/src/unread.rs`
+
+### A member of an interface port is untyped at a definition's defaults
+
+At its defaults a definition's interface port is connected to nothing, so
+sema does not know the interface's parameters and types none of its
+members: `check` without a top warns once per port a check reads through,
+as the bus adapters of the corpus and the benchmarks do some 50 times. With tops,
+the port's connection gives the members their types. **Revisit when** the
+warnings drown what else a check without a top says: typing the members at
+the interface's own defaults would end them. **Where** `Elaboration::through`
+in `astli-sema/src/elab/expr.rs`
+
 ### `$unit` is the file's own
 
 Each file is its own compilation unit ([D17](plan.md#4-decisions)), so a

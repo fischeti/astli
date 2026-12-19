@@ -23,7 +23,7 @@ use astli_package::{LOCAL, Package, Profile, mark};
 
 use crate::analysis::{Analysis, Designs, Elaborated};
 use crate::cli::{FeatureArgs, PackageArg, SimArgs, Sources};
-use crate::cmd::check::Found;
+use crate::cmd::check::{Found, Unsupported};
 use crate::cmd::{self, Ctx, check};
 use crate::discovery::Plan;
 use crate::error::{Error, Result};
@@ -115,7 +115,7 @@ pub(crate) fn listed_tops(
         if !chosen(&plan, analysis, flags)? || analysis.tops.is_empty() {
             return Ok(None);
         }
-        found.add(check::found(run, &plan, analysis)?);
+        found.add(check::found(run, &plan, analysis, Unsupported::Build)?);
         // What lists the tops, kept past the analysis.
         let index = analysis.index.take().expect("check summarizes every unit");
         Ok(Some((plan, index, std::mem::take(&mut analysis.tops))))

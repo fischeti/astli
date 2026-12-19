@@ -1,4 +1,6 @@
+14:19: warning[unsupported-construct] astli does not type a tagged union
 15:14: error[undeclared-name] `n` is not declared
 16:9: error[undeclared-name] `n` is not declared
 19:21: error[undeclared-name] `k` is not declared
+21:19: warning[unsupported-construct] astli does not type a tagged union
 21:41: error[undeclared-name] `w` is not declared
