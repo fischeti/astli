@@ -348,7 +348,8 @@ fn a_definition_a_macro_and_an_include_lead_to_the_files_that_hold_them() {
 fn what_check_and_lint_find_is_published_for_an_open_file() {
     let fixture = Fixture::new("lsp-diagnostics");
     fixture.file("astli.toml", "");
-    let text = "module m;\n  reg r;\n  wire p = nowhere;\nendmodule\n";
+    let text = "module m;\n  reg r;\n  wire p = nowhere;\n  initial randsequence (main) main : { $display(); }; endsequence\n\
+                endmodule\n";
     let file = fixture.file("m.sv", text);
     let mut server = Server::start(&fixture, &["lsp"], json!({}));
     server.open(&file);
@@ -367,6 +368,8 @@ fn what_check_and_lint_find_is_published_for_an_open_file() {
     assert_eq!(reg["codeDescription"]["href"], page);
     let unused = with(&found, "unused-signal");
     assert_eq!(start(unused), (1, 6));
+    // What astli does not read is no fault of the buffer's.
+    assert!(!codes(&found).contains(&"unsupported-construct"));
     server.finish();
 }
 

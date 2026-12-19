@@ -808,7 +808,7 @@ impl Builder<'_> {
             // of the constructs.
             while let Some(child) = built.next_if(|child| match &child.kind {
                 ChildKind::Block { body } => arms.contains(&elaboration.scope(*body).1),
-                ChildKind::Undecided { scopes } => scopes.iter().all(|it| arms.contains(it)),
+                ChildKind::Undecided { scopes, .. } => scopes.iter().all(|it| arms.contains(it)),
                 _ => false,
             }) {
                 members.push(match &child.kind {
@@ -817,7 +817,7 @@ impl Builder<'_> {
                         scope: elaboration.scope(*body).1,
                         frame: self.built.frame_of(*body),
                     }),
-                    ChildKind::Undecided { scopes } => Member::Undecided(scopes.clone()),
+                    ChildKind::Undecided { scopes, .. } => Member::Undecided(scopes.clone()),
                     _ => unreachable!("only blocks are taken"),
                 });
             }

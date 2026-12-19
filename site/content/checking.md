@@ -34,6 +34,16 @@ The [check diagnostics reference](reference/check.md) lists every diagnostic.
 - After a missing include or a construct that doesn't parse, a name the missing code might have declared isn't reported.
 - A hierarchical name such as `u_sub.reg_field` is checked as far as `check` can follow it.
 
+## What astli does not read
+
+Where `astli` meets code it does not read, or a construct whose type or value it does not work out, it checks nothing that depends on it, and says so once, where the construct stands, as [`unsupported-construct`](reference/check.md) or [`evaluation-limit`](reference/check.md). One construct is one finding, however many checks it leaves undone.
+
+- With `--top`, such a finding in what the tops build is an error, so a design `check --top` passes is one `astli` read whole. Elsewhere, and without `--top`, it is a warning.
+- Inside a class, in a method, a property or a constraint, it is always a warning: `astli` reads a class as declared, at its parameters' defaults, and does not build it for a top.
+- `--warn-unsupported` makes each a warning, for a design that uses a construct `astli` does not read yet.
+- [`astli build`](building.md), `run` and `test` check the tops before building them and report these as warnings: the simulator may read what `astli` does not.
+- `astli lint` and the language server report none of them.
+
 ## Hard macros and cell libraries
 
 A block that has no source, such as an SRAM, a PLL, a standard cell or analog IP, can be declared with `extern module`:

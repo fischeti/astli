@@ -112,6 +112,34 @@ fn verilator_build_stops_at_what_check_finds() {
 }
 
 #[test]
+fn verilator_build_goes_on_past_what_astli_does_not_read() {
+    let fixture = Fixture::new("verilator-build-unsupported");
+    adder(&fixture);
+    let adder = std::fs::read_to_string(fixture.path().join("rtl/adder.sv")).expect("the adder");
+    fixture.file(
+        "rtl/adder.sv",
+        &adder.replace(
+            "endmodule",
+            "  specify\n    (a *> y) = 1;\n  endspecify\nendmodule",
+        ),
+    );
+
+    // An error to `check --top`, which the simulator may read all the same.
+    let checked = driver(&fixture).args(["check", "--top", "tb", "--diag", "short"]);
+    assert!(!checked.status.success());
+    let output = driver(&fixture).args(["build", "--diag", "short"]);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    let said = stderr(&output);
+    assert!(
+        said.contains("warning[unsupported-construct]: astli does not read a specify block"),
+        "{said}"
+    );
+    let dir = fixture.path().join(".astli/build/verilator/dev/adder/tb");
+    assert!(dir.join("Vtb").exists());
+}
+
+#[test]
 fn verilator_build_fails_on_an_elaboration_error() {
     let fixture = Fixture::new("verilator-build-elab-error");
     adder(&fixture);

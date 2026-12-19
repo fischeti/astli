@@ -1,0 +1,5 @@
+7:5: error[unsupported-construct] astli does not read a randsequence statement
+19:5: warning[unsupported-construct] astli does not read a randsequence statement
+26:36: error[unsupported-construct] astli does not evaluate `$countbits`
+38:22: error[evaluation-limit] astli stops evaluating this at a limit
+47:5: warning[unsupported-construct] astli does not read a randsequence statement

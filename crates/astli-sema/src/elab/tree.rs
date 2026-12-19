@@ -98,7 +98,17 @@ pub enum ChildKind {
     Block { body: BodyId },
     /// A generate construct whose condition, selector or bounds sema
     /// cannot evaluate: any of these scopes may be built, or none.
-    Undecided { scopes: Vec<ScopeId> },
+    Undecided {
+        scopes: Vec<ScopeId>,
+        /// Why it is undecided: the reason of what sema could not
+        /// evaluate, or [`Reason::Budget`] for a loop that builds too
+        /// many blocks.
+        reason: Reason,
+        /// What sema could not evaluate, and the body it was evaluated in,
+        /// or the condition of a loop that builds too many blocks; `None`
+        /// where there is none, or a loop's header is not one sema steps.
+        at: Option<(BodyId, ExprId)>,
+    },
 }
 
 /// A body of a definition, and what tells it from the others.
@@ -743,9 +753,9 @@ impl Elaboration {
                             children.push(self.generate_block(cx, scope, named(scope, constructs)))
                         }
                         Decision::None => {}
-                        Decision::Undecided(scopes) => children.push(Child {
+                        Decision::Undecided(scopes, reason, at) => children.push(Child {
                             name: undecided(&scopes, constructs),
-                            kind: ChildKind::Undecided { scopes },
+                            kind: ChildKind::Undecided { scopes, reason, at },
                         }),
                     }
                 }
@@ -756,9 +766,9 @@ impl Elaboration {
                             children.push(self.generate_block(cx, scope, named(scope, constructs)))
                         }
                         Decision::None => {}
-                        Decision::Undecided(scopes) => children.push(Child {
+                        Decision::Undecided(scopes, reason, at) => children.push(Child {
                             name: undecided(&scopes, constructs),
-                            kind: ChildKind::Undecided { scopes },
+                            kind: ChildKind::Undecided { scopes, reason, at },
                         }),
                     }
                 }
@@ -1030,12 +1040,14 @@ impl Elaboration {
             let Some(&condition) = arm.conditions.first() else {
                 return Decision::Built(arm.body);
             };
-            match truth(&self.eval_self(cx, condition)) {
+            let value = self.eval_self(cx, condition);
+            match truth(&value) {
                 Some(Bit::One) => return Decision::Built(arm.body),
                 Some(_) => {}
                 None => {
                     let scopes = arms[index..].iter().map(|arm| arm.body).collect();
-                    return Decision::Undecided(scopes);
+                    let reason = value.reason().unwrap_or(Reason::Invalid);
+                    return Decision::Undecided(scopes, reason, Some((cx.body, condition)));
                 }
             }
         }
@@ -1045,22 +1057,30 @@ impl Elaboration {
     /// Which arm of a generate `case` is built: the first with a label equal
     /// to the selector, `x` and `z` included, or the `default`.
     fn decide_case(&self, cx: Cx, selector: ExprId, arms: &[GenerateArm]) -> Decision {
-        let undecided = || Decision::Undecided(arms.iter().map(|arm| arm.body).collect());
         let labels = arms.iter().flat_map(|arm| &arm.conditions);
         let ty = labels.fold(self.self_type(cx, selector), |ty, &label| {
             merge(&ty, &self.self_type(cx, label))
         });
-        let selector = self.eval_at(cx, selector, &ty);
+        let value = self.eval_at(cx, selector, &ty);
         let mut default = None;
         for arm in arms {
             if arm.conditions.is_empty() {
                 default = Some(arm.body);
             }
             for &label in &arm.conditions {
-                match self.case_matches(cx, CASE_KW, &selector, label, &ty) {
+                match self.case_matches(cx, CASE_KW, &value, label, &ty) {
                     Ok(true) => return Decision::Built(arm.body),
                     Ok(false) => {}
-                    Err(_) => return undecided(),
+                    Err(reason) => {
+                        let scopes = arms.iter().map(|arm| arm.body).collect();
+                        // The selector, unless it is the label sema could
+                        // not evaluate.
+                        let at = match value.reason() {
+                            Some(_) => selector,
+                            None => label,
+                        };
+                        return Decision::Undecided(scopes, reason, Some((cx.body, at)));
+                    }
                 }
             }
         }
@@ -1079,16 +1099,19 @@ impl Elaboration {
         name: &str,
         children: &mut Vec<Child>,
     ) {
-        let undecided = |children: &mut Vec<Child>| {
+        let undecided = |children: &mut Vec<Child>, reason, at| {
             children.push(Child {
                 name: name.into(),
                 kind: ChildKind::Undecided {
                     scopes: vec![scope],
+                    reason,
+                    at,
                 },
             })
         };
         let Some((genvar, mut value)) = self.genvar(cx, header) else {
-            return undecided(children);
+            let (reason, at) = self.unstepped(cx, header);
+            return undecided(children, reason, at);
         };
         let mut built = Vec::new();
         // Each step runs over one variable, the genvar.
@@ -1107,13 +1130,17 @@ impl Elaboration {
             });
             let at = self.cx(iteration);
             if let Some(condition) = header.condition {
-                match truth(&self.eval_self(at, condition)) {
+                let held = self.eval_self(at, condition);
+                match truth(&held) {
                     Some(Bit::One) => {}
                     Some(_) => {
                         children.extend(built);
                         return;
                     }
-                    None => return undecided(children),
+                    None => {
+                        let reason = held.reason().unwrap_or(Reason::Invalid);
+                        return undecided(children, reason, Some((iteration, condition)));
+                    }
                 }
             }
             let body = self.new_body(Body {
@@ -1129,11 +1156,52 @@ impl Elaboration {
                 kind: ChildKind::Block { body },
             });
             let Some(next) = self.next(at, header, &run, genvar, &value) else {
-                return undecided(children);
+                // What the step gives the genvar, `i + 1` of `i = i + 1`.
+                let hir = &self.design[cx.file];
+                let step = match header.step.as_slice() {
+                    [step] => match hir[*step].kind {
+                        ExprKind::Assign { rhs, .. } => Some(rhs),
+                        _ => Some(*step),
+                    },
+                    _ => None,
+                };
+                let reason = step.and_then(|step| self.eval_self(at, step).reason());
+                let at = step.map(|step| (iteration, step));
+                return undecided(children, reason.unwrap_or(Reason::Invalid), at);
             };
             value = next;
         }
-        undecided(children)
+        // The condition that stays true is where the loop goes on.
+        let at = header.condition.map(|condition| (cx.body, condition));
+        undecided(children, Reason::Budget, at)
+    }
+
+    /// Why a generate loop's genvar has no first value: the reason of its
+    /// initialiser, where it has one sema evaluates.
+    fn unstepped(&self, cx: Cx, header: &For) -> (Reason, Option<(BodyId, ExprId)>) {
+        let hir = &self.design[cx.file];
+        let init = (hir[header.scope].members.iter())
+            .find_map(|member| match member {
+                Member::Declare(symbol) => match hir[*symbol].kind {
+                    SymbolKind::Genvar(Some(init)) => Some(init),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .or_else(|| match header.init.as_slice() {
+                [init] => match hir[*init].kind {
+                    ExprKind::Assign { rhs, .. } => Some(rhs),
+                    _ => None,
+                },
+                _ => None,
+            });
+        match init {
+            Some(init) => {
+                let reason = self.eval_self(cx, init).reason();
+                (reason.unwrap_or(Reason::Invalid), Some((cx.body, init)))
+            }
+            None => (Reason::Invalid, None),
+        }
     }
 
     /// The genvar a loop counts with and its first value: one its header
@@ -1361,5 +1429,7 @@ enum Decision {
     Built(ScopeId),
     /// No arm: an `if` without `else` whose conditions all fail.
     None,
-    Undecided(Vec<ScopeId>),
+    /// Any of these arms, or none, for the reason of what sema could not
+    /// evaluate, where it stands.
+    Undecided(Vec<ScopeId>, Reason, Option<(BodyId, ExprId)>),
 }

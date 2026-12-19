@@ -1,7 +1,8 @@
 // Not reported: a pattern variable, `.name` in a `matches` pattern, is
 // declared by the pattern, and is in scope in what its match guards: the
 // rest of a `&&&` chain, the true arm of a conditional, the body of an `if`
-// and the blocks inside it, and a `case` item's statement.
+// and the blocks inside it, and a `case` item's statement. A tagged union,
+// which astli does not type, is told where it stands.
 module m;
   typedef union tagged {
     void Invalid;

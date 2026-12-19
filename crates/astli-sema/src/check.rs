@@ -15,7 +15,7 @@ use crate::hir::*;
 use crate::resolve::{Resolution, Searched};
 use crate::types::{Packed, Shape, StructTy, Ty};
 use crate::value::Literal;
-use crate::{bind, diagnostics, drivers, typing};
+use crate::{bind, diagnostics, drivers, typing, unread};
 
 /// The errors `file` of the design holds, in the order of the file: a name
 /// declared nowhere, or only below its use, or twice in one scope, a
@@ -29,7 +29,11 @@ use crate::{bind, diagnostics, drivers, typing};
 /// variable where a constant is needed.
 ///
 /// It reports only what it is sure of. Whatever sema cannot see into, it
-/// says nothing about. Given what the tops build, an instance in a generate
+/// concludes nothing from, and says so once, where it stands: a region it
+/// leaves unread, a construct it does not type or evaluate where a check
+/// needs it, a limit evaluation stops at, each with a code of
+/// [`UNSUPPORTED`](crate::UNSUPPORTED), an error where the tops build it
+/// and a warning elsewhere. Given what the tops build, an instance in a generate
 /// block is judged by whether it is built: its errors are errors if it is,
 /// and it says nothing if the definition is built and the block is not.
 /// Without, such an instance may never be built, so its definition is not
@@ -445,7 +449,13 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
 
     let reached = |symbol| built.is_some_and(|built| built.reaches(SymbolRef { file, symbol }));
     found.extend(drivers::at_defaults(elaboration, file, reached));
-    found.extend(typing::at_defaults(elaboration, file, reached));
+    found.extend(typing::at_defaults(
+        elaboration,
+        file,
+        reached,
+        built.is_some(),
+    ));
+    found.extend(unread::regions(design, file, built));
 
     found.sort_by_key(|diagnostic| (diagnostic.at.src_id, diagnostic.at.start, diagnostic.code));
     found.dedup();
@@ -456,13 +466,14 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
 /// reveal, each with its file: a variable two things drive where the
 /// standard allows one, a value whose type does not convert to where it is
 /// given or an operand its operator does not take, an `$error` the design
-/// runs while elaborating, and a parameter without a default left without
-/// a value. Each body is checked with its parameters, each generate block
+/// runs while elaborating, a parameter without a default left without a
+/// value, and what astli does not support where a check needs it, in any
+/// file the tops build. Each body is checked with its parameters, each generate block
 /// built a place of its own, so a loop that writes all of a variable drives
 /// it once per iteration.
 pub fn check_built(elaboration: &Elaboration, built: &Built) -> Vec<(FileId, Diagnostic)> {
     let mut found = drivers::built(built, elaboration);
-    found.extend(typing::built(built, elaboration, false));
+    found.extend(typing::built(built, elaboration, false, true));
     found.extend(elaboration_tasks(elaboration, built));
     found.extend(unset_parameters(elaboration, built));
     found.extend(connected_modports(elaboration, built));
@@ -1331,7 +1342,7 @@ fn constant_reads(hir: &Hir, expr: ExprId, read: &mut Vec<ExprId>) {
 /// Whether an instance stands in a generate block, and whether that is
 /// built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Generated {
+pub(crate) enum Generated {
     No,
     Built,
     /// Maybe, for all sema knows.
@@ -1343,7 +1354,12 @@ enum Generated {
 /// Whether the generate block `block` of `file` is built: if it or one
 /// around it is undecided, maybe; otherwise never, if its definition is
 /// built.
-fn fate(design: &Design, file: FileId, block: ScopeId, built: Option<&Built>) -> Generated {
+pub(crate) fn fate(
+    design: &Design,
+    file: FileId,
+    block: ScopeId,
+    built: Option<&Built>,
+) -> Generated {
     let Some(built) = built else {
         return Generated::Maybe;
     };

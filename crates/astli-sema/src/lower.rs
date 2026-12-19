@@ -201,15 +201,22 @@ impl Lower<'_> {
         }
     }
 
-    /// `node` as a region not lowered, of its syntax kind, keeping every
-    /// name spelled in it but `except`, the one it declares.
-    fn opaque(&mut self, node: &SyntaxNode, except: Option<&SyntaxToken>) -> OpaqueId {
-        self.opaque_as(node, except, Construct::Syntax(node.kind()))
+    /// `node`, in `scope`, as a region not lowered, of its syntax kind,
+    /// keeping every name spelled in it but `except`, the one it declares.
+    fn opaque(
+        &mut self,
+        scope: ScopeId,
+        node: &SyntaxNode,
+        except: Option<&SyntaxToken>,
+    ) -> OpaqueId {
+        self.opaque_as(scope, node, except, Construct::Syntax(node.kind()))
     }
 
-    /// `node` as a region not lowered, standing for `construct`.
+    /// `node`, in `scope`, as a region not lowered, standing for
+    /// `construct`.
     fn opaque_as(
         &mut self,
+        scope: ScopeId,
         node: &SyntaxNode,
         except: Option<&SyntaxToken>,
         construct: Construct,
@@ -223,41 +230,59 @@ impl Lower<'_> {
                 self.expr(ExprKind::Loose(name.text), name.span)
             })
             .collect();
+        // In an expanded tree, a macro call is one the expansion could not
+        // expand.
+        let unparsed = node
+            .descendants()
+            .any(|node| matches!(node.kind(), VERBATIM | MACRO_CALL));
+        let holds = match unparsed {
+            true => Holds::Unparsed,
+            false => Holds::Code,
+        };
         let span = self.span(node);
-        self.region(names, span, construct)
+        self.region(scope, names, span, construct, holds)
     }
 
-    fn region(&mut self, names: Vec<ExprId>, span: Span, construct: Construct) -> OpaqueId {
+    fn region(
+        &mut self,
+        scope: ScopeId,
+        names: Vec<ExprId>,
+        span: Span,
+        construct: Construct,
+        holds: Holds,
+    ) -> OpaqueId {
         self.hir.opaques.push(Opaque {
             names,
             span,
             construct,
+            scope,
+            holds,
         });
         OpaqueId(self.hir.opaques.len() as u32 - 1)
     }
 
-    /// A region over `node` that spells no name: what the tree leaves out
-    /// there, or a construct sema does not model.
-    fn empty(&mut self, node: &SyntaxNode, construct: Construct) -> OpaqueId {
+    /// A region in `scope` over `node` that spells nothing: a type the
+    /// tree does not spell there, or what the tree leaves out.
+    fn empty(&mut self, scope: ScopeId, node: &SyntaxNode, construct: Construct) -> OpaqueId {
         let span = self.span(node);
-        self.region(Vec::new(), span, construct)
+        self.region(scope, Vec::new(), span, construct, Holds::Nothing)
     }
 
     /// An `` `include `` not followed, a region in `scope` that may declare
     /// anything there.
     fn include(&mut self, scope: ScopeId, directive: &SyntaxToken) {
         let span = self.token_span(directive);
-        let opaque = self.region(Vec::new(), span, Construct::Include);
+        let opaque = self.region(scope, Vec::new(), span, Construct::Include, Holds::Nothing);
         self.push(scope, Member::Opaque(opaque));
     }
 
     fn opaque_member(&mut self, scope: ScopeId, node: &SyntaxNode) {
-        let opaque = self.opaque(node, None);
+        let opaque = self.opaque(scope, node, None);
         self.push(scope, Member::Opaque(opaque));
     }
 
     fn opaque_member_as(&mut self, scope: ScopeId, node: &SyntaxNode, construct: Construct) {
-        let opaque = self.opaque_as(node, None, construct);
+        let opaque = self.opaque_as(scope, node, None, construct);
         self.push(scope, Member::Opaque(opaque));
     }
 
@@ -275,7 +300,7 @@ impl Lower<'_> {
     ) {
         match name {
             Some(name) => {
-                let body = self.opaque_as(node, Some(&name), construct);
+                let body = self.opaque_as(scope, node, Some(&name), construct);
                 let name = self.name(&name);
                 self.declare(scope, name, SymbolKind::Other(body));
             }
@@ -1054,7 +1079,7 @@ impl Lower<'_> {
             let span = self.span(cross.syntax());
             for text in ["CrossValType", "CrossQueueType"] {
                 let ty = Type {
-                    kind: TypeKind::Opaque(self.empty(cross.syntax(), Construct::CrossType)),
+                    kind: TypeKind::Opaque(self.empty(scope, cross.syntax(), Construct::CrossType)),
                     dims: Vec::new(),
                     packed: 0,
                 };
@@ -1171,7 +1196,7 @@ impl Lower<'_> {
                 }
                 // A list a macro writes is not known.
                 Some(list) => {
-                    let opaque = self.opaque_as(list.syntax(), None, Construct::MacroList);
+                    let opaque = self.opaque_as(points, list.syntax(), None, Construct::MacroList);
                     let span = self.span(list.syntax());
                     values.push(self.expr(ExprKind::Opaque(opaque), span));
                 }
@@ -1285,9 +1310,9 @@ impl Lower<'_> {
                 (Some(_), _) => self.expr(ExprKind::Name(item.text.clone()), item.span),
                 (None, Some(list)) => match self.args(scope, &list).as_slice() {
                     [Arg::Positional(Some(value))] => *value,
-                    _ => self.opaque_expr(list.syntax()),
+                    _ => self.opaque_expr(scope, list.syntax()),
                 },
-                (None, None) => self.opaque_expr(port.syntax()),
+                (None, None) => self.opaque_expr(scope, port.syntax()),
             };
             items.push(ModportItem {
                 direction,
@@ -1793,7 +1818,7 @@ impl Lower<'_> {
         for child in list.syntax().children() {
             let Some(arg) = ast::Arg::cast(child.clone()) else {
                 let span = self.span(&child);
-                let opaque = self.opaque(&child, None);
+                let opaque = self.opaque(scope, &child, None);
                 args.push(Arg::Positional(Some(
                     self.expr(ExprKind::Opaque(opaque), span),
                 )));
@@ -1826,7 +1851,7 @@ impl Lower<'_> {
                     // only the formal it is passed to gives a meaning.
                     None if arg.exprs().nth(1).is_some() => {
                         let span = self.span(&child);
-                        let opaque = self.opaque(&child, None);
+                        let opaque = self.opaque(scope, &child, None);
                         Some(self.expr(ExprKind::Opaque(opaque), span))
                     }
                     None => arg
@@ -1995,7 +2020,7 @@ impl Lower<'_> {
             }
             ast::DataType::TypeReference(reference) => match reference.type_or_expr() {
                 Some(inner) => TypeKind::TypeOf(self.type_or_expr(scope, inner)),
-                None => TypeKind::Opaque(self.opaque(reference.syntax(), None)),
+                None => TypeKind::Opaque(self.opaque(scope, reference.syntax(), None)),
             },
         };
         Type {
@@ -2099,11 +2124,13 @@ impl Lower<'_> {
             }
         }
         let kind = match (path, keyword) {
-            _ if !known || separator.is_some() => TypeKind::Opaque(self.opaque(ty.syntax(), None)),
+            _ if !known || separator.is_some() => {
+                TypeKind::Opaque(self.opaque(scope, ty.syntax(), None))
+            }
             (Some(path), None) => TypeKind::Named(path),
             (None, Some(keyword)) => TypeKind::Builtin { keyword, signing },
             (None, None) => TypeKind::Implicit { signing },
-            (Some(_), Some(_)) => TypeKind::Opaque(self.opaque(ty.syntax(), None)),
+            (Some(_), Some(_)) => TypeKind::Opaque(self.opaque(scope, ty.syntax(), None)),
         };
         let packed = dims.len();
         Type { kind, dims, packed }
@@ -2123,7 +2150,7 @@ impl Lower<'_> {
             ),
             _ => {
                 let span = self.span(dim.syntax());
-                let opaque = self.opaque(dim.syntax(), None);
+                let opaque = self.opaque(scope, dim.syntax(), None);
                 Dim::Single(self.expr(ExprKind::Opaque(opaque), span))
             }
         }

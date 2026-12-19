@@ -1,6 +1,8 @@
 // Not reported: a module or checker declared inside another is a definition
 // its parent can instantiate, and a checker a package declares is one an
 // import or a package-scoped name makes visible, to an instance or a `bind`.
+// An instance by a package-scoped name, which astli does not read, is told
+// where it stands.
 package p;
   checker pc(a, b);
   endchecker

@@ -1,2 +1,3 @@
+13:12: warning[unsupported-construct] astli does not type `names`, an associative array
 17:15: error[incompatible-type] a `logic [1:0]` does not convert to `state_e`
 29:20: warning[incompatible-type] a `logic [1:0]` does not convert to `state_e`

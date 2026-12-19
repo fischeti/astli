@@ -30,7 +30,7 @@ impl Lower<'_> {
                     }
                     return inner;
                 }
-                (_, None) => StmtKind::Opaque(self.opaque(stmt.syntax(), None)),
+                (_, None) => StmtKind::Opaque(self.opaque(scope, stmt.syntax(), None)),
             },
             ast::Item::ExprStmt(stmt) => match (stmt.assignment(), stmt.expr()) {
                 (Some(assignment), _) => StmtKind::Expr(self.assignment(scope, &assignment, None)),
@@ -79,7 +79,7 @@ impl Lower<'_> {
                     });
                 }
                 for verbatim in stmt.verbatims() {
-                    let label = self.opaque_expr(verbatim.syntax());
+                    let label = self.opaque_expr(scope, verbatim.syntax());
                     items.push(CaseItem {
                         matched: None,
                         labels: vec![label],
@@ -101,7 +101,7 @@ impl Lower<'_> {
                     let body = stmt.body().and_then(|body| self.body(header.scope, body));
                     StmtKind::For { header, body }
                 }
-                None => StmtKind::Opaque(self.opaque(stmt.syntax(), None)),
+                None => StmtKind::Opaque(self.opaque(scope, stmt.syntax(), None)),
             },
             ast::Item::ForeachStmt(stmt) => {
                 match stmt.header().and_then(|it| Some((it.array()?, it))) {
@@ -142,7 +142,7 @@ impl Lower<'_> {
                             body,
                         }
                     }
-                    None => StmtKind::Opaque(self.opaque(stmt.syntax(), None)),
+                    None => StmtKind::Opaque(self.opaque(scope, stmt.syntax(), None)),
                 }
             }
             ast::Item::WhileStmt(stmt) => StmtKind::Loop {
@@ -186,7 +186,7 @@ impl Lower<'_> {
             },
             ast::Item::EventTrigger(stmt) => match stmt.expr() {
                 Some(event) => StmtKind::Trigger(self.expr_of(scope, event)),
-                None => StmtKind::Opaque(self.opaque(stmt.syntax(), None)),
+                None => StmtKind::Opaque(self.opaque(scope, stmt.syntax(), None)),
             },
             ast::Item::TimingStmt(stmt) => {
                 let timing = self.timing(scope, stmt.delay_control(), stmt.event_control(), None);
@@ -195,7 +195,7 @@ impl Lower<'_> {
                         timing,
                         body: stmt.item().and_then(|body| self.body(scope, body)),
                     },
-                    None => StmtKind::Opaque(self.opaque(stmt.syntax(), None)),
+                    None => StmtKind::Opaque(self.opaque(scope, stmt.syntax(), None)),
                 }
             }
             ast::Item::ProceduralAssign(stmt) => {
@@ -209,7 +209,7 @@ impl Lower<'_> {
                         keyword: keyword.kind(),
                         expr,
                     },
-                    _ => StmtKind::Opaque(self.opaque(stmt.syntax(), None)),
+                    _ => StmtKind::Opaque(self.opaque(scope, stmt.syntax(), None)),
                 }
             }
             ast::Item::ConstraintBlock(block) => return Some(self.constraints(scope, block)),
@@ -241,7 +241,7 @@ impl Lower<'_> {
                     then_branch: implication.item().and_then(|item| self.body(scope, item)),
                     else_branch: None,
                 },
-                None => StmtKind::Opaque(self.opaque(implication.syntax(), None)),
+                None => StmtKind::Opaque(self.opaque(scope, implication.syntax(), None)),
             },
             ast::Item::ImmediateAssertion(stmt) => StmtKind::Assertion {
                 keyword: stmt.keyword().map_or(ASSERT_KW, |keyword| keyword.kind()),
@@ -251,9 +251,9 @@ impl Lower<'_> {
             },
             ast::Item::ConcurrentAssertion(stmt) => match self.concurrent(scope, stmt) {
                 Some(kind) => kind,
-                None => StmtKind::Opaque(self.opaque(stmt.syntax(), None)),
+                None => StmtKind::Opaque(self.opaque(scope, stmt.syntax(), None)),
             },
-            item => StmtKind::Opaque(self.opaque(item.syntax(), None)),
+            item => StmtKind::Opaque(self.opaque(scope, item.syntax(), None)),
         };
         Some(self.stmt(kind, span))
     }
@@ -361,7 +361,7 @@ impl Lower<'_> {
             } else if let Some(expr) = ast::Expr::cast(node.clone()) {
                 self.expr_of(loop_scope, expr)
             } else {
-                self.opaque_expr(&node)
+                self.opaque_expr(scope, &node)
             };
             match clause {
                 0 => lowered.init.push(expr),
@@ -424,7 +424,7 @@ impl Lower<'_> {
         let (Some(lhs), Some(op), Some(rhs)) =
             (assignment.lhs(), assignment.op(), assignment.rhs())
         else {
-            return self.opaque_expr(assignment.syntax());
+            return self.opaque_expr(scope, assignment.syntax());
         };
         let span = self.span(assignment.syntax());
         let own = self.timing(
@@ -485,7 +485,7 @@ impl Lower<'_> {
             Some(property) => self.property(scope, property),
             None => {
                 let span = self.span(around);
-                let opaque = self.empty(around, Construct::Syntax(around.kind()));
+                let opaque = self.empty(scope, around, Construct::Syntax(around.kind()));
                 self.expr(ExprKind::Opaque(opaque), span)
             }
         }
@@ -501,7 +501,7 @@ impl Lower<'_> {
                     lhs: self.property_of(scope, binary.lhs(), binary.syntax()),
                     rhs: self.property_of(scope, binary.rhs(), binary.syntax()),
                 },
-                None => return self.opaque_expr(binary.syntax()),
+                None => return self.opaque_expr(scope, binary.syntax()),
             },
             ast::PropExpr::PropertyUnaryExpr(unary) => match unary.op() {
                 Some(op) => Property::Unary {
@@ -510,7 +510,7 @@ impl Lower<'_> {
                     condition: unary.condition().map(|it| self.paren(scope, &it)),
                     operand: self.property_of(scope, unary.operand(), unary.syntax()),
                 },
-                None => return self.opaque_expr(unary.syntax()),
+                None => return self.opaque_expr(scope, unary.syntax()),
             },
             ast::PropExpr::PropertyParen(paren) => {
                 let sequence = self.property_of(scope, paren.sequence(), paren.syntax());
@@ -521,7 +521,7 @@ impl Lower<'_> {
                     } else if let Some(expr) = ast::Expr::cast(item.clone()) {
                         self.expr_of(scope, expr)
                     } else {
-                        self.opaque_expr(&item)
+                        self.opaque_expr(scope, &item)
                     };
                     items.push(item);
                 }
@@ -551,7 +551,7 @@ impl Lower<'_> {
                     clock: self.event(scope, &clock),
                     property: self.property_of(scope, clocked.prop_expr(), clocked.syntax()),
                 },
-                None => return self.opaque_expr(clocked.syntax()),
+                None => return self.opaque_expr(scope, clocked.syntax()),
             },
             ast::PropExpr::SequenceDelay(delay) => match delay.cycle_delay() {
                 Some(cycles) => Property::Delay {
@@ -560,7 +560,7 @@ impl Lower<'_> {
                     bounds: self.bounds(scope, cycles.bounds()),
                     rhs: self.property_of(scope, delay.rhs(), delay.syntax()),
                 },
-                None => return self.opaque_expr(delay.syntax()),
+                None => return self.opaque_expr(scope, delay.syntax()),
             },
             ast::PropExpr::Repetition(repetition) => match repetition.op() {
                 Some(op) => Property::Repetition {
@@ -568,7 +568,7 @@ impl Lower<'_> {
                     operand: self.property_of(scope, repetition.operand(), repetition.syntax()),
                     bounds: self.bounds(scope, repetition.bounds()),
                 },
-                None => return self.opaque_expr(repetition.syntax()),
+                None => return self.opaque_expr(scope, repetition.syntax()),
             },
         };
         self.expr(ExprKind::Property(kind), span)
@@ -634,7 +634,7 @@ impl Lower<'_> {
                     .collect()
             }
             Some(value) => vec![self.expr_of(scope, value)],
-            None => vec![self.opaque_expr(delay.syntax())],
+            None => vec![self.opaque_expr(scope, delay.syntax())],
         };
         Timing::Delay(op, values)
     }
@@ -674,7 +674,7 @@ impl Lower<'_> {
             };
             let expr = match ast::TypeOrExpr::cast(node.clone()) {
                 Some(expr) => self.type_or_expr(scope, expr),
-                None => self.opaque_expr(&node),
+                None => self.opaque_expr(scope, &node),
             };
             match events.last_mut() {
                 Some(last) if std::mem::take(&mut iff) => last.iff = Some(expr),
@@ -690,9 +690,9 @@ impl Lower<'_> {
 
     // ----------------------------------------------------------- expressions
 
-    pub(super) fn opaque_expr(&mut self, node: &SyntaxNode) -> ExprId {
+    pub(super) fn opaque_expr(&mut self, scope: ScopeId, node: &SyntaxNode) -> ExprId {
         let span = self.span(node);
-        let opaque = self.opaque(node, None);
+        let opaque = self.opaque(scope, node, None);
         self.expr(ExprKind::Opaque(opaque), span)
     }
 
@@ -708,7 +708,7 @@ impl Lower<'_> {
             Some(condition) => self.paren(scope, &condition),
             None => {
                 let span = self.span(around);
-                let opaque = self.empty(around, Construct::Syntax(around.kind()));
+                let opaque = self.empty(scope, around, Construct::Syntax(around.kind()));
                 self.expr(ExprKind::Opaque(opaque), span)
             }
         }
@@ -812,7 +812,7 @@ impl Lower<'_> {
             Some(inner) => inner,
             None => {
                 let span = self.span(paren.syntax());
-                let opaque = self.empty(paren.syntax(), Construct::Syntax(PAREN_EXPR));
+                let opaque = self.empty(scope, paren.syntax(), Construct::Syntax(PAREN_EXPR));
                 self.expr(ExprKind::Opaque(opaque), span)
             }
         }
@@ -833,9 +833,9 @@ impl Lower<'_> {
             } else if let Some(assignment) = ast::Assignment::cast(node.clone()) {
                 self.assignment(scope, &assignment, None)
             } else {
-                self.opaque_expr(node)
+                self.opaque_expr(scope, node)
             }),
-            _ => Some(self.opaque_expr(paren.syntax())),
+            _ => Some(self.opaque_expr(scope, paren.syntax())),
         }
     }
 
@@ -910,7 +910,7 @@ impl Lower<'_> {
                 let span = self.span(callee.syntax());
                 let callee = match method {
                     Some(method) => self.expr_of(scope, method),
-                    None => self.opaque_expr(callee.syntax()),
+                    None => self.opaque_expr(scope, callee.syntax()),
                 };
                 let base = self.expr(
                     ExprKind::Call {
@@ -1006,13 +1006,13 @@ impl Lower<'_> {
                 {
                     ExprKind::Keyword(CONST_KW)
                 }
-                None => return self.opaque_expr(name.syntax()),
+                None => return self.opaque_expr(scope, name.syntax()),
             },
             ast::Expr::ParenExpr(paren) => return self.paren(scope, paren),
             // A tool takes the typical value unless told otherwise.
             ast::Expr::MinTypMaxExpr(values) => match values.typ() {
                 Some(typ) => return self.expr_of(scope, typ),
-                None => return self.opaque_expr(values.syntax()),
+                None => return self.opaque_expr(scope, values.syntax()),
             },
             // `new obj`, a shallow copy of the object `obj` holds.
             ast::Expr::CopyExpr(copy) => match copy.expr() {
@@ -1020,21 +1020,21 @@ impl Lower<'_> {
                     op: NEW_KW,
                     operand: self.expr_of(scope, operand),
                 },
-                None => return self.opaque_expr(copy.syntax()),
+                None => return self.opaque_expr(scope, copy.syntax()),
             },
             ast::Expr::UnaryExpr(unary) => match (unary.op(), unary.expr()) {
                 (Some(op), Some(operand)) => ExprKind::Unary {
                     op: op.kind(),
                     operand: self.expr_of(scope, operand),
                 },
-                _ => return self.opaque_expr(unary.syntax()),
+                _ => return self.opaque_expr(scope, unary.syntax()),
             },
             ast::Expr::PostfixExpr(postfix) => match (postfix.op(), postfix.expr()) {
                 (Some(op), Some(operand)) => ExprKind::Postfix {
                     op: op.kind(),
                     operand: self.expr_of(scope, operand),
                 },
-                _ => return self.opaque_expr(postfix.syntax()),
+                _ => return self.opaque_expr(scope, postfix.syntax()),
             },
             ast::Expr::BinExpr(binary) => match (binary.lhs(), binary.op(), binary.rhs()) {
                 (Some(lhs), Some(op), Some(rhs)) => ExprKind::Binary {
@@ -1042,7 +1042,7 @@ impl Lower<'_> {
                     lhs: self.expr_of(scope, lhs),
                     rhs: self.expr_of(scope, rhs),
                 },
-                _ => return self.opaque_expr(binary.syntax()),
+                _ => return self.opaque_expr(scope, binary.syntax()),
             },
             ast::Expr::TernaryExpr(ternary) => {
                 match (
@@ -1064,7 +1064,7 @@ impl Lower<'_> {
                             else_value: self.expr_of(scope, else_value),
                         }
                     }
-                    _ => return self.opaque_expr(ternary.syntax()),
+                    _ => return self.opaque_expr(scope, ternary.syntax()),
                 }
             }
             ast::Expr::FieldExpr(field) => match (field.expr(), field.field()) {
@@ -1072,14 +1072,14 @@ impl Lower<'_> {
                     base: self.expr_of(scope, base),
                     name: self.name(&name),
                 },
-                _ => return self.opaque_expr(field.syntax()),
+                _ => return self.opaque_expr(scope, field.syntax()),
             },
             ast::Expr::ScopeExpr(scoped) => match (scoped.expr(), scoped.member()) {
                 (Some(base), Some(name)) => ExprKind::Scoped {
                     base: self.expr_of(scope, base),
                     name: self.name(&name),
                 },
-                _ => return self.opaque_expr(scoped.syntax()),
+                _ => return self.opaque_expr(scope, scoped.syntax()),
             },
             ast::Expr::IndexExpr(select) => match (select.base(), select.index()) {
                 (Some(base), Some(index)) => {
@@ -1091,7 +1091,7 @@ impl Lower<'_> {
                     };
                     ExprKind::Select { base, index, range }
                 }
-                _ => return self.opaque_expr(select.syntax()),
+                _ => return self.opaque_expr(scope, select.syntax()),
             },
             ast::Expr::CallExpr(call) => match (call.expr(), call.with_clause()) {
                 (Some(callee), None) => {
@@ -1104,16 +1104,16 @@ impl Lower<'_> {
                 }
                 (Some(callee), Some(with)) => match self.with_call(scope, call, callee, &with) {
                     Some(kind) => kind,
-                    None => return self.opaque_expr(call.syntax()),
+                    None => return self.opaque_expr(scope, call.syntax()),
                 },
-                (None, _) => return self.opaque_expr(call.syntax()),
+                (None, _) => return self.opaque_expr(scope, call.syntax()),
             },
             ast::Expr::CastExpr(cast) => match (cast.ty(), cast.operand()) {
                 (Some(ty), Some(operand)) => ExprKind::Cast {
                     ty: self.expr_of(scope, ty),
                     operand: self.paren(scope, &operand),
                 },
-                _ => return self.opaque_expr(cast.syntax()),
+                _ => return self.opaque_expr(scope, cast.syntax()),
             },
             ast::Expr::ConcatExpr(concat) => ExprKind::Concat(
                 concat
@@ -1127,7 +1127,7 @@ impl Lower<'_> {
                         count: self.expr_of(scope, count),
                         concat: self.expr_of(scope, ast::Expr::ConcatExpr(concat)),
                     },
-                    _ => return self.opaque_expr(replication.syntax()),
+                    _ => return self.opaque_expr(scope, replication.syntax()),
                 }
             }
             ast::Expr::StreamExpr(stream) => match (stream.op(), stream.concat()) {
@@ -1136,7 +1136,7 @@ impl Lower<'_> {
                     slice: stream.slice().map(|slice| self.type_or_expr(scope, slice)),
                     concat: self.expr_of(scope, ast::Expr::ConcatExpr(concat)),
                 },
-                _ => return self.opaque_expr(stream.syntax()),
+                _ => return self.opaque_expr(scope, stream.syntax()),
             },
             ast::Expr::AssignmentPattern(pattern) => {
                 let ty = pattern.expr().map(|ty| self.expr_of(scope, ty));
@@ -1145,7 +1145,7 @@ impl Lower<'_> {
                     let key = item.key().map(|key| self.expr_of(scope, key));
                     let value = match item.value() {
                         Some(value) => self.expr_of(scope, value),
-                        None => self.opaque_expr(item.syntax()),
+                        None => self.opaque_expr(scope, item.syntax()),
                     };
                     items.push(PatternItem { key, value });
                 }
@@ -1158,7 +1158,7 @@ impl Lower<'_> {
                     let set = self.set(scope, list.syntax());
                     ExprKind::Inside { expr, set }
                 }
-                _ => return self.opaque_expr(inside.syntax()),
+                _ => return self.opaque_expr(scope, inside.syntax()),
             },
             // A list a macro writes is not known.
             ast::Expr::DistExpr(dist) => match (dist.expr(), dist.range_list()) {
@@ -1173,7 +1173,7 @@ impl Lower<'_> {
                         .collect();
                     ExprKind::Dist { expr, set }
                 }
-                _ => return self.opaque_expr(dist.syntax()),
+                _ => return self.opaque_expr(scope, dist.syntax()),
             },
             ast::Expr::BinsofExpr(binsof) => match binsof.expr() {
                 Some(bins) => {
@@ -1185,19 +1185,19 @@ impl Lower<'_> {
                                 .map(|value| self.expr_of(scope, value))
                                 .collect()
                         }
-                        Some(list) => vec![self.opaque_expr(list.syntax())],
+                        Some(list) => vec![self.opaque_expr(scope, list.syntax())],
                         None => Vec::new(),
                     };
                     ExprKind::Binsof { bins, intersect }
                 }
-                None => return self.opaque_expr(binsof.syntax()),
+                None => return self.opaque_expr(scope, binsof.syntax()),
             },
             ast::Expr::TaggedExpr(tagged) => match tagged.member() {
                 Some(member) => ExprKind::Tagged {
                     member: self.name(&member),
                     value: tagged.value().map(|value| self.expr_of(scope, value)),
                 },
-                None => return self.opaque_expr(tagged.syntax()),
+                None => return self.opaque_expr(scope, tagged.syntax()),
             },
             // A pattern variable is declared by the match it stands in.
             ast::Expr::BindPattern(bind) => {
@@ -1207,22 +1207,22 @@ impl Lower<'_> {
                 match name {
                     Some(name) if self.hir[scope].kind == ScopeKind::Match => {
                         let name = self.name(&name);
-                        let data =
-                            Data {
-                                keyword: None,
-                                ty: Type {
-                                    kind: TypeKind::Opaque(self.empty(
-                                        bind.syntax(),
-                                        Construct::Syntax(bind.syntax().kind()),
-                                    )),
-                                    ..Type::implicit()
-                                },
-                                delay: None,
-                                init: None,
-                            };
+                        let data = Data {
+                            keyword: None,
+                            ty: Type {
+                                kind: TypeKind::Opaque(self.empty(
+                                    scope,
+                                    bind.syntax(),
+                                    Construct::Syntax(bind.syntax().kind()),
+                                )),
+                                ..Type::implicit()
+                            },
+                            delay: None,
+                            init: None,
+                        };
                         ExprKind::Bind(Some(self.declare(scope, name, SymbolKind::Variable(data))))
                     }
-                    Some(_) => return self.opaque_expr(bind.syntax()),
+                    Some(_) => return self.opaque_expr(scope, bind.syntax()),
                     None => ExprKind::Bind(None),
                 }
             }
@@ -1231,7 +1231,7 @@ impl Lower<'_> {
                     self.data_type(scope, Some(ast::DataType::TypeReference(reference.clone())));
                 ExprKind::Type(Box::new(ty))
             }
-            _ => return self.opaque_expr(expr.syntax()),
+            _ => return self.opaque_expr(scope, expr.syntax()),
         };
         self.expr(kind, span)
     }

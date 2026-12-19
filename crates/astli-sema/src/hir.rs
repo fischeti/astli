@@ -1161,6 +1161,25 @@ pub struct Opaque {
     /// `` `include ``, the directive.
     pub span: Span,
     pub construct: Construct,
+    /// The scope it stands in.
+    pub scope: ScopeId,
+    pub holds: Holds,
+}
+
+/// What an [`Opaque`] region holds, which says whether it is code sema
+/// leaves unread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holds {
+    /// Code sema does not lower, which may mean anything.
+    Code,
+    /// Text the parser kept as written, or a macro call the expansion could
+    /// not expand, which the parser's or the expansion's own diagnostic
+    /// explains.
+    Unparsed,
+    /// Nothing: a type the tree does not spell, as a cross's
+    /// `CrossValType`, what is missing in `()`, or what an `` `include ``
+    /// not followed would hold.
+    Nothing,
 }
 
 /// What an opaque region stands for, or what sema does not model where it
