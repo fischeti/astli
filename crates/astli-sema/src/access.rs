@@ -640,8 +640,9 @@ impl Walk<'_> {
 
     /// The names a region not lowered spells, each of which it may read or
     /// write.
-    fn opaque(&mut self, opaque: &Opaque) {
-        self.exprs(&opaque.names, guess(Write::Other));
+    fn opaque(&mut self, opaque: &OpaqueId) {
+        let hir = self.hir;
+        self.exprs(&hir[*opaque].names, guess(Write::Other));
     }
 
     fn value(&mut self, expr: Option<ExprId>, mode: Mode) {

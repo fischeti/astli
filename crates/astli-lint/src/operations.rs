@@ -372,7 +372,7 @@ impl<'a> Walk<'a> {
         }
         match self.walked.eval(expr) {
             Value::Bits(bits) => bits.has_unknown() || !bits.is_negative(),
-            Value::Unknown => self.constant(expr),
+            Value::Unknown(_) => self.constant(expr),
             _ => false,
         }
     }

@@ -524,7 +524,7 @@ impl Walk<'_> {
                     arms.push((Branch::Item { stmt, item: index }, item.body));
                 }
                 let decided =
-                    selector.is_some_and(|it| !matches!(self.walked.eval(it), Value::Unknown));
+                    selector.is_some_and(|it| !matches!(self.walked.eval(it), Value::Unknown(_)));
                 let defaulted = items.iter().any(|item| item.labels.is_empty());
                 let qualified = matches!(qualifier, Some(UNIQUE_KW | PRIORITY_KW));
                 if !decided {
@@ -615,7 +615,7 @@ impl Walk<'_> {
             }
             ExprKind::Call { callee, args } => self.call(*callee, args, flow),
             ExprKind::Opaque(opaque) => {
-                for &name in &opaque.names {
+                for &name in &self.hir[*opaque].names {
                     self.target(name, false, flow);
                     self.places(name, true, flow);
                 }

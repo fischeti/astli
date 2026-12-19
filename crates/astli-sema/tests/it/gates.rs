@@ -165,7 +165,7 @@ fn corpus_lowers_and_resolves() {
                 };
                 let body = elaboration.body(at).expect("a definition has a body");
                 declared += 1;
-                if elaboration.value(body, symbol) != Value::Unknown {
+                if !matches!(elaboration.value(body, symbol), Value::Unknown(_)) {
                     evaluated += 1;
                 }
             }
@@ -177,19 +177,19 @@ fn corpus_lowers_and_resolves() {
             symbols += hir.symbols().count();
             for (_, symbol) in hir.symbols() {
                 if let SymbolKind::Other(body) = &symbol.kind {
-                    opaque += body.names.len();
+                    opaque += hir[*body].names.len();
                 }
             }
             for (_, scope) in hir.scopes() {
                 for member in &scope.members {
                     if let Member::Opaque(body) = member {
-                        opaque += body.names.len();
+                        opaque += hir[*body].names.len();
                     }
                 }
             }
             for (_, stmt) in hir.stmts() {
                 if let StmtKind::Opaque(body) = &stmt.kind {
-                    opaque += body.names.len();
+                    opaque += hir[*body].names.len();
                 }
             }
 
@@ -206,7 +206,7 @@ fn corpus_lowers_and_resolves() {
                 match &expr.kind {
                     ExprKind::Name(_) if connected.contains(&id) => {}
                     ExprKind::Name(_) => names += 1,
-                    ExprKind::Opaque(body) => opaque += body.names.len(),
+                    ExprKind::Opaque(body) => opaque += hir[*body].names.len(),
                     // Counted with the region that spells it.
                     ExprKind::Loose(_) => continue,
                     _ => {}

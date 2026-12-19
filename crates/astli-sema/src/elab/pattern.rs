@@ -11,7 +11,8 @@ use super::{Cx, Elaboration};
 use crate::hir::*;
 use crate::resolve::Resolution;
 use crate::types::{ArrayTy, DynamicTy, Packed, Shape, StructTy, Ty};
-use crate::value::{Bits, Value};
+use crate::unknown::Reason;
+use crate::value::{self, Bits, Value};
 
 /// What a pattern fills: one slot per member or element, and what the
 /// slots' values make together.
@@ -52,11 +53,13 @@ impl Elaboration {
         inherited: Option<ExprId>,
         target: &Ty,
     ) -> Value {
-        let Some(slots) = self.slots(cx, items, target) else {
-            return Value::Unknown;
+        let slots = match self.slots(cx, items, target) {
+            Ok(slots) => slots,
+            Err(reason) => return Value::unknown(reason),
         };
-        let Some(values) = self.fill(cx, items, inherited, &slots) else {
-            return Value::Unknown;
+        let values = match self.fill(cx, items, inherited, &slots) {
+            Ok(values) => values,
+            Err(reason) => return Value::unknown(reason),
         };
         match slots.whole {
             Whole::Packed { signed } => {
@@ -64,7 +67,7 @@ impl Elaboration {
                 for value in values {
                     match value {
                         Value::Bits(bits) => parts.push(bits),
-                        _ => return Value::Unknown,
+                        value => return value::derived([&value], Reason::Invalid),
                     }
                 }
                 Value::Bits(Bits::concat(&parts).with_signed(signed))
@@ -77,16 +80,16 @@ impl Elaboration {
     /// The slots the pattern `items` fills as a value of type `target`. A
     /// pattern for a dynamic array or a queue lists its elements, as many
     /// as it has.
-    fn slots(&self, cx: Cx, items: &[PatternItem], target: &Ty) -> Option<Slots> {
+    fn slots(&self, cx: Cx, items: &[PatternItem], target: &Ty) -> Result<Slots, Reason> {
         let Ty::Dynamic(dynamic) = target else {
             return slots(target);
         };
         if items.iter().any(|item| item.key.is_some()) {
-            return None;
+            return Err(Reason::Invalid);
         }
         let positional = items.iter().map(|item| item.value).collect();
         match self.replicated(cx, positional)?.len() {
-            0 => None,
+            0 => Err(Reason::Invalid),
             size => slots(&Ty::Array(Arc::new(dynamic.sized(size)))),
         }
     }
@@ -98,25 +101,28 @@ impl Elaboration {
         items: &[PatternItem],
         inherited: Option<ExprId>,
         slots: &Slots,
-    ) -> Option<Vec<Value>> {
+    ) -> Result<Vec<Value>, Reason> {
         let fillers = self.fillers(cx, items, inherited, slots)?;
         (fillers.into_iter().zip(&slots.tys))
-            .map(|(filler, ty)| match filler? {
-                Filler::Assign(value) => Some(self.eval_assign(cx, value, ty)),
-                Filler::Default(value) => Some(self.defaulted(cx, value, ty)),
+            .map(|(filler, ty)| match filler {
+                Some(Filler::Assign(value)) => Ok(self.eval_assign(cx, value, ty)),
+                Some(Filler::Default(value)) => Ok(self.defaulted(cx, value, ty)),
+                // A slot no item fills is an error the pattern's compiler
+                // reports.
+                None => Err(Reason::Invalid),
             })
             .collect()
     }
 
-    /// What fills each slot, `None` for one nothing fills; `None` in all
-    /// where an item fits none.
+    /// What fills each slot, `None` for one nothing fills; why not where an
+    /// item fits none.
     fn fillers(
         &self,
         cx: Cx,
         items: &[PatternItem],
         inherited: Option<ExprId>,
         slots: &Slots,
-    ) -> Option<Vec<Option<Filler>>> {
+    ) -> Result<Vec<Option<Filler>>, Reason> {
         let hir = &self.design[cx.file];
         let positional: Vec<ExprId> = (items.iter())
             .filter(|item| item.key.is_none())
@@ -124,17 +130,15 @@ impl Elaboration {
             .collect();
         if !positional.is_empty() {
             if positional.len() != items.len() {
-                return None;
+                return Err(Reason::Invalid);
             }
             let positional = self.replicated(cx, positional)?;
             if positional.len() != slots.tys.len() {
-                return None;
+                return Err(Reason::Invalid);
             }
-            return Some(
-                (positional.into_iter())
-                    .map(|value| Some(Filler::Assign(value)))
-                    .collect(),
-            );
+            return Ok((positional.into_iter())
+                .map(|value| Some(Filler::Assign(value)))
+                .collect());
         }
 
         let mut fillers: Vec<Option<Filler>> = vec![None; slots.tys.len()];
@@ -158,8 +162,9 @@ impl Elaboration {
                         true => index - left,
                         false => left - index,
                     };
-                    let position = usize::try_from(position).ok()?;
-                    Some(position).filter(|&position| position < fillers.len())
+                    usize::try_from(position)
+                        .ok()
+                        .filter(|&position| position < fillers.len())
                 }
                 _ => named,
             };
@@ -167,9 +172,9 @@ impl Elaboration {
                 Some(slot) => fillers[slot] = Some(Filler::Assign(item.value)),
                 // A value that names no member and indexes nothing is an
                 // error the pattern's compiler reports.
-                None if self.is_value(cx, key) => return None,
+                None if self.is_value(cx, key) => return Err(Reason::Invalid),
                 None => match self.type_or_expr(cx, key) {
-                    Ty::Unknown => return None,
+                    Ty::Unknown(why) => return Err(why.reason()),
                     ty => by_type.push((ty, item.value)),
                 },
             }
@@ -184,7 +189,7 @@ impl Elaboration {
                 None => default.map(Filler::Default),
             };
         }
-        Some(fillers)
+        Ok(fillers)
     }
 
     /// `default: value` given to a slot of type `ty`: assigned to it if it
@@ -222,9 +227,10 @@ impl Elaboration {
         f: &mut dyn FnMut(ExprId, &Ty),
     ) {
         let slots = self.slots(cx, items, target);
-        let fillers = (slots.as_ref()).and_then(|slots| self.fillers(cx, items, inherited, slots));
+        let fillers = (slots.as_ref()).map_err(|reason| *reason);
+        let fillers = fillers.and_then(|slots| self.fillers(cx, items, inherited, slots));
         let mut given: Vec<(Filler, &Ty)> = Vec::new();
-        if let (Some(slots), Some(fillers)) = (&slots, &fillers) {
+        if let (Ok(slots), Ok(fillers)) = (&slots, &fillers) {
             for (filler, ty) in fillers.iter().zip(&slots.tys) {
                 if let Some(filler) = *filler
                     && !given.contains(&(filler, ty))
@@ -246,7 +252,8 @@ impl Elaboration {
                 Filler::Assign(value) | Filler::Default(value) => *value == item.value,
             };
             if !given.iter().any(filled) {
-                f(item.value, &Ty::Unknown);
+                let reason = fillers.as_ref().err().copied();
+                f(item.value, &Ty::unknown(reason.unwrap_or(Reason::Invalid)));
             }
         }
     }
@@ -268,22 +275,22 @@ impl Elaboration {
     }
 
     /// The items of `'{n{a, b}}` repeated, or `items` as they are.
-    fn replicated(&self, cx: Cx, items: Vec<ExprId>) -> Option<Vec<ExprId>> {
+    fn replicated(&self, cx: Cx, items: Vec<ExprId>) -> Result<Vec<ExprId>, Reason> {
         let hir = &self.design[cx.file];
         let [single] = items.as_slice() else {
-            return Some(items);
+            return Ok(items);
         };
         let ExprKind::Replication { count, concat } = hir[*single].kind else {
-            return Some(items);
+            return Ok(items);
         };
         let ExprKind::Concat(parts) = &hir[concat].kind else {
-            return None;
+            return Err(Reason::Invalid);
         };
-        let count = usize::try_from(self.count(cx, count)?).ok()?;
-        if count.checked_mul(parts.len())? > ELEMENTS as usize {
-            return None;
+        let count = usize::try_from(self.count(cx, count)?).map_err(|_| Reason::Budget)?;
+        match count.checked_mul(parts.len()) {
+            Some(elements) if elements <= ELEMENTS as usize => Ok(parts.repeat(count)),
+            _ => Err(Reason::Budget),
         }
-        Some(parts.repeat(count))
     }
 
     /// `{a, b}` assigned to a dynamic array or a queue: an element each, but
@@ -298,12 +305,12 @@ impl Elaboration {
                     Value::Array(elements) => values.extend(
                         (elements.iter()).map(|it| self.convert(it.clone(), &dynamic.element)),
                     ),
-                    _ => return Value::Unknown,
+                    value => return value::derived([&value], Reason::Invalid),
                 },
                 _ => values.push(self.eval_assign(cx, part, &dynamic.element)),
             }
             if values.len() as u64 > ELEMENTS {
-                return Value::Unknown;
+                return Value::unknown(Reason::Budget);
             }
         }
         Value::Array(values.into())
@@ -313,7 +320,7 @@ impl Elaboration {
     pub(super) fn unpacked_concat(&self, cx: Cx, parts: &[ExprId], array: &ArrayTy) -> Value {
         let size = array.left.abs_diff(array.right) + 1;
         if parts.len() as u64 != size {
-            return Value::Unknown;
+            return Value::unknown(Reason::Invalid);
         }
         let values = (parts.iter()).map(|&part| self.eval_assign(cx, part, &array.element));
         Value::Array(values.collect())
@@ -321,18 +328,22 @@ impl Elaboration {
 }
 
 /// The slots a pattern for a value of type `target` fills.
-fn slots(target: &Ty) -> Option<Slots> {
+fn slots(target: &Ty) -> Result<Slots, Reason> {
     let elements = |left: i64, right: i64, element: Ty, whole: Whole| {
         let size = left.abs_diff(right) + 1;
-        (size <= ELEMENTS).then(|| Slots {
+        if size > ELEMENTS {
+            return Err(Reason::Budget);
+        }
+        Ok(Slots {
             tys: vec![element; size as usize],
             names: Vec::new(),
             bounds: Some((left, right)),
             whole,
         })
     };
-    let members = |ty: &StructTy, whole: Whole| {
-        (!ty.union).then(|| Slots {
+    let members = |ty: &StructTy, whole: Whole| match ty.union {
+        true => Err(Reason::Unmodelled(Construct::Union)),
+        false => Ok(Slots {
             tys: ty.members.iter().map(|member| member.ty.clone()).collect(),
             names: ty
                 .members
@@ -341,7 +352,7 @@ fn slots(target: &Ty) -> Option<Slots> {
                 .collect(),
             bounds: None,
             whole,
-        })
+        }),
     };
     match target {
         Ty::Packed(packed) => {
@@ -359,11 +370,12 @@ fn slots(target: &Ty) -> Option<Slots> {
                     element,
                 } => elements(*left, *right, Ty::Packed((**element).clone()), whole),
                 Shape::Struct(ty) => members(ty, whole),
-                Shape::Scalar | Shape::Enum(_) => None,
+                Shape::Scalar | Shape::Enum(_) => Err(Reason::Invalid),
             }
         }
         Ty::Array(array) => elements(array.left, array.right, array.element.clone(), Whole::Array),
         Ty::Struct(ty) => members(ty, Whole::Struct),
-        _ => None,
+        Ty::Unknown(why) => Err(why.reason()),
+        _ => Err(Reason::Invalid),
     }
 }

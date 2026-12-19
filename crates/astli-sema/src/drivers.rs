@@ -716,8 +716,9 @@ impl Located<'_> {
                         Some(Target::One(format!("{path}.{name}[{}]", value(at)?).into()))
                     }
                     ([dim], None) => {
-                        let (left, right) =
-                            elaboration.unpacked_bounds(elaboration.cx(body), dim)?;
+                        let (left, right) = elaboration
+                            .unpacked_bounds(elaboration.cx(body), dim)
+                            .ok()?;
                         Some(Target::Array {
                             base: format!("{path}.{name}").into(),
                             left,
@@ -797,8 +798,9 @@ impl Target {
                 },
                 [dim],
             ) => {
-                let (port_left, port_right) =
-                    elaboration.unpacked_bounds(elaboration.cx(body), dim)?;
+                let (port_left, port_right) = elaboration
+                    .unpacked_bounds(elaboration.cx(body), dim)
+                    .ok()?;
                 if (port_right - port_left).abs() != (right - left).abs() {
                     return None;
                 }

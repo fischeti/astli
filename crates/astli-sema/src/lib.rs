@@ -33,9 +33,17 @@
 //!
 //! What sema does not model is lowered as [`Opaque`]: a construct the parser
 //! kept as written, an `` `include `` not followed, a statement or a type sema
-//! has no shape for. It keeps only the names it spells, each of which may be a use of anything by
-//! that name, so an analysis concludes nothing from what an opaque region
-//! might hide. A false error costs more trust than a missed one.
+//! has no shape for. It keeps the names it spells, each of which may be a
+//! use of anything by that name, so an analysis concludes nothing from what
+//! an opaque region might hide; and where it stands and the [`Construct`]
+//! it stands for, so that a report can name it. A false error costs more
+//! trust than a missed one.
+//!
+//! A [`Value`] or [`Ty`] sema cannot compute is unknown, and says why with
+//! a [`Reason`]: the region or the construct at the root, a budget spent, a
+//! package two files declare. What is computed from an unknown keeps its
+//! reason, so a cascade leads back to one root. Two unknowns are equal
+//! whatever their reasons, so that a reason never splits what is shared.
 //!
 //! # Threads
 //!
@@ -65,6 +73,7 @@ mod resolve;
 mod sites;
 mod types;
 mod typing;
+mod unknown;
 mod value;
 
 pub use access::{Access, Driver, Write, accesses};
@@ -82,12 +91,12 @@ pub use hierarchy::{
     ParameterEntry, ParameterValue, PortEntry,
 };
 pub use hir::{
-    Arg, Bind, BindId, Bins, Bounds, CaseItem, Class, Clocking, ClockingSignal, CoverOption,
-    Covergroup, Coverpoint, Data, Dim, Enum, EnumId, Event, Expr, ExprId, ExprKind, Field, For,
-    GenerateArm, Hir, Import, Instance, Member, ModportItem, Name, Node, Opaque, Parameter,
-    ParameterKind, PatternItem, PatternStep, Port, Process, Property, PropertyArm, PropertySpec,
-    Scope, ScopeId, ScopeKind, Stmt, StmtId, StmtKind, Symbol, SymbolId, SymbolKind, Timing, Type,
-    TypeKind, With,
+    Arg, Bind, BindId, Bins, Bounds, CaseItem, Class, Clocking, ClockingSignal, Construct,
+    CoverOption, Covergroup, Coverpoint, Data, Dim, Enum, EnumId, Event, Expr, ExprId, ExprKind,
+    Field, For, GenerateArm, Hir, Import, Instance, Member, ModportItem, Name, Node, Opaque,
+    OpaqueId, Parameter, ParameterKind, PatternItem, PatternStep, Port, Process, Property,
+    PropertyArm, PropertySpec, Scope, ScopeId, ScopeKind, Stmt, StmtId, StmtKind, Symbol, SymbolId,
+    SymbolKind, Timing, Type, TypeKind, With,
 };
 pub use latch::{Branch, Unassigned};
 pub use lower::lower;
@@ -95,4 +104,5 @@ pub use operations::{Operation, OperationKind};
 pub use resolve::{Names, Resolution, Searched};
 pub use sites::{Site, SiteKind, Sites};
 pub use types::{ArrayTy, ClassTy, DynamicTy, EnumTy, MemberTy, Packed, Shape, StructTy, Ty};
+pub use unknown::{Reason, Unknown};
 pub use value::{Bit, Bits, Literal, Value, literal};

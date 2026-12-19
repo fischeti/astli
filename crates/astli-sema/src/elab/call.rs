@@ -15,8 +15,9 @@ use crate::hir::*;
 use crate::resolve::Resolution;
 use std::sync::Arc;
 
-use crate::types::{DynamicTy, Packed, Shape, Ty};
-use crate::value::{Bit, Bits, Value};
+use crate::types::{self, DynamicTy, Packed, Shape, Ty};
+use crate::unknown::Reason;
+use crate::value::{self, Bit, Bits, Value};
 
 /// How deep constant functions may call each other, recursion included.
 const MAX_DEPTH: u32 = 64;
@@ -41,8 +42,8 @@ enum Flow {
     /// `return`, with its value converted to the function's type.
     Return(Option<Value>),
     /// What a constant function may not do, or sema cannot run: the call is
-    /// unknown.
-    Stop,
+    /// unknown, for its reason.
+    Stop(Reason),
 }
 
 impl Elaboration {
@@ -55,7 +56,7 @@ impl Elaboration {
             ExprKind::System(name) => self.system_type(cx, name, args),
             ExprKind::Name(_) | ExprKind::Scoped { .. } => match self.function(cx, callee) {
                 Some(at) => self.type_in(cx, at),
-                None => Ty::Unknown,
+                None => Ty::unknown(self.uncallable(cx, callee)),
             },
             // A method of an object's class, or one of those every array,
             // string and enum has.
@@ -63,7 +64,7 @@ impl Elaboration {
                 Some(at) => self.type_in(cx, at),
                 None => method_type(&self.self_type(cx, *base), &name.text),
             },
-            _ => Ty::Unknown,
+            _ => Ty::unknown(Reason::Unmodelled(Construct::Method)),
         }
     }
 
@@ -72,21 +73,21 @@ impl Elaboration {
     pub(super) fn formatted(&self, cx: Cx, args: &[Arg]) -> Value {
         let format = match args.first() {
             Some(Arg::Positional(Some(first))) => self.eval_at(cx, *first, &Ty::String),
-            _ => return Value::Unknown,
+            _ => return Value::unknown(Reason::Invalid),
         };
         let Value::String(format) = format else {
-            return Value::Unknown;
+            return value::derived([&format], Reason::Invalid);
         };
         let mut values = Vec::new();
         for arg in &args[1..] {
             match arg {
                 Arg::Positional(Some(arg)) => values.push(self.eval_self(cx, *arg)),
-                _ => return Value::Unknown,
+                _ => return Value::unknown(Reason::Invalid),
             }
         }
         match sformatf(&format, &values) {
             Some(text) => Value::String(text),
-            None => Value::Unknown,
+            None => value::derived(&values, Reason::Unmodelled(Construct::FormatSpecifier)),
         }
     }
 
@@ -96,17 +97,42 @@ impl Elaboration {
             ExprKind::System(name) => self.system(cx, name, args),
             ExprKind::Name(_) | ExprKind::Scoped { .. } => match self.function(cx, callee) {
                 Some(at) => self.run(cx, at, args),
-                None => Value::Unknown,
+                None => Value::unknown(self.uncallable(cx, callee)),
             },
             // A dynamic array's or a queue's `size()`.
             ExprKind::Member { base, name } if &*name.text == "size" => {
                 match self.dynamic_size(cx, *base) {
                     Some(size) => Value::Bits(Bits::from_u64(32, true, size as u64)),
-                    None => Value::Unknown,
+                    None => Value::unknown(self.not_enum(self.self_type(cx, *base))),
                 }
             }
             ExprKind::Member { base, name } => self.enum_method(cx, *base, &name.text, args),
-            _ => Value::Unknown,
+            _ => Value::unknown(Reason::Unmodelled(Construct::Method)),
+        }
+    }
+
+    /// Why `callee`, a name that is no function sema runs, gives no value.
+    fn uncallable(&self, cx: Cx, callee: ExprId) -> Reason {
+        let Some(Resolution::Declared(at)) = self.resolution(cx, callee) else {
+            return self.unresolved(cx, callee);
+        };
+        match self.design.symbol(at).kind {
+            SymbolKind::Other(opaque) => Reason::Opaque(at.file, opaque),
+            // A `let`, which is not evaluated.
+            SymbolKind::Let { .. } => Reason::Unmodelled(Construct::Syntax(LET_DECL)),
+            // A task, a sequence or a property, which return none.
+            _ => Reason::Invalid,
+        }
+    }
+
+    /// Why a method of a value of type `ty` that is no enum gives no value:
+    /// an object's runs only as the design does, and sema evaluates no
+    /// string's or array's but a dynamic one's `size`.
+    fn not_enum(&self, ty: Ty) -> Reason {
+        match ty {
+            Ty::Unknown(why) => why.reason(),
+            Ty::Class(_) | Ty::Null => Reason::Runtime,
+            _ => Reason::Unmodelled(Construct::Method),
         }
     }
 
@@ -120,19 +146,21 @@ impl Elaboration {
             ..
         }) = &ty
         else {
-            return Value::Unknown;
+            return Value::unknown(self.not_enum(ty));
         };
         let members = &enum_ty.members;
         let value = |member: SymbolRef| self.symbol_value(cx, member);
+        let empty = || Value::unknown(Reason::Invalid);
         match name {
             "num" => return Value::Bits(Bits::from_u64(32, true, members.len() as u64)),
-            "first" => return members.first().map_or(Value::Unknown, |&at| value(at)),
-            "last" => return members.last().map_or(Value::Unknown, |&at| value(at)),
+            "first" => return members.first().map_or_else(empty, |&at| value(at)),
+            "last" => return members.last().map_or_else(empty, |&at| value(at)),
             "next" | "prev" | "name" => {}
-            _ => return Value::Unknown,
+            _ => return Value::unknown(Reason::Invalid),
         }
-        let Value::Bits(own) = self.eval_self(cx, base) else {
-            return Value::Unknown;
+        let own = self.eval_self(cx, base);
+        let Value::Bits(own) = own else {
+            return value::derived([&own], Reason::Invalid);
         };
         let mut place = None;
         for (index, &member) in members.iter().enumerate() {
@@ -142,7 +170,7 @@ impl Elaboration {
                     break;
                 }
                 Value::Bits(_) => {}
-                _ => return Value::Unknown,
+                member => return value::derived([&member], Reason::Invalid),
             }
         }
         if name == "name" {
@@ -162,16 +190,13 @@ impl Elaboration {
         };
         let steps = match positional(args, 0) {
             None => 1,
-            Some(steps) => match self
-                .eval_at(cx, steps, &Ty::Packed(Packed::vector(32, false, false)))
-                .bits()
-            {
-                Some(bits) => match bits.to_u64() {
-                    Some(steps) => steps,
-                    None => return Value::Unknown,
-                },
-                None => return Value::Unknown,
-            },
+            Some(steps) => {
+                let steps = self.eval_at(cx, steps, &Ty::Packed(Packed::vector(32, false, false)));
+                match steps.bits().map(Bits::to_u64) {
+                    Some(Some(steps)) => steps,
+                    _ => return value::derived([&steps], Reason::Invalid),
+                }
+            }
         };
         let count = members.len() as u64;
         let steps = (steps % count) as usize;
@@ -236,7 +261,7 @@ impl Elaboration {
             | "$stable" | "$changed" => Ty::LOGIC,
             "$sampled" | "$past" => match positional(args, 0) {
                 Some(it) => self.self_type(cx, it),
-                None => Ty::Unknown,
+                None => Ty::unknown(Reason::Invalid),
             },
             "$realtime" | "$bitstoshortreal" | "$sin" | "$cos" | "$tan" | "$asin" | "$acos"
             | "$atan" | "$atan2" | "$hypot" | "$sinh" | "$cosh" | "$tanh" | "$asinh" | "$acosh"
@@ -247,24 +272,29 @@ impl Elaboration {
                     signed: name == "$signed",
                     ..own
                 }),
-                _ => Ty::Unknown,
+                own => types::derived(&own, Reason::Invalid),
             },
             "$itor" | "$bitstoreal" | "$ln" | "$log10" | "$exp" | "$sqrt" | "$pow" | "$floor"
             | "$ceil" => Ty::REAL,
             "$realtobits" => Ty::Packed(Packed::vector(64, false, false)),
             "$sformatf" => Ty::String,
-            _ => Ty::Unknown,
+            _ => Ty::unknown(system_reason(name)),
         }
     }
 
     fn system(&self, cx: Cx, name: &str, args: &[Arg]) -> Value {
         let int = |value: u64| Value::Bits(Bits::from_u64(32, true, value));
         let first = positional(args, 0);
-        let value = || first.map_or(Value::Unknown, |arg| self.eval_self(cx, arg));
+        let value = || match first {
+            Some(arg) => self.eval_self(cx, arg),
+            None => Value::unknown(Reason::Invalid),
+        };
+        // What an argument that is no number gives.
+        let unknown = |value: Value| value::derived([&value], Reason::Invalid);
         let real = || match value() {
-            Value::Real(real) => Some(real),
-            Value::Bits(bits) => Some(bits.to_f64()),
-            _ => None,
+            Value::Real(real) => Ok(real),
+            Value::Bits(bits) => Ok(bits.to_f64()),
+            value => Err(unknown(value)),
         };
         match name {
             "$clog2" => match value() {
@@ -288,19 +318,25 @@ impl Elaboration {
                         }
                     }))
                 }
-                _ => Value::Unknown,
+                value => unknown(value),
             },
-            "$bits" => match first.and_then(|arg| self.type_or_expr(cx, arg).bits()) {
-                Some(bits) if bits <= i32::MAX as u64 => int(bits),
-                _ => Value::Unknown,
-            },
+            "$bits" => {
+                let ty = first.map(|arg| self.type_or_expr(cx, arg));
+                match ty.as_ref().and_then(Ty::bits) {
+                    Some(bits) if bits <= i32::MAX as u64 => int(bits),
+                    Some(_) => Value::unknown(Reason::Budget),
+                    None => {
+                        Value::unknown(ty.and_then(|ty| ty.reason()).unwrap_or(Reason::Invalid))
+                    }
+                }
+            }
             "$signed" | "$unsigned" => match value() {
                 Value::Bits(bits) => Value::Bits(bits.with_signed(name == "$signed")),
-                _ => Value::Unknown,
+                value => unknown(value),
             },
             "$countones" => match value() {
                 Value::Bits(bits) => int(bits.count_ones()),
-                _ => Value::Unknown,
+                value => unknown(value),
             },
             "$onehot" | "$onehot0" => match value() {
                 Value::Bits(bits) if bits.has_unknown() => Value::Bits(Bits::bit_value(Bit::X)),
@@ -309,25 +345,24 @@ impl Elaboration {
                     let hot = ones == 1 || (name == "$onehot0" && ones == 0);
                     Value::Bits(Bits::bit_value(Bit::from(hot)))
                 }
-                _ => Value::Unknown,
+                value => unknown(value),
             },
             "$isunknown" => match value() {
                 Value::Bits(bits) => Value::Bits(Bits::bit_value(Bit::from(bits.has_unknown()))),
-                _ => Value::Unknown,
+                value => unknown(value),
             },
             "$size" | "$left" | "$right" | "$low" | "$high" | "$increment" => {
                 // Of the dimension the second argument names, the first by
                 // default.
                 let dimension = match positional(args, 1) {
-                    Some(dimension) => self
-                        .integer(cx, dimension)
-                        .and_then(|n| u32::try_from(n).ok()),
-                    None => Some(1),
+                    Some(dimension) => (self.integer(cx, dimension))
+                        .and_then(|n| u32::try_from(n).map_err(|_| Reason::Invalid)),
+                    None => Ok(1),
                 };
                 // A dynamic array or a queue counts up from 0, however
                 // many elements it holds.
                 let size = first.and_then(|arg| self.dynamic_size(cx, arg));
-                if let (Some(1), Some(size)) = (dimension, size) {
+                if let (Ok(1), Some(size)) = (dimension, size) {
                     let value = match name {
                         "$size" => size as i64,
                         "$left" | "$low" => 0,
@@ -336,10 +371,15 @@ impl Elaboration {
                     };
                     return Value::Bits(Bits::from_i64(32, true, value));
                 }
-                let range = (first.zip(dimension))
-                    .and_then(|(arg, n)| self.type_or_expr(cx, arg).dimension(n));
-                let Some((left, right)) = range else {
-                    return Value::Unknown;
+                let n = match dimension {
+                    Ok(n) => n,
+                    Err(reason) => return Value::unknown(reason),
+                };
+                let ty = first.map(|arg| self.type_or_expr(cx, arg));
+                let Some((left, right)) = ty.as_ref().and_then(|ty| ty.dimension(n)) else {
+                    return Value::unknown(
+                        ty.and_then(|ty| ty.reason()).unwrap_or(Reason::Invalid),
+                    );
                 };
                 let value = match name {
                     "$size" => left.abs_diff(right) as i64 + 1,
@@ -359,23 +399,23 @@ impl Elaboration {
             }
             "$sformatf" => self.formatted(cx, args),
             "$rtoi" => match real() {
-                Some(real) => Value::Bits(Bits::from_f64(32, true, real.trunc())),
-                None => Value::Unknown,
+                Ok(real) => Value::Bits(Bits::from_f64(32, true, real.trunc())),
+                Err(unknown) => unknown,
             },
-            "$itor" => real().map_or(Value::Unknown, Value::Real),
+            "$itor" => real().map_or_else(|unknown| unknown, Value::Real),
             "$realtobits" => match real() {
-                Some(real) => Value::Bits(Bits::from_u64(64, false, real.to_bits())),
-                None => Value::Unknown,
+                Ok(real) => Value::Bits(Bits::from_u64(64, false, real.to_bits())),
+                Err(unknown) => unknown,
             },
             "$bitstoreal" => match value() {
                 Value::Bits(bits) => match bits.resize(64).to_u64() {
                     Some(raw) => Value::Real(f64::from_bits(raw)),
-                    None => Value::Unknown,
+                    None => Value::unknown(Reason::Invalid),
                 },
-                _ => Value::Unknown,
+                value => unknown(value),
             },
             "$ln" | "$log10" | "$exp" | "$sqrt" | "$floor" | "$ceil" => match real() {
-                Some(real) => Value::Real(match name {
+                Ok(real) => Value::Real(match name {
                     "$ln" => real.ln(),
                     "$log10" => real.log10(),
                     "$exp" => real.exp(),
@@ -383,18 +423,22 @@ impl Elaboration {
                     "$floor" => real.floor(),
                     _ => real.ceil(),
                 }),
-                None => Value::Unknown,
+                Err(unknown) => unknown,
             },
             "$pow" => {
-                let exponent = positional(args, 1).map(|arg| self.eval_self(cx, arg));
-                let exponent = match exponent {
+                let base = match real() {
+                    Ok(base) => base,
+                    Err(unknown) => return unknown,
+                };
+                let exponent = match positional(args, 1).map(|arg| self.eval_self(cx, arg)) {
                     Some(Value::Real(real)) => real,
                     Some(Value::Bits(bits)) => bits.to_f64(),
-                    _ => return Value::Unknown,
+                    Some(exponent) => return unknown(exponent),
+                    None => return Value::unknown(Reason::Invalid),
                 };
-                real().map_or(Value::Unknown, |base| Value::Real(base.powf(exponent)))
+                Value::Real(base.powf(exponent))
             }
-            _ => Value::Unknown,
+            _ => Value::unknown(system_reason(name)),
         }
     }
 
@@ -407,13 +451,13 @@ impl Elaboration {
             scope, ports, body, ..
         } = &self.design.symbol(at).kind
         else {
-            return Value::Unknown;
+            return Value::unknown(Reason::Invalid);
         };
         let Some(owner) = self.owner(cx, at) else {
-            return Value::Unknown;
+            return Value::unknown(self.foreign(at));
         };
         if DEPTH.get() >= MAX_DEPTH {
-            return Value::Unknown;
+            return Value::unknown(Reason::Budget);
         }
         let run = Run {
             function: Some(at.symbol),
@@ -432,11 +476,11 @@ impl Elaboration {
         let mut bound = FxHashMap::default();
         for &port in ports {
             let SymbolKind::Port(declared) = &hir[port].kind else {
-                return Value::Unknown;
+                return Value::unknown(Reason::Invalid);
             };
             // An argument a constant function writes back is not constant.
             if declared.direction.is_some_and(|it| it != INPUT_KW) {
-                return Value::Unknown;
+                return Value::unknown(Reason::Runtime);
             }
             let given = given.iter().find_map(|&(it, given)| match given {
                 Bound::Expr(value) if it == port => Some(value),
@@ -447,7 +491,7 @@ impl Elaboration {
                 Some(value) => self.eval_assign(cx, value, &ty),
                 None => match declared.default {
                     Some(default) => self.eval_assign(callee, default, &ty),
-                    None => return Value::Unknown,
+                    None => return Value::unknown(Reason::Invalid),
                 },
             };
             bound.insert(port, value);
@@ -463,7 +507,8 @@ impl Elaboration {
         let value = match flow {
             Flow::Return(Some(value)) => value,
             Flow::Next | Flow::Return(None) => run.locals.borrow()[&at.symbol].clone(),
-            Flow::Break | Flow::Continue | Flow::Stop => Value::Unknown,
+            Flow::Break | Flow::Continue => Value::unknown(Reason::Invalid),
+            Flow::Stop(reason) => Value::unknown(reason),
         };
         self.convert(value, &returns)
     }
@@ -522,14 +567,14 @@ impl Elaboration {
 
     fn exec(&self, cx: Cx, stmt: StmtId) -> Flow {
         if !self.tick(cx) {
-            return Flow::Stop;
+            return Flow::Stop(Reason::Budget);
         }
         let hir = &self.design[cx.file];
         match &hir[stmt].kind {
             StmtKind::Empty => Flow::Next,
             StmtKind::Expr(expr) => match self.effect(cx, *expr) {
-                true => Flow::Next,
-                false => Flow::Stop,
+                Ok(()) => Flow::Next,
+                Err(reason) => Flow::Stop(reason),
             },
             StmtKind::Block {
                 scope,
@@ -544,11 +589,11 @@ impl Elaboration {
                 then_branch,
                 else_branch,
                 ..
-            } => match truth(&self.eval_self(cx, *condition)) {
-                Some(Bit::One) => self.exec_opt(cx, *then_branch),
+            } => match holds(&self.eval_self(cx, *condition)) {
+                Ok(Bit::One) => self.exec_opt(cx, *then_branch),
                 // An unknown condition takes the `else`.
-                Some(_) => self.exec_opt(cx, *else_branch),
-                None => Flow::Stop,
+                Ok(_) => self.exec_opt(cx, *else_branch),
+                Err(reason) => Flow::Stop(reason),
             },
             StmtKind::Case {
                 keyword,
@@ -561,16 +606,16 @@ impl Elaboration {
             StmtKind::For { header, body } => {
                 self.declare(cx, header.scope);
                 for &init in &header.init {
-                    if !self.effect(cx, init) {
-                        return Flow::Stop;
+                    if let Err(reason) = self.effect(cx, init) {
+                        return Flow::Stop(reason);
                     }
                 }
                 loop {
                     if let Some(condition) = header.condition {
-                        match truth(&self.eval_self(cx, condition)) {
-                            Some(Bit::One) => {}
-                            Some(_) => return Flow::Next,
-                            None => return Flow::Stop,
+                        match holds(&self.eval_self(cx, condition)) {
+                            Ok(Bit::One) => {}
+                            Ok(_) => return Flow::Next,
+                            Err(reason) => return Flow::Stop(reason),
                         }
                     }
                     match self.iteration(cx, *body) {
@@ -579,8 +624,8 @@ impl Elaboration {
                         flow => return flow,
                     }
                     for &step in &header.step {
-                        if !self.effect(cx, step) {
-                            return Flow::Stop;
+                        if let Err(reason) = self.effect(cx, step) {
+                            return Flow::Stop(reason);
                         }
                     }
                 }
@@ -592,7 +637,7 @@ impl Elaboration {
             } => self.repeat(cx, *keyword, *condition, *body),
             StmtKind::Return(value) => {
                 let Some(function) = cx.run.and_then(|run| run.function) else {
-                    return Flow::Stop;
+                    return Flow::Stop(Reason::Invalid);
                 };
                 let at = SymbolRef {
                     file: cx.file,
@@ -603,14 +648,20 @@ impl Elaboration {
             }
             StmtKind::Break => Flow::Break,
             StmtKind::Continue => Flow::Continue,
-            _ => Flow::Stop,
+            StmtKind::Opaque(opaque) => Flow::Stop(Reason::Opaque(cx.file, *opaque)),
+            // A wait, a fork, an event: what a constant function may not do.
+            StmtKind::Timed { .. }
+            | StmtKind::Wait { .. }
+            | StmtKind::Trigger(_)
+            | StmtKind::Block { join: Some(_), .. } => Flow::Stop(Reason::Runtime),
+            _ => Flow::Stop(Reason::Unmodelled(Construct::Statement)),
         }
     }
 
     /// One pass through a loop's body, which takes a step even if empty.
     fn iteration(&self, cx: Cx, body: Option<StmtId>) -> Flow {
         if !self.tick(cx) {
-            return Flow::Stop;
+            return Flow::Stop(Reason::Budget);
         }
         self.exec_opt(cx, body)
     }
@@ -630,13 +681,13 @@ impl Elaboration {
                     true => Some(0),
                     false => Some(bits.to_u64().unwrap_or(u64::MAX)),
                 },
-                _ => return Flow::Stop,
+                count => return Flow::Stop(count.reason().unwrap_or(Reason::Invalid)),
             },
             _ => None,
         };
-        let holds = |cx: Cx| match condition {
-            Some(condition) => truth(&self.eval_self(cx, condition)),
-            None => Some(Bit::One),
+        let condition_holds = |cx: Cx| match condition {
+            Some(condition) => holds(&self.eval_self(cx, condition)),
+            None => Ok(Bit::One),
         };
         let mut first = keyword == DO_KW;
         loop {
@@ -644,10 +695,10 @@ impl Elaboration {
                 Some(0) => return Flow::Next,
                 Some(count) => *count -= 1,
                 None if first => first = false,
-                None => match holds(cx) {
-                    Some(Bit::One) => {}
-                    Some(_) => return Flow::Next,
-                    None => return Flow::Stop,
+                None => match condition_holds(cx) {
+                    Ok(Bit::One) => {}
+                    Ok(_) => return Flow::Next,
+                    Err(reason) => return Flow::Stop(reason),
                 },
             }
             match self.iteration(cx, body) {
@@ -667,7 +718,7 @@ impl Elaboration {
         items: &[CaseItem],
     ) -> Flow {
         if keyword == RANDCASE_KW {
-            return Flow::Stop;
+            return Flow::Stop(Reason::Runtime);
         }
         // The selector and every label are sized to the widest of them.
         let labels: Vec<ExprId> = items
@@ -686,15 +737,15 @@ impl Elaboration {
             for &label in &item.labels {
                 if inside {
                     match self.in_item(cx, &selector, label, &ty) {
-                        Some(Bit::One) => return self.exec_opt(cx, item.body),
-                        Some(_) => continue,
-                        None => return Flow::Stop,
+                        Ok(Bit::One) => return self.exec_opt(cx, item.body),
+                        Ok(_) => continue,
+                        Err(reason) => return Flow::Stop(reason),
                     }
                 }
                 match self.case_matches(cx, keyword, &selector, label, &ty) {
-                    Some(true) => return self.exec_opt(cx, item.body),
-                    Some(false) => {}
-                    None => return Flow::Stop,
+                    Ok(true) => return self.exec_opt(cx, item.body),
+                    Ok(false) => {}
+                    Err(reason) => return Flow::Stop(reason),
                 }
             }
         }
@@ -713,46 +764,54 @@ impl Elaboration {
         selector: &Value,
         label: ExprId,
         ty: &Ty,
-    ) -> Option<bool> {
-        Some(match (selector, self.eval_at(cx, label, ty)) {
+    ) -> Result<bool, Reason> {
+        let label = self.eval_at(cx, label, ty);
+        Ok(match (selector, &label) {
             (Value::Bits(selector), Value::Bits(label)) => match keyword {
-                CASEZ_KW => selector.casez_eq(&label),
-                CASEX_KW => selector.casex_eq(&label),
-                _ => selector.case_eq(&label),
+                CASEZ_KW => selector.casez_eq(label),
+                CASEX_KW => selector.casex_eq(label),
+                _ => selector.case_eq(label),
             },
-            (Value::Real(selector), Value::Real(label)) => *selector == label,
-            (Value::String(selector), Value::String(label)) => *selector == label,
-            _ => return None,
+            (Value::Real(selector), Value::Real(label)) => selector == label,
+            (Value::String(selector), Value::String(label)) => selector == label,
+            _ => return Err(value::cause([selector, &label], Reason::Invalid)),
         })
     }
 
-    /// Runs `expr`, a statement, for its effect; `false` if a constant
-    /// function may not.
-    pub(super) fn effect(&self, cx: Cx, expr: ExprId) -> bool {
+    /// Runs `expr`, a statement, for its effect; why not, if a constant
+    /// function may not or sema cannot.
+    pub(super) fn effect(&self, cx: Cx, expr: ExprId) -> Result<(), Reason> {
         let hir = &self.design[cx.file];
+        // What writes outside the function, or what sema cannot place.
+        let placed = |placed: bool| placed.then_some(()).ok_or(Reason::Runtime);
         match &hir[expr].kind {
-            ExprKind::Assign { op, lhs, rhs, .. } => self.assign(cx, *op, *lhs, *rhs).is_some(),
+            ExprKind::Assign { op, lhs, rhs, .. } => {
+                placed(self.assign(cx, *op, *lhs, *rhs).is_some())
+            }
             ExprKind::Unary {
                 op: PLUS_PLUS | MINUS_MINUS,
                 operand,
             }
             | ExprKind::Postfix { operand, .. } => {
-                self.place(cx, *operand).is_some() && {
-                    self.eval_self(cx, expr);
-                    true
-                }
+                placed(self.place(cx, *operand).is_some())?;
+                self.eval_self(cx, expr);
+                Ok(())
             }
             ExprKind::Call { callee, args } => match &hir[*callee].kind {
                 // Messages change nothing; a fatal one ends elaboration.
                 ExprKind::System(name) => {
-                    matches!(&**name, "$display" | "$write" | "$info" | "$warning")
+                    match matches!(&**name, "$display" | "$write" | "$info" | "$warning") {
+                        true => Ok(()),
+                        false => Err(system_reason(name)),
+                    }
                 }
                 _ => {
                     self.call(cx, *callee, args);
-                    true
+                    Ok(())
                 }
             },
-            _ => false,
+            ExprKind::Opaque(opaque) => Err(Reason::Opaque(cx.file, *opaque)),
+            _ => Err(Reason::Unmodelled(Construct::Statement)),
         }
     }
 }
@@ -795,7 +854,9 @@ pub(crate) fn method_type(base: &Ty, name: &str) -> Ty {
         }
         (Ty::Dynamic(dynamic), _) => array_method_type(&dynamic.element, name),
         (Ty::Array(array), _) => array_method_type(&array.element, name),
-        _ => Ty::Unknown,
+        (Ty::Unknown(why), _) => Ty::Unknown(*why),
+        (Ty::Class(_) | Ty::Null, _) => Ty::unknown(Reason::Runtime),
+        _ => Ty::unknown(Reason::Unmodelled(Construct::Method)),
     }
 }
 
@@ -811,7 +872,20 @@ fn array_method_type(element: &Ty, name: &str) -> Ty {
         "sum" | "product" | "and" | "or" | "xor" => element.clone(),
         "min" | "max" | "unique" | "find" | "find_first" | "find_last" => queue(element.clone()),
         "find_index" | "find_first_index" | "find_last_index" | "unique_index" => queue(Ty::INT),
-        _ => Ty::Unknown,
+        _ => Ty::unknown(Reason::Unmodelled(Construct::Method)),
+    }
+}
+
+/// Why the system function `name` gives no value: one that reads the
+/// simulation, its time, its files, its random numbers or its plusargs, or
+/// one sema does not evaluate.
+pub(super) fn system_reason(name: &str) -> Reason {
+    match name {
+        "$random" | "$urandom" | "$urandom_range" | "$dist_uniform" | "$time" | "$stime"
+        | "$realtime" | "$fopen" | "$feof" | "$ferror" | "$fgetc" | "$fgets" | "$fscanf"
+        | "$sscanf" | "$fread" | "$ftell" | "$test$plusargs" | "$value$plusargs" | "$sampled"
+        | "$past" | "$rose" | "$fell" | "$stable" | "$changed" | "$cast" => Reason::Runtime,
+        _ => Reason::Unmodelled(Construct::SystemFunction),
     }
 }
 
@@ -820,4 +894,9 @@ fn positional(args: &[Arg], index: usize) -> Option<ExprId> {
         Arg::Positional(value) => *value,
         _ => None,
     }
+}
+
+/// What `value` is as a condition, or why it is none.
+fn holds(value: &Value) -> Result<Bit, Reason> {
+    truth(value).ok_or_else(|| value::cause([value], Reason::Invalid))
 }

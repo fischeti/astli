@@ -295,6 +295,16 @@ expression, so `expr` is the one lookup: an implicit `.name` connects an
 `ExprKind::Loose`, which says what it may refer to but not how it is used.
 `names.loose()` lists those.
 
+An opaque region is held once, in the HIR's arena, and addressed by an
+`OpaqueId`: `hir.opaques()` lists each with its names, its span and its
+`Construct`, either the syntax kind sema left as written or a name for a
+construct with no kind of its own, such as a `port expression` or an
+`include` not followed. Its `Display` is the construct's name, short and
+stable, since a report names it and a table of the constructs sema does not
+model is generated from them. The region is in an arena rather than in
+each variant that holds one so that a reason can point at it in a few
+bytes.
+
 ```rust
 let sites = Sites::new(&design, file, &origins);  // one FileId's, its spans those of `origins`
 for site in sites.at(source, offset) { … } // each Site whose spelled span holds the offset
@@ -393,7 +403,22 @@ An `Elaboration` computes each answer when first asked and keeps it, so a
 query takes `&self` and one elaboration serves a whole design. It is
 `Sync`: threads share it and run its queries at once, each answer computed once or, when two ask at the same time, by both. An expression's own type and value are not kept, as most are asked once; a walk that asks at every level of an expression asks a `Walked` instead, which keeps them for one body and one thread. A `Context` is an expression where it stands: its own type, the type the expression around it evaluates it at, and the target it is given to, if any; a conversion is where one differs from the next, so `a` in `wide = a * b + 16'd3` is converted from 8 bits to 16. It depends on the expressions around it, which the HIR does not link, so `context` walks down from a root the reader knows the place of: by itself, at a type, or given to a target, as each conversion is; given, an untyped pattern and a fill take the target's type. `eval_in` is the value there, `8'hff + 8'h01` given to 9 bits `9'h100` and to 8 bits 0. `conversions` walks one frame of a `Built` and gives each place a value is given to something of a type, or two are compared, with what it stands in, which is what typing checks and the width rules size; `operations` walks it again for each operator, select, edge and enum member, which typing checks too and the select and signedness rules read. A body is where values are computed, addressed by `BodyId`. A
 `Value` is `Unknown` where sema cannot evaluate, which is not the `x` a
-`Bits` may hold: `Bits` is an integral value of any width with four states
+`Bits` may hold, and a `Ty` is where sema cannot type. Either carries an
+`Unknown`, whose `reason()` says why: an opaque region, by file and
+`OpaqueId`; a `Construct` not modelled; what only running the design
+decides; what the standard makes an error; a name nothing declares, where
+no region left opaque or package two files declare hides it, as the
+resolution records apart from itself; a package two files declare, with
+the one kept; what a construct sema cannot
+decide builds; a parameter given no value; a budget spent; a cycle. What is
+computed from an unknown keeps its reason, the first operand's where two
+are unknown, so that a cascade leads to one root. A reason is `Copy` and
+twelve bytes, and `Value` and `Ty` are no larger for it. An `Unknown` is
+equal to every other and hashes as nothing, so two bodies that differ only
+in why a parameter is unknown still share, and no memo splits on a reason;
+`reason()` is the one way to tell two apart.
+
+`Bits` is an integral value of any width with four states
 a bit, and carries the standard's operators. A `Ty` is structural: a
 `Packed` type is its width and `Shape` (scalar, vector, packed array,
 struct, enum), and `ArrayTy` and `StructTy` are unpacked; its composite

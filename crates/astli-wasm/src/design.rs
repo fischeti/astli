@@ -570,7 +570,7 @@ fn parameter(parameter: &ParameterEntry) -> Parameter {
             "value",
             Some(ty.to_string()),
             match value {
-                Value::Unknown => None,
+                Value::Unknown(_) => None,
                 known => Some(known.to_string()),
             },
         ),

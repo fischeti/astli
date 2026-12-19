@@ -1,0 +1,10 @@
+4:33: opaque port expression (p y z)
+4:45: opaque port expression (q)
+12:3: opaque nettype ()
+unsupported_ports
+  7:14: a = runtime
+  8:14: b = runtime
+uses_nettype
+  16:5: pair_t: opaque nettype at 12:3
+  17:18: W = opaque nettype at 12:3
+  18:18: V = opaque nettype at 12:3

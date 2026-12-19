@@ -260,7 +260,7 @@ impl<'a> Walk<'a> {
                 shape: Shape::Enum(other),
                 ..
             }) => Ty::Packed(other.base.clone()),
-            Ty::Unknown => return,
+            Ty::Unknown(_) => return,
             other => other,
         };
         let reason = "a compound assignment computes an integer, which an enum takes only cast";
@@ -608,7 +608,7 @@ fn mismatch(
     text: bool,
     hir: &Hir,
 ) -> Option<&'static str> {
-    if *source == Ty::Unknown || *target == Ty::Unknown {
+    if source.is_unknown() || target.is_unknown() {
         return None;
     }
     let kind = expr.map(|expr| &hir[expr].kind);
@@ -671,7 +671,7 @@ fn mismatch(
             Ty::Class(_) | Ty::Null => None,
             _ => Some("a handle takes only a handle, or `null`"),
         },
-        Ty::Dynamic(_) | Ty::Null | Ty::Unknown => None,
+        Ty::Dynamic(_) | Ty::Null | Ty::Unknown(_) => None,
     }
 }
 

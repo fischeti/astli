@@ -15,7 +15,9 @@
 //! at each offset a `// ^` line marks in either, in a `.sites`;
 //! `context/*.sv` elaborated, the type and value each expression of a
 //! parameter's value, a continuous assignment and a process's expression
-//! statement has where it stands, in a `.context`.
+//! statement has where it stands, in a `.context`; `unknown/*.sv`, each
+//! region it leaves opaque, and each value and type unknown at a
+//! definition's defaults with its reason, in an `.unknown`.
 //!
 //! A case must parse whole, so that sema is tested on the tree it is for,
 //! except one named `unparsed*.sv`, for what the parser keeps as written;
@@ -39,7 +41,7 @@ use std::sync::Arc;
 use astli_parse::{Parsed, parse_expanded};
 use astli_preproc::{Build, Session};
 use astli_sema::{
-    BodyId, Built, Design, Driver, Elaboration, ExprId, ExprKind, Hir, Member, Parameter,
+    BodyId, Built, Design, Driver, Elaboration, ExprId, ExprKind, Hir, Member, Parameter, Reason,
     Resolution, Root, ScopeId, SiteKind, Sites, StmtKind, SymbolKind, SymbolRef, TopError,
     TopSetting, TopValue, accesses, check, check_built, lower,
 };
@@ -80,6 +82,11 @@ fn snapshots_types() {
 #[test]
 fn snapshots_context() {
     snapshots("context", "context", contexted);
+}
+
+#[test]
+fn snapshots_unknown() {
+    snapshots("unknown", "unknown", unknowns);
 }
 
 #[test]
@@ -560,6 +567,117 @@ fn evaluated(session: &Session, parsed: &Parsed) -> String {
                 elaboration.value(body, id)
             )
             .unwrap();
+        }
+    }
+    out
+}
+
+/// Each region the case leaves opaque, where it stands and what it stands
+/// for; then each definition it declares, and in the order written, each
+/// parameter, enum member, port, net, variable and typedef inside it whose
+/// value or type is unknown at the definition's defaults, and each right
+/// side of a continuous assignment, with the reason.
+fn unknowns(session: &Session, parsed: &Parsed) -> String {
+    let elaboration = elaborated(parsed);
+    let design = elaboration.design();
+    let (file, hir) = design.files().next().unwrap();
+    let origins = session.origins();
+    let at = |span: Span| origins.line_col(span.src_id, span.start);
+    let reason = |reason: Reason| match reason {
+        Reason::Opaque(file, opaque) => {
+            let region = &design[file][opaque];
+            format!("opaque {} at {}", region.construct, at(region.span))
+        }
+        Reason::Unmodelled(construct) => format!("not modelled: {construct}"),
+        Reason::Twice(package) => {
+            let name = &design.symbol(package).name;
+            format!("declared twice: {} at {}", name.text, at(name.span))
+        }
+        reason => format!("{reason:?}").to_lowercase(),
+    };
+
+    let mut out = String::new();
+    for (_, region) in hir.opaques() {
+        let names: Vec<&str> = (region.names.iter())
+            .map(|&name| match &hir[name].kind {
+                ExprKind::Loose(text) => &**text,
+                _ => unreachable!("an opaque region's names are loose"),
+            })
+            .collect();
+        let names = names.join(" ");
+        writeln!(
+            out,
+            "{}: opaque {} ({names})",
+            at(region.span),
+            region.construct
+        )
+        .unwrap();
+    }
+    for member in &hir[hir.root()].members {
+        let Member::Declare(definition) = member else {
+            continue;
+        };
+        let SymbolKind::Definition { scope, .. } = hir[*definition].kind else {
+            continue;
+        };
+        let body = (elaboration.body(SymbolRef {
+            file,
+            symbol: *definition,
+        }))
+        .expect("a definition has a body");
+        let mut lines = Vec::new();
+        for member in &hir[scope].members {
+            match member {
+                Member::Declare(symbol) => {
+                    let declared = &hir[*symbol];
+                    let span = declared.name.span;
+                    let name = &declared.name.text;
+                    if let SymbolKind::Parameter(_) | SymbolKind::EnumMember { .. } = declared.kind
+                        && let Some(why) = elaboration.value(body, *symbol).reason()
+                    {
+                        lines.push((
+                            span.start,
+                            format!("  {}: {name} = {}", at(span), reason(why)),
+                        ));
+                    }
+                    if let SymbolKind::Parameter(_)
+                    | SymbolKind::Port(_)
+                    | SymbolKind::Net(_)
+                    | SymbolKind::Variable(_)
+                    | SymbolKind::Typedef(_) = declared.kind
+                        && let Some(why) = elaboration.type_of(body, *symbol).reason()
+                    {
+                        lines.push((
+                            span.start,
+                            format!("  {}: {name}: {}", at(span), reason(why)),
+                        ));
+                    }
+                }
+                Member::Assign(assignments) => {
+                    for &assignment in assignments {
+                        let ExprKind::Assign { rhs, .. } = hir[assignment].kind else {
+                            continue;
+                        };
+                        let span = hir[rhs].span;
+                        if let Some(why) = elaboration.eval(body, rhs).reason() {
+                            let text = origins.slice(span);
+                            lines.push((
+                                span.start,
+                                format!("  {}: {text} = {}", at(span), reason(why)),
+                            ));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if lines.is_empty() {
+            continue;
+        }
+        lines.sort_by_key(|(start, _)| *start);
+        writeln!(out, "{}", hir[*definition].name.text).unwrap();
+        for (_, line) in lines {
+            writeln!(out, "{line}").unwrap();
         }
     }
     out

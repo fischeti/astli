@@ -88,7 +88,7 @@ impl Hir {
                 branch(*pass, f);
                 branch(*fail, f);
             }
-            StmtKind::Opaque(opaque) => each(&opaque.names, f),
+            StmtKind::Opaque(opaque) => each(&self[*opaque].names, f),
         }
     }
 
@@ -180,7 +180,7 @@ impl Hir {
             ExprKind::Tagged { value, .. } => maybe(*value, f),
             ExprKind::Type(ty) => self.type_children(ty, f),
             ExprKind::Property(property) => property_children(property, f),
-            ExprKind::Opaque(opaque) => each(&opaque.names, f),
+            ExprKind::Opaque(opaque) => each(&self[*opaque].names, f),
         }
     }
 
@@ -199,7 +199,7 @@ impl Hir {
                     maybe(field.default, f);
                 }
             }
-            TypeKind::Opaque(opaque) => each(&opaque.names, f),
+            TypeKind::Opaque(opaque) => each(&self[*opaque].names, f),
         }
         for dim in &ty.dims {
             match dim {
