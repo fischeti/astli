@@ -35,13 +35,7 @@ src/bp_me/src/v/cce/bp_cce_msg.sv:842:24: warning[unsized-concat]: an unsized li
 src/bp_me/src/v/cce/bp_cce_reg.sv:186:19: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/bp_top/src/v/bp_io_complex.sv:53:50: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 $ cd designs/boom && astli check --top ChipTop -f variants/smallv3/synth.f
-src/generated/EICG_wrapper.v:3:8: error[declared-twice]: `EICG_wrapper` is declared 2 times and used, so which one it means is unclear
-src/generated/GenericDigitalInIOCell.v:3:8: error[declared-twice]: `GenericDigitalInIOCell` is declared 2 times and used, so which one it means is unclear
-src/generated/GenericDigitalOutIOCell.v:3:8: error[declared-twice]: `GenericDigitalOutIOCell` is declared 2 times and used, so which one it means is unclear
-src/generated/plusarg_reader.v:7:8: error[declared-twice]: `plusarg_reader` is declared 2 times and used, so which one it means is unclear
-error: 4 names declared more than once are used
 $ cd designs/opentitan && astli check --top chip_earlgrey_asic -f variants/earlgrey/synth.f
-src/hw/top_earlgrey/ip/ast/rtl/ast_pkg.sv:22:9: error[declared-twice]: `ast_pkg` is declared 2 times and used, so which one it means is unclear
 src/hw/ip/prim/rtl/prim_pulse_sync.sv:99:3: error[undefined-macro]: `ASSERT is not defined
 src/hw/ip/prim/rtl/prim_intr_hw.sv:110:3: error[undefined-macro]: `ASSERT_INIT is not defined
 src/hw/ip/tlul/rtl/tlul_lc_gate.sv:144:3: error[undefined-macro]: `PRIM_FLOP_SPARSE_FSM is not defined
@@ -382,7 +376,7 @@ src/hw/top_earlgrey/rtl/autogen/chip_earlgrey_asic.sv:22:3: error[undefined-macr
 src/hw/top_earlgrey/rtl/autogen/chip_earlgrey_asic.sv:45:3: error[undefined-macro]: `INOUT_AO is not defined
 src/hw/top_earlgrey/rtl/autogen/chip_earlgrey_asic.sv:46:3: error[undefined-macro]: `INOUT_AO is not defined
 src/hw/top_earlgrey/rtl/autogen/chip_earlgrey_asic.sv:925:20: error[undefined-macro]: `PAD2AST_WIRES is not defined
-error: 1 name declared more than once is used
+error: 56 of 603 files have errors
 $ cd designs/vortex && astli check --top Vortex -f variants/default/synth.f
 src/hw/rtl/VX_cluster.sv:645:5: error[not-parsed]: not valid SystemVerilog
 src/hw/rtl/VX_socket.sv:1173:5: error[not-parsed]: not valid SystemVerilog

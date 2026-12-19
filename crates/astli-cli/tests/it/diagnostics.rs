@@ -81,14 +81,17 @@ fn a_file_with_errors_fails_the_run_and_is_counted() {
     let said = stderr(&output);
     assert!(said.contains("1 of 2 files has errors"), "{said}");
 
-    // Nothing a worker reports is lost on the parallel path.
+    // Nothing a worker reports is lost on the parallel path. A file named
+    // twice is read once, so the copies are files of their own.
+    let wrong_too = fixture.file("wrong-too.sv", WRONG);
+    let fine_too = fixture.file("tiny-too.sv", TINY);
     let output = driver(&fixture).args([
         "preprocess".as_ref(),
         "-j4".as_ref(),
         fine.as_os_str(),
         wrong.as_os_str(),
-        fine.as_os_str(),
-        wrong.as_os_str(),
+        fine_too.as_os_str(),
+        wrong_too.as_os_str(),
     ]);
     let said = stderr(&output);
     assert_eq!(said.matches("[include-not-found]").count(), 2, "{said}");
