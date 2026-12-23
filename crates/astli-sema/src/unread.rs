@@ -24,8 +24,8 @@ use crate::design::{Design, FileId, SymbolRef};
 use crate::diagnostics;
 use crate::elab::{BodyId, ChildKind, Elaboration, Walked};
 use crate::hir::*;
-use crate::operations::{Operation, OperationKind};
 use crate::resolve::Resolution;
+use crate::typed::{self, TypedBody};
 use crate::unknown::Reason;
 
 /// A root `check` tells here, as a [`Reason`] names it.
@@ -307,22 +307,26 @@ impl<'a> Roots<'a> {
         }
     }
 
-    /// The roots of the types of `operation`'s operands, which typing
+    /// The roots of the types of the operands in `body`, which typing
     /// cannot check where one is unknown.
-    pub(crate) fn operation(&mut self, operation: &Operation) {
-        self.error = self.built && !operation.in_class;
-        match operation.kind {
-            OperationKind::Binary { lhs, rhs, .. } => {
-                self.typed(lhs);
-                self.typed(rhs);
+    pub(crate) fn operands(&mut self, body: &TypedBody) {
+        for (_, expr) in body.exprs().filter(|(_, it)| !it.stands.beside) {
+            self.error = self.built && !expr.stands.in_class;
+            match expr.kind {
+                typed::ExprKind::Binary { lhs: a, rhs: b, .. }
+                | typed::ExprKind::Select {
+                    base: a, index: b, ..
+                } => {
+                    self.typed(body[a].hir);
+                    self.typed(body[b].hir);
+                }
+                typed::ExprKind::Unary { operand, .. } => self.typed(body[operand].hir),
+                _ => {}
             }
-            OperationKind::Unary { operand, .. } => self.typed(operand),
-            OperationKind::Select { base, index, .. } => {
-                self.typed(base);
-                self.typed(index);
-            }
-            OperationKind::Edge { expr, .. } => self.typed(expr),
-            OperationKind::Conditional { .. } | OperationKind::EnumMember(_) => {}
+        }
+        for event in body.events().filter(|event| event.edge.is_some()) {
+            self.error = self.built && !body[event.expr].stands.in_class;
+            self.typed(body[event.expr].hir);
         }
     }
 

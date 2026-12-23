@@ -481,7 +481,8 @@ impl Dump<'_> {
             write!(line, " = {}", self.value(&value)).unwrap();
         }
         match &expr.kind {
-            ExprKind::Name(place) => {
+            ExprKind::Name(_) => {
+                let place = typed.place(self.walked, self.built, id);
                 write!(line, " at {}", self.place(place.as_ref())).unwrap();
             }
             ExprKind::Call { args, .. } => {

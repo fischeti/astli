@@ -15,7 +15,6 @@
 
 use astli_syntax::SyntaxKind::{self, *};
 use astli_text::{Diagnostic, Severity, Span};
-use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
 use crate::bind::Bound;
@@ -25,8 +24,8 @@ use crate::design::{FileId, SymbolRef};
 use crate::diagnostics;
 use crate::elab::{BodyId, ChildKind, Elaboration, Walked};
 use crate::hir::*;
-use crate::operations::{Operation, OperationKind};
 use crate::resolve::Resolution;
+use crate::typed::{self, TypedBody};
 use crate::types::{Packed, Shape, Ty};
 use crate::unread::Roots;
 use crate::value::Value;
@@ -43,35 +42,30 @@ pub(crate) fn built(
     defaults: bool,
     tops: bool,
 ) -> Vec<(FileId, Diagnostic)> {
-    let frames = built.frames();
-    // Each frame is typed on its own, so they are walked apart.
-    let walked: Vec<_> = (frames.par_iter())
-        .map(|frame| {
-            let walked = elaboration.walk(frame.body);
-            let mut walk = Walk::new(elaboration, frame.file, frame.body, &walked, defaults);
-            let error = tops && !defaults;
-            // A check of one file tells what is in it; what the tops build
-            // is told file by file.
-            let local = !tops || defaults;
-            let mut roots = Roots::new(elaboration, frame.file, frame.body, &walked, error, local);
-            elaboration.conversions(frame, &walked, |conversion| {
-                roots.conversion(&conversion);
-                walk.conversion(conversion);
-            });
-            elaboration.operations(frame, &walked, |operation| {
-                roots.operation(&operation);
-                walk.operation(operation);
-            });
-            roots.undecided();
-            walk.interfaces();
-            let roots = roots.found.into_iter().map(|(file, it)| (file, None, it));
-            let found = walk
-                .found
-                .into_iter()
-                .map(|(port, it)| (frame.file, port, it));
-            found.chain(roots).collect::<Vec<_>>()
-        })
-        .collect();
+    let walked = TypedBody::each(elaboration, built, |typed, walked| {
+        let frame = &built.frames()[typed.frame()];
+        let mut walk = Walk::new(elaboration, frame.file, frame.body, walked, defaults);
+        let error = tops && !defaults;
+        // A check of one file tells what is in it; what the tops build is
+        // told file by file.
+        let local = !tops || defaults;
+        let mut roots = Roots::new(elaboration, frame.file, frame.body, walked, error, local);
+        elaboration.conversions(frame, walked, |conversion| {
+            roots.conversion(&conversion);
+            walk.conversion(conversion);
+        });
+        roots.operands(&typed);
+        walk.operands(&typed);
+        walk.enums(typed.members());
+        roots.undecided();
+        walk.interfaces();
+        let roots = roots.found.into_iter().map(|(file, it)| (file, None, it));
+        let found = walk
+            .found
+            .into_iter()
+            .map(|(port, it)| (frame.file, port, it));
+        found.chain(roots).collect::<Vec<_>>()
+    });
     let mut found = Vec::new();
     let mut seen = FxHashSet::default();
     for walked in walked {
@@ -205,19 +199,42 @@ impl<'a> Walk<'a> {
         self.found.push((port, diagnostic));
     }
 
-    /// Checks `operation`: a binary or unary operator's operands, a select,
-    /// an edge, an enum's members.
-    fn operation(&mut self, operation: Operation) {
-        let hir = self.hir();
-        match operation.kind {
-            OperationKind::Binary { op, lhs, rhs, .. } => self.binary(op, lhs, rhs),
-            OperationKind::Unary { expr, op, operand } => self.unary(op, operand, hir[expr].span),
-            OperationKind::Select {
-                base, index, range, ..
-            } => self.select(base, index, range, operation.unevaluated),
-            OperationKind::Edge { edge, expr } => self.edge(edge, expr),
-            OperationKind::EnumMember(symbol) => self.enumerated(symbol),
-            OperationKind::Conditional { .. } => {}
+    /// Checks the operands of each operator, select and edge in `body`.
+    fn operands(&mut self, body: &TypedBody) {
+        for event in body.events() {
+            if let Some(edge) = event.edge {
+                self.edge(edge, &body[event.expr]);
+            }
+        }
+        // Each before its operands, the order two found at one place are
+        // told in.
+        for (_, expr) in body.exprs().rev().filter(|(_, it)| !it.stands.beside) {
+            match expr.kind {
+                typed::ExprKind::Binary { op, lhs, rhs } => self.binary(op, &body[lhs], &body[rhs]),
+                typed::ExprKind::Unary { op, operand } => {
+                    self.unary(op, &body[operand], self.hir()[expr.hir].span)
+                }
+                typed::ExprKind::Select { base, index, range } => {
+                    let range = range.map(|(op, end)| (op, &body[end]));
+                    self.select(&body[base], &body[index], range, expr.stands.unevaluated)
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Checks each enum `members` and the classes among them declare.
+    fn enums(&mut self, members: &[typed::Member]) {
+        for member in members {
+            match member {
+                typed::Member::Declare {
+                    symbol,
+                    ty: Some(ty),
+                    ..
+                } => self.enumerated(*symbol, ty),
+                typed::Member::Class { members, .. } => self.enums(members),
+                _ => {}
+            }
         }
     }
 
@@ -302,13 +319,13 @@ impl<'a> Walk<'a> {
         self.report(incompatible(reason, &source, target, Target::Compound, at));
     }
 
-    /// The members of the enum `symbol` is the first member of: what each
-    /// is given, and that no two have one value.
-    fn enumerated(&mut self, symbol: SymbolId) {
+    /// The members of the enum `ty`, if `symbol` is the first of them: what
+    /// each is given, and that no two have one value.
+    fn enumerated(&mut self, symbol: SymbolId, ty: &Ty) {
         let Ty::Packed(Packed {
             shape: Shape::Enum(ty),
             ..
-        }) = self.symbol_type(symbol)
+        }) = ty
         else {
             return;
         };
@@ -620,16 +637,15 @@ impl<'a> Walk<'a> {
             .then_some("a handle takes only one of its own class, or of a class that extends it")
     }
 
-    fn binary(&mut self, op: SyntaxKind, lhs: ExprId, rhs: ExprId) {
+    fn binary(&mut self, op: SyntaxKind, lhs: &typed::Expr, rhs: &typed::Expr) {
         let Some(spelled) = spelled(op) else {
             return;
         };
         let shift = matches!(op, LT_LT | LT_LT_LT | GT_GT | GT_GT_GT);
         // A shift's amount is an integer whatever it shifts.
-        let operands: &[ExprId] = if shift { &[lhs] } else { &[lhs, rhs] };
-        for &operand in operands {
-            let ty = self.walked.expr_type(operand);
-            let refused = match ty {
+        let operands: &[&typed::Expr] = if shift { &[lhs] } else { &[lhs, rhs] };
+        for operand in operands {
+            let refused = match operand.own {
                 Ty::Real { .. } => {
                     matches!(op, PERCENT | AMP | PIPE | CARET | TILDE_CARET | CARET_TILDE) || shift
                 }
@@ -643,8 +659,8 @@ impl<'a> Walk<'a> {
                 _ => false,
             };
             if refused {
-                let at = self.hir()[operand].span;
-                self.report(diagnostics::invalid_operand(spelled, &ty, at));
+                let at = self.hir()[operand.hir].span;
+                self.report(diagnostics::invalid_operand(spelled, &operand.own, at));
                 return;
             }
         }
@@ -658,27 +674,28 @@ impl<'a> Walk<'a> {
     /// evaluated, not `unevaluated` in a branch a constant rules out.
     fn select(
         &mut self,
-        base: ExprId,
-        index: ExprId,
-        range: Option<(SyntaxKind, ExprId)>,
+        base: &typed::Expr,
+        index: &typed::Expr,
+        range: Option<(SyntaxKind, &typed::Expr)>,
         unevaluated: bool,
     ) {
         if let Some((PLUS_COLON | MINUS_COLON, width)) = range
             && !self.defaults
-            && let Value::Bits(bits) = self.walked.eval(width)
+            && let Value::Bits(bits) = self.walked.eval(width.hir)
             && let Some(width_of) = bits.to_i64()
             && width_of < 1
         {
-            let at = self.hir()[width].span;
+            let at = self.hir()[width.hir].span;
             self.report(diagnostics::empty_select(width_of, at));
         }
         if !unevaluated
-            && let Ty::Array(array) = self.walked.expr_type(base)
-            && let Value::Array(_) = self.walked.eval(base)
-            && let Some((low, high)) = self.walked.reaches(index, range)
+            && let Ty::Array(array) = &base.own
+            && let Value::Array(_) = self.walked.eval(base.hir)
+            && let Some((low, high)) =
+                (self.walked).reaches(index.hir, range.map(|(op, end)| (op, end.hir)))
             && (low < array.left.min(array.right) || high > array.left.max(array.right))
         {
-            let span = self.hir()[index].span;
+            let span = self.hir()[index.hir].span;
             let bounds = (array.left, array.right);
             let reached = match (range, array.left <= array.right) {
                 (None, _) => None,
@@ -689,43 +706,39 @@ impl<'a> Walk<'a> {
         }
         let end = range.map(|(_, end)| end);
         for operand in [Some(base), Some(index), end].into_iter().flatten() {
-            let ty = self.walked.expr_type(operand);
-            if matches!(ty, Ty::Real { .. }) {
-                let at = self.hir()[operand].span;
-                self.report(diagnostics::invalid_operand("[]", &ty, at));
+            if matches!(operand.own, Ty::Real { .. }) {
+                let at = self.hir()[operand.hir].span;
+                self.report(diagnostics::invalid_operand("[]", &operand.own, at));
                 return;
             }
         }
     }
 
     /// An edge of a real, which has no bit to change.
-    fn edge(&mut self, edge: SyntaxKind, expr: ExprId) {
+    fn edge(&mut self, edge: SyntaxKind, expr: &typed::Expr) {
         let edge = match edge {
             POSEDGE_KW => "posedge",
             NEGEDGE_KW => "negedge",
             _ => "edge",
         };
-        let ty = self.walked.expr_type(expr);
-        if matches!(ty, Ty::Real { .. }) {
-            let at = self.hir()[expr].span;
-            self.report(diagnostics::invalid_operand(edge, &ty, at));
+        if matches!(expr.own, Ty::Real { .. }) {
+            let at = self.hir()[expr.hir].span;
+            self.report(diagnostics::invalid_operand(edge, &expr.own, at));
         }
     }
 
-    fn unary(&mut self, op: SyntaxKind, operand: ExprId, at: Span) {
+    fn unary(&mut self, op: SyntaxKind, operand: &typed::Expr, at: Span) {
         if op == NEW_KW {
             // A shallow copy, `new handle`.
-            let ty = self.walked.expr_type(operand);
-            if !matches!(ty, Ty::Class(_) | Ty::Unknown(_)) {
-                self.report(diagnostics::invalid_operand("new", &ty, at));
+            if !matches!(operand.own, Ty::Class(_) | Ty::Unknown(_)) {
+                self.report(diagnostics::invalid_operand("new", &operand.own, at));
             }
             return;
         }
         let Some(spelled) = spelled(op) else {
             return;
         };
-        let ty = self.walked.expr_type(operand);
-        let refused = match ty {
+        let refused = match operand.own {
             Ty::Real { .. } => matches!(
                 op,
                 TILDE | AMP | PIPE | CARET | TILDE_AMP | TILDE_PIPE | TILDE_CARET | CARET_TILDE
@@ -734,7 +747,7 @@ impl<'a> Walk<'a> {
             _ => false,
         };
         if refused {
-            self.report(diagnostics::invalid_operand(spelled, &ty, at));
+            self.report(diagnostics::invalid_operand(spelled, &operand.own, at));
         }
     }
 }

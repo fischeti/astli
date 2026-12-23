@@ -186,14 +186,14 @@ fn declarations(typed: &TypedBody) -> FxHashMap<SymbolId, Option<Ty>> {
 }
 
 /// Every place `typed` gives.
-fn places(typed: &TypedBody) -> FxHashSet<Place> {
+fn places(typed: &TypedBody, walked: &Walked, built: &Built) -> FxHashSet<Place> {
     let mut places = FxHashSet::default();
-    for (_, expr) in typed.exprs() {
+    for (id, expr) in typed.exprs() {
         match &expr.kind {
-            ExprKind::Name(place) => places.extend(*place),
+            ExprKind::Name(_) => places.extend(typed.place(walked, built, id)),
             // An argument's formal is where the subroutine is.
             ExprKind::Call { callee, args } => {
-                let ExprKind::Name(Some(callee)) = typed[*callee].kind else {
+                let Some(callee) = typed.place(walked, built, *callee) else {
                     continue;
                 };
                 places.extend(args.iter().filter_map(|arg| arg.formal).map(
@@ -325,7 +325,7 @@ fn check_frames(elaboration: &Elaboration, built: &Built) -> Vec<Checked> {
             // A name is at the frame around this one, or this one, that
             // holds what it resolves to: its body declares it, or for a
             // genvar, the iteration that builds the frame's block.
-            if let ExprKind::Name(Some(Place::Frame { frame: at, symbol })) = &expr.kind
+            if let Some(Place::Frame { frame: at, symbol }) = &typed.place(walked, built, id)
                 && !matches!(hir[expr.hir].kind, hir::ExprKind::Member { .. })
             {
                 let resolved = match elaboration.names(file).expr(expr.hir) {
@@ -602,7 +602,7 @@ fn check_frames(elaboration: &Elaboration, built: &Built) -> Vec<Checked> {
         }
         Checked {
             declared,
-            places: places(&typed),
+            places: places(&typed, walked, built),
             found,
         }
     })

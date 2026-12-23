@@ -411,7 +411,7 @@ blocks.enter(block);                          // bool: whether a walk keeping `b
 
 An `Elaboration` computes each answer when first asked and keeps it, so a
 query takes `&self` and one elaboration serves a whole design. It is
-`Sync`: threads share it and run its queries at once, each answer computed once or, when two ask at the same time, by both. An expression's own type and value are not kept, as most are asked once; a walk that asks at every level of an expression asks a `Walked` instead, which keeps them for one body and one thread. A `Context` is an expression where it stands: its own type, the type the expression around it evaluates it at, and the target it is given to, if any; a conversion is where one differs from the next, so `a` in `wide = a * b + 16'd3` is converted from 8 bits to 16. It depends on the expressions around it, which the HIR does not link, so `context` walks down from a root the reader knows the place of: by itself, at a type, or given to a target, as each conversion is; given, an untyped pattern and a fill take the target's type. `eval_in` is the value there, `8'hff + 8'h01` given to 9 bits `9'h100` and to 8 bits 0. `conversions` walks one frame of a `Built` and gives each place a value is given to something of a type, or two are compared, with what it stands in, which is what typing checks and the width rules size; `operations` walks it again for each operator, select, edge and enum member, which typing checks too and the select and signedness rules read. A body is where values are computed, addressed by `BodyId`. A
+`Sync`: threads share it and run its queries at once, each answer computed once or, when two ask at the same time, by both. An expression's own type and value are not kept, as most are asked once; a walk that asks at every level of an expression asks a `Walked` instead, which keeps them for one body and one thread. A `Context` is an expression where it stands: its own type, the type the expression around it evaluates it at, and the target it is given to, if any; a conversion is where one differs from the next, so `a` in `wide = a * b + 16'd3` is converted from 8 bits to 16. It depends on the expressions around it, which the HIR does not link, so `context` walks down from a root the reader knows the place of: by itself, at a type, or given to a target, as each conversion is; given, an untyped pattern and a fill take the target's type. `eval_in` is the value there, `8'hff + 8'h01` given to 9 bits `9'h100` and to 8 bits 0. `conversions` walks one frame of a `Built` and gives each place a value is given to something of a type, or two are compared, with what it stands in, which is what typing checks and the width rules size. A body is where values are computed, addressed by `BodyId`. A
 `Value` is `Unknown` where sema cannot evaluate, which is not the `x` a
 `Bits` may hold, and a `Ty` is where sema cannot type. Either carries an
 `Unknown`, whose `reason()` says why: an opaque region, by file and
@@ -436,6 +436,8 @@ let all = TypedBody::each(&elaboration, &built, |typed, walked| …);  // Vec<R>
 let packages = Built::packages(&elaboration);  // the packages, a frame each, typed the same way
 typed.members();                              // &[Member]: in source order, each generate construct its blocks
 typed[expr].ty;                               // Ty: what its value has where it stands
+typed[expr].stands;                           // Stands: in a class, a branch ruled out, or beside what is evaluated
+typed.events();                               // each &Event a statement or an assignment waits for
 typed.value(&walked, expr);                   // Option<Value>: where it is a constant, folded there when asked
 typed.operands(expr, |operand| …);            // what its kind holds, in order
 typed.dump(&walked, &built);                  // a line per member, statement and expression
@@ -469,7 +471,10 @@ generate loop has its own variables; a package's member is at the
 package's body, whose frame `Built::packages` holds. It is built by one walk of a frame,
 from `Walked::context`, `eval_in` and the elaboration's queries, holds no
 state between runs, and is dropped by its reader: `each` builds one frame
-per task, so a thread holds one at a time. A body is shared by the
+per task, so a thread holds one at a time. `check` reads its operators,
+selects, edges and enums, and the select and signedness rules its selects
+and operators, each expression's `stands` telling both whether the frame
+evaluates it. A body is shared by the
 instances given the same values, but its typed body is per frame, as
 each frame's names are its own places. `typed` is a module rather than
 names at the crate's root, as its `Member`, `Expr` and `Stmt` stand
