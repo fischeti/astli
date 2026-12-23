@@ -92,7 +92,16 @@ threads = 8             # for a design large enough to use them
 args = ["--x-initial", "fast"]
 ```
 
-`run-args` in the same table goes to every run of what the profile builds, `astli run` and `astli test` alike, before anything you pass after `--`. Use it for a run argument a build flag needs. Verilator's `--x-initial unique`, for example, gives each flop an initial value drawn from the seed only when the run gets `+verilator+rand+reset+2`; without it, every flop starts at 0:
+A large design can spend most of its build compiling one C++ file on one core, since a file Verilator generates is as large as the functions in it. `--output-split` starts a new file, and `--output-split-cfuncs` a new function, past a number of statements, so that the compile spreads over the jobs of `-j`:
+
+```toml
+[profile.dev.verilator]
+args = ["--output-split", "5000", "--output-split-cfuncs", "2000"]
+```
+
+Lower numbers split further, but Verilator cannot split every function, and the largest left sets how short the build can be.
+
+`run-args` in the simulator's table goes to every run of what the profile builds, `astli run` and `astli test` alike, before anything you pass after `--`. Use it for a run argument a build flag needs. Verilator's `--x-initial unique`, for example, gives each flop an initial value drawn from the seed only when the run gets `+verilator+rand+reset+2`; without it, every flop starts at 0:
 
 ```toml
 [profile.dev.verilator]
