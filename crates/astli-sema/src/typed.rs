@@ -806,6 +806,8 @@ fn transparent(hir: &Hir, expr: hir::ExprId, ty: &Ty) -> bool {
             Some(Operator::Context | Operator::Power | Operator::Shift)
         ),
         hir::ExprKind::Pattern { ty: None, .. } => true,
+        // So does `new[n]`, an array of the type it is given to.
+        _ if matches!(ty, Ty::Dynamic(_)) && hir.new_array(expr).is_some() => true,
         // Given to an unpacked array, each part fills an element.
         hir::ExprKind::Concat(_) => matches!(ty, Ty::Array(_) | Ty::Dynamic(_)),
         _ => false,

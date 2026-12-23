@@ -73,6 +73,19 @@ impl Elaboration {
                     },
                 },
             },
+            // An object, or a covergroup, of the type it is given to.
+            ExprKind::Keyword(NEW_KW) => Ty::unknown(Reason::Runtime),
+            // `new[n](source)`, by itself a dynamic array of what `source`
+            // holds.
+            ExprKind::Select { base, .. }
+                if matches!(hir[*base].kind, ExprKind::Keyword(NEW_KW)) =>
+            {
+                match positional(args, 0).map(|source| self.self_type(cx, source)) {
+                    Some(Ty::Dynamic(array)) => dynamic(false, array.element.clone()),
+                    Some(Ty::Array(array)) => dynamic(false, array.element.clone()),
+                    source => types::derived(&source, Reason::Invalid),
+                }
+            }
             _ => Ty::unknown(Reason::Unmodelled(Construct::Method)),
         }
     }
@@ -227,6 +240,7 @@ impl Elaboration {
                 }),
             },
             ExprKind::Member { base, name } => self.method(cx, *base, &name.text, args),
+            ExprKind::Keyword(NEW_KW) => Err(Reason::Runtime),
             _ => Err(Reason::Unmodelled(Construct::Method)),
         }
     }
@@ -318,14 +332,38 @@ impl Elaboration {
         if items.len() as u64 > ELEMENTS {
             return Err(Reason::Budget);
         }
-        // It is copied to be changed, which a loop that fills a long one pays
-        // for out of the budget.
-        if let Some(steps) = cx.steps {
-            steps.set(steps.get().saturating_sub(items.len() as u32 / 16));
-        }
+        // It is copied to be changed.
+        copied(cx, items.len());
         self.write(cx, &place, Value::Array(items.into()));
         // An empty queue gives what reading past its end does.
         Ok(popped.unwrap_or_else(|| initial(&dynamic.element)))
+    }
+
+    /// What `new[size](source)` gives an array of type `target`, of
+    /// `element`s: what `source` holds, cut off at the size or followed by
+    /// what an element holds before it is written.
+    pub(super) fn new_array(
+        &self,
+        cx: Cx,
+        size: ExprId,
+        source: Option<ExprId>,
+        target: &Ty,
+        element: &Ty,
+    ) -> Value {
+        let size = match self.integer(cx, size).map(u64::try_from) {
+            Ok(Ok(size @ 0..=ELEMENTS)) => size as usize,
+            Ok(Ok(_)) => return Value::unknown(Reason::Budget),
+            Ok(Err(_)) => return Value::unknown(Reason::Invalid),
+            Err(reason) => return Value::unknown(reason),
+        };
+        let mut items = match source.map(|source| self.eval_assign(cx, source, target)) {
+            Some(Value::Array(items)) => items.to_vec(),
+            Some(source) => return value::derived([&source], Reason::Invalid),
+            None => Vec::new(),
+        };
+        items.resize(size, initial(element));
+        copied(cx, size);
+        Value::Array(items.into())
     }
 
     /// Notes that `expr`, just evaluated to `value`, may have left a write
@@ -384,6 +422,8 @@ impl Elaboration {
                     // An associative array's `first`, or an object's.
                     _ => true,
                 },
+                // `new[n](source)`.
+                ExprKind::Select { .. } => false,
                 _ => (self.function(cx, *callee)).is_none_or(|at| !self.reads_only(at)),
             },
             _ => false,
@@ -528,6 +568,7 @@ impl Elaboration {
 
     pub(super) fn system_type(&self, cx: Cx, name: &str, args: &[Arg]) -> Ty {
         match name {
+            _ if is_distribution(name) => Ty::INT,
             "$clog2"
             | "$bits"
             | "$countones"
@@ -543,6 +584,7 @@ impl Elaboration {
             | "$random"
             | "$test$plusargs"
             | "$cast"
+            | "$system"
             | "$value$plusargs" => Ty::INT,
             "$rtoi" | "$fopen" | "$feof" | "$ferror" | "$fgetc" | "$fgets" | "$fscanf"
             | "$sscanf" => Ty::INTEGER,
@@ -1238,6 +1280,14 @@ impl Elaboration {
     }
 }
 
+/// Takes what copying an array of `count` elements costs out of the running
+/// function's budget, which a loop that fills a long one pays each time.
+fn copied(cx: Cx, count: usize) {
+    if let Some(steps) = cx.steps {
+        steps.set(steps.get().saturating_sub(count as u32 / 16));
+    }
+}
+
 /// Whether the method `name` of a queue or a dynamic array adds or removes
 /// elements.
 fn resizes(name: &str) -> bool {
@@ -1303,10 +1353,21 @@ pub(crate) fn method_type(base: &Ty, name: &str, with: Option<Ty>) -> Ty {
         (Ty::Array(array), _) => array_method_type(&array.element, base.index(0), name, with),
         (Ty::Dynamic(array), _) => array_method_type(&array.element, base.index(0), name, with),
         (Ty::Associative(array), _) => array_method_type(&array.element, base.index(0), name, with),
+        // Whether a random variable is active.
+        (Ty::Packed(_), "rand_mode") => Ty::INT,
         (Ty::Unknown(why), _) => Ty::Unknown(*why),
         (Ty::Class(_) | Ty::Null, _) => Ty::unknown(Reason::Runtime),
         _ => Ty::unknown(Reason::Unmodelled(Construct::Method)),
     }
+}
+
+/// An unbounded queue, or a dynamic array, of `element`s.
+fn dynamic(queue: bool, element: Ty) -> Ty {
+    Ty::Dynamic(Arc::new(DynamicTy {
+        queue,
+        limit: None,
+        element,
+    }))
 }
 
 /// The array `map` makes of elements of type `with`, which it must have.
@@ -1321,13 +1382,7 @@ fn mapped(with: Option<Ty>, array: impl FnOnce(Ty) -> Ty) -> Ty {
 /// `index`, returns, its `with` expression of type `with`. A reduction is of
 /// the values `with` gives, the others of the array's own elements.
 fn array_method_type(element: &Ty, index: Ty, name: &str, with: Option<Ty>) -> Ty {
-    let queue = |element: Ty| {
-        Ty::Dynamic(Arc::new(DynamicTy {
-            queue: true,
-            limit: None,
-            element,
-        }))
-    };
+    let queue = |element: Ty| dynamic(true, element);
     match name {
         "sum" | "product" | "and" | "or" | "xor" => with.unwrap_or_else(|| element.clone()),
         "min" | "max" | "unique" | "find" | "find_first" | "find_last" => queue(element.clone()),
@@ -1339,16 +1394,31 @@ fn array_method_type(element: &Ty, index: Ty, name: &str, with: Option<Ty>) -> T
 }
 
 /// Why the system function `name` gives no value: one that reads the
-/// simulation, its time, its files, its random numbers or its plusargs, or
-/// one sema does not evaluate.
+/// simulation, its time, its files, its random numbers or its plusargs, one
+/// that runs a command, or one sema does not evaluate.
 pub(super) fn system_reason(name: &str) -> Reason {
     match name {
-        "$random" | "$urandom" | "$urandom_range" | "$dist_uniform" | "$time" | "$stime"
+        _ if is_distribution(name) => Reason::Runtime,
+        "$random" | "$urandom" | "$urandom_range" | "$system" | "$time" | "$stime"
         | "$realtime" | "$fopen" | "$feof" | "$ferror" | "$fgetc" | "$fgets" | "$fscanf"
         | "$sscanf" | "$fread" | "$ftell" | "$test$plusargs" | "$value$plusargs" | "$sampled"
         | "$past" | "$rose" | "$fell" | "$stable" | "$changed" | "$cast" => Reason::Runtime,
         _ => Reason::Unmodelled(Construct::SystemFunction),
     }
+}
+
+/// Whether the system function `name` draws from a probability distribution.
+fn is_distribution(name: &str) -> bool {
+    matches!(
+        name,
+        "$dist_uniform"
+            | "$dist_normal"
+            | "$dist_exponential"
+            | "$dist_poisson"
+            | "$dist_chi_square"
+            | "$dist_t"
+            | "$dist_erlang"
+    )
 }
 
 /// The `index`th positional argument.

@@ -1,0 +1,27 @@
+top (frame 0)
+  data d: dynamic array of bit signed [31:0]
+  data fixed: array [0:2] of bit signed [31:0]
+  initial
+    begin
+      d = new[4]: dynamic array of bit signed [31:0]
+        d: dynamic array of bit signed [31:0] at top.d
+        new[4]: dynamic array of bit signed [31:0], own unknown (runtime)
+          new: unknown (runtime)
+          4: bit signed [31:0] = 32'sd4
+      d = new[4](fixed): dynamic array of bit signed [31:0]
+        d: dynamic array of bit signed [31:0] at top.d
+        new[4](fixed): dynamic array of bit signed [31:0]
+          new[4]: unknown (runtime)
+            new: unknown (runtime)
+            4: bit signed [31:0] = 32'sd4
+          give type to dynamic array of bit signed [31:0]
+            fixed: array [0:2] of bit signed [31:0] at top.fixed
+      d = new[2]('{1, 2}): dynamic array of bit signed [31:0]
+        d: dynamic array of bit signed [31:0] at top.d
+        new[2]('{1, 2}): dynamic array of bit signed [31:0], own unknown (invalid) = '{32'sd1, 32'sd2}
+          new[2]: unknown (runtime)
+            new: unknown (runtime)
+            2: bit signed [31:0] = 32'sd2
+          '{1, 2}: dynamic array of bit signed [31:0], own unknown (invalid) = '{32'sd1, 32'sd2}
+            1: bit signed [31:0] = 32'sd1
+            2: bit signed [31:0] = 32'sd2

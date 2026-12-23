@@ -169,6 +169,28 @@ impl Hir {
         }
     }
 
+    /// The size `expr` makes a dynamic array with, `new[n]`, and what it
+    /// fills the array from, `new[n](source)`, if it is given one.
+    pub(crate) fn new_array(&self, expr: ExprId) -> Option<(ExprId, Option<ExprId>)> {
+        let (sized, source) = match &self[expr].kind {
+            ExprKind::Call { callee, args } => match args.as_slice() {
+                [Arg::Positional(Some(source))] => (*callee, Some(*source)),
+                _ => return None,
+            },
+            _ => (expr, None),
+        };
+        match self[sized].kind {
+            ExprKind::Select {
+                base,
+                index,
+                range: None,
+            } if matches!(self[base].kind, ExprKind::Keyword(SyntaxKind::NEW_KW)) => {
+                Some((index, source))
+            }
+            _ => None,
+        }
+    }
+
     /// How each name `opaque` spells is spelled.
     pub fn spelled(&self, opaque: OpaqueId) -> impl Iterator<Item = &str> {
         (self[opaque].names.iter()).map(|&name| match &self[name].kind {

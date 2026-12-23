@@ -1,0 +1,31 @@
+p
+  7:9: n: bit signed [31:0]
+  11:9: sized: dynamic array of bit signed [31:0]
+  11:19: fixed: array [0:2] of bit signed [31:0]
+  11:30: q: queue of bit signed [31:0]
+  12:10: handles: dynamic array of item
+  12:22: made: item
+  12:28: table_of: associative array [string] of item
+  13:9: status: bit signed [31:0]
+  13:17: seed: bit signed [31:0]
+  14:22: weight: logic [7:0]
+  17:7: sized: dynamic array of bit signed [31:0]
+  17:15: new [4]: unknown
+  18:7: sized: dynamic array of bit signed [31:0]
+  18:15: new [4] (fixed): dynamic array of bit signed [31:0]
+  19:7: sized: dynamic array of bit signed [31:0]
+  19:15: new [q.size() + 1] (q): dynamic array of bit signed [31:0]
+  20:7: sized: dynamic array of bit signed [31:0]
+  20:15: new [2] ('{1, 2}): unknown
+  21:7: made: item
+  21:14: new: unknown
+  22:7: made: item
+  22:14: new made: item
+  23:7: made: item
+  23:14: new table_of["a"]: item
+  24:7: status: bit signed [31:0]
+  24:16: $system("ls"): bit signed [31:0]
+  25:7: status: bit signed [31:0]
+  25:16: $dist_normal(seed, 10, 2) + $dist_t(seed, 3): bit signed [31:0]
+  26:7: status: bit signed [31:0]
+  26:16: weight.rand_mode(): bit signed [31:0]
