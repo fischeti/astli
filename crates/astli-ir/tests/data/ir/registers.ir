@@ -1,0 +1,159 @@
+module top at top
+  input clk_i: logic
+  input rst_ni: logic
+  input rst_i: logic
+  input clr_i: logic
+  input en_i: logic
+  input sel_i: logic
+  input a_i: logic [7:0]
+  input b_i: logic [7:0]
+  output plain_o: logic [7:0]
+  output enabled_o: logic [7:0]
+  output sync_o: logic [7:0]
+  output async_o: logic [7:0]
+  output high_o: logic [7:0]
+  output cleared_o: logic [7:0]
+  output unreset_o: logic [7:0]
+  output split_o: logic [7:0]
+  output blocked_o: logic [7:0]
+  output held_o: logic [7:0]
+  output swapped_o: logic [7:0]
+  output last_o: logic [7:0]
+  output delayed_o: logic [7:0]
+  output only_reset_o: logic [7:0]
+  output falling_o: logic
+  output seen_o: logic
+  %0: 1 = clk_i
+  %1: 8 = a_i
+  %2: 1 = clk_i
+  %3: 1 = a_i[0]
+  %4: 1 = clk_i
+  %5: 1 = en_i
+  %6: 1 = sel_i
+  %7: 8 = a_i
+  %8: 8 = b_i
+  %9: 8 = mux %6 %7 %8
+  %10: 1 = clk_i
+  %11: 1 = rst_ni
+  %12: 1 = not %11
+  %13: 8 = 8'd0
+  %14: 1 = en_i
+  %15: 8 = a_i
+  %16: 8 = mux %12 %13 %15
+  %17: 1 = or %12 %14
+  %18: 1 = clk_i
+  %19: 1 = rst_ni
+  %20: 8 = 8'd90
+  %21: 1 = en_i
+  %22: 8 = a_i
+  %23: 1 = rst_i
+  %24: 1 = clk_i
+  %25: 8 = 8'd255
+  %26: 8 = a_i
+  %27: 1 = clk_i
+  %28: 1 = rst_ni
+  %29: 8 = 8'd0
+  %30: 1 = clr_i
+  %31: 1 = 1'd0
+  %32: 1 = or %30 %31
+  %33: 8 = 8'd0
+  %34: 8 = a_i
+  %35: 8 = mux %32 %33 %34
+  %36: 1 = clk_i
+  %37: 1 = rst_ni
+  %38: 4 = 4'd3
+  %39: 8 = 8'd17
+  %40: 8 = a_i
+  %41: 1 = en_i
+  %42: 8 = a_i
+  %43: 4 = b_i[3:0]
+  %44: 4 = b_i[7:4]
+  %45: 1 = and %37 %41
+  %46: 1 = 1'd0
+  %47: 8 = undef
+  %48: 1 = clk_i
+  %49: 8 = a_i
+  %50: 8 = b_i
+  %51: 8 = xor %49 %50
+  %52: 1 = extract %51[0]
+  %53: 1 = en_i
+  %54: 1 = and %52 %53
+  %55: 1 = sel_i
+  %56: 4 = swapped_o[7:4]
+  %57: 1 = en_i
+  %58: 1 = sel_i
+  %59: 4 = swapped_o[3:0]
+  %60: 4 = a_i[3:0]
+  %61: 4 = mux %58 %59 %60
+  %62: 1 = clk_i
+  %63: 1 = sel_i
+  %64: 4 = b_i[3:0]
+  %65: 2 = a_i[1:0]
+  %66: 2 = a_i[7:6]
+  %67: 4 = a_i[5:2]
+  %68: 4 = mux %63 %64 %67
+  %69: 1 = en_i
+  %70: 2 = 2'd0
+  %71: 2 = mux %69 %70 %65
+  %72: 4 = 4'd0
+  %73: 4 = mux %69 %72 %68
+  %74: 2 = 2'd0
+  %75: 2 = mux %69 %74 %66
+  %76: 8 = concat %75 %73 %71
+  %77: 1 = clk_i
+  %78: 8 = a_i
+  reg posedge %0 %1: always_ff at 16:3
+    reads clk_i, a_i
+    writes plain_o
+  reg negedge %2 %3: always_ff at 17:3
+    reads clk_i, a_i[0]
+    writes falling_o
+  reg posedge %4 if %5 %9: always_ff at 18:3
+    reads clk_i, en_i, sel_i, a_i, b_i
+    writes enabled_o
+  reg posedge %10 if %17 %16: always_ff at 19:3
+    reads clk_i, rst_ni, en_i, a_i
+    writes sync_o
+  reg posedge %18 if %21 %22, reset negedge %19 %20: always_ff at 23:3
+    reads clk_i, rst_ni, en_i, a_i
+    writes async_o
+  reg posedge %24 %26, reset posedge %23 %25: always at 26:3
+    reads clk_i, rst_i, a_i
+    writes high_o
+  reg posedge %27 %35, reset negedge %28 %29: always_ff at 29:3
+    reads clk_i, rst_ni, clr_i, a_i
+    writes cleared_o
+  reg posedge %36 if %37 %40: always_ff at 34:3
+    reads clk_i, rst_ni, a_i
+    writes unreset_o
+  reg posedge %36 %43, reset negedge %37 %38: always_ff at 34:3
+    reads clk_i, rst_ni, b_i[3:0]
+    writes split_o[3:0]
+  reg posedge %36 if %37 %44: always_ff at 34:3
+    reads clk_i, rst_ni, b_i[7:4]
+    writes split_o[7:4]
+  reg posedge %36 if %45 %42: always_ff at 34:3
+    reads clk_i, rst_ni, en_i, a_i
+    writes held_o
+  reg posedge %36 if %46 %47, reset negedge %37 %39: always_ff at 34:3
+    reads clk_i, rst_ni
+    writes only_reset_o
+  reg posedge %48 %51: always_ff at 46:3
+    reads clk_i, a_i, b_i
+    writes blocked_o
+  reg posedge %48 if %55 %56: always_ff at 46:3
+    reads clk_i, sel_i, swapped_o[7:4]
+    writes swapped_o[3:0]
+  reg posedge %48 if %57 %61: always_ff at 46:3
+    reads clk_i, en_i, sel_i, a_i[3:0], swapped_o[3:0]
+    writes swapped_o[7:4]
+  reg posedge %48 %54: always_ff at 46:3
+    reads clk_i, en_i, a_i, b_i
+    writes seen_o
+  reg posedge %62 %76: always_ff at 54:3
+    reads clk_i, en_i, sel_i, a_i, b_i[3:0]
+    writes last_o
+  reg posedge %77 %78: always_ff at 59:3
+    reads clk_i, a_i
+    writes delayed_o
+  simulation: always_ff at 59:44

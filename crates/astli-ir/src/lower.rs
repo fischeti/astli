@@ -16,11 +16,12 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::build::Values;
 use crate::expr::{Exprs, fixed, flat};
+use crate::process::Process;
 use crate::scopes::{At, Named, PortOf, Scopes, direction};
 use crate::uses::{Accesses, Gathered, names_below};
 use crate::{
-    Bits, Connection, Direction, Instance, Link, Module, ModuleId, Node, NodeKind, Of, Op, Part,
-    SignalId, Source, Uses, Value, ValueId, What, Why,
+    Bits, Connection, Direction, Instance, Link, Module, ModuleId, Node, NodeKind, Of, Part,
+    SignalId, Source, Uses, ValueId, What, Why,
 };
 
 /// The modules the tops of a [`Built`] build: one for each body, in the
@@ -280,23 +281,15 @@ impl<'a> Lower<'a> {
             typed: body.typed,
             walked: body.walked,
             values: &mut self.values,
+            held: None,
         }
     }
 
     /// Adds the signals `value` is computed from to what `into` reads.
     fn reads(&mut self, value: ValueId, into: &mut Gathered) {
-        let mut seen = FxHashSet::default();
-        let mut open = vec![value];
-        while let Some(value) = open.pop() {
-            if !seen.insert(value) {
-                continue;
-            }
-            let Value { op, width, .. } = &mut self.values.0[value.index()];
-            if let Op::Read { signal, low } = *op {
-                into.read(signal, Bits::Range(low..low + *width), true);
-            }
-            op.operands(|operand| open.push(*operand));
-        }
+        (self.values).reads(value, |signal, bits| {
+            into.read(signal, Bits::Range(bits), true)
+        });
     }
 
     /// Drives `target` with `value`, a node for each of its parts.
@@ -355,6 +348,53 @@ impl<'a> Lower<'a> {
         true
     }
 
+    /// Lowers `process`; whether it does.
+    fn process(&mut self, body: &Body, process: &typed::Process) -> bool {
+        if !matches!(
+            process.kind,
+            ALWAYS_KW | ALWAYS_COMB_KW | ALWAYS_FF_KW | ALWAYS_LATCH_KW
+        ) {
+            return false;
+        }
+        let (scopes, values) = (&self.scopes, &mut self.values);
+        let lowered = Process::new(scopes, body.at, body.typed, body.walked, values, process);
+        let Some(lowered) = lowered.lower() else {
+            return false;
+        };
+        let what = What::Process(process.kind);
+        let source = |span| Source {
+            frame: body.typed.frame(),
+            file: body.typed.file(),
+            span,
+        };
+        let idle = lowered.drives.is_empty();
+        for (mut kind, signal, bits) in lowered.drives {
+            let mut found = Gathered::default();
+            kind.values(|value| self.reads(*value, &mut found));
+            found.write(signal, Bits::Range(bits), true);
+            self.nodes.push(Node {
+                kind,
+                what,
+                source: source(process.extent),
+                uses: found.finish(&self.scopes),
+            });
+        }
+        let mut left_out = lowered.left_out;
+        // One that builds nothing is there all the same.
+        if idle && left_out.is_empty() {
+            left_out.push((process.extent, Gathered::default()));
+        }
+        for (span, found) in left_out {
+            self.nodes.push(Node {
+                kind: NodeKind::Simulation,
+                what,
+                source: source(span),
+                uses: found.finish(&self.scopes),
+            });
+        }
+        true
+    }
+
     /// The processes, assignments and initialisers `body` holds.
     fn items(&mut self, body: &Body) {
         let (at, typed) = (body.at, body.typed);
@@ -405,6 +445,9 @@ impl<'a> Lower<'a> {
                     }
                 }
                 typed::Member::Process(process) => {
+                    if self.process(body, process) {
+                        continue;
+                    }
                     let kind = match process.kind {
                         ALWAYS_KW | ALWAYS_COMB_KW | ALWAYS_FF_KW | ALWAYS_LATCH_KW => UNLOWERED,
                         _ => NodeKind::Simulation,

@@ -5,7 +5,8 @@
 //! registers that hold anything until they are written. Verilator gives each
 //! a value at the start of a run, so the model runs many times, with other
 //! values each. A bit of an output of the printed module that is not the
-//! same in every run depends on one of them and is not compared.
+//! same in every run depends on one of them and is not compared. One that
+//! differs is run many times more before it counts.
 //!
 //! Any other must be what the source gives. A source whose registers hold
 //! at first what no run of the printed module had could still differ there,
@@ -31,6 +32,9 @@ const FILLS: [usize; 3] = [0, 1, 2];
 const SEEDS: usize = 8;
 /// The runs the source is read in, the first, whose fills are 0 and 1.
 const READ: usize = 2 * SEEDS;
+/// How many runs a difference has to outlast: a bit that seldom depends on
+/// an `x` may be the same in the first few.
+const CONFIRM: usize = 384;
 
 /// What the comparison of one output found.
 #[derive(Debug)]
@@ -163,9 +167,29 @@ fn testbench(
     writeln!(text, "  {of} u_printed ({connections});").unwrap();
 
     // Every input of one bit may be a clock or a reset, so each changes on
-    // its own, some often and some seldom, chosen anew for each phase. The
-    // generator is written out, as `$urandom` would follow the run's seed.
+    // its own, some often and some seldom, chosen anew for each phase. A
+    // sample waits for longer than the delay an assignment has, which the
+    // graph ignores. The generator is written out, as `$urandom` would
+    // follow the run's seed.
     let single: String = single.into_iter().collect();
+    // An older Verilator prints no more than 8192 bits at once.
+    let parts = |of: &str, width: u64| -> Vec<String> {
+        (0..width.div_ceil(4096).max(1))
+            .rev()
+            .map(|at| format!("{of}[{}:{}]", width.min((at + 1) * 4096) - 1, at * 4096))
+            .collect()
+    };
+    let shown = [
+        ("bench_in", inputs),
+        ("source", outputs),
+        ("printed", outputs),
+    ]
+    .map(|(of, width)| parts(of, width));
+    let format = shown
+        .each_ref()
+        .map(|parts| "%h".repeat(parts.len()))
+        .join(" ");
+    let shown = shown.concat().join(", ");
     write!(
         text,
         "  localparam logic [{top}:0] SINGLE = {inputs}'b{single};
@@ -177,7 +201,7 @@ fn testbench(
     return state;
   endfunction
   task sample();
-    #1 $display(\"{name} %h %h %h\", bench_in, source, printed);
+    #8 $display(\"{name} {format}\", {shown});
   endtask
   int seldom [{inputs}];
   logic [{top}:0] noise;
@@ -411,14 +435,21 @@ pub fn compare(
         .current_dir(fixture.path())
         .args(["--binary", "-j", "2", "--timescale", "1ns/1ns"])
         .args(["--x-assign", "unique", "--x-initial", "unique"])
+        // One that fails, as on random inputs it may, ends the run.
+        .arg("--no-assert")
         .args([
             "-Wno-fatal",
             "-Wno-ENUMVALUE",
+            // An older one refuses an array of which some elements are written
+            // blocking and others nonblocking, which it simulates all the same.
+            "-Wno-BLKANDNBLK",
             "--top-module",
             "compare_all",
             "-o",
             "compare",
         ])
+        // Compiling a large design as one file takes gigabytes.
+        .args(["--output-split", "20000"])
         // The models are small, and compiling them is what takes time.
         .args(["-CFLAGS", "-O0"])
         // What is printed is read as Verilog, whose keywords are fewer.
@@ -437,32 +468,77 @@ pub fn compare(
         .collect();
     assert!(adjusted.is_empty(), "{}: {adjusted:#?}\n{texts}", case.name);
 
-    let runs: Vec<String> = (0..FILLS.len() * SEEDS)
-        .map(|run| {
-            let output = Command::new(fixture.path().join("obj_dir/compare"))
-                .arg(format!("+verilator+rand+reset+{}", FILLS[run / SEEDS]))
-                .arg(format!("+verilator+seed+{}", run + 1))
-                .output()
-                .expect("the model runs");
-            assert!(output.status.success(), "{}: a run failed", case.name);
-            String::from_utf8(output.stdout).expect("hexadecimal")
-        })
+    let (model, name) = (fixture.path().join("obj_dir/compare"), &case.name);
+    let run = |fill: usize, seed: usize| {
+        let output = Command::new(&model)
+            .arg(format!("+verilator+rand+reset+{fill}"))
+            .arg(format!("+verilator+seed+{seed}"))
+            .output()
+            .expect("the model runs");
+        assert!(output.status.success(), "{name}: a run failed");
+        String::from_utf8(output.stdout).expect("hexadecimal")
+    };
+    let mut runs: Vec<String> = (0..FILLS.len() * SEEDS)
+        .map(|at| run(FILLS[at / SEEDS], at + 1))
         .collect();
+    let mut differ = Vec::new();
     for (at, bench, outputs) in built {
-        let prefix = format!("{bench} ");
-        let samples: Vec<Vec<[&str; 3]>> = (runs.iter())
-            .map(|run| {
-                (run.lines().filter_map(|line| line.strip_prefix(&prefix)))
-                    .map(|line| {
-                        let mut words = line.split(' ');
-                        std::array::from_fn(|_| words.next().expect("three words"))
+        let outputs_found = compared(&samples(&runs, &bench), &outputs);
+        if outputs_found.iter().any(|it| it.difference.is_some()) {
+            differ.push((at, bench, outputs));
+        }
+        found[at].1 = Ok(outputs_found);
+    }
+    // As many runs again each time, until each difference is gone.
+    while !differ.is_empty() && runs.len() < CONFIRM {
+        // Only what these modules say is kept, as all of it is large.
+        let keep = |run: &str| -> String {
+            (run.split_inclusive('\n'))
+                .filter(|line| {
+                    (differ.iter()).any(|(_, bench, _)| line.split(' ').next() == Some(bench))
+                })
+                .collect()
+        };
+        let mut more: Vec<String> = runs.iter().map(|run| keep(run)).collect();
+        let seeds: Vec<usize> = (runs.len() + 1..=2 * runs.len()).collect();
+        more.extend(std::thread::scope(|scope| {
+            let (run, keep) = (&run, &keep);
+            let threads: Vec<_> = (seeds.chunks(seeds.len().div_ceil(4)))
+                .map(|seeds| {
+                    scope.spawn(move || {
+                        let of = |&seed: &usize| keep(&run(FILLS[seed % FILLS.len()], seed));
+                        seeds.iter().map(of).collect::<Vec<_>>()
                     })
-                    .collect()
-            })
-            .collect();
-        found[at].1 = Ok(compared(&samples, &outputs));
+                })
+                .collect();
+            (threads.into_iter())
+                .flat_map(|thread| thread.join().expect("the model runs"))
+                .collect::<Vec<_>>()
+        }));
+        runs = more;
+        differ.retain(|(at, bench, outputs)| {
+            let outputs = compared(&samples(&runs, bench), outputs);
+            let differs = outputs.iter().any(|it| it.difference.is_some());
+            found[*at].1 = Ok(outputs);
+            differs
+        });
     }
     found
+}
+
+/// The samples of `bench` in each of `runs`.
+fn samples<'r>(runs: &'r [String], bench: &str) -> Vec<Vec<[&'r str; 3]>> {
+    let prefix = format!("{bench} ");
+    (runs.iter())
+        .map(|run| {
+            (run.lines().filter_map(|line| line.strip_prefix(&prefix)))
+                .map(|line| {
+                    let mut words = line.split(' ');
+                    std::array::from_fn(|_| words.next().expect("three words"))
+                })
+                .collect()
+        })
+        .collect()
 }
 
 /// Marks `module` and every module below it.

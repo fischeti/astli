@@ -1168,8 +1168,9 @@ pub(crate) fn member(base: &Ty, name: &str) -> Option<Member> {
     })
 }
 
-/// The operator a compound assignment applies; `None` for `=` and `<=`.
-pub(crate) fn compound(op: SyntaxKind) -> Option<SyntaxKind> {
+/// The operator a compound assignment applies, `+` for `+=`; `None` for `=`
+/// and `<=`.
+pub fn compound(op: SyntaxKind) -> Option<SyntaxKind> {
     Some(match op {
         PLUS_EQ => PLUS,
         MINUS_EQ => MINUS,

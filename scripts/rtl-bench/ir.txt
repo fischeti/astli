@@ -1,10 +1,10 @@
 $ cd designs/blackparrot && astli elab --ir --top wrapper -f variants/unicore/synth.f
-502 modules; opaque: 369 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+502 modules; opaque: 48 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/boom && astli elab --ir --top ChipTop -f variants/smallv3/synth.f
-575 modules; opaque: 371 processes, 1 assignments, 0 connections, 0 others; 0 reach beyond their module
+575 modules; opaque: 62 processes, 1 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/opentitan && astli elab --ir --top chip_earlgrey_asic -f variants/earlgrey/synth.f
-1707 modules; opaque: 3045 processes, 781 assignments, 155 connections, 802 others; 802 reach beyond their module
+1707 modules; opaque: 431 processes, 781 assignments, 155 connections, 802 others; 802 reach beyond their module
 $ cd designs/vortex && astli elab --ir --top Vortex -f variants/default/synth.f
-518 modules; opaque: 605 processes, 125 assignments, 6 connections, 0 others; 0 reach beyond their module
+518 modules; opaque: 206 processes, 125 assignments, 6 connections, 0 others; 0 reach beyond their module
 $ cd designs/wally && astli elab --ir --top wallypipelinedcorewrapper -f variants/rv64gc/synth.f
-269 modules; opaque: 264 processes, 2 assignments, 0 connections, 0 others; 0 reach beyond their module
+269 modules; opaque: 21 processes, 2 assignments, 0 connections, 0 others; 0 reach beyond their module

@@ -74,6 +74,10 @@ impl Gathered {
             .add(bits, certain && !self.unsure);
     }
 
+    pub fn writes(&self) -> bool {
+        !self.writes.is_empty()
+    }
+
     pub fn finish(self, scopes: &Scopes) -> Uses {
         let parts = |found: BTreeMap<SignalId, Found>| {
             (found.into_iter())
@@ -350,6 +354,14 @@ fn timing_names(hir: &Hir, timing: &Timing, found: &mut FxHashSet<Span>) {
         .flatten();
     for expr in exprs.iter().copied().chain(events) {
         names_below(hir, expr, found);
+    }
+}
+
+/// The spans an access to each name below `node` stands at.
+pub(crate) fn names_within(hir: &Hir, node: Node, found: &mut FxHashSet<Span>) {
+    match node {
+        Node::Expr(expr) => names_below(hir, expr, found),
+        Node::Stmt(stmt) => hir.stmt_children(stmt, |node| names_within(hir, node, found)),
     }
 }
 

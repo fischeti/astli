@@ -1,6 +1,7 @@
 //! Lowers expressions of a typed body to values: what each computes, bottom
 //! up, and which bits of which signals a target names. Nothing here knows of
-//! nodes, so whatever holds statements may lower its expressions so.
+//! nodes, so whatever holds statements may lower its expressions so: what
+//! the variables hold where the expression stands, it gives as [`Held`].
 //!
 //! What has no lowering gives `None`, and the values made on the way are
 //! the caller's to drop.
@@ -12,6 +13,7 @@ use astli_sema::{self as sema, Bit, Bits, Packed, Shape, StructTy, Ty, Walked};
 use astli_syntax::SyntaxKind::{self, *};
 
 use crate::build::Values;
+use crate::held::{Held, Variable};
 use crate::scopes::{At, Scopes};
 use crate::{Binary, SignalId, Source, ValueId};
 
@@ -22,6 +24,9 @@ pub(crate) struct Exprs<'b> {
     pub typed: &'b TypedBody,
     pub walked: &'b Walked<'b>,
     pub values: &'b mut Values,
+    /// What the statements before the expression gave the variables it
+    /// reads; `None` outside a process.
+    pub held: Option<&'b Held>,
 }
 
 /// Where a select's first element is, counted in elements from the base's
@@ -57,6 +62,9 @@ impl Exprs<'_> {
     /// What `expr` computes, as wide as its type.
     pub fn value(&mut self, expr: ExprId) -> Option<ValueId> {
         let width = fixed(&self.typed[expr].ty)?;
+        if let Some(value) = self.part(expr, width) {
+            return value;
+        }
         // What may be a constant however it is written is asked first, and
         // the rest only where it does not lower, as a call or a real does
         // not: constants lowered fold by themselves.
@@ -226,15 +234,75 @@ impl Exprs<'_> {
         (!parts.is_empty()).then(|| self.values.concat(parts, source))
     }
 
-    /// All of the signal `expr` names, `width` bits.
+    /// All of the variable `expr` names, `width` bits.
     fn read(&mut self, expr: ExprId, width: u64) -> Option<ValueId> {
-        let signal = self.signal(expr)?;
+        let variable = self.variable(expr)?;
         // An `extern` module's interface port may be of another body.
-        if self.scopes.signals[signal.index()].width() != Some(width) {
+        if let Variable::Signal(signal) = variable
+            && self.scopes.signals[signal.index()].width() != Some(width)
+        {
             return None;
         }
         let source = self.source(expr);
-        Some(self.values.read(signal, 0..width, source))
+        self.hold(variable, 0..width, source)
+    }
+
+    fn hold(&mut self, variable: Variable, bits: Range<u64>, source: Source) -> Option<ValueId> {
+        match (self.held, variable) {
+            (Some(held), _) => held.read(self.values, variable, bits, source),
+            (None, Variable::Signal(signal)) => Some(self.values.read(signal, bits, source)),
+            (None, Variable::Local(_)) => None,
+        }
+    }
+
+    /// What `expr` reads, where it is a part of a variable the process has
+    /// written that is known before it runs: that part alone, as the rest
+    /// may hold what is not known. `None` for any other expression.
+    fn part(&mut self, expr: ExprId, width: u64) -> Option<Option<ValueId>> {
+        let held = self.held?;
+        if !matches!(
+            self.typed[expr].kind,
+            ExprKind::Select { .. } | ExprKind::Member { .. }
+        ) {
+            return None;
+        }
+        let variable = self.root(expr).filter(|&it| held.has(it))?;
+        let bits = self.reach(expr).filter(|it| it.end - it.start == width)?;
+        let source = self.source(expr);
+        Some(self.hold(variable, bits, source))
+    }
+
+    /// The variable `expr`, a name or an interface's member, is.
+    fn variable(&self, expr: ExprId) -> Option<Variable> {
+        if let (Some(held), ExprKind::Name(Some(symbol))) = (self.held, &self.typed[expr].kind)
+            && symbol.file == self.typed.file()
+            && held.declares(symbol.symbol)
+        {
+            return Some(Variable::Local(symbol.symbol));
+        }
+        self.signal(expr).map(Variable::Signal)
+    }
+
+    /// The variable `expr`, a name or a select or a member of one, is of.
+    fn root(&self, mut expr: ExprId) -> Option<Variable> {
+        loop {
+            match &self.typed[expr].kind {
+                ExprKind::Name(_) => return self.variable(expr),
+                ExprKind::Member { base, .. } => match self.typed[*base].ty {
+                    Ty::Interface(_) => return self.variable(expr),
+                    _ => expr = *base,
+                },
+                ExprKind::Select { base, .. } => expr = *base,
+                _ => return None,
+            }
+        }
+    }
+
+    /// The bits of its variable that `expr` is, where they are known before
+    /// anything runs.
+    fn reach(&self, expr: ExprId) -> Option<Range<u64>> {
+        let (body, hir) = (self.typed.body(), self.typed[expr].hir);
+        self.scopes.elaboration.reach(body, hir)
     }
 
     fn signal(&self, expr: ExprId) -> Option<SignalId> {
@@ -279,15 +347,15 @@ impl Exprs<'_> {
         rhs: ExprId,
     ) -> Option<ValueId> {
         let source = self.source(expr);
-        let signed = |expr: ExprId| self.typed[expr].ty.packed().is_some_and(|ty| ty.signed);
-        let signed = signed(lhs) && signed(rhs);
-        let pick = |unsigned, with_sign| if signed { with_sign } else { unsigned };
-        // Each with whether its operands are swapped and its result inverted.
-        let (op, swapped, inverted) = match op {
+        match op {
             AMP_AMP | AMP_AMP_AMP | PIPE_PIPE | MINUS_GT | LT_MINUS_GT => {
                 return self.logical(op, lhs, rhs, source);
             }
-            LT_LT | LT_LT_LT | GT_GT | GT_GT_GT => return self.shift(op, lhs, rhs, source),
+            LT_LT | LT_LT_LT | GT_GT | GT_GT_GT => {
+                let signed = self.signed(lhs);
+                let (of, amount) = (self.value(lhs)?, self.value(rhs)?);
+                return self.shift(op, of, amount, signed, source);
+            }
             EQ_EQ_QUESTION | BANG_EQ_QUESTION => {
                 let tested = self.value(lhs)?;
                 let holds = self.matches(tested, rhs, source)?;
@@ -301,10 +369,33 @@ impl Exprs<'_> {
                     let bit = holds == (op == EQ_EQ_EQ);
                     return Some(self.values.filled(bit, 1, source));
                 }
-                (Binary::Eq, false, op == BANG_EQ_EQ)
             }
-            EQ_EQ => (Binary::Eq, false, false),
-            BANG_EQ => (Binary::Ne, false, false),
+            _ => {}
+        }
+        let signed = self.signed(lhs) && self.signed(rhs);
+        let (left, right) = (self.value(lhs)?, self.value(rhs)?);
+        self.operate(op, left, right, signed, source)
+    }
+
+    fn signed(&self, expr: ExprId) -> bool {
+        self.typed[expr].ty.packed().is_some_and(|ty| ty.signed)
+    }
+
+    /// `op`, which is neither logical nor a shift, on two values, `signed`
+    /// if both are.
+    fn operate(
+        &mut self,
+        op: SyntaxKind,
+        left: ValueId,
+        right: ValueId,
+        signed: bool,
+        source: Source,
+    ) -> Option<ValueId> {
+        let pick = |unsigned, with_sign| if signed { with_sign } else { unsigned };
+        // Each with whether its operands are swapped and its result inverted.
+        let (op, swapped, inverted) = match op {
+            EQ_EQ | EQ_EQ_EQ => (Binary::Eq, false, false),
+            BANG_EQ | BANG_EQ_EQ => (Binary::Ne, false, false),
             PLUS => (Binary::Add, false, false),
             MINUS => (Binary::Sub, false, false),
             STAR => (Binary::Mul, false, false),
@@ -320,12 +411,6 @@ impl Exprs<'_> {
             GT_EQ => (pick(Binary::LeU, Binary::LeS), true, false),
             _ => return None,
         };
-        // One form for a case equality too.
-        let (op, inverted) = match (op, inverted) {
-            (Binary::Eq, true) => (Binary::Ne, false),
-            other => other,
-        };
-        let (left, right) = (self.value(lhs)?, self.value(rhs)?);
         if self.values.width(left) != self.values.width(right) {
             return None;
         }
@@ -369,6 +454,13 @@ impl Exprs<'_> {
         }
         let right = self.truth(rhs)?;
         let values = &mut *self.values;
+        // Nor does the other side matter where the right one decides.
+        let known = values.known(right).map(|bits| bits.bit(0) == Bit::One);
+        if let (AMP_AMP | AMP_AMP_AMP, Some(false)) | (PIPE_PIPE | MINUS_GT, Some(true)) =
+            (op, known)
+        {
+            return Some(right);
+        }
         Some(match op {
             PIPE_PIPE => values.binary(Binary::Or, left, right, source),
             MINUS_GT => {
@@ -380,21 +472,22 @@ impl Exprs<'_> {
         })
     }
 
-    /// A shift, its amount brought to the width of what it shifts.
+    /// A shift, its amount brought to the width of what it shifts, `signed`
+    /// if that is.
     fn shift(
         &mut self,
         op: SyntaxKind,
-        lhs: ExprId,
-        rhs: ExprId,
+        of: ValueId,
+        amount: ValueId,
+        signed: bool,
         source: Source,
     ) -> Option<ValueId> {
-        let signed = op == GT_GT_GT && self.typed[lhs].ty.packed()?.signed;
+        let signed = op == GT_GT_GT && signed;
         let op = match op {
             LT_LT | LT_LT_LT => Binary::Shl,
             _ if signed => Binary::ShrS,
             _ => Binary::ShrU,
         };
-        let (of, amount) = (self.value(lhs)?, self.value(rhs)?);
         let values = &mut *self.values;
         let width = values.width(of);
         if values.width(amount) <= width {
@@ -415,6 +508,36 @@ impl Exprs<'_> {
         let of = values.resize(of, wide, signed, source);
         let shifted = values.binary(op, of, amount, source);
         Some(values.extract(shifted, 0, width, source))
+    }
+
+    /// Whether `tested`, the selector of a `case` with `keyword`, or `case …
+    /// inside`, matches `label`.
+    pub fn label(
+        &mut self,
+        keyword: SyntaxKind,
+        inside: bool,
+        selector: ExprId,
+        tested: ValueId,
+        label: ExprId,
+    ) -> Option<ValueId> {
+        if inside {
+            return self.within(tested, selector, label);
+        }
+        let source = self.source(label);
+        let known = self.known(label).and_then(|it| it.bits().cloned());
+        if let Some(bits) = known.filter(Bits::has_unknown) {
+            // A bit no `casez` or `casex` lets be anything is one no signal
+            // holds.
+            let never = (0..bits.width()).any(|bit| match bits.bit(bit) {
+                Bit::X => keyword != CASEX_KW,
+                Bit::Z => !matches!(keyword, CASEX_KW | CASEZ_KW),
+                _ => false,
+            });
+            if never {
+                return Some(self.values.filled(false, 1, source));
+            }
+        }
+        self.matches(tested, label, source)
     }
 
     /// Whether `tested` equals `pattern`, in which an `x` or a `z` matches
@@ -760,12 +883,64 @@ impl Exprs<'_> {
         }
     }
 
+    /// What the compound assignment `lhs op= rhs`, whose operator is `op`,
+    /// gives `lhs`.
+    pub fn compound(
+        &mut self,
+        op: SyntaxKind,
+        lhs: ExprId,
+        rhs: ExprId,
+        source: Source,
+    ) -> Option<ValueId> {
+        let typed = self.typed;
+        let (target, given) = (typed[lhs].ty.packed()?, &typed[rhs].ty);
+        let (left, right) = (self.value(lhs)?, self.value(rhs)?);
+        if let LT_LT | LT_LT_LT | GT_GT | GT_GT_GT = op {
+            return self.shift(op, left, right, target.signed, source);
+        }
+        // The right side is at the type both are computed at.
+        let at = given.packed()?;
+        if at.width < target.width {
+            return None;
+        }
+        let left = self.convert(left, &typed[lhs].ty, given, How::Operand, source)?;
+        let value = self.operate(op, left, right, at.signed, source)?;
+        let width = u64::from(target.width);
+        (self.values.width(value) >= width).then(|| self.values.extract(value, 0, width, source))
+    }
+
+    /// `of` and one more, or one less.
+    pub fn step(&mut self, op: SyntaxKind, of: ExprId, source: Source) -> Option<ValueId> {
+        let op = match op {
+            PLUS_PLUS => Binary::Add,
+            MINUS_MINUS => Binary::Sub,
+            _ => return None,
+        };
+        let width = self.typed[of].ty.packed()?.width;
+        let of = self.value(of)?;
+        let one = self
+            .values
+            .constant(Bits::from_u64(width, false, 1), source);
+        Some(self.values.binary(op, of, one, source))
+    }
+
     // ------------------------------------------------------------- targets
 
-    /// The bits `expr`, a target, names, the most significant first: `None`
-    /// where an index is no constant or is outside its bounds, or it is no
-    /// signal of the module.
+    /// The bits `expr`, a target outside a process, names, as
+    /// [`places`](Self::places) gives them.
     pub fn target(&self, expr: ExprId) -> Option<Vec<(SignalId, Range<u64>)>> {
+        (self.places(expr)?.into_iter())
+            .map(|(variable, bits)| match variable {
+                Variable::Signal(signal) => Some((signal, bits)),
+                Variable::Local(_) => None,
+            })
+            .collect()
+    }
+
+    /// The bits `expr`, a target, names, the most significant first: `None`
+    /// where an index is no constant or is outside its bounds, or it is
+    /// neither a signal of the module nor a variable of the process.
+    pub fn places(&self, expr: ExprId) -> Option<Vec<(Variable, Range<u64>)>> {
         let parts = match &self.typed[expr].kind {
             ExprKind::Concat(parts) => Some(parts),
             ExprKind::Stream {
@@ -777,27 +952,19 @@ impl Exprs<'_> {
             self.typed[expr].ty.packed()?;
             let parts = parts.iter().map(|&part| {
                 self.typed[part].ty.packed()?;
-                self.target(part)
+                self.places(part)
             });
             return Some(parts.collect::<Option<Vec<_>>>()?.concat());
         }
-        let mut name = expr;
-        let signal = loop {
-            match &self.typed[name].kind {
-                ExprKind::Name(_) => break self.signal(name)?,
-                ExprKind::Member { base, .. } => match self.typed[*base].ty {
-                    Ty::Interface(_) => break self.signal(name)?,
-                    _ => name = *base,
-                },
-                ExprKind::Select { base, .. } => name = *base,
-                _ => return None,
-            }
+        let variable = self.root(expr)?;
+        let bits = self.reach(expr)?;
+        let within = match variable {
+            Variable::Signal(signal) => bits.end <= self.scopes.signals[signal.index()].width()?,
+            // As wide as its type, which the bits are counted by.
+            Variable::Local(_) => true,
         };
-        let (body, hir) = (self.typed.body(), self.typed[expr].hir);
-        let bits = self.scopes.elaboration.reach(body, hir)?;
-        let within = bits.end <= self.scopes.signals[signal.index()].width()?;
         let whole = fixed(&self.typed[expr].ty) == Some(bits.end - bits.start);
-        (within && whole && !bits.is_empty()).then(|| vec![(signal, bits)])
+        (within && whole && !bits.is_empty()).then(|| vec![(variable, bits)])
     }
 }
 

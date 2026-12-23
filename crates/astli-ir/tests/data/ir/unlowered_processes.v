@@ -1,0 +1,19 @@
+// no top
+// 18:3: this `always_comb` is not lowered
+// 19:3: this `always_comb` is not lowered
+// 20:3: this `always_ff` is not lowered
+// 22:3: this `always_comb` is not lowered
+// 27:3: this `always_comb` is not lowered
+// 31:3: this `always_ff` is not lowered
+// 35:3: this `always_ff` is not lowered
+// 38:3: this `always_ff` is not lowered
+// 41:3: this `always_ff` is not lowered
+// 42:3: this `always_ff` is not lowered
+// 43:3: this `always_ff` is not lowered
+// 44:3: this `always` is not lowered
+// 48:3: this `always` is not lowered
+// 51:3: this `always` is not lowered
+// 52:3: this `always_comb` is not lowered
+// 53:3: this `always` is not lowered
+// 56:3: this `always` is not lowered
+// 60:3: this `always` is not lowered

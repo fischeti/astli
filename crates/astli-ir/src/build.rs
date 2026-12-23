@@ -4,6 +4,7 @@
 use std::ops::Range;
 
 use astli_sema::{Bit, Bits};
+use rustc_hash::FxHashSet;
 
 use crate::{Binary, Op, SignalId, Source, Value, ValueId};
 
@@ -14,6 +15,23 @@ pub(crate) struct Values(pub Vec<Value>);
 impl Values {
     pub fn width(&self, id: ValueId) -> u64 {
         self.0[id.index()].width
+    }
+
+    /// Gives `f` each read of a signal `value` is computed from, and the bits
+    /// it reads.
+    pub fn reads(&mut self, value: ValueId, mut f: impl FnMut(SignalId, Range<u64>)) {
+        let mut seen = FxHashSet::default();
+        let mut open = vec![value];
+        while let Some(value) = open.pop() {
+            if !seen.insert(value) {
+                continue;
+            }
+            let Value { op, width, .. } = &mut self.0[value.index()];
+            if let Op::Read { signal, low } = *op {
+                f(signal, low..low + *width);
+            }
+            op.operands(|operand| open.push(*operand));
+        }
     }
 
     /// The constant `id` is, if it is one.
@@ -103,7 +121,7 @@ impl Values {
         match self.known(select) {
             Some(bits) if bits.bit(0) == Bit::One => then,
             Some(_) => other,
-            None if then == other => then,
+            None if self.same(then, other) => then,
             None => {
                 let op = Op::Mux {
                     select,
@@ -113,6 +131,13 @@ impl Values {
                 self.push(op, self.width(then), source)
             }
         }
+    }
+
+    /// Whether `a` and `b` are one value, or the same operation on the same
+    /// values, as the same bits read twice are.
+    pub fn same(&self, a: ValueId, b: ValueId) -> bool {
+        let (one, other) = (&self.0[a.index()], &self.0[b.index()]);
+        a == b || one.width == other.width && one.op == other.op
     }
 
     /// `width` bits of `of` from `low` up, which it has: of a signal, those

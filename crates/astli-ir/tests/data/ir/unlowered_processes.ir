@@ -1,0 +1,82 @@
+module top at top
+  input clk: logic
+  input rst_n: logic
+  input set_n: logic
+  input a: logic
+  input b: logic
+  input x: logic [7:0]
+  input y: logic [7:0]
+  input n: logic [2:0]
+  output looped: logic [7:0]
+  output called: logic [7:0]
+  output indexed: logic [7:0]
+  output kept: logic [7:0]
+  output started: logic [7:0]
+  output set: logic [7:0]
+  output loaded: logic [7:0]
+  output wrong_level: logic [7:0]
+  output untested: logic [7:0]
+  output both: logic [7:0]
+  output gated: logic [7:0]
+  output waited: logic [7:0]
+  output forked: logic [7:0]
+  output forced: logic [7:0]
+  output floating: logic [7:0]
+  output counted: logic [7:0]
+  output returned: logic [7:0]
+  output given: logic [7:0]
+  var go: unknown
+  var file: bit signed [31:0]
+  opaque: always_comb at 18:3
+    reads x[?]
+    writes looped[?]
+  opaque: always_comb at 19:3
+    reads x
+    writes called
+  opaque: always_ff at 20:3
+    reads clk, a, n
+    writes indexed[?]
+  opaque: always_comb at 22:3
+    reads a, x
+    writes kept
+  opaque: always_comb at 27:3
+    reads x
+    writes started
+  opaque: always_ff at 31:3
+    reads clk, rst_n, set_n, x
+    writes set
+  opaque: always_ff at 35:3
+    reads clk, rst_n, x, y
+    writes loaded
+  opaque: always_ff at 38:3
+    reads clk, rst_n, x
+    writes wrong_level
+  opaque: always_ff at 41:3
+    reads clk, rst_n, x
+    writes untested
+  opaque: always_ff at 42:3
+    reads clk, x
+    writes both
+  opaque: always_ff at 43:3
+    reads clk, a, x
+    writes gated
+  opaque: always at 44:3
+    reads clk, x
+    writes waited
+  opaque: always at 48:3
+    reads clk, x
+    writes forked
+  opaque: always at 51:3
+    reads a
+  opaque: always_comb at 52:3
+    reads a, x
+    writes floating
+  opaque: always at 53:3
+    reads clk, a, counted
+    writes counted
+  opaque: always at 56:3
+    reads clk, x
+    writes returned, file
+  opaque: always at 60:3
+    reads x, go
+    writes given

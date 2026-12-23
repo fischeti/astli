@@ -1001,13 +1001,26 @@ anyway. **Revisit when** one compilation unit over all files is built.
 
 ## The word IR
 
-### Every process is opaque
+### Some processes are opaque
 
-A process's node says which bits it reads and writes, not what it computes
-([`ir.md`](ir.md)), and so does a gate's. What it lists errs towards too
-much: a write in a branch whose condition is a constant 0 counts, and so do
-all the reads and writes of a function, whatever it is called with.
-**Revisit when** the construct lowers. **Where** `astli-ir/src/uses.rs`
+One that has a loop, that calls a function on what is no constant, or that
+writes to an index that is computed: nearly all there are in the benchmarks.
+So is one that
+
+- resets a register asynchronously to what is no constant,
+- waits for more than two edges, for an `edge` or with an `iff`,
+- reads a variable of a block before writing it, or gives one its initial
+  value, unless it is written `automatic`: a module that is `automatic` as a
+  whole is not told from any other,
+- calls a system task synthesis has no meaning for, forks, or waits for
+  anything within its body.
+
+A gate is opaque too. Such a node says which bits it reads and writes, not
+what it computes ([`ir.md`](ir.md)), and errs towards too much: a write in a
+branch whose condition is a constant 0 counts, and so do all the reads and
+writes of a function, whatever it is called with. **Revisit when** loops
+unroll and calls inline, or a design to be lowered has another of them.
+**Where** `astli-ir/src/process.rs`, `astli-ir/src/uses.rs`
 
 ### Some assignments and connections are opaque
 
