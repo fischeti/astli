@@ -59,6 +59,20 @@ impl Printer<'_> {
         }
     }
 
+    /// The attributes written on `on`, a line before it.
+    fn attributes(&mut self, on: Attributed) {
+        let hir = self.hir;
+        let attributes = hir.attributes(on);
+        if attributes.is_empty() {
+            return;
+        }
+        let attributes = attributes.iter().map(|it| match it.value {
+            Some(value) => format!("{} = {}", it.name.text, self.expr(value)),
+            None => it.name.text.to_string(),
+        });
+        self.line(format_args!("(* {} *)", list(attributes)));
+    }
+
     /// A scope a generate construct holds, headed by its label.
     fn generate(&mut self, scope: ScopeId) {
         self.nested(|printer| {
@@ -90,6 +104,7 @@ impl Printer<'_> {
             Member::Process(process) => match self.hir[process.body].kind {
                 StmtKind::ConcurrentAssertion { .. } => self.stmt(process.body),
                 _ => {
+                    self.attributes(Attributed::Process(process.body));
                     self.line(spelling(process.kind));
                     self.nested(|printer| printer.stmt(process.body));
                 }
@@ -167,6 +182,7 @@ impl Printer<'_> {
 
     fn symbol(&mut self, id: SymbolId) {
         let hir = self.hir;
+        self.attributes(Attributed::Symbol(id));
         let symbol = &hir[id];
         let name = &symbol.name.text;
         match &symbol.kind {
@@ -452,6 +468,7 @@ impl Printer<'_> {
 
     fn stmt(&mut self, id: StmtId) {
         let hir = self.hir;
+        self.attributes(Attributed::Stmt(id));
         match &hir[id].kind {
             StmtKind::Empty => self.line(";"),
             StmtKind::Expr(expr) => self.line(self.expr(*expr)),

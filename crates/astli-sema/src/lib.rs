@@ -99,12 +99,12 @@ pub use hierarchy::{
     ParameterEntry, ParameterValue, PortEntry,
 };
 pub use hir::{
-    Arg, Bind, BindId, Bins, Bounds, CaseItem, Class, Clocking, ClockingSignal, Construct,
-    CoverOption, Covergroup, Coverpoint, Data, Dim, Enum, EnumId, Event, Expr, ExprId, ExprKind,
-    Field, For, GenerateArm, Hir, Holds, Import, Instance, Member, ModportItem, Name, Node, Opaque,
-    OpaqueId, Parameter, ParameterKind, PatternItem, PatternStep, Port, Process, Property,
-    PropertyArm, PropertySpec, Scope, ScopeId, ScopeKind, Stmt, StmtId, StmtKind, Symbol, SymbolId,
-    SymbolKind, Timing, Type, TypeKind, With,
+    Arg, Attribute, Attributed, Bind, BindId, Bins, Bounds, CaseItem, Class, Clocking,
+    ClockingSignal, Construct, CoverOption, Covergroup, Coverpoint, Data, Dim, Enum, EnumId, Event,
+    Expr, ExprId, ExprKind, Field, For, GenerateArm, Hir, Holds, Import, Instance, Member,
+    ModportItem, Name, Node, Opaque, OpaqueId, Parameter, ParameterKind, PatternItem, PatternStep,
+    Port, Process, Property, PropertyArm, PropertySpec, Scope, ScopeId, ScopeKind, Stmt, StmtId,
+    StmtKind, Symbol, SymbolId, SymbolKind, Timing, Type, TypeKind, With,
 };
 pub use latch::{Branch, Unassigned};
 pub use lower::lower;

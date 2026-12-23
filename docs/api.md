@@ -243,6 +243,7 @@ would otherwise walk attributes it never needs.
 let hir = astli_sema::lower(&parsed);  // Hir, from a tree in either mode
 for member in &hir[hir.root()].members { … }
 hir.expr_children(expr, |child| …);  // each Node, Expr or Stmt, it is made of
+hir.attributes(Attributed::Symbol(symbol));  // &[Attribute]: `(* keep *)` on it, in order; also `Stmt`, `Process`
 println!("{hir}");                     // a line per member or statement
 ```
 
@@ -262,7 +263,12 @@ treats apart and recurses into the rest. A type
 is a value, copied into each declarator it is written for, which adds its
 unpacked dimensions; an enum is the one written, whatever the copies, so
 that its members know it. `hir.types()` lists every type, wherever it is
-written. What takes the whole design it leaves as written: a name alone
+written. Attributes are in a table of their own, asked by what they stand
+on, since few things carry one: a declaration's stand on each symbol it
+declares, and a process's, asked by its body, apart from those of the
+statement it runs. An `Attribute`'s value is an expression of the same
+arena, which `exprs` and `opaques` leave out, so that a walk of the code
+does not meet it. What takes the whole design it leaves as written: a name alone
 after `bind` may be a definition or an instance. `Display` is for tests and
 debugging, and its format may change.
 
@@ -366,6 +372,7 @@ elaboration.value(body, parameter);           // Value: Bits, Real, String or Un
 elaboration.type_of(body, parameter);         // Ty
 elaboration.expr_type(body, expr);            // Ty, by itself before its context sizes it
 elaboration.eval(body, expr);                 // Value, at the type it has by itself
+elaboration.attribute(body, &attribute);      // Value: an attribute's there, `1'b1` where it writes none
 let walked = elaboration.walk(body);          // Walked: expr_type and eval, each expression once
 elaboration.conversions(frame, &walked, |conversion| …);  // each value a frame gives to a type, or compares
 elaboration.operations(frame, &walked, |operation| …);  // each operator, select, edge and enum member a frame holds
@@ -444,7 +451,9 @@ frame lists the nets its names declare by their use, marked as such, and
 the genvar of the iteration it is, with its value. Its statements and
 expressions are arenas of its own, addressed by `typed::StmtId` and
 `typed::ExprId`, each node keeping the HIR id it stands for, so a span or
-a message is the HIR's. An expression carries its own type and the type
+a message is the HIR's. So are attributes: a member's `symbol`, a
+process's `body` and a statement's `hir` are what `Hir::attributes` is
+asked by, and `typed.body()` is where their values are evaluated. An expression carries its own type and the type
 its value has, and a conversion is a node, `ExprKind::Convert`, saying
 what it changes, width, signing, states or the kind of type, and `How`
 its bits move: an operand extended on the left, a value given to a

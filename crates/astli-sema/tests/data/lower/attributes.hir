@@ -1,0 +1,86 @@
+(* top, style = "flat", top = 0 *)
+module m
+  parameter W: int = 4
+  (* keep *)
+  port input clk: logic
+  port input d: logic [(W - 1):0]
+  port output q: logic [(W - 1):0]
+  (* keep, depth = (W * 2) *)
+  var r: logic [(W - 1):0]
+  (* keep, depth = (W * 2) *)
+  var s: logic [(W - 1):0]
+  (* keep = "true" *)
+  net w: implicit = r[0]
+  (* width = W *)
+  localparam P: int = 1
+  enum member A
+  enum member B
+  (* enc = "onehot" *)
+  typedef state_e: enum logic {A, B}
+  enum member C
+  enum member D
+  (* enc *)
+  var state: enum logic {C, D}
+  (* noinline *)
+  function f: logic
+    (* unused *)
+    port input a: logic
+    (* own *)
+    var x: logic
+    return a
+  (* dont_touch *)
+  instance u0: sub (.a(r[0]))
+  (* dont_touch *)
+  instance u1: sub (.a(r[1]))
+  (* gate *)
+  instance g: and (w, r[0], r[1])
+  (* seq *)
+  always_ff
+    @(posedge clk)
+      (* block *)
+      begin
+        (* full_case, parallel_case *)
+        case (r)
+          0:
+            (* arm *)
+            s <= d
+          default:
+            (* named *)
+            if (d[0])
+              s <= r
+  (* item *)
+  assert (@(posedge clk) (r == s))
+    ;
+  (* labelled *)
+  assert (@(posedge clk) (r == s))
+    ;
+  label lbl
+  (* deferred *)
+  assert
+    (* deferred *)
+    assert ((r == s))
+      ;
+  for (genvar i = 0; (i < 2); i++)
+    generate : g_bit
+      (* bit_index = i *)
+      var x: logic
+  assign q = s
+(* ext *)
+module non_ansi
+  (* first, second *)
+  port input wire a: implicit
+  (* third *)
+  port output b: implicit
+module sub
+  port input a: logic
+(* bus *)
+interface bus_if
+  (* keep *)
+  var valid: logic
+module user
+  (* port *)
+  port inout bus: bus_if
+  (* inst *)
+  instance inner: bus_if ()
+  (* handle *)
+  var held: bus_if

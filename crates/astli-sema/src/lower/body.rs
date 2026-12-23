@@ -12,7 +12,9 @@ impl Lower<'_> {
     /// Lowers `item` standing in `scope` among statements. A declaration is
     /// declared in `scope` instead, and gives `None`.
     pub(super) fn body(&mut self, scope: ScopeId, item: ast::Item) -> Option<StmtId> {
+        let first = self.hir[scope].members.len();
         if self.declaration(scope, &item) {
+            self.declared(scope, first, item.syntax());
             return None;
         }
         let span = self.span(item.syntax());
@@ -255,7 +257,9 @@ impl Lower<'_> {
             },
             item => StmtKind::Opaque(self.opaque(scope, item.syntax(), None)),
         };
-        Some(self.stmt(kind, span))
+        let stmt = self.stmt(kind, span);
+        self.attributes(Attributed::Stmt(stmt), scope, item.syntax());
+        Some(stmt)
     }
 
     /// A procedural block, its name declared in `scope`: `label`, or the one
@@ -282,7 +286,9 @@ impl Lower<'_> {
             join,
             stmts,
         };
-        self.stmt(kind, span)
+        let stmt = self.stmt(kind, span);
+        self.attributes(Attributed::Stmt(stmt), scope, block.syntax());
+        stmt
     }
 
     /// An unnamed block is a scope for names only where it declares

@@ -1,5 +1,6 @@
 //! The HIR: one file's declarations, statements and expressions, in arenas.
 
+use std::collections::BTreeMap;
 use std::ops::Index;
 
 use astli_syntax::SyntaxKind;
@@ -26,6 +27,11 @@ pub struct Hir {
     pub(crate) binds: Vec<Bind>,
     pub(crate) enums: Vec<Enum>,
     pub(crate) opaques: Vec<Opaque>,
+    pub(crate) attributes: BTreeMap<Attributed, Vec<Attribute>>,
+    /// How many of `exprs` and of `opaques`, the last of each, stand in an
+    /// attribute's value.
+    pub(crate) attribute_exprs: usize,
+    pub(crate) attribute_opaques: usize,
 }
 
 macro_rules! ids {
@@ -85,13 +91,24 @@ impl Hir {
         (self.stmts.iter().enumerate()).map(|(i, stmt)| (StmtId(i as u32), stmt))
     }
 
+    /// Every expression of the file but those an attribute's value holds,
+    /// which are no code: only who asks for the value reads them.
     pub fn exprs(&self) -> impl Iterator<Item = (ExprId, &Expr)> {
-        (self.exprs.iter().enumerate()).map(|(i, expr)| (ExprId(i as u32), expr))
+        let code = self.exprs.len() - self.attribute_exprs;
+        (self.exprs[..code].iter().enumerate()).map(|(i, expr)| (ExprId(i as u32), expr))
     }
 
-    /// Every region the file leaves opaque, in the order lowered.
+    /// Every region the file leaves opaque, in the order lowered, but those
+    /// in an attribute's value.
     pub fn opaques(&self) -> impl Iterator<Item = (OpaqueId, &Opaque)> {
-        (self.opaques.iter().enumerate()).map(|(i, opaque)| (OpaqueId(i as u32), opaque))
+        let code = self.opaques.len() - self.attribute_opaques;
+        (self.opaques[..code].iter().enumerate()).map(|(i, opaque)| (OpaqueId(i as u32), opaque))
+    }
+
+    /// The attributes written on `on`, in order. Of two of one name the
+    /// last counts.
+    pub fn attributes(&self, on: Attributed) -> &[Attribute] {
+        self.attributes.get(&on).map_or(&[], Vec::as_slice)
     }
 
     /// Every type the file writes: each declaration's, each where an
@@ -196,6 +213,33 @@ impl Hir {
             _ => expr,
         }
     }
+}
+
+/// What an attribute stands on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Attributed {
+    /// What a declaration declares, each of them where it declares several,
+    /// but not the members of an enum it writes.
+    Symbol(SymbolId),
+    Stmt(StmtId),
+    /// A [`Process`], by its body: `always_ff`'s own attributes, where
+    /// [`Attributed::Stmt`] gives those of the statement after it. An
+    /// assertion standing among items is both, so has its under both.
+    Process(StmtId),
+}
+
+/// One attribute of a `(* name = value, … *)`. What it means is its
+/// reader's to say.
+#[derive(Debug, Clone)]
+pub struct Attribute {
+    pub name: Name,
+    /// `None` where none is written, which stands for `1'b1`.
+    /// [`Elaboration::attribute`](crate::Elaboration::attribute) gives its
+    /// value.
+    pub value: Option<ExprId>,
+    /// The scope the names of `value` are looked up in: for a definition,
+    /// the one around it.
+    pub scope: ScopeId,
 }
 
 /// A region names are declared in: a file, a design element, a subroutine, a
