@@ -379,10 +379,9 @@ src/hw/top_earlgrey/rtl/autogen/chip_earlgrey_asic.sv:925:20: error[undefined-ma
 error: 56 of 603 files have errors
 $ cd designs/vortex && astli check --top Vortex -f variants/default/synth.f
 $ cd designs/wally && astli check --top wallypipelinedcorewrapper -f variants/rv64gc/synth.f
-src/src/generic/mem/ram1p1rwbe_64x128.sv:29:3: error[unknown-definition]: no module, interface or program is called `TS1N28HPCPSVTB64X128M4SW`
-src/src/generic/mem/ram1p1rwbe_64x22.sv:30:3: error[unknown-definition]: no module, interface or program is called `TS1N28HPCPSVTB64X44M4SW`
-src/src/generic/mem/ram1p1rwbe_64x44.sv:29:3: error[unknown-definition]: no module, interface or program is called `TS1N28HPCPSVTB64X44M4SW`
-src/src/generic/mem/ram2p1r1wbe_1024x36.sv:39:3: error[unknown-definition]: no module, interface or program is called `TSDN28HPCPA1024X68M4MW`
-src/src/generic/mem/ram2p1r1wbe_1024x68.sv:37:3: error[unknown-definition]: no module, interface or program is called `TSDN28HPCPA1024X68M4MW`
-src/src/generic/mem/ram2p1r1wbe_64x32.sv:37:3: error[unknown-definition]: no module, interface or program is called `TSDN28HPCPA64X32M4MW`
-error: 6 of 197 files have errors
+src/src/generic/mem/ram1p1rwbe_64x128.sv:29:3: warning[unknown-definition]: no module, interface or program is called `TS1N28HPCPSVTB64X128M4SW`
+src/src/generic/mem/ram1p1rwbe_64x22.sv:30:3: warning[unknown-definition]: no module, interface or program is called `TS1N28HPCPSVTB64X44M4SW`
+src/src/generic/mem/ram1p1rwbe_64x44.sv:29:3: warning[unknown-definition]: no module, interface or program is called `TS1N28HPCPSVTB64X44M4SW`
+src/src/generic/mem/ram2p1r1wbe_1024x36.sv:39:3: warning[unknown-definition]: no module, interface or program is called `TSDN28HPCPA1024X68M4MW`
+src/src/generic/mem/ram2p1r1wbe_1024x68.sv:37:3: warning[unknown-definition]: no module, interface or program is called `TSDN28HPCPA1024X68M4MW`
+src/src/generic/mem/ram2p1r1wbe_64x32.sv:37:3: warning[unknown-definition]: no module, interface or program is called `TSDN28HPCPA64X32M4MW`

@@ -56,36 +56,32 @@ snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:314:24: warning[un
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:315:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:319:33: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:325:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: error[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: warning[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
 snitch_cluster/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-error: 1 of 205 files has errors
 $ astli check --top snitch_cluster_default_synth -F snitch_cluster/variants/default/filelist.f
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:307:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:314:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:315:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:319:33: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:325:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: error[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: warning[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
 snitch_cluster/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-error: 1 of 206 files has errors
 $ astli check --top snitch_cluster_default_synth -F snitch_cluster/variants/default_latch/filelist.f
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:307:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:314:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:315:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:319:33: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:325:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: error[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: warning[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
 snitch_cluster/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-error: 1 of 206 files has errors
 $ astli check --top snitch_cluster_occamy_synth -F snitch_cluster/variants/occamy/filelist.f
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:307:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:314:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:315:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:319:33: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:325:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: error[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
+snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: warning[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
 snitch_cluster/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-error: 1 of 207 files has errors
 $ astli check --top spatz_cluster_wrapper -F spatz/variants/default/filelist.f
 spatz/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 $ astli check --top spi_host_synth -F spi_host/variants/default/filelist.f

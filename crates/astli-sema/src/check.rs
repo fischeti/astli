@@ -37,7 +37,8 @@ use crate::{bind, diagnostics, drivers, typing, unread};
 /// block is judged by whether it is built: its errors are errors if it is,
 /// and it says nothing if the definition is built and the block is not.
 /// Without, such an instance may never be built, so its definition is not
-/// looked for and what its connections get wrong is a warning. So is a
+/// looked for and what its connections get wrong is a warning. So is an
+/// instance of what no file declares in a definition no top reaches, and a
 /// variable driven twice, or a type that does not convert, in a definition
 /// no top reaches, found at its defaults; what the tops build is checked by
 /// [`check_built`].
@@ -243,6 +244,11 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
         if generated == Generated::Never {
             continue;
         }
+        // Whether tops were given and build no body of the definition
+        // around the scope, which may then name what no file declares.
+        let unbuilt = (hir.enclosing(id, ScopeKind::Definition))
+            .and_then(|definition| hir[definition].owner)
+            .is_some_and(|symbol| unreached(built, SymbolRef { file, symbol }));
         let mut declared = FxHashMap::default();
         for member in &scope.members {
             match member {
@@ -282,7 +288,7 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                                 file,
                                 symbol: *symbol,
                             };
-                            instantiated(design, at, instance, generated, &mut found);
+                            instantiated(design, at, instance, generated, unbuilt, &mut found);
                             writers.insert(Driver::Instance(*symbol), generated);
                             let overrides =
                                 instance.parameters.iter().filter_map(|arg| match arg {
@@ -309,7 +315,8 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                 }
                 Member::Bind(id) => {
                     let bind = &hir[*id];
-                    let undeclared = match design.target(file, *id) {
+                    let target = design.target(file, *id);
+                    let undeclared = match target {
                         BindTarget::Undeclared => bind.target.as_ref(),
                         // A name alone that is no definition must name an
                         // instance; a path is resolution's to report.
@@ -324,12 +331,21 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                         && generated != Generated::Maybe
                         && !design.spelled_opaque(&target.text)
                     {
-                        found.push(diagnostics::unknown_definition(&target.text, target.span));
+                        found.push(unknown_definition(target, unbuilt));
                     }
+                    // What it binds is built where its target is.
+                    let unbuilt = unbuilt
+                        || match target {
+                            BindTarget::Definition(at)
+                            | BindTarget::Instances {
+                                definition: Some(at),
+                            } => unreached(built, at),
+                            _ => false,
+                        };
                     for &symbol in &bind.instances {
                         if let SymbolKind::Instance(instance) = &hir[symbol].kind {
                             let at = SymbolRef { file, symbol };
-                            instantiated(design, at, instance, generated, &mut found);
+                            instantiated(design, at, instance, generated, unbuilt, &mut found);
                             writers.insert(Driver::Instance(symbol), generated);
                         }
                     }
@@ -1396,16 +1412,36 @@ pub(crate) fn fate(
     Generated::Maybe
 }
 
+/// Whether there are tops and none builds a body of `definition`.
+fn unreached(built: Option<&Built>, definition: SymbolRef) -> bool {
+    built.is_some_and(|built| !built.reaches(definition))
+}
+
+/// `name`, which should name a definition and which no file declares: an
+/// error, unless it stands in what no top builds, whose own needs a design
+/// need not list.
+fn unknown_definition(name: &Name, unbuilt: bool) -> Diagnostic {
+    let mut diagnostic = diagnostics::unknown_definition(&name.text, name.span);
+    if unbuilt {
+        diagnostic.severity = Severity::Warning;
+        let note = "in a definition no top builds, so an error only if one does";
+        diagnostic.notes.push(note.to_string());
+    }
+    diagnostic
+}
+
 /// An instance of a definition no file declares, or whose connections or
 /// overrides its definition does not take. One that may not be built may
 /// stand in a branch elaboration never takes, for a definition no file
 /// needs to declare, so its definition is not looked for and what its
-/// connections get wrong is a warning.
+/// connections get wrong is a warning. Where no top builds what it stands
+/// in, `unbuilt`, a definition no file declares is a warning.
 fn instantiated(
     design: &Design,
     symbol: SymbolRef,
     instance: &Instance,
     generated: Generated,
+    unbuilt: bool,
     found: &mut Vec<Diagnostic>,
 ) {
     if instance.gate.is_some() {
@@ -1416,10 +1452,7 @@ fn instantiated(
     let definition = &instance.definition;
     let Some(at) = design.instantiated(symbol) else {
         if !generated && !design.spelled_opaque(&definition.text) {
-            found.push(diagnostics::unknown_definition(
-                &definition.text,
-                definition.span,
-            ));
+            found.push(unknown_definition(definition, unbuilt));
         }
         return;
     };
