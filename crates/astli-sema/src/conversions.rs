@@ -73,7 +73,8 @@ pub enum ConversionKind {
 impl Elaboration {
     /// Gives `f` each conversion in `frame`, in the order of a walk of its
     /// members, each before what it holds. A property's operators, a type,
-    /// a pattern's keys, what `::` follows and constraints hold none.
+    /// a pattern's keys, what `::` follows and constraints hold none, and an
+    /// instance's overrides and connections only the arguments of calls.
     /// Which branches a constant condition rules out is read through
     /// `walked`, the frame body's.
     pub fn conversions(&self, frame: &Frame, walked: &Walked, f: impl FnMut(Conversion)) {
@@ -84,6 +85,7 @@ impl Elaboration {
             unevaluated: 0,
             hir: &self.design()[frame.file],
             in_class: false,
+            arguments_only: false,
             function: None,
             f,
         };
@@ -100,6 +102,9 @@ struct Walk<'a, F> {
     unevaluated: u32,
     hir: &'a Hir,
     in_class: bool,
+    /// Whether what is walked is an instance's override or connection, of
+    /// which only the arguments of calls are given.
+    arguments_only: bool,
     /// The function whose body is walked, if it returns a value.
     function: Option<SymbolId>,
     f: F,
@@ -162,7 +167,22 @@ impl<F: FnMut(Conversion)> Walk<'_, F> {
                 });
                 self.expr(value);
             }
-            SymbolKind::Instance(instance) if instance.dims.is_empty() => self.instance(symbol),
+            SymbolKind::Instance(instance) => {
+                if instance.dims.is_empty() {
+                    self.instance(symbol);
+                }
+                let outer = std::mem::replace(&mut self.arguments_only, true);
+                for arg in instance.parameters.iter().chain(&instance.connections) {
+                    if let Arg::Positional(Some(value))
+                    | Arg::Named {
+                        value: Some(value), ..
+                    } = arg
+                    {
+                        self.expr(*value);
+                    }
+                }
+                self.arguments_only = outer;
+            }
             SymbolKind::Subroutine {
                 scope,
                 returns,
@@ -282,11 +302,13 @@ impl<F: FnMut(Conversion)> Walk<'_, F> {
     fn expr(&mut self, expr: ExprId) {
         let hir = self.hir;
         match &hir[expr].kind {
-            ExprKind::Assign { op, lhs, rhs, .. } => {
+            ExprKind::Assign { op, lhs, rhs, .. } if !self.arguments_only => {
                 let (op, lhs, rhs) = (*op, *lhs, *rhs);
                 self.give(ConversionKind::Assign { op, lhs, rhs });
             }
-            ExprKind::Binary { op, lhs, rhs } if Operator::of(*op) == Some(Operator::Compare) => {
+            ExprKind::Binary { op, lhs, rhs }
+                if !self.arguments_only && Operator::of(*op) == Some(Operator::Compare) =>
+            {
                 let (op, lhs, rhs) = (*op, *lhs, *rhs);
                 self.give(ConversionKind::Compare { op, lhs, rhs });
             }

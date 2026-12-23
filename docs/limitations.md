@@ -606,8 +606,9 @@ its function's type, and a comparison's operands, in a body and its
 functions and tasks ([S29](sema.md#decisions)). An
 operand of `a & b` narrower than the other, or an arm of `?:`, is not
 reported on its own, as Verilator would; neither is an instance array's
-connection, which may be split across its elements. **Revisit when** a
-design's bug hides in one. **Where** `astli-lint/src/widths.rs`
+connection, which may be split across its elements, nor a comparison inside an
+instance's override or connection. **Revisit when** a design's bug hides in
+one. **Where** `astli-lint/src/widths.rs`, `astli-sema/src/conversions.rs`
 
 ### A comparison or a shift is decided only where its width is plain
 

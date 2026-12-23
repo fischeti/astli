@@ -9,6 +9,9 @@
 // Named and positional connections may not mix, but a positional one still
 // takes the port of its place among the positional ones: `u_mixed` gives `v`
 // to `state_i`.
+//
+// An argument of a call inside an override or a connection, `u_call`, is
+// one like any other.
 package p;
   typedef enum logic [1:0] {Idle, Busy, Done} state_e;
   typedef struct { logic valid; logic [7:0] data; } entry_t;
@@ -61,4 +64,8 @@ module top import p::*; #(parameter type T = logic [1:0]) (input logic c);
   sub u_ok (.state_i(s), .row_o(row));
   sub u_bad (.state_i(v), .row_o(w));
   sub u_mixed (.row_o(), v);
+  starting #(.Start(next(2'd1))) u_call (.state_i(next(v)));
+endmodule
+
+module starting import p::*; #(parameter state_e Start = Idle) (input state_e state_i);
 endmodule
