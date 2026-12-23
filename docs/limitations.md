@@ -660,8 +660,10 @@ in one. **Where** `astli-lint/src/widths.rs`
 A constant computed from one is unknown, and so is what a constant function
 that declares an associative array returns ([S21](sema.md#decisions),
 [S85](sema.md#decisions)); a dynamic array or a queue is known, but a
-constant function does not write one of its elements, and its methods but
-`size()` are unknown. **Revisit when** a design's constant needs one.
+constant function does not write one of its elements, nor change a queue
+held in another, and of its methods only `size()` and those that add and
+remove elements run ([S89](sema.md#decisions)). **Revisit when** a
+design's constant needs one.
 **Where** `astli-sema/src/elab.rs`
 
 ### A constant function does not walk every `foreach`
@@ -870,7 +872,9 @@ width rule needs one. **Where** `astli-sema/src/elab/expr.rs`, and
 ### A constant function runs at most a million statements
 
 Past that, or 64 calls deep, its value is unknown
-([S17](sema.md#decisions)). **Revisit when** a design needs more.
+([S17](sema.md#decisions)). A queue filled one element at a time meets it
+after some 5,000, as changing a long one counts for more
+([S89](sema.md#decisions)). **Revisit when** a design needs more.
 **Where** `astli-sema/src/elab/call.rs`
 
 ### Some hidden names lead to no region

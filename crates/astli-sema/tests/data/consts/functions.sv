@@ -70,4 +70,28 @@ package p;
   localparam N = sum(10, .step(3));
   localparam O = sum(.step(3), 10);
   int q;
+
+  // An index that steps does so once, read or written.
+  function automatic int stepped();
+    int row[4] = '{1, 2, 3, 4};
+    logic [7:0] bits = 8'hA5;
+    int i;
+    int read = row[i++];
+    row[i++]++;
+    return ((read * 10 + row[1]) * 10 + i) * 10 + bits[i++ +: 4] + i;
+  endfunction
+  localparam P = stepped();
+
+  // A call for its effect alone, of a function that has none.
+  function automatic void ignores(int n);
+    int kept = n;
+  endfunction
+  function automatic int called_for_nothing();
+    int n = 1;
+    ignores(n++);
+    fact(n);
+    void'(fact(n));
+    return n;
+  endfunction
+  localparam R = called_for_nothing();
 endpackage

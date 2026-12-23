@@ -1,0 +1,22 @@
+p
+  26:18: Pushed: bit signed [31:0] = 32'sd312
+  33:18: InsertedFirst: bit signed [31:0] = 32'sd9123
+  34:18: InsertedLast: bit signed [31:0] = 32'sd1239
+  35:18: InsertedPast: bit signed [31:0] = 32'sd123
+  36:18: InsertedBefore: bit signed [31:0] = 32'sd123
+  37:18: InsertedNowhere: bit signed [31:0] = 32'sd123
+  44:18: DeletedFirst: bit signed [31:0] = 32'sd23
+  45:18: DeletedLast: bit signed [31:0] = 32'sd12
+  46:18: DeletedPast: bit signed [31:0] = 32'sd123
+  47:18: DeletedNowhere: bit signed [31:0] = 32'sd123
+  58:18: Emptied: bit signed [31:0] = 32'sd0
+  70:18: Bounded: bit signed [31:0] = 32'sd123412142
+  82:18: Popped: bit signed [31:0] = 32'sd1574
+  89:18: Rotated: bit signed [31:0] = 32'sd231
+  95:26: PoppedEmpty: logic [3:0] = 4'bx
+  102:18: Drained: bit signed [31:0] = 32'sd6
+  111:18: Bare: bit signed [31:0] = 32'sd123
+  118:18: Printed: bit signed [31:0] = 32'sd23
+  128:18: Held: bit signed [31:0] = 32'sd12
+  134:18: Returned: bit signed [31:0] = 32'sd34
+  142:18: Narrowed: bit signed [31:0] = 32'sd44

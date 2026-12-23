@@ -90,4 +90,18 @@ module top (input logic clk);
   unrolled u_unrolled ();
   classy u_classy (.clk);
   keyed u_keyed (.y());
+  smallest u_smallest ();
+endmodule
+
+// A constant function that sorts a queue, which astli does not, is told
+// where it is called, once a width needs it.
+module smallest;
+  function automatic int least();
+    int q [$] = {3, 1, 2};
+    q.sort();
+    return q[0];
+  endfunction
+  localparam int Least = least();
+  logic [Least-1:0] row;
+  assign row = '0;
 endmodule

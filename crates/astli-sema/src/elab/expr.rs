@@ -127,10 +127,17 @@ impl Elaboration {
                 Ty::Associative(array) if range.is_none() => array.element.clone(),
                 // A character, a `byte`.
                 Ty::String if range.is_none() => Ty::Packed(Packed::vector(8, true, false)),
-                base => match self.selected(cx, &base, *index, *range) {
-                    Ok(selected) => selected.ty,
-                    Err(reason) => Ty::unknown(reason),
-                },
+                base => {
+                    // Only `[a:b]` takes its width from the index.
+                    let index = match range {
+                        Some((COLON, _)) => self.integer(cx, *index),
+                        _ => Err(Reason::Invalid),
+                    };
+                    match self.selected(cx, &base, index, *range) {
+                        Ok(selected) => selected.ty,
+                        Err(reason) => Ty::unknown(reason),
+                    }
+                }
             },
             ExprKind::Member { base, name } => {
                 let base_ty = self.self_type(cx, *base);
@@ -256,6 +263,12 @@ impl Elaboration {
     /// wider of the two, then converted. A pattern takes its shape from
     /// `target`, as does a concatenation assigned to an unpacked array.
     pub(super) fn eval_assign(&self, cx: Cx, expr: ExprId, target: &Ty) -> Value {
+        let value = self.assigned(cx, expr, target);
+        self.lose(cx, expr, &value);
+        value
+    }
+
+    fn assigned(&self, cx: Cx, expr: ExprId, target: &Ty) -> Value {
         let hir = &self.design[cx.file];
         match (&hir[expr].kind, target) {
             (ExprKind::Pattern { ty, items }, _) => {
@@ -324,10 +337,14 @@ impl Elaboration {
         #[cfg(not(test))]
         let recording = false;
         if let Ty::Unknown(why) = ty {
-            return Value::Unknown(*why);
+            let value = Value::Unknown(*why);
+            self.lose(cx, expr, &value);
+            return value;
         }
         let Some(kept) = cx.kept.filter(|_| !recording && own()) else {
-            return self.value_at(cx, expr, ty);
+            let value = self.value_at(cx, expr, ty);
+            self.lose(cx, expr, &value);
+            return value;
         };
         if let Some(value) = kept.values.borrow().get(&expr) {
             return value.clone();
@@ -370,13 +387,17 @@ impl Elaboration {
                         None => value::derived([&value], Reason::Invalid),
                     }
                 }
-                PLUS_PLUS | MINUS_MINUS => self.step(cx, *operand, *op, true),
+                PLUS_PLUS | MINUS_MINUS => {
+                    (self.step(cx, *operand, *op, true)).unwrap_or(Value::unknown(Reason::Runtime))
+                }
                 op => match self.eval_self(cx, *operand) {
                     Value::Bits(bits) => Value::Bits(Bits::bit_value(reduce(*op, &bits))),
                     value => value::derived([&value], Reason::Invalid),
                 },
             },
-            ExprKind::Postfix { op, operand } => self.step(cx, *operand, *op, false),
+            ExprKind::Postfix { op, operand } => {
+                (self.step(cx, *operand, *op, false)).unwrap_or(Value::unknown(Reason::Runtime))
+            }
             ExprKind::Binary { op, lhs, rhs } => return self.binary(cx, *op, *lhs, *rhs, ty),
             ExprKind::Conditional {
                 condition,
@@ -544,6 +565,8 @@ impl Elaboration {
                     _ => false,
                 };
                 let right = (!decided).then(|| self.eval_self(cx, rhs));
+                // Whether it was to run at all is unknown if the left is.
+                self.lose(cx, rhs, &left);
                 let rhs = right.as_ref().and_then(truth);
                 let bit = match (op, lhs, rhs) {
                     (AMP_AMP | AMP_AMP_AMP, Some(Bit::Zero), _)
