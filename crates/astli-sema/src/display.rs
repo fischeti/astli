@@ -267,7 +267,12 @@ impl Printer<'_> {
             }
             SymbolKind::Variable(data) => {
                 let init = self.init(data.init);
-                self.line(format_args!("var {name}: {}{init}", self.ty(&data.ty)));
+                let lifetime = match data.lifetime {
+                    Some(lifetime) => format!("{} ", spelling(lifetime)),
+                    None => String::new(),
+                };
+                let ty = self.ty(&data.ty);
+                self.line(format_args!("{lifetime}var {name}: {ty}{init}"));
             }
             SymbolKind::Genvar(init) => {
                 let init = self.init(*init);

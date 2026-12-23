@@ -1483,9 +1483,11 @@ impl Lower<'_> {
 
     /// Nets, variables and genvars.
     fn var_decl(&mut self, scope: ScopeId, decl: &ast::VarDecl) {
-        let keyword = (decl.syntax().children_with_tokens())
+        let mut written = (decl.syntax().children_with_tokens())
             .filter_map(|element| element.into_token())
-            .map(|token| token.kind())
+            .map(|token| token.kind());
+        let lifetime = (written.clone()).find(|kind| matches!(kind, AUTOMATIC_KW | STATIC_KW));
+        let keyword = written
             .find(|&kind| matches!(kind, GENVAR_KW | CONST_KW | VAR_KW) || kind.is_net_type());
         let ty = self.data_type(scope, decl.data_type());
         let delay = decl.delay_control().map(|delay| self.delay(scope, &delay));
@@ -1516,12 +1518,14 @@ impl Lower<'_> {
                 Some(GENVAR_KW) => SymbolKind::Genvar(init),
                 Some(kind) if kind.is_net_type() => SymbolKind::Net(Data {
                     keyword,
+                    lifetime,
                     ty,
                     delay: delay.clone(),
                     init,
                 }),
                 _ => SymbolKind::Variable(Data {
                     keyword,
+                    lifetime,
                     ty,
                     delay: delay.clone(),
                     init,
