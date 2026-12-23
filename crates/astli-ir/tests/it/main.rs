@@ -11,6 +11,7 @@
 //! UPDATE_EXPECT=1 cargo nextest run -p astli-ir
 //! ```
 
+mod benchmarks;
 mod by_hand;
 mod simulate;
 
@@ -24,10 +25,13 @@ use astli_preproc::Session;
 use astli_sema::{Built, Design, Elaboration, lower};
 use astli_testing::snapshots;
 
-/// A file elaborated from its `top`.
+/// A design elaborated from its top.
 struct Case {
     name: String,
     text: String,
+    /// What else Verilator reads it from: files, and the `+incdir+` and
+    /// `+define+` they are read with.
+    given: Vec<String>,
     session: Session<'static>,
     elaboration: Elaboration,
     built: Built,
@@ -50,6 +54,7 @@ impl Case {
         Case {
             name: name.to_string(),
             text,
+            given: Vec::new(),
             session,
             elaboration,
             built,

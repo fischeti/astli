@@ -17,7 +17,7 @@ use std::fmt::Write;
 use std::process::Command;
 
 use astli_ir::{Direction, Module, Modules, Of, Printer};
-use astli_sema::{BodyId, Hierarchy, ParameterValue, SymbolKind, SymbolRef, Ty};
+use astli_sema::{BodyId, Hierarchy, Packed, ParameterValue, Shape, SymbolKind, SymbolRef, Ty};
 use astli_syntax::spelled_name;
 use astli_testing::Fixture;
 
@@ -91,7 +91,7 @@ fn testbench(
         widths.map(|pin| pin.width).sum()
     };
     let (inputs, outputs) = (total(true).max(1), total(false));
-    writeln!(text, "  logic [{}:0] in = '0;", inputs - 1).unwrap();
+    writeln!(text, "  logic [{}:0] bench_in = '0;", inputs - 1).unwrap();
     writeln!(text, "  wire [{}:0] source, printed;", outputs - 1).unwrap();
 
     // The original, its interfaces instantiated beside it.
@@ -119,7 +119,7 @@ fn testbench(
                 },
                 _ => return Err(format!("the interface of `{port}` is not known")),
             };
-            let given = parameters(case, interface.body)?;
+            let given = parameters(case, interface.body, &mut text)?;
             let of = &case.elaboration.design().symbol(interface.definition).name;
             writeln!(text, "  {} {given}{port}{dims} ();", of.text).unwrap();
             connections.push(format!(".{port}({port})"));
@@ -129,7 +129,7 @@ fn testbench(
         writeln!(text, "  {element} {port}{dims};").unwrap();
         connections.push(format!(".{port}({port})"));
     }
-    let given = parameters(case, body)?;
+    let given = parameters(case, body, &mut text)?;
     let of = spelled_name(&hir[definition.symbol].name.text);
     let connections = connections.join(", ");
     writeln!(text, "  {of} {given}u_source ({connections});").unwrap();
@@ -147,12 +147,12 @@ fn testbench(
             .ok_or_else(|| format!("`{}` has a type with no fixed layout", pin.name))?;
         for (path, low, width) in leaves {
             match pin.input {
-                true => writeln!(text, "  assign {path} = in{};", bits(low, width)),
+                true => writeln!(text, "  assign {path} = bench_in{};", bits(low, width)),
                 false => writeln!(text, "  assign source{} = {path};", bits(low, width)),
             }
             .unwrap();
         }
-        let vector = if pin.input { "in" } else { "printed" };
+        let vector = if pin.input { "bench_in" } else { "printed" };
         connections.push(format!(".{}({vector}{whole})", pin.printed));
         if pin.input && pin.width == 1 {
             single[(inputs - 1 - *low) as usize] = '1';
@@ -177,18 +177,18 @@ fn testbench(
     return state;
   endfunction
   task sample();
-    #1 $display(\"{name} %h %h %h\", in, source, printed);
+    #1 $display(\"{name} %h %h %h\", bench_in, source, printed);
   endtask
   int seldom [{inputs}];
   logic [{top}:0] noise;
-  logic [63:0] word;
+  logic [63:0] bench_word;
   initial begin
     sample();
     for (int phase = 0; phase < 24; phase++) begin
       for (int i = 0; i < {inputs}; i++)
         if (SINGLE[i]) begin
-          word = next();
-          case (word[9:8])
+          bench_word = next();
+          case (bench_word[9:8])
             0, 1: seldom[i] = 1;
             2: seldom[i] = 3;
             default: seldom[i] = 7;
@@ -196,22 +196,22 @@ fn testbench(
         end
       for (int step = 0; step < 24; step++) begin
         for (int i = 0; i < {inputs}; i += 32) begin
-          word = next();
-          case (word[63:61])
-            0: word[31:0] = '0;
-            1: word[31:0] = '1;
-            2: word[31:0] &= word[60:29];
+          bench_word = next();
+          case (bench_word[63:61])
+            0: bench_word[31:0] = '0;
+            1: bench_word[31:0] = '1;
+            2: bench_word[31:0] &= bench_word[60:29];
             default: ;
           endcase
-          for (int j = i; j < i + 32 && j < {inputs}; j++) noise[j] = word[j - i];
+          for (int j = i; j < i + 32 && j < {inputs}; j++) noise[j] = bench_word[j - i];
         end
-        in = (in & SINGLE) | (noise & ~SINGLE);
+        bench_in = (bench_in & SINGLE) | (noise & ~SINGLE);
         sample();
         for (int i = 0; i < {inputs}; i++)
           if (SINGLE[i]) begin
-            word = next();
-            if (((word >> 20) & ((64'd1 << seldom[i]) - 1)) == 0) begin
-              in[i] = ~in[i];
+            bench_word = next();
+            if (((bench_word >> 20) & ((64'd1 << seldom[i]) - 1)) == 0) begin
+              bench_in[i] = ~bench_in[i];
               sample();
             end
           end
@@ -229,8 +229,9 @@ endmodule
     Ok((text, outputs))
 }
 
-/// The parameters `body` gives its definition, `#(.W(8)) `.
-fn parameters(case: &Case, body: BodyId) -> Result<String, String> {
+/// The parameters `body` gives its definition, `#(.W(8)) `, the types they
+/// need declared in `text`.
+fn parameters(case: &Case, body: BodyId, text: &mut String) -> Result<String, String> {
     let hierarchy = Hierarchy::new(&case.elaboration, &[body]);
     let definition = hierarchy.bodies[0].definition.as_ref();
     let definition = definition.expect("a body is a definition's");
@@ -238,9 +239,9 @@ fn parameters(case: &Case, body: BodyId) -> Result<String, String> {
     for parameter in (definition.parameters.iter()).filter(|it| !it.local && !it.default) {
         let value = match &parameter.value {
             ParameterValue::Value { value, .. } if value.reason().is_none() => value.to_string(),
-            ParameterValue::Type(ty) => match unpacked(ty) {
-                Some((ty, dims)) if dims.is_empty() => ty,
-                _ => return Err(format!("`{}` is no packed type", parameter.name)),
+            ParameterValue::Type(ty) => match ty.packed().and_then(|ty| spelled(ty, text)) {
+                Some(ty) => ty,
+                None => return Err(format!("`{}` is no packed type", parameter.name)),
             },
             _ => return Err(format!("`{}` has no value", parameter.name)),
         };
@@ -250,6 +251,49 @@ fn parameters(case: &Case, body: BodyId) -> Result<String, String> {
         true => Ok(String::new()),
         false => Ok(format!("#({}) ", given.join(", "))),
     }
+}
+
+/// `ty` written out with the members and dimensions a source selects by, a
+/// struct declared in `text`: Verilator reads none where it is a parameter.
+fn spelled(ty: &Packed, text: &mut String) -> Option<String> {
+    let vector = |ty: &Packed| {
+        let state = if ty.four_state { "logic" } else { "bit" };
+        let sign = if ty.signed { " signed" } else { "" };
+        format!("{state}{sign}")
+    };
+    let mut dims = String::new();
+    let mut inner = ty;
+    while let Shape::Array {
+        left,
+        right,
+        element,
+    } = &inner.shape
+    {
+        write!(dims, " [{left}:{right}]").unwrap();
+        inner = element;
+    }
+    let base = match &inner.shape {
+        Shape::Struct(of) => {
+            let kind = if of.union { "union" } else { "struct" };
+            let sign = if inner.signed { " signed" } else { "" };
+            let members = (of.members.iter())
+                .map(|it| Some(format!("{} {};", spelled(it.ty.packed()?, text)?, it.name)))
+                .collect::<Option<String>>()?;
+            let name = format!("bench_type_{}", text.len());
+            writeln!(text, "  typedef {kind} packed{sign} {{{members}}} {name};").unwrap();
+            name
+        }
+        Shape::Scalar => vector(inner),
+        Shape::Vector { left, right } => {
+            write!(dims, " [{left}:{right}]").unwrap();
+            vector(inner)
+        }
+        _ => {
+            write!(dims, " [{}:0]", inner.width - 1).unwrap();
+            vector(inner)
+        }
+    };
+    Some(base + &dims)
 }
 
 /// `ty` as a vector of the same bits with its unpacked dimensions apart,
@@ -367,11 +411,19 @@ pub fn compare(
         .current_dir(fixture.path())
         .args(["--binary", "-j", "2", "--timescale", "1ns/1ns"])
         .args(["--x-assign", "unique", "--x-initial", "unique"])
-        .args(["-Wno-fatal", "--top-module", "compare_all", "-o", "compare"])
+        .args([
+            "-Wno-fatal",
+            "-Wno-ENUMVALUE",
+            "--top-module",
+            "compare_all",
+            "-o",
+            "compare",
+        ])
         // The models are small, and compiling them is what takes time.
         .args(["-CFLAGS", "-O0"])
         // What is printed is read as Verilog, whose keywords are fewer.
         .arg("+1364-2005ext+v")
+        .args(&case.given)
         .args(["source.sv", "printed.v", "bench.sv"])
         .output()
         .expect("Verilator is on the PATH");
