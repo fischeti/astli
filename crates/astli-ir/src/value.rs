@@ -1,0 +1,128 @@
+//! What a module computes.
+
+use astli_sema::Bits;
+
+use crate::{SignalId, Source};
+
+/// A [`Value`] of a [`Module`](crate::Module).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ValueId(pub(crate) u32);
+
+impl ValueId {
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// A word computed from others. It has no sign: an operation that depends
+/// on one says so, and an operand is extended before it is used.
+#[derive(Debug, Clone)]
+pub struct Value {
+    pub op: Op,
+    /// How many bits it has, at least one.
+    pub width: u64,
+    pub source: Source,
+}
+
+/// How a value is computed. A bit of a word is counted from 0, its least
+/// significant.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Op {
+    /// A constant without an `x` or a `z`.
+    Constant(Bits),
+    /// Any value: one the source does not define.
+    Undef,
+    /// The bits of a signal from `low` up, counted as
+    /// [`Bits`](crate::Bits) counts them.
+    Read { signal: SignalId, low: u64 },
+    /// Each bit inverted.
+    Not(ValueId),
+    /// One bit: whether an odd number of the operand's are 1.
+    Parity(ValueId),
+    /// Of two operands of one width.
+    Binary {
+        op: Binary,
+        lhs: ValueId,
+        rhs: ValueId,
+    },
+    /// `then` where the one-bit `select` is 1, else `other`.
+    Mux {
+        select: ValueId,
+        then: ValueId,
+        other: ValueId,
+    },
+    /// The bits of `of` from `low` up, all of them bits it has.
+    Extract { of: ValueId, low: u64 },
+    /// The operands side by side, the most significant first.
+    Concat(Vec<ValueId>),
+    /// The bits of `of` from the one `at` names up. Those it does not have
+    /// are [`Undef`](Op::Undef).
+    Pick { of: ValueId, at: ValueId },
+    /// `of`, the bits from the one `at` names up replaced by `with`'s. A
+    /// bit `of` does not have is dropped.
+    Put {
+        of: ValueId,
+        at: ValueId,
+        with: ValueId,
+    },
+}
+
+/// An operation on two words of one width. It gives as many bits, a
+/// comparison one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Binary {
+    And,
+    Or,
+    Xor,
+    /// Without its carry, as `Sub` and `Mul` are.
+    Add,
+    Sub,
+    Mul,
+    /// Unsigned division, rounded down; [`Undef`](Op::Undef) by zero, as
+    /// each of these four is.
+    DivU,
+    /// Signed division, rounded towards zero.
+    DivS,
+    RemU,
+    /// The remainder with the sign of `lhs`.
+    RemS,
+    /// By `rhs`, unsigned, as the other shifts are; all of it shifted out
+    /// where that is its width or more.
+    Shl,
+    ShrU,
+    /// Filled with the sign bit.
+    ShrS,
+    Eq,
+    Ne,
+    LtU,
+    LtS,
+    LeU,
+    LeS,
+}
+
+impl Binary {
+    /// Its name in a dump.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Binary::And => "and",
+            Binary::Or => "or",
+            Binary::Xor => "xor",
+            Binary::Add => "add",
+            Binary::Sub => "sub",
+            Binary::Mul => "mul",
+            Binary::DivU => "divu",
+            Binary::DivS => "divs",
+            Binary::RemU => "remu",
+            Binary::RemS => "rems",
+            Binary::Shl => "shl",
+            Binary::ShrU => "shru",
+            Binary::ShrS => "shrs",
+            Binary::Eq => "eq",
+            Binary::Ne => "ne",
+            Binary::LtU => "ltu",
+            Binary::LtS => "lts",
+            Binary::LeU => "leu",
+            Binary::LeS => "les",
+        }
+    }
+}

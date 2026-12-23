@@ -46,6 +46,7 @@ usage-rs.workspace = true
 astli-diag.workspace = true
 astli-fmt.workspace = true
 astli-index.workspace = true
+astli-ir.workspace = true
 astli-lint.workspace = true
 astli-lsp.workspace = true
 astli-package.workspace = true

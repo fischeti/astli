@@ -109,6 +109,10 @@ name = "astli-sema"
 version_group = "libraries"
 
 [[package]]
+name = "astli-ir"
+version_group = "libraries"
+
+[[package]]
 name = "astli-lint"
 version_group = "libraries"
 
@@ -138,6 +142,7 @@ changelog_include = [
     "astli-fmt",
     "astli-index",
     "astli-sema",
+    "astli-ir",
     "astli-lint",
     "astli",
     "astli-package",

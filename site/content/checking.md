@@ -117,5 +117,19 @@ soc_top #(NumCores = 32'sd2)
 
 A value is written as a SystemVerilog literal, with `integer` beside it where it fits in 64 bits. A value or a body `astli` couldn't work out is `null`.
 
+### The hardware as a graph
+
+`astli elab --ir` writes the hardware each module describes: its ports and signals, what drives each of them, and what each port of its instances is connected to. Generate blocks and interfaces are flattened into the module, so a signal is named through them, as `gen_lane[0].bus.valid`. A process or an assignment is `opaque`: the graph says which bits it reads and writes, not what it computes.
+
+```console
+$ astli elab --ir -f src.f --top counter
+module counter at counter
+  input clk_i: logic
+  output count_o: logic [3:0]
+  opaque: always_ff at rtl/counter.sv:5:3
+    reads clk_i, count_o
+    writes count_o
+```
+
 !!! warning "A preview"
-    `astli elab` is a preview: what it writes, the tree and the JSON alike, may change in any release. Each run says so in a note, which `-q` leaves out.
+    `astli elab` is a preview: what it writes, the tree, the JSON and the graph alike, may change in any release. Each run says so in a note, which `-q` leaves out.

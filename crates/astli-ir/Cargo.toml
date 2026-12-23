@@ -1,0 +1,26 @@
+[package]
+name = "astli-ir"
+description = "The word-level IR of the hardware a SystemVerilog design describes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+include = ["src/**/*"]
+
+[lints]
+workspace = true
+
+[dependencies]
+rayon.workspace = true
+rustc-hash.workspace = true
+astli-sema.workspace = true
+astli-syntax.workspace = true
+astli-text.workspace = true
+
+[dev-dependencies]
+astli-parse.workspace = true
+astli-preproc.workspace = true
+astli-testing.workspace = true

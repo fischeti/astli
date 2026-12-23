@@ -556,6 +556,23 @@ override, and `unconnected` the ports it gives nothing, each saying
 whether the instance writes it so, `.b()`, or leaves it out: `check`
 reads it for an interface or `ref` port, and a lint rule for an input.
 
+## The word IR
+
+```rust
+let built = Built::new(&elaboration, &[top]);
+let modules = Modules::new(&elaboration, &built);
+let found = modules.each(|module| check(&module));  // in parallel, each dropped once read
+let module = modules.lower(id);                     // or one, when it is wanted
+module[port.signal].name;                           // `gen_lane[0].valid`, `bus.valid`
+for node in &module.nodes { /* node.kind, node.uses.writes, node.source */ }
+```
+
+`astli_ir` borrows an `Elaboration` and a `Built` and holds neither, and no
+module but the one it hands out, which borrows nothing: a design's modules
+together are larger than its source, and most readers want each once. Ids are
+a module's own, `ModuleId` alone being the design's. What the graph means is
+in [`ir.md`](ir.md).
+
 ## Formatting
 
 ```rust

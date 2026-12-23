@@ -90,6 +90,7 @@ wasm-bindgen = "0.2"
 astli-diag = { path = "crates/astli-diag", version = "0.10.1" }
 astli-fmt = { path = "crates/astli-fmt", version = "0.10.1" }
 astli-index = { path = "crates/astli-index", version = "0.10.1" }
+astli-ir = { path = "crates/astli-ir", version = "0.10.1" }
 astli-lint = { path = "crates/astli-lint", version = "0.10.1" }
 astli-lsp = { path = "crates/astli-lsp", version = "0.2.0" }
 astli-package = { path = "crates/astli-package", version = "0.9.1" }

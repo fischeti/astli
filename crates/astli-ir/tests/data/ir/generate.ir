@@ -1,0 +1,51 @@
+module top at top
+  input a: logic [2:0]
+  output y: logic [2:0]
+  output z: logic
+  var shared: logic [2:0]
+  var gen_bit[0].local_bit: logic
+  var gen_bit[1].local_bit: logic
+  var gen_bit[2].local_bit: logic
+  opaque, undecided: generate at 27:11
+    reads shared[1]?
+    writes y?
+    reaches beyond the module
+  opaque: assign at 15:14
+    reads a[0]
+    writes gen_bit[0].local_bit
+  opaque: assign at 17:14
+    reads a[1], gen_bit[0].local_bit
+    writes gen_bit[1].local_bit
+  opaque: assign at 17:14
+    reads a[2], gen_bit[1].local_bit
+    writes gen_bit[2].local_bit
+  opaque: assign at 24:12
+    reads gen_bit[2].local_bit
+    writes z
+  instance gen_bit[0].u_leaf: leaf at top.gen_bit[0].u_leaf
+    input a
+      reads gen_bit[0].local_bit
+    output y
+      writes shared[0]
+  instance gen_bit[1].u_leaf: leaf at top.gen_bit[0].u_leaf
+    input a
+      reads gen_bit[1].local_bit
+    output y
+      writes shared[1]
+  instance gen_bit[2].u_leaf: leaf at top.gen_bit[2].u_leaf
+    input a
+      reads gen_bit[2].local_bit
+    output y
+      writes shared[2]
+module leaf at top.gen_bit[0].u_leaf
+  input a: logic
+  output y: logic
+  opaque: assign at 7:10
+    reads a
+    writes y
+module leaf at top.gen_bit[2].u_leaf
+  input a: logic
+  output y: logic
+  opaque: assign at 7:10
+    reads a
+    writes y
