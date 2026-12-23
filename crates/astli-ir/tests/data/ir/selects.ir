@@ -1,0 +1,191 @@
+module top at top
+  input down: logic [7:0]
+  input up: logic [0:7]
+  input offset: logic signed [11:4]
+  input words: logic [3:0] [4:0]
+  input first: array [0:2] of logic [5:0]
+  input last: array [4:1] of logic [5:0]
+  input n: logic [2:0]
+  input i: logic signed [3:0]
+  output constant_down: logic [3:0]
+  output constant_up: logic [3:0]
+  output constant_offset: logic [3:0]
+  output constant_words: logic [9:0]
+  output constant_first: logic [5:0]
+  output constant_last: logic [5:0]
+  output bits: logic [3:0]
+  output word: logic [4:0]
+  output nested: logic
+  output element_first: logic [5:0]
+  output element_last: logic [5:0]
+  output slice_down: logic [1:0]
+  output slice_up: logic [1:0]
+  output slice_minus: logic [1:0]
+  output slice_words: logic [9:0]
+  output put_down: logic [7:0]
+  output put_up: logic [0:7]
+  output put_first: array [0:2] of logic [5:0]
+  output above: logic [1:0]
+  output below: logic [1:0]
+  %0: 4 = down[5:2]
+  %1: 4 = up[5:2]
+  %2: 4 = offset[3:0]
+  %3: 10 = words[14:5]
+  %4: 6 = first[5:0]
+  %5: 6 = last[23:18]
+  %6: 8 = down
+  %7: 3 = n
+  %8: 1 = pick %6 at %7
+  %9: 8 = up
+  %10: 3 = n
+  %11: 3 = 3'd7
+  %12: 3 = sub %11 %10
+  %13: 1 = pick %9 at %12
+  %14: 8 = offset
+  %15: 3 = n
+  %16: 1 = 1'd0
+  %17: 4 = concat %16 %15
+  %18: 4 = 4'd12
+  %19: 4 = add %17 %18
+  %20: 1 = pick %14 at %19
+  %21: 8 = down
+  %22: 4 = i
+  %23: 1 = pick %21 at %22
+  %24: 4 = concat %8 %13 %20 %23
+  %25: 20 = words
+  %26: 3 = n
+  %27: 3 = 3'd0
+  %28: 6 = concat %27 %26
+  %29: 6 = 6'd5
+  %30: 6 = mul %28 %29
+  %31: 5 = pick %25 at %30
+  %32: 20 = words
+  %33: 2 = n[1:0]
+  %34: 2 = 2'd0
+  %35: 4 = concat %34 %33
+  %36: 4 = 4'd5
+  %37: 4 = mul %35 %36
+  %38: 5 = pick %32 at %37
+  %39: 3 = n
+  %40: 1 = pick %38 at %39
+  %41: 18 = first
+  %42: 3 = n
+  %43: 3 = 3'd0
+  %44: 6 = concat %43 %42
+  %45: 6 = 6'd6
+  %46: 6 = mul %44 %45
+  %47: 6 = pick %41 at %46
+  %48: 24 = last
+  %49: 3 = n
+  %50: 3 = 3'd0
+  %51: 6 = concat %50 %49
+  %52: 6 = 6'd4
+  %53: 6 = sub %52 %51
+  %54: 6 = 6'd6
+  %55: 6 = mul %53 %54
+  %56: 6 = pick %48 at %55
+  %57: 8 = down
+  %58: 2 = n[1:0]
+  %59: 2 = pick %57 at %58
+  %60: 8 = up
+  %61: 2 = n[1:0]
+  %62: 1 = 1'd0
+  %63: 3 = concat %62 %61
+  %64: 3 = 3'd6
+  %65: 3 = sub %64 %63
+  %66: 2 = pick %60 at %65
+  %67: 8 = down
+  %68: 32 = 32'd7
+  %69: 2 = n[1:0]
+  %70: 30 = 30'd0
+  %71: 32 = concat %70 %69
+  %72: 32 = sub %68 %71
+  %73: 1 = undef
+  %74: 9 = concat %67 %73
+  %75: 2 = pick %74 at %72
+  %76: 20 = words
+  %77: 1 = n[0]
+  %78: 2 = 2'd0
+  %79: 3 = concat %78 %77
+  %80: 3 = 3'd5
+  %81: 3 = mul %79 %80
+  %82: 10 = pick %76 at %81
+  %83: 2 = down[2:1]
+  %84: 1 = down[0]
+  %85: 5 = 5'd0
+  %86: 3 = down[2:0]
+  %87: 5 = 5'd31
+  %88: 6 = first[17:12]
+  %89: 12 = first[11:0]
+  %90: 2 = undef
+  %91: 1 = undef
+  %92: 1 = undef
+  %93: 2 = concat %91 %92
+  assign %0: assign at 29:10
+    reads down[5:2]
+    writes constant_down
+  assign %1: assign at 29:37
+    reads up[5:2]
+    writes constant_up
+  assign %2: assign at 29:60
+    reads offset[3:0]
+    writes constant_offset
+  assign %3: assign at 30:10
+    reads words[14:5]
+    writes constant_words
+  assign %4: assign at 30:39
+    reads first[5:0]
+    writes constant_first
+  assign %5: assign at 30:66
+    reads last[23:18]
+    writes constant_last
+  assign %24: assign at 31:10
+    reads down, up, offset, n, i
+    writes bits
+  assign %31: assign at 32:10
+    reads words, n
+    writes word
+  assign %40: assign at 33:10
+    reads words, n
+    writes nested
+  assign %47: assign at 34:10
+    reads first, n
+    writes element_first
+  assign %56: assign at 34:36
+    reads last, n
+    writes element_last
+  assign %59: assign at 35:10
+    reads down, n[1:0]
+    writes slice_down
+  assign %66: assign at 35:40
+    reads up, n[1:0]
+    writes slice_up
+  assign %75: assign at 35:66
+    reads down, n[1:0]
+    writes slice_minus
+  assign %82: assign at 36:10
+    reads words, n[0]
+    writes slice_words
+  assign %83: assign at 37:10
+    reads down[2:1]
+    writes put_down[7:6]
+  assign %84: assign at 37:10
+    reads down[0]
+    writes put_down[0]
+  assign %85: assign at 37:52
+    writes put_down[5:1]
+  assign %86: assign at 38:10
+    reads down[2:0]
+    writes put_up[7:5]
+  assign %87: assign at 38:35
+    writes put_up[4:0]
+  assign %88: assign at 39:10
+    reads first[17:12]
+    writes put_first[5:0]
+  assign %89: assign at 39:35
+    reads first[11:0]
+    writes put_first[17:6]
+  assign %90: assign at 40:10
+    writes above
+  assign %93: assign at 40:29
+    writes below

@@ -6,46 +6,59 @@ module top at top
   var gen_bit[0].local_bit: logic
   var gen_bit[1].local_bit: logic
   var gen_bit[2].local_bit: logic
+  %0: 1 = gen_bit[0].local_bit
+  %1: 1 = a[0]
+  %2: 1 = gen_bit[1].local_bit
+  %3: 1 = a[1]
+  %4: 1 = gen_bit[0].local_bit
+  %5: 1 = xor %3 %4
+  %6: 1 = gen_bit[2].local_bit
+  %7: 1 = a[2]
+  %8: 1 = gen_bit[1].local_bit
+  %9: 1 = xor %7 %8
+  %10: 1 = gen_bit[2].local_bit
   opaque, undecided: generate at 27:11
     reads shared[1]?
     writes y?
     reaches beyond the module
-  opaque: assign at 15:14
+  assign %1: assign at 15:14
     reads a[0]
     writes gen_bit[0].local_bit
-  opaque: assign at 17:14
+  assign %5: assign at 17:14
     reads a[1], gen_bit[0].local_bit
     writes gen_bit[1].local_bit
-  opaque: assign at 17:14
+  assign %9: assign at 17:14
     reads a[2], gen_bit[1].local_bit
     writes gen_bit[2].local_bit
-  opaque: assign at 24:12
+  assign %10: assign at 24:12
     reads gen_bit[2].local_bit
     writes z
   instance gen_bit[0].u_leaf: leaf at top.gen_bit[0].u_leaf
-    input a
+    input a = %0
       reads gen_bit[0].local_bit
-    output y
+    output y to shared[0]
       writes shared[0]
   instance gen_bit[1].u_leaf: leaf at top.gen_bit[0].u_leaf
-    input a
+    input a = %2
       reads gen_bit[1].local_bit
-    output y
+    output y to shared[1]
       writes shared[1]
   instance gen_bit[2].u_leaf: leaf at top.gen_bit[2].u_leaf
-    input a
+    input a = %6
       reads gen_bit[2].local_bit
-    output y
+    output y to shared[2]
       writes shared[2]
 module leaf at top.gen_bit[0].u_leaf
   input a: logic
   output y: logic
-  opaque: assign at 7:10
+  %0: 1 = a
+  assign %0: assign at 7:10
     reads a
     writes y
 module leaf at top.gen_bit[2].u_leaf
   input a: logic
   output y: logic
-  opaque: assign at 7:10
+  %0: 1 = a
+  assign %0: assign at 7:10
     reads a
     writes y

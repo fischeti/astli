@@ -1,0 +1,113 @@
+module top at top
+  input a: logic [7:0]
+  input n: logic [2:0]
+  input i: logic signed [3:0]
+  input g: array [0:1] of logic [5:0]
+  output called: logic [7:0]
+  output given: logic [7:0]
+  output floating: logic
+  output target: logic [7:0]
+  output past_end: logic [3:0]
+  output below_start: logic [3:0]
+  output across: logic [3:0]
+  output anywhere: logic
+  output open: logic
+  output through: logic [4:0]
+  var o: open_t
+  var from_pattern: open_t
+  %0: 2 = undef
+  %1: 2 = a[7:6]
+  %2: 4 = concat %0 %1
+  %3: 2 = a[1:0]
+  %4: 2 = undef
+  %5: 4 = concat %3 %4
+  %6: 8 = a
+  %7: 4 = i
+  %8: 3 = undef
+  %9: 11 = concat %6 %8
+  %10: 4 = 4'd3
+  %11: 4 = add %7 %10
+  %12: 4 = pick %9 at %11
+  %13: 8 = a
+  %14: 6 = g[5:0]
+  %15: 2 = 2'd0
+  %16: 8 = concat %15 %14
+  %17: 1 = eq %13 %16
+  %18: 6 = g[11:6]
+  %19: 2 = 2'd0
+  %20: 8 = concat %19 %18
+  %21: 1 = eq %13 %20
+  %22: 1 = or %17 %21
+  %23: 4 = i
+  %24: 1 = i[3]
+  %25: 32 = concat 28*%24 %23
+  %26: 32 = 32'd4294967294
+  %27: 1 = les %25 %26
+  %28: 5 = a[7:3]
+  %29: 5 = a[4:0]
+  %30: 10 = concat %28 %29
+  %31: 3 = a[2:0]
+  %32: 13 = concat %30 %31
+  %33: 3 = from_pattern[2:0]
+  %34: 10 = from_pattern[12:3]
+  %35: 5 = o[12:8]
+  %36: 10 = o[12:3]
+  %37: 1 = n[0]
+  %38: 2 = 2'd0
+  %39: 3 = concat %38 %37
+  %40: 3 = 3'd5
+  %41: 3 = mul %39 %40
+  %42: 5 = pick %36 at %41
+  %43: 5 = xor %35 %42
+  %44: 3 = o[2:0]
+  %45: 2 = 2'd0
+  %46: 5 = concat %45 %44
+  %47: 5 = xor %43 %46
+  opaque: assign at 27:10
+    reads a
+    writes called
+  opaque: assign at 28:10
+    reads a[1:0]
+    writes floating
+  opaque: assign at 29:10
+    reads a[0], n
+    writes target[?]
+  assign %2: assign at 30:10
+    reads a[7:6]
+    writes past_end
+  assign %5: assign at 31:10
+    reads a[1:0]
+    writes below_start
+  assign %12: assign at 32:10
+    reads a, i
+    writes across
+  assign %22: assign at 33:10
+    reads a, g
+    writes anywhere
+  assign %27: assign at 34:10
+    reads i
+    writes open
+  assign %32: assign at 35:10
+    reads a
+    writes from_pattern
+  assign %33: assign at 36:10
+    reads from_pattern[2:0]
+    writes o[2:0]
+  assign %34: assign at 36:34
+    reads from_pattern[12:3]
+    writes o[12:3]
+  assign %47: assign at 37:10
+    reads n[0], o
+    writes through
+  instance u_leaf: leaf at top.u_leaf
+    input a, opaque
+      reads a
+    output y to given
+      writes given
+module leaf at top.u_leaf
+  input a: logic [7:0]
+  output y: logic [7:0]
+  %0: 8 = a
+  assign %0: assign at 42:10
+    reads a
+    writes y

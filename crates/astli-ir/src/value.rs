@@ -106,7 +106,46 @@ pub enum Binary {
     LeS,
 }
 
+impl Op {
+    /// Gives `f` each value it is made of.
+    pub(crate) fn operands(&mut self, mut f: impl FnMut(&mut ValueId)) {
+        match self {
+            Op::Constant(_) | Op::Undef | Op::Read { .. } => {}
+            Op::Not(of) | Op::Parity(of) | Op::Extract { of, .. } => f(of),
+            Op::Binary { lhs, rhs, .. } => {
+                f(lhs);
+                f(rhs);
+            }
+            Op::Mux {
+                select,
+                then,
+                other,
+            } => {
+                f(select);
+                f(then);
+                f(other);
+            }
+            Op::Concat(parts) => parts.iter_mut().for_each(f),
+            Op::Pick { of, at } => {
+                f(of);
+                f(at);
+            }
+            Op::Put { of, at, with } => {
+                f(of);
+                f(at);
+                f(with);
+            }
+        }
+    }
+}
+
 impl Binary {
+    /// Whether it gives one bit, whatever its operands' width.
+    pub(crate) fn compares(self) -> bool {
+        use Binary::*;
+        matches!(self, Eq | Ne | LtU | LtS | LeU | LeS)
+    }
+
     /// Its name in a dump.
     pub(crate) fn name(self) -> &'static str {
         match self {

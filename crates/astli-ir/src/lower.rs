@@ -1,22 +1,26 @@
 //! Lowers the bodies a design builds to modules.
 
+use std::ops::Range;
 use std::sync::OnceLock;
 
+use astli_sema::typed::{self, Connected, TypedBody};
 use astli_sema::{
-    Arg, Bound, Built, ChildKind, Driver, Elaboration, ExprId, FileId, Hir, Holds, Member,
-    Resolution, ScopeId, SymbolKind, SymbolRef, Ty,
+    Arg, Bound, Built, ChildKind, Context, Driver, Elaboration, ExprId, FileId, Hir, Holds, Member,
+    Resolution, ScopeId, SymbolId, SymbolKind, SymbolRef, Ty, Walked,
 };
 use astli_syntax::SyntaxKind::*;
 use astli_syntax::spelled_name;
 use astli_text::Span;
 use rayon::prelude::*;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::build::Values;
+use crate::expr::{Exprs, fixed, flat};
 use crate::scopes::{At, Named, PortOf, Scopes, direction};
 use crate::uses::{Accesses, Gathered, names_below};
 use crate::{
-    Bits, Connection, Direction, Instance, Link, Module, ModuleId, Node, NodeKind, Of, Source,
-    What, Why,
+    Bits, Connection, Direction, Instance, Link, Module, ModuleId, Node, NodeKind, Of, Op, Part,
+    SignalId, Source, Uses, Value, ValueId, What, Why,
 };
 
 /// The modules the tops of a [`Built`] build: one for each body, in the
@@ -39,6 +43,7 @@ pub struct Modules<'a> {
 struct PortEntry {
     name: Box<str>,
     direction: Direction,
+    ty: Ty,
     of: PortOf,
 }
 
@@ -122,10 +127,14 @@ impl<'a> Modules<'a> {
         self.ports[id.index()].get_or_init(|| {
             let scopes = Scopes::new(self, self.frames[id.index()], true);
             (scopes.ports.iter().zip(&scopes.port_of))
-                .map(|(port, of)| PortEntry {
-                    name: scopes.signals[port.signal.index()].name.clone(),
-                    direction: port.direction,
-                    of: of.clone(),
+                .map(|(port, of)| {
+                    let signal = &scopes.signals[port.signal.index()];
+                    PortEntry {
+                        name: signal.name.clone(),
+                        direction: port.direction,
+                        ty: signal.ty.clone(),
+                        of: of.clone(),
+                    }
                 })
                 .collect()
         })
@@ -150,13 +159,19 @@ impl<'a> Modules<'a> {
         let mut lower = Lower {
             modules: self,
             scopes: Scopes::new(self, frame, false),
+            values: Values::default(),
             nodes: Vec::new(),
             instances: Vec::new(),
         };
         for at in lower.scopes.inside().collect::<Vec<_>>() {
-            lower.items(at);
-            lower.children(at);
+            let frame = lower.scopes.all[at].frame;
+            let walked = self.elaboration.walk(self.built.frames()[frame].body);
+            let typed = TypedBody::new(&walked, self.built, frame);
+            let body = Body::new(at, &typed, &walked);
+            lower.items(&body);
+            lower.children(&body);
         }
+        lower.sweep();
         Module {
             id,
             definition,
@@ -164,7 +179,7 @@ impl<'a> Modules<'a> {
             prototype,
             ports: lower.scopes.ports,
             signals: lower.scopes.signals,
-            values: Vec::new(),
+            values: lower.values.0,
             nodes: lower.nodes,
             instances: lower.instances,
         }
@@ -174,9 +189,46 @@ impl<'a> Modules<'a> {
 struct Lower<'a> {
     modules: &'a Modules<'a>,
     scopes: Scopes<'a>,
+    values: Values,
     nodes: Vec<Node>,
     instances: Vec<Instance>,
 }
+
+/// A scope of the module and the typed body of its frame.
+struct Body<'b> {
+    at: At,
+    typed: &'b TypedBody,
+    walked: &'b Walked<'b>,
+    /// The instances written in it, by their names.
+    instances: FxHashMap<SymbolId, &'b typed::Instance>,
+}
+
+impl<'b> Body<'b> {
+    fn new(at: At, typed: &'b TypedBody, walked: &'b Walked<'b>) -> Body<'b> {
+        let instances = typed.members().iter().filter_map(|member| match member {
+            typed::Member::Instance(instance) => Some((instance.symbol, instance)),
+            _ => None,
+        });
+        Body {
+            at,
+            typed,
+            walked,
+            instances: instances.collect(),
+        }
+    }
+
+    /// What `symbol` connects to `port` of its definition, where it is an
+    /// instance written in the body: one a `bind` adds is not.
+    fn connected(&self, symbol: SymbolRef, port: SymbolId) -> Option<&'b typed::Connection> {
+        let instance = (symbol.file == self.typed.file())
+            .then(|| self.instances.get(&symbol.symbol))
+            .flatten()?;
+        instance.connections.iter().find(|it| it.port == port)
+    }
+}
+
+/// Bits of a signal that something drives, each [`Part`] of a target.
+type Target = Vec<(SignalId, Range<u64>)>;
 
 const UNLOWERED: NodeKind = NodeKind::Opaque(Why::Unlowered);
 
@@ -221,53 +273,155 @@ impl<'a> Lower<'a> {
         found
     }
 
-    /// The processes, assignments and initialisers `at` holds.
-    fn items(&mut self, at: At) {
-        let (file, scope, _) = self.scopes.place(at);
+    fn exprs<'b>(&'b mut self, body: &'b Body) -> Exprs<'b> {
+        Exprs {
+            scopes: &self.scopes,
+            at: body.at,
+            typed: body.typed,
+            walked: body.walked,
+            values: &mut self.values,
+        }
+    }
+
+    /// Adds the signals `value` is computed from to what `into` reads.
+    fn reads(&mut self, value: ValueId, into: &mut Gathered) {
+        let mut seen = FxHashSet::default();
+        let mut open = vec![value];
+        while let Some(value) = open.pop() {
+            if !seen.insert(value) {
+                continue;
+            }
+            let Value { op, width, .. } = &mut self.values.0[value.index()];
+            if let Op::Read { signal, low } = *op {
+                into.read(signal, Bits::Range(low..low + *width), true);
+            }
+            op.operands(|operand| open.push(*operand));
+        }
+    }
+
+    /// Drives `target` with `value`, a node for each of its parts.
+    fn drive(&mut self, target: Target, value: ValueId, what: What, source: Source) {
+        let mut low = self.values.width(value);
+        for (signal, bits) in target {
+            let width = bits.end - bits.start;
+            low -= width;
+            let value = self.values.extract(value, low, width, source);
+            let mut found = Gathered::default();
+            self.reads(value, &mut found);
+            found.write(signal, Bits::Range(bits), true);
+            self.nodes.push(Node {
+                kind: NodeKind::Assign(value),
+                what,
+                source,
+                uses: found.finish(&self.scopes),
+            });
+        }
+    }
+
+    /// Lowers the continuous assignment `assign`; whether it does.
+    fn assign(&mut self, body: &Body, assign: typed::ExprId, source: Source) -> bool {
+        let typed::ExprKind::Assign {
+            op: EQ, lhs, rhs, ..
+        } = body.typed[assign].kind
+        else {
+            return false;
+        };
+        let mut exprs = self.exprs(body);
+        let Some(target) = exprs.target(lhs) else {
+            return false;
+        };
+        let Some(value) = exprs.value(rhs) else {
+            return false;
+        };
+        if self.values.width(value) != width(&target) {
+            return false;
+        }
+        self.drive(target, value, What::Assign, source);
+        true
+    }
+
+    /// Drives the net `symbol` with its initialiser; whether that lowers.
+    fn net(&mut self, body: &Body, symbol: SymbolId, init: typed::ExprId, source: Source) -> bool {
+        let file = body.typed.file();
+        let net = self.scopes.signal_of(body.at, SymbolRef { file, symbol });
+        let (Some(net), Some(value)) = (net, self.exprs(body).value(init)) else {
+            return false;
+        };
+        let width = self.values.width(value);
+        if self.scopes.signals[net.index()].width() != Some(width) {
+            return false;
+        }
+        self.drive(vec![(net, 0..width)], value, What::Assign, source);
+        true
+    }
+
+    /// The processes, assignments and initialisers `body` holds.
+    fn items(&mut self, body: &Body) {
+        let (at, typed) = (body.at, body.typed);
+        let file = typed.file();
         let hir = &self.modules.elaboration.design()[file];
-        for member in &hir[scope].members {
+        let source = |span| Source {
+            frame: typed.frame(),
+            file,
+            span,
+        };
+        for member in typed.members() {
             match member {
-                Member::Declare(symbol) => {
-                    let (kind, what) = match &hir[*symbol].kind {
-                        SymbolKind::Net(data) if data.init.is_some() => (UNLOWERED, What::Assign),
-                        SymbolKind::Variable(data) if data.init.is_some() => {
-                            (NodeKind::Simulation, What::Initial)
-                        }
-                        // An input's is what an instance that leaves it out
-                        // gives it.
-                        SymbolKind::Port(port)
-                            if port.default.is_some() && port.direction == Some(OUTPUT_KW) =>
-                        {
-                            (NodeKind::Simulation, What::Initial)
-                        }
-                        _ => continue,
+                typed::Member::Data(data) => {
+                    let Some(init) = data.init else {
+                        continue;
                     };
-                    let found = self.driven(at, file, Driver::Init(*symbol));
-                    self.node(kind, what, at, file, hir[*symbol].name.span, found);
+                    let name = hir[data.symbol].name.span;
+                    let (kind, what) = match &hir[data.symbol].kind {
+                        SymbolKind::Net(_) => (UNLOWERED, What::Assign),
+                        _ => (NodeKind::Simulation, What::Initial),
+                    };
+                    if what == What::Assign && self.net(body, data.symbol, init, source(name)) {
+                        continue;
+                    }
+                    let found = self.driven(at, file, Driver::Init(data.symbol));
+                    self.node(kind, what, at, file, name, found);
                 }
-                Member::Assign(assigns) => {
+                // An input's is what an instance that leaves it out gives it.
+                typed::Member::Declare { symbol, .. } => {
+                    if let SymbolKind::Port(port) = &hir[*symbol].kind
+                        && port.default.is_some()
+                        && port.direction == Some(OUTPUT_KW)
+                    {
+                        let found = self.driven(at, file, Driver::Init(*symbol));
+                        let span = hir[*symbol].name.span;
+                        self.node(NodeKind::Simulation, What::Initial, at, file, span, found);
+                    }
+                }
+                typed::Member::Assign(assigns) => {
                     for &assign in assigns {
-                        let found = self.driven(at, file, Driver::Assign(assign));
-                        let span = hir[assign].span;
+                        let written = typed[assign].hir;
+                        let span = hir[written].span;
+                        if self.assign(body, assign, source(span)) {
+                            continue;
+                        }
+                        let found = self.driven(at, file, Driver::Assign(written));
                         self.node(UNLOWERED, What::Assign, at, file, span, found);
                     }
                 }
-                Member::Process(process) => {
+                typed::Member::Process(process) => {
                     let kind = match process.kind {
                         ALWAYS_KW | ALWAYS_COMB_KW | ALWAYS_FF_KW | ALWAYS_LATCH_KW => UNLOWERED,
                         _ => NodeKind::Simulation,
                     };
-                    let found = self.driven(at, file, Driver::Process(process.body));
+                    let body = typed[process.body].hir;
+                    let found = self.driven(at, file, Driver::Process(body));
                     let what = What::Process(process.kind);
                     self.node(kind, what, at, file, process.extent, found);
                 }
-                Member::Alias(nets) => {
-                    let found = self.part_of(at, file, Driver::Other, nets);
+                typed::Member::Alias(nets) => {
+                    let nets: Vec<ExprId> = nets.iter().map(|&net| typed[net].hir).collect();
+                    let found = self.part_of(at, file, Driver::Other, &nets);
                     if let Some(&net) = nets.first() {
                         self.node(UNLOWERED, What::Alias, at, file, hir[net].span, found);
                     }
                 }
-                Member::Opaque(opaque) if hir[*opaque].holds != Holds::Nothing => {
+                typed::Member::Opaque(opaque) if hir[*opaque].holds != Holds::Nothing => {
                     let mut found = self.part_of(at, file, Driver::Other, &hir[*opaque].names);
                     found.beyond = true;
                     let kind = NodeKind::Opaque(Why::Unread(hir[*opaque].construct));
@@ -278,31 +432,37 @@ impl<'a> Lower<'a> {
         }
     }
 
-    /// The instances `at` builds, and what stands for a generate construct
+    /// The instances `body` builds, and what stands for a generate construct
     /// that is not decided.
-    fn children(&mut self, at: At) {
+    fn children(&mut self, body: &Body) {
         let elaboration = self.modules.elaboration;
         let design = elaboration.design();
-        let (file, _, body) = self.scopes.place(at);
-        for child in elaboration.children(body).iter() {
+        let at = body.at;
+        let file = body.typed.file();
+        for child in elaboration.children(body.typed.body()).iter() {
             match &child.kind {
                 ChildKind::Instance {
                     symbol,
                     definition,
-                    body,
+                    body: inner,
                     dims,
                     certain,
                     ..
                 } => {
                     if let Some(named) = self.scopes.child(at, &child.name) {
-                        self.interface(at, *symbol, *definition, named);
+                        self.interface(body, *symbol, *definition, named);
                         continue;
                     }
-                    let module = (self.modules.built.frame_of(*body))
+                    let module = (self.modules.built.frame_of(*inner))
                         .filter(|_| *certain)
                         .and_then(|frame| self.modules.of_frame[frame]);
                     let (of, connections) = match module {
-                        Some(id) => (Of::Module(id), self.connections(at, *symbol, id)),
+                        Some(id) => {
+                            let name = format!("{}{}", self.scopes.all[at].prefix, child.name);
+                            let connections =
+                                self.connections(body, *symbol, &name, dims.as_deref(), id);
+                            (Of::Module(id), connections)
+                        }
                         None => {
                             let name = design.symbol(*definition).name.text.clone();
                             (Of::Unknown(name), self.unknown(at, *symbol))
@@ -376,15 +536,68 @@ impl<'a> Lower<'a> {
         }
     }
 
-    /// What the instance `symbol` in `at`, of the module `id`, connects.
-    fn connections(&self, at: At, symbol: SymbolRef, id: ModuleId) -> Vec<Connection> {
-        let bound = self.modules.elaboration.connections(symbol);
+    /// What the instance `symbol` of `body`, called `name` and of the module
+    /// `id`, connects: an array of them if `dims` has any.
+    fn connections(
+        &mut self,
+        body: &Body,
+        symbol: SymbolRef,
+        name: &str,
+        dims: Option<&[(i64, i64)]>,
+        id: ModuleId,
+    ) -> Vec<Connection> {
+        let modules = self.modules;
+        let at = body.at;
+        let bound = modules.elaboration.connections(symbol);
         let mut connections = Vec::new();
-        for port in self.modules.ports(id) {
+        for port in modules.ports(id) {
+            let mut connect = |link, uses| {
+                connections.push(Connection {
+                    port: port.name.clone(),
+                    direction: Some(port.direction),
+                    link,
+                    uses,
+                });
+            };
             let given = bound.iter().find(|(it, _)| *it == port.of.symbol.symbol);
             let Some(&(_, given)) = given else {
+                if let Some(value) = self.default(symbol, modules.frames[id.index()], port) {
+                    let value = value.map(|it| repeat(&mut self.values, it, dims));
+                    let link = value.flatten().map_or(Link::Opaque, Link::In);
+                    connect(link, Uses::default());
+                }
                 continue;
             };
+            let lowered = match &port.of.through {
+                None => {
+                    let connected = body.connected(symbol, port.of.symbol.symbol);
+                    connected.and_then(|it| self.link(body, it, name, dims?, port))
+                }
+                Some(_) if dims != Some(&[]) => None,
+                Some((element, inner)) => {
+                    let scope = match self.scopes.bound(at, symbol.file, given) {
+                        Some(Named::One(scope)) => Some(scope),
+                        Some(Named::Many(all)) => all.get(*element).map(|&(_, it)| it),
+                        None => None,
+                    };
+                    let signal = scope.and_then(|scope| self.scopes.signal_named(scope, inner));
+                    let source = match given {
+                        Bound::Expr(expr) => modules.elaboration.design()[symbol.file][expr].span,
+                        Bound::Name(_, span) => span,
+                    };
+                    let source = Source {
+                        frame: body.typed.frame(),
+                        file: symbol.file,
+                        span: source,
+                    };
+                    signal.and_then(|signal| self.whole(signal, port, source))
+                }
+            };
+            if let Some(link) = lowered {
+                let uses = self.link_uses(&link, port.direction);
+                connect(link, uses);
+                continue;
+            }
             let mut found = Gathered::default();
             match (&port.of.through, given) {
                 (None, Bound::Expr(expr)) => {
@@ -398,8 +611,8 @@ impl<'a> Lower<'a> {
                     let named = self.scopes.bound(at, symbol.file, given);
                     // An array of instances may give each of its elements
                     // one of an array of interfaces.
-                    let body = self.modules.built.frames()[self.modules.frames[id.index()]].body;
-                    let ty = (self.modules.elaboration).type_of(body, port.of.symbol.symbol);
+                    let body = modules.built.frames()[modules.frames[id.index()]].body;
+                    let ty = (modules.elaboration).type_of(body, port.of.symbol.symbol);
                     let array = matches!(ty, Ty::Array(_));
                     let (scopes, certain) = match named {
                         Some(Named::One(scope)) => (vec![scope], true),
@@ -421,14 +634,245 @@ impl<'a> Lower<'a> {
                     }
                 }
             }
-            connections.push(Connection {
-                port: port.name.clone(),
-                direction: Some(port.direction),
-                link: Link::Opaque,
-                uses: found.finish(&self.scopes),
-            });
+            connect(Link::Opaque, found.finish(&self.scopes));
         }
         connections
+    }
+
+    /// What an instance that leaves out `port`, of the module whose frame is
+    /// `inner`, gives it: the constant the port declares, or `None` where
+    /// that has no lowering. `None` for a port that declares none, or one
+    /// written as unconnected.
+    fn default(
+        &mut self,
+        instance: SymbolRef,
+        inner: usize,
+        port: &PortEntry,
+    ) -> Option<Option<ValueId>> {
+        if port.of.through.is_some() || port.direction != Direction::Input {
+            return None;
+        }
+        self.declared(instance, inner, port.of.symbol, &port.ty)
+    }
+
+    /// [`default`](Self::default) of the input `port`, of type `ty`.
+    fn declared(
+        &mut self,
+        instance: SymbolRef,
+        inner: usize,
+        port: SymbolRef,
+        ty: &Ty,
+    ) -> Option<Option<ValueId>> {
+        let elaboration = self.modules.elaboration;
+        let design = elaboration.design();
+        let SymbolKind::Port(declared) = &design.symbol(port).kind else {
+            return None;
+        };
+        let expr = declared.default?;
+        let left = elaboration.unconnected(instance);
+        if left.is_some_and(|left| !left.contains(&(port, false))) {
+            return None;
+        }
+        let walked = elaboration.walk(self.modules.built.frames()[inner].body);
+        let value = walked.eval_in(&Context {
+            expr,
+            own: walked.expr_type(expr),
+            ty: ty.clone(),
+            target: Some(ty.clone()),
+        });
+        let source = Source {
+            frame: inner,
+            file: port.file,
+            span: design[port.file][expr].span,
+        };
+        Some(flat(&mut self.values, &value, ty, source))
+    }
+
+    /// How a port is joined to all of `signal`.
+    fn whole(&mut self, signal: SignalId, port: &PortEntry, source: Source) -> Option<Link> {
+        let width = fixed(&port.ty)?;
+        if self.scopes.signals[signal.index()].width() != Some(width) {
+            return None;
+        }
+        Some(match port.direction {
+            Direction::Input => Link::In(self.values.read(signal, 0..width, source)),
+            _ => Link::Out(self.parts(vec![(signal, 0..width)])),
+        })
+    }
+
+    /// How `port` of the instance called `name`, or of the array of them
+    /// `dims` makes, is joined to what it is `connected` to.
+    fn link(
+        &mut self,
+        body: &Body,
+        connected: &typed::Connection,
+        name: &str,
+        dims: &[(i64, i64)],
+        port: &PortEntry,
+    ) -> Option<Link> {
+        if port.direction == Direction::Input {
+            return self.input(body, connected, dims).map(Link::In);
+        }
+        let (target, ty, source) = self.output(body, connected)?;
+        let (has, wants) = (width(&target), fixed(&port.ty)?);
+        let count = size(dims)?;
+        let packed = ty.packed().is_some() && port.ty.packed().is_some();
+        if has == wants.checked_mul(count)? && (packed || dims.is_empty() && alike(&ty, &port.ty)) {
+            return Some(Link::Out(self.parts(target)));
+        }
+        if !dims.is_empty() {
+            // An array's elements, the first of which the first instance
+            // drives.
+            let [(signal, bits)] = &target[..] else {
+                return None;
+            };
+            if fixed(element(&ty, dims)?) != Some(wants) {
+                return None;
+            }
+            let each = (bits.clone().step_by(usize::try_from(wants).ok()?))
+                .map(|low| (*signal, low..low + wants))
+                .collect();
+            return Some(Link::Out(self.parts(each)));
+        }
+        if !packed || port.direction != Direction::Output {
+            return None;
+        }
+        // What it gives is converted on the way.
+        let name = format!("{name}.{}", port.name).into();
+        let between = (self.scopes).between(name, port.ty.clone(), port.of.symbol);
+        let signed = port.ty.packed()?.signed;
+        let value = self.values.read(between, 0..wants, source);
+        let value = self.values.resize(value, has, signed, source);
+        self.drive(target, value, What::Connection, source);
+        Some(Link::Out(self.parts(vec![(between, 0..wants)])))
+    }
+
+    /// What `connected` gives an input, or the inputs of the array of
+    /// instances `dims` makes.
+    fn input(
+        &mut self,
+        body: &Body,
+        connected: &typed::Connection,
+        dims: &[(i64, i64)],
+    ) -> Option<ValueId> {
+        let port = &connected.ty;
+        let (value, ty, source) = match connected.value {
+            Connected::Nothing => return None,
+            Connected::Expr(expr) => {
+                let mut exprs = self.exprs(body);
+                let source = exprs.source(expr);
+                (exprs.value(expr)?, body.typed[expr].ty.clone(), source)
+            }
+            Connected::Wildcard { .. } => {
+                let (signal, ty, source) = self.wildcard(body, connected)?;
+                let value = self.values.read(signal, 0..fixed(&ty)?, source);
+                if dims.is_empty() {
+                    let how = typed::How::Given;
+                    let value = self.exprs(body).convert(value, &ty, port, how, source)?;
+                    (value, port.clone(), source)
+                } else {
+                    (value, ty, source)
+                }
+            }
+        };
+        let (has, wants) = (self.values.width(value), fixed(port)?);
+        if has == wants && (dims.is_empty() || alike(&ty, port)) {
+            return repeat(&mut self.values, value, Some(dims));
+        }
+        if dims.is_empty() {
+            return None;
+        }
+        let count = size(dims)?;
+        if has != wants.checked_mul(count)? {
+            return None;
+        }
+        if ty.packed().is_some() && port.packed().is_some() {
+            return Some(value);
+        }
+        // The first instance is given an array's first element, which has
+        // the lowest bits.
+        if fixed(element(&ty, dims)?) != Some(wants) {
+            return None;
+        }
+        let each = (0..count)
+            .map(|place| self.values.extract(value, place * wants, wants, source))
+            .collect();
+        Some(self.values.concat(each, source))
+    }
+
+    /// What `connected` has a port drive.
+    fn output(
+        &mut self,
+        body: &Body,
+        connected: &typed::Connection,
+    ) -> Option<(Target, Ty, Source)> {
+        match connected.value {
+            Connected::Nothing => None,
+            Connected::Expr(expr) => {
+                let exprs = self.exprs(body);
+                let ty = body.typed[expr].ty.clone();
+                Some((exprs.target(expr)?, ty, exprs.source(expr)))
+            }
+            Connected::Wildcard { .. } => {
+                let (signal, ty, source) = self.wildcard(body, connected)?;
+                Some((vec![(signal, 0..fixed(&ty)?)], ty, source))
+            }
+        }
+    }
+
+    /// The signal a `.*` connects.
+    fn wildcard(
+        &self,
+        body: &Body,
+        connected: &typed::Connection,
+    ) -> Option<(SignalId, Ty, Source)> {
+        let Connected::Wildcard { place, span } = connected.value else {
+            return None;
+        };
+        let symbol = place?.symbol();
+        let at = self.scopes.declaring(body.at, symbol)?;
+        let signal = self.scopes.signal_of(at, symbol)?;
+        let source = Source {
+            frame: body.typed.frame(),
+            file: body.typed.file(),
+            span,
+        };
+        let ty = self.scopes.signals[signal.index()].ty.clone();
+        Some((signal, ty, source))
+    }
+
+    fn parts(&self, target: Target) -> Vec<Part> {
+        (target.into_iter())
+            .map(|(signal, bits)| {
+                let whole = self.scopes.signals[signal.index()].width() == Some(bits.end);
+                Part {
+                    signal,
+                    bits: match whole && bits.start == 0 {
+                        true => Bits::All,
+                        false => Bits::Range(bits),
+                    },
+                    certain: true,
+                }
+            })
+            .collect()
+    }
+
+    /// What a port of `direction` joined by `link` uses.
+    fn link_uses(&mut self, link: &Link, direction: Direction) -> Uses {
+        let mut found = Gathered::default();
+        match link {
+            Link::Opaque => {}
+            Link::In(value) => self.reads(*value, &mut found),
+            Link::Out(parts) => {
+                for part in parts {
+                    if direction != Direction::Output {
+                        found.read(part.signal, part.bits.clone(), true);
+                    }
+                    found.write(part.signal, part.bits.clone(), true);
+                }
+            }
+        }
+        found.finish(&self.scopes)
     }
 
     /// What the instance `symbol` in `at` connects, whose definition is not
@@ -465,19 +909,24 @@ impl<'a> Lower<'a> {
 
     /// The connections of an interface instance, whose ports are signals of
     /// the module: each a node between the two.
-    fn interface(&mut self, at: At, symbol: SymbolRef, definition: SymbolRef, named: Named) {
+    fn interface(&mut self, body: &Body, symbol: SymbolRef, definition: SymbolRef, named: Named) {
+        let at = body.at;
         let elaboration = self.modules.elaboration;
         let (inner, array) = match named {
             Named::One(inner) => (vec![inner], false),
             Named::Many(all) => (all.into_iter().map(|(_, it)| it).collect(), true),
         };
         let hir = &elaboration.design()[symbol.file];
+        self.defaults(symbol, definition, &inner);
         for (port, bound) in elaboration.connections(symbol) {
             let port = SymbolRef {
                 file: definition.file,
                 symbol: port,
             };
             let direction = direction(elaboration, port);
+            if self.joined(body, symbol, port, direction, &inner, array) {
+                continue;
+            }
             for &inner in &inner {
                 let Some(signal) = self.scopes.signal_of(inner, port) else {
                     continue;
@@ -512,6 +961,146 @@ impl<'a> Lower<'a> {
                 };
                 use_all(&mut found, signal, inward, true);
                 self.node(UNLOWERED, What::Connection, at, symbol.file, span, found);
+            }
+        }
+    }
+
+    /// Lowers the connection of `port` of the interface instance `symbol`,
+    /// whose scopes are `inner`, one of each element of an `array`; whether
+    /// it does.
+    fn joined(
+        &mut self,
+        body: &Body,
+        symbol: SymbolRef,
+        port: SymbolRef,
+        direction: Direction,
+        inner: &[At],
+        array: bool,
+    ) -> bool {
+        let signals = (inner.iter()).map(|&inner| self.scopes.signal_of(inner, port));
+        let (Some(connected), Some(signals)) = (
+            body.connected(symbol, port.symbol),
+            signals.collect::<Option<Vec<_>>>(),
+        ) else {
+            return false;
+        };
+        let Some(wants) = fixed(&connected.ty) else {
+            return false;
+        };
+        let count = signals.len() as i64;
+        let dims = [(count - 1, 0)];
+        let dims = if array { &dims[..] } else { &[] };
+        match (direction, &signals[..]) {
+            (Direction::Input, _) => {
+                let Some(value) = self.input(body, connected, dims) else {
+                    return false;
+                };
+                let source = self.values.0[value.index()].source;
+                let target = signals.into_iter().map(|it| (it, 0..wants)).collect();
+                self.drive(target, value, What::Connection, source);
+                true
+            }
+            (Direction::Output, &[signal]) if !array => {
+                let Some((target, ty, source)) = self.output(body, connected) else {
+                    return false;
+                };
+                let value = self.values.read(signal, 0..wants, source);
+                let has = width(&target);
+                let value = match (&connected.ty, &ty) {
+                    (Ty::Packed(port), Ty::Packed(_)) => {
+                        self.values.resize(value, has, port.signed, source)
+                    }
+                    (port, ty) if has == wants && alike(port, ty) => value,
+                    _ => return false,
+                };
+                self.drive(target, value, What::Connection, source);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Drives each input the interface instance `symbol` leaves out with
+    /// what it declares.
+    fn defaults(&mut self, symbol: SymbolRef, definition: SymbolRef, inner: &[At]) {
+        let design = self.modules.elaboration.design();
+        let SymbolKind::Definition { ports, .. } = &design.symbol(definition).kind else {
+            return;
+        };
+        for &port in ports {
+            let port = SymbolRef {
+                file: definition.file,
+                symbol: port,
+            };
+            if direction(self.modules.elaboration, port) != Direction::Input {
+                continue;
+            }
+            for &inner in inner {
+                let Some(signal) = self.scopes.signal_of(inner, port) else {
+                    continue;
+                };
+                let (frame, ty) = (
+                    self.scopes.all[inner].frame,
+                    self.scopes.signals[signal.index()].ty.clone(),
+                );
+                match self.declared(symbol, frame, port, &ty) {
+                    None => {}
+                    Some(Some(value)) => {
+                        let source = self.values.0[value.index()].source;
+                        let target = vec![(signal, 0..self.values.width(value))];
+                        self.drive(target, value, What::Connection, source);
+                    }
+                    Some(None) => {
+                        let mut found = Gathered::default();
+                        found.write(signal, Bits::All, true);
+                        let span = design.symbol(port).name.span;
+                        self.node(UNLOWERED, What::Connection, inner, port.file, span, found);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Drops the values nothing uses: the operands of what is folded, and
+    /// what was made of an expression before a part of it did not lower.
+    fn sweep(&mut self) {
+        let mut used = vec![false; self.values.0.len()];
+        self.roots(|root| used[root.index()] = true);
+        let values = &mut self.values.0;
+        // Each stands after those it is made of.
+        for place in (0..values.len()).rev() {
+            if used[place] {
+                values[place]
+                    .op
+                    .operands(|operand| used[operand.index()] = true);
+            }
+        }
+        // An unused one's place is never asked for.
+        let mut kept = 0;
+        let places: Vec<ValueId> = (used.iter())
+            .map(|&used| {
+                let place = ValueId::new(kept);
+                kept += usize::from(used);
+                place
+            })
+            .collect();
+        let mut used = used.into_iter();
+        values.retain(|_| used.next() == Some(true));
+        let renamed = |value: &mut ValueId| *value = places[value.index()];
+        for value in values {
+            value.op.operands(renamed);
+        }
+        self.roots(renamed);
+    }
+
+    /// Gives `f` each value a node or a connection uses.
+    fn roots(&mut self, mut f: impl FnMut(&mut ValueId)) {
+        for node in &mut self.nodes {
+            node.kind.values(&mut f);
+        }
+        for connection in self.instances.iter_mut().flat_map(|it| &mut it.connections) {
+            if let Link::In(value) = &mut connection.link {
+                f(value);
             }
         }
     }
@@ -559,6 +1148,45 @@ impl<'a> Lower<'a> {
             self.node(kind, What::Generate, at, file, span, found);
         }
     }
+}
+
+fn width(target: &Target) -> u64 {
+    target.iter().map(|(_, bits)| bits.end - bits.start).sum()
+}
+
+/// How many instances an array of `dims` has, one if none.
+fn size(dims: &[(i64, i64)]) -> Option<u64> {
+    (dims.iter()).try_fold(1u64, |size, &(left, right)| {
+        size.checked_mul(left.abs_diff(right).checked_add(1)?)
+    })
+}
+
+/// What an array of type `ty` gives each instance of an array of `dims`: its
+/// element, where it has as many.
+fn element<'t>(mut ty: &'t Ty, dims: &[(i64, i64)]) -> Option<&'t Ty> {
+    for (left, right) in dims {
+        match ty {
+            Ty::Array(array) if array.left.abs_diff(array.right) == left.abs_diff(*right) => {
+                ty = &array.element;
+            }
+            _ => return None,
+        }
+    }
+    Some(ty)
+}
+
+/// Whether a value of type `a` has its bits where one of type `b`, as wide,
+/// has them.
+fn alike(a: &Ty, b: &Ty) -> bool {
+    a.packed().is_some() && b.packed().is_some() || a.equivalent(b)
+}
+
+/// `value` given to each instance of an array of `dims`, or to the one there
+/// is; `None` where how many there are is not known.
+fn repeat(values: &mut Values, value: ValueId, dims: Option<&[(i64, i64)]>) -> Option<ValueId> {
+    let count = usize::try_from(size(dims?)?).ok()?;
+    let source = values.0[value.index()].source;
+    Some(values.concat(vec![value; count], source))
 }
 
 /// Uses all of `signal` as a port of `direction` connected to it does.

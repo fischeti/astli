@@ -815,6 +815,24 @@ impl TypedBody {
         declaration(elaboration, built, self.frame, symbol)
     }
 
+    /// Where in its value each value the pattern `expr` gives goes, a
+    /// `default:` once for each slot it fills: the first bit of the slot, as
+    /// [`Elaboration::reach`] counts them, and the value. By a walk of the
+    /// frame's body; `None` for any other expression, and where sema cannot
+    /// tell the slots.
+    pub fn slots(&self, walked: &Walked, expr: ExprId) -> Option<Vec<(u64, ExprId)>> {
+        let ExprKind::Pattern(items) = &self[expr].kind else {
+            return None;
+        };
+        let filled = walked.pattern(self[expr].hir, &self[expr].ty)?;
+        (filled.into_iter())
+            .map(|(at, value, ty)| {
+                let given = |item: &&ExprId| self[**item].hir == value && self[**item].ty == ty;
+                Some((at, *items.iter().find(given)?))
+            })
+            .collect()
+    }
+
     /// The operands of `expr`, as its kind holds them, in order.
     pub fn operands(&self, expr: ExprId, mut f: impl FnMut(ExprId)) {
         match &self[expr].kind {

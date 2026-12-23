@@ -8,59 +8,73 @@ module top at top
   var lo: logic [3:0]
   var idx: logic [3:0]
   var many: logic [7:0]
-  opaque: assign at 20:10
+  %0: 1 = a
+  %1: 1 = a
+  %2: 4 = b
+  %3: 1 = a
+  %4: 4 = b
+  %5: 1 = a
+  %6: 4 = concat 4*%5
+  %7: 4 = xor %4 %6
+  %8: 1 = a
+  %9: 4 = b
+  %10: 1 = a
+  %11: 2 = concat 2*%10
+  %12: 4 = b
+  %13: 8 = concat 2*%12
+  assign %0: assign at 20:10
     reads a
     writes implicit_net
   opaque: gate at 19:3
     reads a, b[0]
     writes y[0]
   instance u_position: child at top.u_position
-    input a
+    input a = %1
       reads a
-    input b
+    input b = %2
       reads b
-    output y
+    output y to hi[1:0], lo[3:2]
       writes hi[1:0], lo[3:2]
-    inout p
+    inout p to p
       reads p
       writes p
   instance u_name: child at top.u_position
-    input a
+    input a = %3
       reads a
-    input b
+    input b = %7
       reads a, b
-    output y
+    output y to hi
       writes hi
   instance u_star: child at top.u_position
-    input a
+    input a = %8
       reads a
-    input b
+    input b = %9
       reads b
-    output y
+    output y, opaque
       reads idx[2:0]
       writes many[?]
-    inout p
+    inout p to p
       reads p
       writes p
   instance u_array [1:0]: child at top.u_position
-    input a
+    input a = %11
       reads a
-    input b
+    input b = %13
       reads b
-    output y
+    output y to many
       writes many
-    inout p
+    inout p, opaque
       reads p
       writes p
   instance u_missing: missing, unknown
-    unknown x
+    unknown x, opaque
       reads a?
       writes a?
-    unknown y
+    unknown y, opaque
       reads lo[0]?
       writes lo[0]?
   instance u_bound: bound at top.u_bound
-    input a
+    input a, opaque
       reads b[1]
 module child at top.u_position
   input a: logic

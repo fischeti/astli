@@ -63,8 +63,8 @@ impl Variant {
         printed
     }
 
-    /// How many modules it builds, and how many nodes of theirs are opaque
-    /// or may use what is not known.
+    /// How many modules it builds, how many nodes of theirs and connections
+    /// of their instances are opaque, and how many may use what is not known.
     fn opaque(&self, root: &Path) -> String {
         let (line, output) = self.run(root, &["elab", "--ir"]);
         let text = String::from_utf8_lossy(&output.stdout);
@@ -72,9 +72,10 @@ impl Variant {
             mut modules,
             mut processes,
             mut assignments,
+            mut connections,
             mut others,
             mut beyond,
-        ] = [0; 5];
+        ] = [0; 6];
         for line in text.lines() {
             if let Some(what) = line.strip_prefix("  opaque") {
                 match what.trim_start_matches(": ") {
@@ -84,13 +85,15 @@ impl Variant {
                 }
             } else if line.starts_with("module ") || line.starts_with("extern module ") {
                 modules += 1;
+            } else if line.starts_with("    ") && line.ends_with(", opaque") {
+                connections += 1;
             } else if line.trim_start() == "reaches beyond the module" {
                 beyond += 1;
             }
         }
         format!(
             "{line}{modules} modules; opaque: {processes} processes, {assignments} assignments, \
-             {others} others; {beyond} reach beyond their module\n"
+             {connections} connections, {others} others; {beyond} reach beyond their module\n"
         )
     }
 }

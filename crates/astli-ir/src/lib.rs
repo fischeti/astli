@@ -15,7 +15,7 @@
 //! ```
 //! use std::sync::Arc;
 //!
-//! use astli_ir::{Modules, NodeKind, Why};
+//! use astli_ir::{Modules, NodeKind, Op};
 //! use astli_parse::parse_expanded;
 //! use astli_preproc::Session;
 //! use astli_sema::{Built, Design, Elaboration, lower};
@@ -30,7 +30,8 @@
 //!
 //! let top = Modules::new(&elaboration, &built).each(|module| module).remove(0);
 //! let node = &top.nodes[0];
-//! assert_eq!(node.kind, NodeKind::Opaque(Why::Unlowered));
+//! let NodeKind::Assign(value) = node.kind else { panic!("an assignment lowers") };
+//! assert!(matches!(top[value].op, Op::Read { .. }));
 //! assert_eq!(&*top[node.uses.reads[0].signal].name, "a");
 //! assert_eq!(&*top[node.uses.writes[0].signal].name, "b");
 //! ```
@@ -49,8 +50,8 @@
 //!
 //! # Opaque nodes
 //!
-//! A process or an assignment that is not lowered, today every one, is an
-//! [`Opaque`](NodeKind::Opaque) node: it says which bits it reads and
+//! A process or an assignment that is not lowered, today every process, is
+//! an [`Opaque`](NodeKind::Opaque) node: it says which bits it reads and
 //! writes, where it stands and [`Why`], not what it computes. The graph is
 //! whole all the same: whatever drives a signal is a node that writes it,
 //! or an instance. What a node may do to anything that is no signal of its
@@ -61,7 +62,9 @@
 //! A [`Printer`] writes a module that holds nothing opaque as plain
 //! Verilog, for tools that read no more, and refuses any other.
 
+mod build;
 mod dump;
+mod expr;
 mod lower;
 mod scopes;
 mod uses;
@@ -225,6 +228,35 @@ pub enum NodeKind {
     Simulation,
 }
 
+impl NodeKind {
+    /// Gives `f` each value it drives its part from.
+    pub(crate) fn values(&mut self, mut f: impl FnMut(&mut ValueId)) {
+        match self {
+            NodeKind::Assign(value) => f(value),
+            NodeKind::Reg {
+                clock,
+                enable,
+                data,
+                reset,
+                ..
+            } => {
+                f(clock);
+                enable.iter_mut().for_each(&mut f);
+                f(data);
+                if let Some(reset) = reset {
+                    f(&mut reset.signal);
+                    f(&mut reset.value);
+                }
+            }
+            NodeKind::Latch { enable, data } => {
+                f(enable);
+                f(data);
+            }
+            NodeKind::Opaque(_) | NodeKind::Simulation => {}
+        }
+    }
+}
+
 /// Which change of a one-bit value: to 1, or to 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Edge {
@@ -328,7 +360,7 @@ pub enum Of {
 }
 
 /// What one port of an instance is connected to. A port left unconnected
-/// has none.
+/// has none, but for an input left out that declares what it is then given.
 #[derive(Debug, Clone)]
 pub struct Connection {
     /// The port's name, as the module's own signal is named, or its place
@@ -342,7 +374,9 @@ pub struct Connection {
     pub uses: Uses,
 }
 
-/// How a port is joined to the module holding the instance.
+/// How a port is joined to the module holding the instance. What an array
+/// of instances is given or drives is that of all its elements side by
+/// side, the last one's in the lowest bits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Link {
     /// Not lowered: only what it uses is known.
@@ -350,6 +384,7 @@ pub enum Link {
     /// An input, given a value of the port's width.
     In(ValueId),
     /// An output, driving these parts, the most significant first and
-    /// together as wide as the port.
+    /// together as wide as the port; or an `inout` or a `ref`, which is one
+    /// with them.
     Out(Vec<Part>),
 }

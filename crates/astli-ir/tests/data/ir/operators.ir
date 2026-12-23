@@ -1,0 +1,379 @@
+module top at top
+  input a: logic [7:0]
+  input b: logic [7:0]
+  input s: logic signed [7:0]
+  input t: logic signed [3:0]
+  input n: logic [2:0]
+  input c: logic
+  output sum: logic [8:0]
+  output product: logic signed [15:0]
+  output quotient: logic [7:0]
+  output remainder: logic [7:0]
+  output signed_quotient: logic signed [7:0]
+  output signed_remainder: logic signed [7:0]
+  output left: logic [7:0]
+  output right: logic [7:0]
+  output wide_amount: logic [7:0]
+  output arithmetic: logic signed [7:0]
+  output unsigned_context: logic signed [7:0]
+  output compared: logic [5:0]
+  output reduced: logic [6:0]
+  output logical: logic [3:0]
+  output chosen: logic [7:0]
+  output constant_arm: logic [7:0]
+  output matched: logic [4:0]
+  output inside_set: logic [2:0]
+  output counted: logic [3:0]
+  output counted_as: logic [2:0]
+  %0: 8 = a
+  %1: 1 = 1'd0
+  %2: 9 = concat %1 %0
+  %3: 8 = b
+  %4: 1 = 1'd0
+  %5: 9 = concat %4 %3
+  %6: 9 = add %2 %5
+  %7: 8 = s
+  %8: 1 = s[7]
+  %9: 16 = concat 8*%8 %7
+  %10: 4 = t
+  %11: 1 = t[3]
+  %12: 16 = concat 12*%11 %10
+  %13: 16 = mul %9 %12
+  %14: 8 = a
+  %15: 8 = b
+  %16: 8 = divu %14 %15
+  %17: 8 = a
+  %18: 8 = b
+  %19: 8 = remu %17 %18
+  %20: 8 = s
+  %21: 4 = t
+  %22: 1 = t[3]
+  %23: 8 = concat 4*%22 %21
+  %24: 8 = divs %20 %23
+  %25: 8 = s
+  %26: 4 = t
+  %27: 1 = t[3]
+  %28: 8 = concat 4*%27 %26
+  %29: 8 = rems %25 %28
+  %30: 8 = a
+  %31: 3 = n
+  %32: 5 = 5'd0
+  %33: 8 = concat %32 %31
+  %34: 8 = shl %30 %33
+  %35: 8 = a
+  %36: 3 = n
+  %37: 5 = 5'd0
+  %38: 8 = concat %37 %36
+  %39: 8 = shru %35 %38
+  %40: 8 = a
+  %41: 3 = n
+  %42: 11 = concat %40 %41
+  %43: 11 = 11'd1
+  %44: 11 = shl %43 %42
+  %45: 8 = extract %44[7:0]
+  %46: 8 = s
+  %47: 3 = n
+  %48: 5 = 5'd0
+  %49: 8 = concat %48 %47
+  %50: 8 = shrs %46 %49
+  %51: 8 = s
+  %52: 3 = n
+  %53: 5 = 5'd0
+  %54: 8 = concat %53 %52
+  %55: 8 = shru %51 %54
+  %56: 8 = a
+  %57: 8 = or %55 %56
+  %58: 8 = a
+  %59: 8 = b
+  %60: 1 = ltu %58 %59
+  %61: 8 = a
+  %62: 8 = b
+  %63: 1 = leu %62 %61
+  %64: 8 = s
+  %65: 4 = t
+  %66: 1 = t[3]
+  %67: 8 = concat 4*%66 %65
+  %68: 1 = les %64 %67
+  %69: 8 = s
+  %70: 4 = t
+  %71: 1 = t[3]
+  %72: 8 = concat 4*%71 %70
+  %73: 1 = lts %72 %69
+  %74: 8 = a
+  %75: 8 = s
+  %76: 1 = eq %74 %75
+  %77: 8 = a
+  %78: 4 = t
+  %79: 1 = t[3]
+  %80: 8 = concat 4*%79 %78
+  %81: 1 = ne %77 %80
+  %82: 6 = concat %60 %63 %68 %73 %76 %81
+  %83: 8 = a
+  %84: 8 = 8'd255
+  %85: 1 = eq %83 %84
+  %86: 8 = a
+  %87: 8 = 8'd255
+  %88: 1 = eq %86 %87
+  %89: 1 = not %88
+  %90: 8 = a
+  %91: 8 = 8'd0
+  %92: 1 = ne %90 %91
+  %93: 8 = a
+  %94: 8 = 8'd0
+  %95: 1 = ne %93 %94
+  %96: 1 = not %95
+  %97: 8 = a
+  %98: 1 = parity %97
+  %99: 8 = a
+  %100: 1 = parity %99
+  %101: 1 = not %100
+  %102: 8 = a
+  %103: 8 = 8'd0
+  %104: 1 = ne %102 %103
+  %105: 1 = not %104
+  %106: 7 = concat %85 %89 %92 %96 %98 %101 %105
+  %107: 8 = a
+  %108: 8 = 8'd0
+  %109: 1 = ne %107 %108
+  %110: 8 = b
+  %111: 8 = 8'd0
+  %112: 1 = ne %110 %111
+  %113: 1 = and %109 %112
+  %114: 8 = a
+  %115: 8 = 8'd0
+  %116: 1 = ne %114 %115
+  %117: 1 = c
+  %118: 1 = or %116 %117
+  %119: 1 = c
+  %120: 8 = a
+  %121: 8 = 8'd0
+  %122: 1 = ne %120 %121
+  %123: 1 = not %119
+  %124: 1 = or %123 %122
+  %125: 8 = a
+  %126: 8 = 8'd0
+  %127: 1 = ne %125 %126
+  %128: 8 = b
+  %129: 8 = 8'd0
+  %130: 1 = ne %128 %129
+  %131: 1 = eq %127 %130
+  %132: 4 = concat %113 %118 %124 %131
+  %133: 1 = c
+  %134: 8 = s
+  %135: 4 = t
+  %136: 1 = t[3]
+  %137: 8 = concat 4*%136 %135
+  %138: 8 = mux %133 %134 %137
+  %139: 8 = b
+  %140: 8 = 8'd0
+  %141: 8 = sub %140 %139
+  %142: 8 = a
+  %143: 8 = 8'd147
+  %144: 8 = 8'd129
+  %145: 8 = and %142 %143
+  %146: 1 = eq %145 %144
+  %147: 8 = a
+  %148: 8 = 8'd240
+  %149: 8 = 8'd0
+  %150: 8 = and %147 %148
+  %151: 1 = eq %150 %149
+  %152: 1 = not %151
+  %153: 1 = 1'd0
+  %154: 1 = 1'd1
+  %155: 8 = a
+  %156: 8 = b
+  %157: 1 = eq %155 %156
+  %158: 5 = concat %146 %152 %153 %154 %157
+  %159: 8 = a
+  %160: 8 = 8'd3
+  %161: 1 = eq %159 %160
+  %162: 8 = 8'd16
+  %163: 1 = leu %162 %159
+  %164: 8 = 8'd31
+  %165: 1 = leu %159 %164
+  %166: 1 = and %163 %165
+  %167: 1 = or %161 %166
+  %168: 8 = 8'd240
+  %169: 8 = 8'd192
+  %170: 8 = and %159 %168
+  %171: 1 = eq %170 %169
+  %172: 1 = or %167 %171
+  %173: 3 = n
+  %174: 3 = 3'd1
+  %175: 1 = leu %174 %173
+  %176: 3 = 3'd4
+  %177: 1 = leu %173 %176
+  %178: 1 = and %175 %177
+  %179: 3 = 3'd6
+  %180: 1 = eq %173 %179
+  %181: 1 = or %178 %180
+  %182: 8 = s
+  %183: 8 = 8'd255
+  %184: 1 = eq %182 %183
+  %185: 8 = 8'd247
+  %186: 1 = les %185 %182
+  %187: 8 = 8'd251
+  %188: 1 = les %182 %187
+  %189: 1 = and %186 %188
+  %190: 1 = or %184 %189
+  %191: 3 = concat %172 %181 %190
+  %192: 1 = a[0]
+  %193: 31 = 31'd0
+  %194: 32 = concat %193 %192
+  %195: 1 = a[1]
+  %196: 31 = 31'd0
+  %197: 32 = concat %196 %195
+  %198: 32 = add %194 %197
+  %199: 1 = a[2]
+  %200: 31 = 31'd0
+  %201: 32 = concat %200 %199
+  %202: 32 = add %198 %201
+  %203: 1 = a[3]
+  %204: 31 = 31'd0
+  %205: 32 = concat %204 %203
+  %206: 32 = add %202 %205
+  %207: 1 = a[4]
+  %208: 31 = 31'd0
+  %209: 32 = concat %208 %207
+  %210: 32 = add %206 %209
+  %211: 1 = a[5]
+  %212: 31 = 31'd0
+  %213: 32 = concat %212 %211
+  %214: 32 = add %210 %213
+  %215: 1 = a[6]
+  %216: 31 = 31'd0
+  %217: 32 = concat %216 %215
+  %218: 32 = add %214 %217
+  %219: 1 = a[7]
+  %220: 31 = 31'd0
+  %221: 32 = concat %220 %219
+  %222: 32 = add %218 %221
+  %223: 4 = extract %222[3:0]
+  %224: 1 = a[0]
+  %225: 3 = 3'd0
+  %226: 4 = concat %225 %224
+  %227: 1 = a[1]
+  %228: 3 = 3'd0
+  %229: 4 = concat %228 %227
+  %230: 4 = add %226 %229
+  %231: 1 = a[2]
+  %232: 3 = 3'd0
+  %233: 4 = concat %232 %231
+  %234: 4 = add %230 %233
+  %235: 1 = a[3]
+  %236: 3 = 3'd0
+  %237: 4 = concat %236 %235
+  %238: 4 = add %234 %237
+  %239: 1 = a[4]
+  %240: 3 = 3'd0
+  %241: 4 = concat %240 %239
+  %242: 4 = add %238 %241
+  %243: 1 = a[5]
+  %244: 3 = 3'd0
+  %245: 4 = concat %244 %243
+  %246: 4 = add %242 %245
+  %247: 1 = a[6]
+  %248: 3 = 3'd0
+  %249: 4 = concat %248 %247
+  %250: 4 = add %246 %249
+  %251: 1 = a[7]
+  %252: 3 = 3'd0
+  %253: 4 = concat %252 %251
+  %254: 4 = add %250 %253
+  %255: 4 = 4'd1
+  %256: 1 = eq %254 %255
+  %257: 1 = a[0]
+  %258: 3 = 3'd0
+  %259: 4 = concat %258 %257
+  %260: 1 = a[1]
+  %261: 3 = 3'd0
+  %262: 4 = concat %261 %260
+  %263: 4 = add %259 %262
+  %264: 1 = a[2]
+  %265: 3 = 3'd0
+  %266: 4 = concat %265 %264
+  %267: 4 = add %263 %266
+  %268: 1 = a[3]
+  %269: 3 = 3'd0
+  %270: 4 = concat %269 %268
+  %271: 4 = add %267 %270
+  %272: 1 = a[4]
+  %273: 3 = 3'd0
+  %274: 4 = concat %273 %272
+  %275: 4 = add %271 %274
+  %276: 1 = a[5]
+  %277: 3 = 3'd0
+  %278: 4 = concat %277 %276
+  %279: 4 = add %275 %278
+  %280: 1 = a[6]
+  %281: 3 = 3'd0
+  %282: 4 = concat %281 %280
+  %283: 4 = add %279 %282
+  %284: 1 = a[7]
+  %285: 3 = 3'd0
+  %286: 4 = concat %285 %284
+  %287: 4 = add %283 %286
+  %288: 4 = 4'd1
+  %289: 1 = leu %287 %288
+  %290: 1 = 1'd0
+  %291: 3 = concat %256 %289 %290
+  assign %6: assign at 27:10
+    reads a, b
+    writes sum
+  assign %13: assign at 28:10
+    reads s, t
+    writes product
+  assign %16: assign at 29:10
+    reads a, b
+    writes quotient
+  assign %19: assign at 29:28
+    reads a, b
+    writes remainder
+  assign %24: assign at 30:10
+    reads s, t
+    writes signed_quotient
+  assign %29: assign at 30:35
+    reads s, t
+    writes signed_remainder
+  assign %34: assign at 31:10
+    reads a, n
+    writes left
+  assign %39: assign at 31:25
+    reads a, n
+    writes right
+  assign %45: assign at 31:41
+    reads a, n
+    writes wide_amount
+  assign %50: assign at 32:10
+    reads s, n
+    writes arithmetic
+  assign %57: assign at 34:10
+    reads a, s, n
+    writes unsigned_context
+  assign %82: assign at 35:10
+    reads a, b, s, t
+    writes compared
+  assign %106: assign at 36:10
+    reads a
+    writes reduced
+  assign %132: assign at 37:10
+    reads a, b, c
+    writes logical
+  assign %138: assign at 38:10
+    reads s, t, c
+    writes chosen
+  assign %141: assign at 40:10
+    reads b
+    writes constant_arm
+  assign %158: assign at 41:10
+    reads a, b
+    writes matched
+  assign %191: assign at 44:10
+    reads a, s, n
+    writes inside_set
+  assign %223: assign at 47:10
+    reads a
+    writes counted
+  assign %291: assign at 48:10
+    reads a
+    writes counted_as

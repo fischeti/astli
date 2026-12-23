@@ -41,28 +41,46 @@ module top at top
   var more[3].ready: logic
   var more[3].data: logic [7:0]
   var more[3].seen: logic
-  opaque: assign at 46:10
+  %0: 1 = b[1].seen
+  %1: 1 = w.inner.ready
+  %2: 1 = and %0 %1
+  %3: 1 = clk
+  %4: 1 = clk
+  %5: 1 = b[0].ready
+  %6: 1 = b[1].ready
+  %7: 1 = b[0].valid
+  %8: 8 = b[0].data
+  %9: 1 = b[1].valid
+  %10: 8 = b[1].data
+  %11: 1 = clk
+  %12: 1 = more[1].valid
+  %13: 8 = more[1].data
+  %14: 1 = more[2].valid
+  %15: 8 = more[2].data
+  %16: 1 = w.inner.ready
+  %17: 1 = 1'd0
+  assign %2: assign at 40:10
     reads b[1].seen, w.inner.ready
     writes seen
-  opaque: connection at 35:18
+  assign %3: connection at 30:18
     reads clk
     writes b[0].clk
-  opaque: connection at 35:18
+  assign %3: connection at 30:18
     reads clk
     writes b[1].clk
-  opaque: connection at 36:13
+  assign %4: connection at 31:13
     reads clk
     writes one.clk
-  opaque: connection at 41:17
+  assign %11: connection at 36:17
     reads clk
     writes more[0].clk
-  opaque: connection at 41:17
+  assign %11: connection at 36:17
     reads clk
     writes more[1].clk
-  opaque: connection at 41:17
+  assign %11: connection at 36:17
     reads clk
     writes more[2].clk
-  opaque: connection at 41:17
+  assign %11: connection at 36:17
     reads clk
     writes more[3].clk
   opaque: always_ff at 11:3
@@ -74,7 +92,7 @@ module top at top
   opaque: always_ff at 11:3
     reads one.clk, one.valid, one.ready
     writes one.seen
-  opaque: connection at 15:19
+  assign %17: connection at 15:19
     writes w.inner.clk
   opaque: always_ff at 11:3
     reads w.inner.clk, w.inner.valid, w.inner.ready
@@ -92,75 +110,62 @@ module top at top
     reads more[3].clk, more[3].valid, more[3].ready
     writes more[3].seen
   instance u_first: source at top.u_first
-    output out.valid
+    output out.valid to b[0].valid
       writes b[0].valid
-    input out.ready
+    input out.ready = %5
       reads b[0].ready
-    output out.data
+    output out.data to b[0].data
       writes b[0].data
   instance u_second: source at top.u_first
-    output out.valid
+    output out.valid to b[1].valid
       writes b[1].valid
-    input out.ready
+    input out.ready = %6
       reads b[1].ready
-    output out.data
+    output out.data to b[1].data
       writes b[1].data
   instance u_sink: sink at top.u_sink
-    input in[0].valid
+    input in[0].valid = %7
       reads b[0].valid
-    output in[0].ready
+    output in[0].ready to b[0].ready
       writes b[0].ready
-    input in[0].data
+    input in[0].data = %8
       reads b[0].data
-    input in[1].valid
+    input in[1].valid = %9
       reads b[1].valid
-    output in[1].ready
+    output in[1].ready to b[1].ready
       writes b[1].ready
-    input in[1].data
+    input in[1].data = %10
       reads b[1].data
   instance u_slice: sink at top.u_sink
-    input in[0].valid
+    input in[0].valid = %12
       reads more[1].valid
-    output in[0].ready
+    output in[0].ready to more[1].ready
       writes more[1].ready
-    input in[0].data
+    input in[0].data = %13
       reads more[1].data
-    input in[1].valid
+    input in[1].valid = %14
       reads more[2].valid
-    output in[1].ready
+    output in[1].ready to more[2].ready
       writes more[2].ready
-    input in[1].data
+    input in[1].data = %15
       reads more[2].data
-  instance u_any: any at top.u_any
-    inout it.clk
-      reads one.clk
-      writes one.clk
-    inout it.valid
-      reads one.valid
-      writes one.valid
-    inout it.ready
-      reads one.ready
-      writes one.ready
-    inout it.data
-      reads one.data
-      writes one.data
-    inout it.seen
-      reads one.seen
-      writes one.seen
   instance u_inner: source at top.u_first
-    output out.valid
+    output out.valid to w.inner.valid
       writes w.inner.valid
-    input out.ready
+    input out.ready = %16
       reads w.inner.ready
-    output out.data
+    output out.data to w.inner.data
       writes w.inner.data
 module source at top.u_first
   output out.valid: logic
   input out.ready: logic
   output out.data: logic [7:0]
-  opaque: assign at 19:10
+  %0: 1 = 1'd1
+  %1: 1 = out.ready
+  %2: 4 = concat 4*%1
+  assign %0: assign at 19:10
     writes out.valid
-  opaque: assign at 20:10
+  assign %2: assign at 20:10
     reads out.ready
     writes out.data[3:0]
 module sink at top.u_sink
@@ -170,21 +175,11 @@ module sink at top.u_sink
   input in[1].valid: logic
   output in[1].ready: logic
   input in[1].data: logic [7:0]
-  opaque: assign at 25:12
+  %0: 1 = in[0].valid
+  %1: 1 = in[1].valid
+  assign %0: assign at 25:12
     reads in[0].valid
     writes in[0].ready
-  opaque: assign at 25:12
+  assign %1: assign at 25:12
     reads in[1].valid
     writes in[1].ready
-module any at top.u_any
-  inout it.clk: logic
-  inout it.valid: logic
-  inout it.ready: logic
-  inout it.data: logic [7:0]
-  inout it.seen: logic
-  opaque: assign at 30:10
-    reads it.seen
-    writes it.valid
-  opaque: assign at 31:10
-    reads it.ready, it.data[2:0]
-    writes it.data[7:4]

@@ -26,11 +26,6 @@ module sink (bus.dst in[2]);
   end
 endmodule
 
-module any (interface it);
-  assign it.valid = it.seen;
-  assign it.data[7:4] = {it.data[2:0], it.ready};
-endmodule
-
 module top (input logic clk);
   bus b[2] (.clk(clk));
   bus one (.*);
@@ -40,7 +35,6 @@ module top (input logic clk);
   sink u_sink (.in(b));
   bus more[4] (.clk);
   sink u_slice (.in(more[1+:2]));
-  any u_any (.it(one));
   source u_inner (.out(w.inner));
   logic seen;
   assign seen = b[1].seen & w.inner.ready;

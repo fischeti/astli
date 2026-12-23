@@ -92,7 +92,7 @@ impl Module {
                 let direction = connection.direction.map_or("unknown", direction);
                 write!(out, "    {direction} {}", connection.port).unwrap();
                 match &connection.link {
-                    Link::Opaque => {}
+                    Link::Opaque => out.push_str(", opaque"),
                     Link::In(value) => write!(out, " = {}", id(*value)).unwrap(),
                     Link::Out(parts) => write!(out, " to {}", self.parts(parts)).unwrap(),
                 }
@@ -150,8 +150,14 @@ impl Module {
                 other,
             } => format!("mux {} {} {}", id(*select), id(*then), id(*other)),
             Op::Extract { of, low } => format!("extract {}{}", id(*of), bits(*low, width)),
+            // One beside itself, as an extended sign bit is, once.
             Op::Concat(parts) => {
-                let parts: Vec<String> = parts.iter().copied().map(id).collect();
+                let parts: Vec<String> = (parts.chunk_by(|a, b| a == b))
+                    .map(|run| match run.len() {
+                        1 => id(run[0]),
+                        count => format!("{count}*{}", id(run[0])),
+                    })
+                    .collect();
                 format!("concat {}", parts.join(" "))
             }
             Op::Pick { of, at } => format!("pick {} at {}", id(*of), id(*at)),
