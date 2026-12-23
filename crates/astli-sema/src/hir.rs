@@ -559,7 +559,8 @@ pub struct Class {
     /// The class it extends, a name with its parameters, `B #(T)`; and
     /// the arguments `extends B(…)` gives its constructor.
     pub extends: Option<(Type, Vec<Arg>)>,
-    /// The interface classes it implements.
+    /// The interface classes it implements, or, of an interface class, those
+    /// it extends past the first.
     pub implements: Vec<Type>,
 }
 

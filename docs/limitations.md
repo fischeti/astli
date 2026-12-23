@@ -504,8 +504,9 @@ member has a type, which `Elaboration::expr_type` gives, and no symbol.
 ### `check` reports a subset of what typing rejects
 
 `&&` or `||` on a handle, which other tools accept, is not reported, nor
-a handle given the handle of another class, which would need what each
-class extends. A `ref` or `output` argument, and the key an associative
+a handle given one of another specialization of its class, or of a class
+that implements an interface class and is not related to it
+([S94](sema.md#decisions)). A `ref` or `output` argument, and the key an associative
 array is indexed by, or a pattern for one gives, are not compared either
 ([S50](sema.md#decisions)). Of what is given to an unpacked array, a fill
 such as `'0`, a replication and the items of a concatenation are not
