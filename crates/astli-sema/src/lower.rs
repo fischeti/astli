@@ -2504,7 +2504,9 @@ fn struct_head(node: &SyntaxNode) -> (bool, Option<SyntaxKind>) {
 
 /// The name after a block's `begin :` or `fork :`.
 pub(crate) fn block_label(block: &ast::Block) -> Option<SyntaxToken> {
+    // Attributes stand before the keyword, the block's items after the label.
     let mut tokens = (block.syntax().children_with_tokens())
+        .skip_while(|element| !matches!(element.kind(), BEGIN_KW | FORK_KW))
         .take_while(|element| element.as_node().is_none())
         .filter_map(|element| element.into_token())
         .filter(|token| !token.kind().is_trivia())
