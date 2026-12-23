@@ -56,7 +56,7 @@ extern module sram_256x32 #(parameter int unsigned NumWords = 256)
 
 `check` holds every instance to the declared ports and parameters, and counts the outputs as drivers. `astli elab` shows the block as an `extern` leaf. If a file also has the module's body, such as a behavioural model, the body replaces the declaration, and the two don't count as declaring the name twice.
 
-Without a declaration, an instance of such a block is an `unknown-definition` error: `check` can't judge an instance of nothing. To check a design against a library you don't have the source of, put a declaration for each block it uses in a file of its own, a stub:
+Without a declaration, an instance of such a block is an `unknown-definition` error: `check` can't judge an instance of nothing. With `--top`, it is only a warning in a module the tops don't build, such as a wrapper of a memory macro that is in the filelist but not used by this configuration. To check a design against a library you don't have the source of, put a declaration for each block it uses in a file of its own, a stub:
 
 ```systemverilog
 // cells.sv

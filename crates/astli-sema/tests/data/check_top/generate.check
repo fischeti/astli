@@ -1,5 +1,9 @@
-10:30: error[unknown-port] `leaf` has no port `b`
-11:5: error[unknown-definition] no module, interface or program is called `absent_built`
-17:30: warning[unknown-port] `leaf` has no port `b`
-23:34: warning[unknown-port] `leaf` has no port `b`
-28:7: error[unset-parameter] `u_mid` gives no value to `Width`, which has no default
+12:30: error[unknown-port] `leaf` has no port `b`
+13:5: error[unknown-definition] no module, interface or program is called `absent_built`
+19:30: warning[unknown-port] `leaf` has no port `b`
+25:34: warning[unknown-port] `leaf` has no port `b`
+27:3: warning[unknown-definition] no module, interface or program is called `absent_unreached`
+28:8: warning[unknown-definition] no module, interface or program is called `absent_target`
+31:16: warning[unknown-definition] no module, interface or program is called `absent_bound`
+32:10: error[unknown-definition] no module, interface or program is called `absent_bound_built`
+35:7: error[unset-parameter] `u_mid` gives no value to `Width`, which has no default
