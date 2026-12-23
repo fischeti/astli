@@ -1,7 +1,8 @@
 top (frame 0)
   data rows: array [0:3] of logic [7:0]
   data sums: array [0:3] of logic [7:0]
-  data by_name: unknown (not modelled: associative array)
+  data by_name: associative array [string] of bit signed [31:0]
+  data grid: associative array [string] of array [0:3] of bit signed [31:0]
   always_comb
     begin
       foreach
@@ -23,11 +24,23 @@ top (frame 0)
   initial
     begin
       foreach
-        by_name: unknown (not modelled: associative array) at top.by_name
-        local key: unknown (not modelled: associative array)
+        by_name: associative array [string] of bit signed [31:0] at top.by_name
+        local key: string
         do
-          by_name[key] = 0: unknown (not modelled: associative array)
-            by_name[key]: unknown (not modelled: associative array)
-              by_name: unknown (not modelled: associative array) at top.by_name
-              key: unknown (not modelled: associative array) at top.key
-            0: unknown (not modelled: associative array), own bit signed [31:0] = unknown (not modelled: associative array)
+          by_name[key] = 0: bit signed [31:0]
+            by_name[key]: bit signed [31:0]
+              by_name: associative array [string] of bit signed [31:0] at top.by_name
+              key: string at top.key
+            0: bit signed [31:0] = 32'sd0
+      foreach
+        grid: associative array [string] of array [0:3] of bit signed [31:0] at top.grid
+        local key: string
+        local column: bit signed [31:0]
+        do
+          grid[key][column] = column: bit signed [31:0]
+            grid[key][column]: bit signed [31:0]
+              grid[key]: array [0:3] of bit signed [31:0]
+                grid: associative array [string] of array [0:3] of bit signed [31:0] at top.grid
+                key: string at top.key
+              column: bit signed [31:0] at top.column
+            column: bit signed [31:0] at top.column

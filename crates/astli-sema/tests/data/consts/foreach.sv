@@ -78,7 +78,7 @@ package p;
     return count;
   endfunction
 
-  // An associative array has no type sema knows.
+  // What an associative array holds is not evaluated.
   function automatic int keys();
     int by_name[string];
     int count = 0;

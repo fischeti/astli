@@ -217,6 +217,8 @@ impl Elaboration {
                 Value::Array(values) => Ty::Array(Arc::new(dynamic.sized(values.len()))),
                 value => return value::derived([value], Reason::Invalid),
             },
+            // It has no value, so neither has an entry.
+            Ty::Associative(_) => return value::derived([&value], Reason::Invalid),
             ty => ty,
         };
         // An index sema cannot evaluate selects what it cannot either; one

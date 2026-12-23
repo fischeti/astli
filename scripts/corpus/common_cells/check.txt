@@ -9,7 +9,6 @@ note: dependency `tech_cells_generic` has no astli.toml, so astli uses `[describ
 $ astli check
 src/deprecated/stream_test.sv:17:7: warning[unsupported-construct]: astli does not type `stream`, an interface type
 src/deprecated/stream_test.sv:22:9: warning[unsupported-construct]: astli does not type `stream`, an interface type
-test/cc_cb_filter_tb.sv:51:9: warning[unsupported-construct]: astli does not type `control_array`, an associative array
 test/cc_clk_int_div_tb.sv:165:39: warning[unsupported-construct]: astli does not type a let
 test/cc_clk_int_div_tb.sv:166:39: warning[unsupported-construct]: astli does not type a let
 test/cc_fifo_tb.sv:97:29: warning[multiple-drivers]: `clk` is driven by a continuous assignment and by an `initial`

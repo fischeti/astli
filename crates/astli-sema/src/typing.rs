@@ -671,7 +671,7 @@ fn mismatch(
             .then_some("an enum takes only a value of its own type, or one cast to it"),
         Ty::Packed(_) => match source {
             Ty::String => Some("a string converts to an integral type only by a cast"),
-            Ty::Array(_) | Ty::Dynamic(_) | Ty::Struct(_) => {
+            Ty::Array(_) | Ty::Dynamic(_) | Ty::Associative(_) | Ty::Struct(_) => {
                 Some("an unpacked value converts to a packed one only by a cast")
             }
             Ty::Class(_) | Ty::Null => Some("a handle converts to no integral type"),
@@ -681,6 +681,7 @@ fn mismatch(
             Ty::String
             | Ty::Array(_)
             | Ty::Dynamic(_)
+            | Ty::Associative(_)
             | Ty::Struct(_)
             | Ty::Class(_)
             | Ty::Null => Some("a real takes only a number"),
@@ -715,7 +716,14 @@ fn mismatch(
             Ty::Class(_) | Ty::Null => None,
             _ => Some("a handle takes only a handle, or `null`"),
         },
-        Ty::Dynamic(_) | Ty::Null | Ty::Unknown(_) => None,
+        Ty::Associative(_) => (!matches!(kind, Some(ExprKind::Pattern { .. }))
+            && !source.equivalent(target))
+        .then_some(
+            "an associative array takes only one of an equivalent type with equivalent keys",
+        ),
+        Ty::Dynamic(_) => matches!(source, Ty::Associative(_))
+            .then_some("a dynamic array or a queue takes no associative array"),
+        Ty::Null | Ty::Unknown(_) => None,
     }
 }
 

@@ -298,6 +298,13 @@ fn ty_into(out: &mut String, ty: &Ty, depth: usize) {
             });
             ty_into(out, &dynamic.element, depth);
         }
+        Ty::Associative(array) => {
+            match &array.index {
+                Some(index) => write!(out, "associative array [{index}] of ").unwrap(),
+                None => out.push_str("associative array [*] of "),
+            }
+            ty_into(out, &array.element, depth);
+        }
         _ => write!(out, "{ty}").unwrap(),
     }
 }

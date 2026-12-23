@@ -226,6 +226,10 @@ impl Elaboration {
         target: &Ty,
         f: &mut dyn FnMut(ExprId, &Ty),
     ) {
+        // An entry each, or what an entry not written reads.
+        if let Ty::Associative(array) = target {
+            return items.iter().for_each(|item| f(item.value, &array.element));
+        }
         let slots = self.slots(cx, items, target);
         let fillers = (slots.as_ref()).map_err(|reason| *reason);
         let fillers = fillers.and_then(|slots| self.fillers(cx, items, inherited, slots));
@@ -313,6 +317,7 @@ impl Elaboration {
                 return Value::unknown(Reason::Budget);
             }
         }
+        values.truncate(dynamic.limit.unwrap_or(values.len()));
         Value::Array(values.into())
     }
 
@@ -375,6 +380,7 @@ fn slots(target: &Ty) -> Result<Slots, Reason> {
         }
         Ty::Array(array) => elements(array.left, array.right, array.element.clone(), Whole::Array),
         Ty::Struct(ty) => members(ty, Whole::Struct),
+        Ty::Associative(_) => Err(Reason::Unmodelled(Construct::AssociativeArray)),
         Ty::Unknown(why) => Err(why.reason()),
         _ => Err(Reason::Invalid),
     }

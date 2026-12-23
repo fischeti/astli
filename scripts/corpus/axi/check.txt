@@ -10,40 +10,20 @@ note: dependency `tech_cells_generic` has no astli.toml, so astli uses `[describ
   = help: the same keys under `[package]` in a dependency's own astli.toml make its description unnecessary
 
 $ astli check
-src/axi_sim_mem.sv:118:19: warning[unsupported-construct]: astli does not type `mem`, an associative array
-src/axi_sim_mem.sv:119:19: warning[unsupported-construct]: astli does not type `rerr`, an associative array
-src/axi_sim_mem.sv:120:19: warning[unsupported-construct]: astli does not type `werr`, an associative array
 src/axi_test.sv:35:7: warning[unsupported-construct]: astli does not type `axi`, an interface type
 src/axi_test.sv:41:9: warning[unsupported-construct]: astli does not type `axi`, an interface type
 src/axi_test.sv:296:7: warning[unsupported-construct]: astli does not type `axi`, an interface type
 src/axi_test.sv:309:9: warning[unsupported-construct]: astli does not type `axi`, an interface type
-src/axi_test.sv:1364:12: warning[unsupported-construct]: astli does not type `memory_q`, an associative array
 src/axi_test.sv:1988:7: warning[unsupported-construct]: astli does not type `axi`, an interface type
-src/axi_test.sv:1990:22: warning[unsupported-construct]: astli does not type `memory_q`, an associative array
 src/axi_test.sv:2010:9: warning[unsupported-construct]: astli does not type `axi`, an interface type
 src/axi_test.sv:2140:29: warning[unsupported-construct]: astli does not type the method `find`
 test/tb_axi_dw_pkg.sv:122:7: warning[unsupported-construct]: astli does not type `slv_port_axi`, an interface type
 test/tb_axi_dw_pkg.sv:128:7: warning[unsupported-construct]: astli does not type `mst_port_axi`, an interface type
 test/tb_axi_dw_pkg.sv:167:11: warning[unsupported-construct]: astli does not type `slv_port_vif`, an interface type
 test/tb_axi_dw_pkg.sv:173:11: warning[unsupported-construct]: astli does not type `mst_port_vif`, an interface type
-test/tb_axi_dw_pkg.sv:590:36: warning[unsupported-construct]: astli does not type `slv_port_r_cnt`, an associative array
-test/tb_axi_dw_pkg.sv:591:36: warning[unsupported-construct]: astli does not type `mst_port_r_cnt`, an associative array
 test/tb_axi_dw_pkg.sv:607:11: warning[unsupported-construct]: astli does not type `slv_port_vif`, an interface type
 test/tb_axi_dw_pkg.sv:613:11: warning[unsupported-construct]: astli does not type `mst_port_vif`, an interface type
-test/tb_axi_dw_pkg.sv:920:36: warning[unsupported-construct]: astli does not type `slv_port_r_cnt`, an associative array
-test/tb_axi_dw_pkg.sv:921:36: warning[unsupported-construct]: astli does not type `mst_port_r_cnt`, an associative array
-test/tb_axi_dw_pkg.sv:922:36: warning[unsupported-construct]: astli does not type `slv_port_r`, an associative array
-test/tb_axi_dw_pkg.sv:923:36: warning[unsupported-construct]: astli does not type `slv_port_r_pnt`, an associative array
 test/tb_axi_dw_pkg.sv:949:11: warning[unsupported-construct]: astli does not type `slv_port_vif`, an interface type
 test/tb_axi_dw_pkg.sv:955:11: warning[unsupported-construct]: astli does not type `mst_port_vif`, an interface type
-test/tb_axi_iw_converter.sv:200:13: warning[unsupported-construct]: astli does not type `aws_by_addr`, an associative array
-test/tb_axi_iw_converter.sv:201:13: warning[unsupported-construct]: astli does not type `aws_by_downstream_id`, an associative array
-test/tb_axi_iw_converter.sv:202:13: warning[unsupported-construct]: astli does not type `aws_by_upstream_id`, an associative array
-test/tb_axi_iw_converter.sv:204:13: warning[unsupported-construct]: astli does not type `ars_by_addr`, an associative array
-test/tb_axi_iw_converter.sv:205:13: warning[unsupported-construct]: astli does not type `ars_by_downstream_id`, an associative array
-test/tb_axi_iw_converter.sv:206:13: warning[unsupported-construct]: astli does not type `ars_by_upstream_id`, an associative array
-test/tb_axi_iw_converter.sv:207:13: warning[unsupported-construct]: astli does not type `rs_by_upstream_id`, an associative array
-test/tb_axi_iw_converter.sv:208:13: warning[unsupported-construct]: astli does not type `bs_by_upstream_id`, an associative array
-test/tb_axi_to_apb.sv:355:16: warning[unsupported-construct]: astli does not type `mem`, an associative array
 test/tb_axi_xbar.sv:252:5: warning[unsupported-construct]: astli does not type `master_monitor_vif`, an interface type
 test/tb_axi_xbar.sv:258:5: warning[unsupported-construct]: astli does not type `slave_monitor_vif`, an interface type

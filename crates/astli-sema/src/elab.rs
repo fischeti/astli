@@ -44,7 +44,7 @@ use crate::design::{Design, FileId, SymbolRef};
 use crate::hir::*;
 use crate::resolve::{Names, Resolution};
 use crate::types::{
-    self, ArrayTy, ClassTy, DynamicTy, EnumTy, MemberTy, Packed, Shape, StructTy, Ty,
+    self, ArrayTy, AssociativeTy, ClassTy, DynamicTy, EnumTy, MemberTy, Packed, Shape, StructTy, Ty,
 };
 use crate::unknown::Reason;
 use crate::value::{self, Bits, Literal, Value};
@@ -916,16 +916,33 @@ impl Elaboration {
         // The first unpacked dimension is the outermost.
         for dim in unpacked.iter().rev() {
             let hir = &self.design[cx.file];
-            let queue = match dim {
-                Dim::Empty => Some(false),
-                Dim::Single(size) if matches!(hir[*size].kind, ExprKind::Keyword(DOLLAR)) => {
-                    Some(true)
-                }
+            let dollar = |expr: ExprId| matches!(hir[expr].kind, ExprKind::Keyword(DOLLAR));
+            let queue = match *dim {
+                Dim::Empty => Some((false, None)),
+                Dim::Single(size) if dollar(size) => Some((true, None)),
+                Dim::Range(left, last) if dollar(left) => match self.bound(cx, last) {
+                    Ok(last @ 0..) => Some((true, Some(last as usize + 1))),
+                    Ok(_) => return Ty::unknown(Reason::Invalid),
+                    Err(reason) => return Ty::unknown(reason),
+                },
                 _ => None,
             };
-            if let Some(queue) = queue {
+            if let Some((queue, limit)) = queue {
                 whole = Ty::Dynamic(Arc::new(DynamicTy {
                     queue,
+                    limit,
+                    element: whole,
+                }));
+                continue;
+            }
+            let index = match *dim {
+                Dim::Wildcard => Some(None),
+                Dim::Single(size) => self.index_type(cx, size).map(Some),
+                _ => None,
+            };
+            if let Some(index) = index {
+                whole = Ty::Associative(Arc::new(AssociativeTy {
+                    index,
                     element: whole,
                 }));
                 continue;
@@ -987,40 +1004,38 @@ impl Elaboration {
     }
 
     /// An unpacked dimension's bounds: `[left:right]`, or `[n]` as `[0:n-1]`.
-    /// Why not for a bounded queue or an associative array, whose size is
-    /// not a constant, or a bound sema cannot evaluate.
+    /// Why not for a dynamic array, a queue or an associative array, which
+    /// have none, or a bound sema cannot evaluate.
     pub(crate) fn unpacked_bounds(&self, cx: Cx, dim: &Dim) -> Result<(i64, i64), Reason> {
-        let hir = &self.design[cx.file];
-        let associative = Err(Reason::Unmodelled(Construct::AssociativeArray));
         match *dim {
-            Dim::Range(left, _) if matches!(hir[left].kind, ExprKind::Keyword(DOLLAR)) => {
-                Err(Reason::Unmodelled(Construct::BoundedQueue))
-            }
             Dim::Range(left, right) => Ok((self.bound(cx, left)?, self.bound(cx, right)?)),
-            Dim::Single(size) => match hir[size].kind {
-                ExprKind::Keyword(_) | ExprKind::Type(_) => associative,
-                _ if !self.is_constant_size(cx, size) => associative,
-                _ => match self.integer(cx, size)? {
-                    size @ 1.. => Ok((0, size - 1)),
-                    _ => Err(Reason::Invalid),
-                },
+            Dim::Single(size) => match self.integer(cx, size)? {
+                size @ 1.. => Ok((0, size - 1)),
+                _ => Err(Reason::Invalid),
             },
-            Dim::Wildcard => associative,
-            // A dynamic array's, which is not reached here.
-            Dim::Empty => Err(Reason::Invalid),
+            Dim::Empty | Dim::Wildcard => Err(Reason::Invalid),
         }
     }
 
-    /// Whether `[size]` holds a size rather than an associative array's
-    /// index type.
-    fn is_constant_size(&self, cx: Cx, size: ExprId) -> bool {
-        match self.resolution(cx, size) {
-            Some(Resolution::Declared(at)) => !matches!(
-                self.design.symbol(at).kind,
-                SymbolKind::Typedef(_) | SymbolKind::Parameter(Parameter { is_type: true, .. })
-            ),
-            _ => true,
-        }
+    /// The type of an associative array's keys, `[size]` its dimension;
+    /// `None` where that holds a size rather than a type.
+    fn index_type(&self, cx: Cx, size: ExprId) -> Option<Ty> {
+        // A class may be one specialization of it, `C#(8)`.
+        let name = match self.design[cx.file][size].kind {
+            ExprKind::Keyword(_) | ExprKind::Type(_) => return Some(self.type_or_expr(cx, size)),
+            ExprKind::Call { callee, .. } => callee,
+            _ => size,
+        };
+        let Some(Resolution::Declared(at)) = self.resolution(cx, name) else {
+            return None;
+        };
+        let names_type = matches!(
+            self.design.symbol(at).kind,
+            SymbolKind::Typedef(_)
+                | SymbolKind::Parameter(Parameter { is_type: true, .. })
+                | SymbolKind::Class(_)
+        );
+        names_type.then(|| self.named_type(cx, size))
     }
 
     /// A struct or union of `fields`: packed, of packed members, or not.

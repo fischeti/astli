@@ -22,8 +22,10 @@ pub enum Ty {
     String,
     /// An unpacked array of a fixed size.
     Array(Arc<ArrayTy>),
-    /// A dynamic array or an unbounded queue, whose size is its value's.
+    /// A dynamic array or a queue, whose size is its value's.
     Dynamic(Arc<DynamicTy>),
+    /// An associative array, whose entries only running the design decides.
+    Associative(Arc<AssociativeTy>),
     /// An unpacked struct or union.
     Struct(Arc<StructTy>),
     /// A handle to an object of a class, or of one extending it. Every
@@ -31,8 +33,8 @@ pub enum Ty {
     Class(Arc<ClassTy>),
     /// `null`, which any handle may hold.
     Null,
-    /// A type sema does not model, or cannot decide: an associative array,
-    /// a bounded queue, an interface. It keeps its reason.
+    /// A type sema does not model, or cannot decide, as an interface. It
+    /// keeps its reason.
     Unknown(Unknown),
 }
 
@@ -84,11 +86,14 @@ pub struct ArrayTy {
     pub element: Ty,
 }
 
-/// A dynamic array, `[]`, or an unbounded queue, `[$]`: indexed from 0 to
-/// its size less one.
+/// A dynamic array, `[]`, or a queue, `[$]`: indexed from 0 to its size
+/// less one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DynamicTy {
     pub queue: bool,
+    /// The most elements a bounded queue holds, 4 for `[$:3]`: those past
+    /// it are dropped.
+    pub limit: Option<usize>,
     pub element: Ty,
 }
 
@@ -101,6 +106,15 @@ impl DynamicTy {
             element: self.element.clone(),
         }
     }
+}
+
+/// An associative array: an entry of type `element` for each key written.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AssociativeTy {
+    /// The type of a key, `string` in `[string]`; `None` for `[*]`, which
+    /// any integral value indexes.
+    pub index: Option<Ty>,
+    pub element: Ty,
 }
 
 /// A struct or union, packed or not.
@@ -240,14 +254,13 @@ impl Ty {
 
     /// Whether a value of it may hold an `x` or `z` anywhere: a four-state
     /// packed type, or an aggregate of one. A real, a string or a handle
-    /// may not. Nor, by assumption, may a type sema does not model, as an
-    /// associative array or a bounded queue, so comparing two of them is
-    /// two-state as comparing two dynamic arrays is.
+    /// may not. Nor, by assumption, may a type sema does not model.
     pub fn four_state(&self) -> bool {
         match self {
             Ty::Packed(packed) => packed.four_state,
             Ty::Array(array) => array.element.four_state(),
             Ty::Dynamic(dynamic) => dynamic.element.four_state(),
+            Ty::Associative(array) => array.element.four_state(),
             Ty::Struct(ty) => ty.members.iter().any(|member| member.ty.four_state()),
             Ty::Real { .. } | Ty::String | Ty::Class(_) | Ty::Null | Ty::Unknown(_) => false,
         }
@@ -256,7 +269,8 @@ impl Ty {
     /// Whether it is equivalent to `other`: packed types of one width,
     /// signing and states, an enum only to itself; unpacked arrays of as
     /// many equivalent elements, dynamic ones and queues of equivalent
-    /// elements. What sema cannot type is equivalent to anything.
+    /// elements, whatever a queue's bound, and associative ones of
+    /// equivalent keys too. What sema cannot type is equivalent to anything.
     ///
     /// A packed struct or union is its bits, as a packed array is, so its
     /// members do not matter: it is equivalent to a vector of its width,
@@ -274,6 +288,13 @@ impl Ty {
             }
             (Ty::Dynamic(a), Ty::Dynamic(b)) => {
                 a.queue == b.queue && a.element.equivalent(&b.element)
+            }
+            (Ty::Associative(a), Ty::Associative(b)) => {
+                let keys = match (&a.index, &b.index) {
+                    (Some(a), Some(b)) => a.equivalent(b),
+                    (a, b) => a.is_none() && b.is_none(),
+                };
+                keys && a.element.equivalent(&b.element)
             }
             (Ty::Unknown(_), _) | (_, Ty::Unknown(_)) => true,
             _ => self == other,
@@ -308,19 +329,29 @@ impl Ty {
                     false => members.try_fold(0u64, |sum, bits| sum.checked_add(bits?)),
                 }
             }
-            Ty::String | Ty::Dynamic(_) | Ty::Class(_) | Ty::Null | Ty::Unknown(_) => None,
+            Ty::String
+            | Ty::Dynamic(_)
+            | Ty::Associative(_)
+            | Ty::Class(_)
+            | Ty::Null
+            | Ty::Unknown(_) => None,
         }
     }
 
     /// The type of a `foreach`'s variable that walks its `n`th dimension,
     /// unpacked ones first, counting from 0: an `int`, as the standard
     /// gives for a fixed-size array, packed or not, a dynamic array, a
-    /// queue and a string, which is one of bytes. Unknown for the reason
-    /// of a type on the way that sema does not know, and invalid past the
-    /// last dimension.
+    /// queue and a string, which is one of bytes, and an associative
+    /// array's key type. Unknown for the reason of a type on the way that
+    /// sema does not know, and invalid past the last dimension and for a
+    /// `[*]`, whose keys have no one type and no loop may walk.
     pub fn index(&self, n: usize) -> Ty {
         let element = match self {
             Ty::Unknown(_) => return self.clone(),
+            Ty::Associative(array) if n == 0 => {
+                return (array.index.clone()).unwrap_or(Ty::unknown(Reason::Invalid));
+            }
+            Ty::Associative(array) => array.element.clone(),
             Ty::Array(array) => array.element.clone(),
             Ty::Dynamic(dynamic) => dynamic.element.clone(),
             Ty::String => Ty::Packed(Packed::vector(8, true, false)),
@@ -334,15 +365,13 @@ impl Ty {
     }
 
     /// The bounds of its `n`th dimension, unpacked ones first, counting from
-    /// 1; what `$left` and its kind read. A dynamic array's own is its
-    /// value's, which a type does not know.
+    /// 1; what `$left` and its kind read. A dynamic or an associative
+    /// array's own is its value's, which a type does not know.
     pub fn dimension(&self, n: u32) -> Option<(i64, i64)> {
-        if let Ty::Dynamic(dynamic) = self {
-            return dynamic
-                .element
-                .dimension(n.checked_sub(1).filter(|&n| n > 0)?);
-        }
+        let inner = || n.checked_sub(1).filter(|&n| n > 0);
         let range = match self {
+            Ty::Dynamic(dynamic) => return dynamic.element.dimension(inner()?),
+            Ty::Associative(array) => return array.element.dimension(inner()?),
             Ty::Array(array) => (array.left, array.right),
             Ty::Packed(packed) => packed.range()?,
             _ => return None,
@@ -374,6 +403,10 @@ impl fmt::Display for Ty {
             Ty::Dynamic(dynamic) => match dynamic.queue {
                 true => write!(f, "queue of {}", dynamic.element),
                 false => write!(f, "dynamic array of {}", dynamic.element),
+            },
+            Ty::Associative(array) => match &array.index {
+                Some(index) => write!(f, "associative array [{index}] of {}", array.element),
+                None => write!(f, "associative array [*] of {}", array.element),
             },
             Ty::Struct(ty) => write!(f, "{ty}"),
             Ty::Class(class) => f.write_str(&class.name),

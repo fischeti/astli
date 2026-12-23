@@ -48,6 +48,32 @@ class counter;
   endtask
 endclass
 
+// An associative array has a type, so one a package declares and a top
+// reads is no cause; what a constant one holds is not evaluated, nor is a
+// function that declares one, each a cause where a width needs it.
+package tables;
+  int seeds [string];
+  localparam int Widths [string] = '{"a": 4, default: 8};
+
+  function automatic int distinct(int n);
+    int seen [int];
+    for (int i = 0; i < n; i++) seen[i % 3] = 1;
+    return seen.num();
+  endfunction
+endpackage
+
+module keyed (output int y);
+  localparam int Distinct = tables::distinct(8);
+  logic [tables::Widths["a"]-1:0] row;
+  logic [Distinct-1:0] column;
+  initial begin
+    tables::seeds["a"] = 1;
+    y = tables::seeds["a"] + tables::seeds.num();
+    row = '0;
+    column = '0;
+  end
+endmodule
+
 module classy (input logic clk);
   counter c = new();
   initial c.bump(clk);
@@ -58,4 +84,5 @@ module top (input logic clk);
   counted u_counted ();
   unrolled u_unrolled ();
   classy u_classy (.clk);
+  keyed u_keyed (.y());
 endmodule

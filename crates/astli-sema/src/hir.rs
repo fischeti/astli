@@ -1210,10 +1210,9 @@ pub enum Construct {
     /// A list of values a macro writes where a `bins` or a modport
     /// expects `{…}`.
     MacroList,
-    /// An associative array, `int a[string]`, which sema gives no type.
+    /// An associative array's value: a pattern for one, and a constant
+    /// function that declares one, which sema does not evaluate.
     AssociativeArray,
-    /// A queue with a bound, `int q[$:7]`, which sema gives no type.
-    BoundedQueue,
     /// An interface or a virtual interface as a type, which sema gives
     /// none: what is read through one is found in the instance it is
     /// connected to.
@@ -1258,7 +1257,6 @@ impl std::fmt::Display for Construct {
             Construct::MethodEvent => "method event",
             Construct::MacroList => "macro list",
             Construct::AssociativeArray => "associative array",
-            Construct::BoundedQueue => "bounded queue",
             Construct::Interface => "interface type",
             Construct::Union => "union",
             Construct::SystemFunction => "system function",

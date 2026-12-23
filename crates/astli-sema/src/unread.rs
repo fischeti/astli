@@ -439,10 +439,12 @@ impl<'a> Roots<'a> {
                 Some(Resolution::Declared(at)) if need == Need::Type => {
                     return self.declaration(body, at, reason, root);
                 }
-                // A parameter's value is written where it is given.
+                // A parameter's value is written where it is given; a pattern
+                // has none by itself, only as the parameter's type.
                 Some(Resolution::Declared(at)) => match self.elaboration.value_source(body, at) {
                     Some((from, value))
-                        if self.elaboration.eval(from, value).reason() == Some(reason) =>
+                        if self.elaboration.eval(from, value).reason() == Some(reason)
+                            || self.is_pattern(from, value) =>
                     {
                         (file, _) = self.elaboration.scope(from);
                         (body, expr) = (from, value);
@@ -542,6 +544,14 @@ impl<'a> Roots<'a> {
         }
     }
 
+    fn is_pattern(&self, body: BodyId, expr: ExprId) -> bool {
+        let (file, _) = self.elaboration.scope(body);
+        matches!(
+            self.design()[file][expr].kind,
+            ExprKind::Pattern { ty: None, .. }
+        )
+    }
+
     /// The first operand of `expr` whose value is unknown for `reason`.
     fn operand_valued(
         &self,
@@ -594,13 +604,7 @@ impl<'a> Roots<'a> {
         {
             return self.descend(at.file, body, from, reason, root, Need::Type);
         }
-        if let Root::Construct(
-            construct @ (Construct::AssociativeArray
-            | Construct::BoundedQueue
-            | Construct::Interface
-            | Construct::Union),
-        ) = root
-        {
+        if let Root::Construct(construct @ (Construct::Interface | Construct::Union)) = root {
             let diagnostic =
                 diagnostics::declared_untyped(&name.text, &what(construct), name.span, error);
             return self.tell(at.file, diagnostic);
@@ -677,6 +681,7 @@ fn stands_for(hir: &Hir, expr: ExprId, construct: Construct) -> bool {
         | (Construct::Tagged, ExprKind::Tagged { .. })
         | (Construct::ToleranceRange, ExprKind::Range { .. })
         | (Construct::Union, ExprKind::Pattern { .. })
+        | (Construct::AssociativeArray, ExprKind::Pattern { .. } | ExprKind::Call { .. })
         | (Construct::Method, ExprKind::With { .. } | ExprKind::Call { .. })
         | (Construct::Statement, ExprKind::Call { .. })
         | (Construct::Syntax(SyntaxKind::LET_DECL), ExprKind::Call { .. })

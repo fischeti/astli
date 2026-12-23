@@ -121,6 +121,7 @@ impl Elaboration {
                     None => dynamic.element.clone(),
                     Some(_) => Ty::Dynamic(dynamic),
                 },
+                Ty::Associative(array) if range.is_none() => array.element.clone(),
                 // A character, a `byte`.
                 Ty::String if range.is_none() => Ty::Packed(Packed::vector(8, true, false)),
                 base => match self.selected(cx, &base, *index, *range) {
@@ -140,12 +141,14 @@ impl Elaboration {
                 // declares or inherits.
                 match self.resolution(cx, expr) {
                     Some(Resolution::Declared(at)) if self.in_class(at) => self.type_in(cx, at),
-                    // An enum's method called without parentheses.
+                    // An enum's or an associative array's method called
+                    // without parentheses.
                     _ => match &base {
                         Ty::Packed(Packed {
                             shape: Shape::Enum(_),
                             ..
-                        }) => method_type(&base, &name.text),
+                        })
+                        | Ty::Associative(_) => method_type(&base, &name.text),
                         _ => types::derived([&base], Reason::Unresolved),
                     },
                 }
@@ -473,7 +476,9 @@ impl Elaboration {
             }
             ExprKind::Range { .. } => Err(Reason::Unmodelled(Construct::ToleranceRange)),
             _ => match self.self_type(cx, item) {
-                Ty::Array(_) | Ty::Dynamic(_) => in_value(tested, self.eval_self(cx, item), ty),
+                Ty::Array(_) | Ty::Dynamic(_) | Ty::Associative(_) => {
+                    in_value(tested, self.eval_self(cx, item), ty)
+                }
                 _ => in_value(tested, self.eval_at(cx, item, ty), ty),
             },
         }
@@ -572,7 +577,9 @@ impl Elaboration {
                 self.text_elements(&text, Some(size), &array.element)
             }
             (Value::Bits(text), Ty::Dynamic(dynamic)) if dynamic.element.is_byte() => {
-                self.text_elements(&text, None, &dynamic.element)
+                let chars = u64::from(text.width().div_ceil(8));
+                let size = dynamic.limit.map(|limit| chars.min(limit as u64));
+                self.text_elements(&text, size, &dynamic.element)
             }
             (Value::Array(values), Ty::Array(array)) => {
                 let size = array.left.abs_diff(array.right) + 1;
@@ -582,7 +589,8 @@ impl Elaboration {
                 self.convert_elements(&values, &array.element)
             }
             (Value::Array(values), Ty::Dynamic(dynamic)) => {
-                self.convert_elements(&values, &dynamic.element)
+                let held = dynamic.limit.unwrap_or(values.len()).min(values.len());
+                self.convert_elements(&values[..held], &dynamic.element)
             }
             (Value::Struct(values), Ty::Struct(ty)) if values.len() == ty.members.len() => {
                 Value::Struct(
@@ -903,11 +911,13 @@ pub(crate) fn merge(a: &Ty, b: &Ty) -> Ty {
         (Ty::Real { .. }, Ty::Packed(_)) => a.clone(),
         (Ty::Packed(_), Ty::Real { .. }) => b.clone(),
         (Ty::String, Ty::String) => Ty::String,
-        (Ty::Array(_) | Ty::Dynamic(_) | Ty::Struct(_) | Ty::Class(_) | Ty::Null, _) if a == b => {
-            a.clone()
-        }
+        (Ty::Struct(_) | Ty::Class(_) | Ty::Null, _) if a == b => a.clone(),
         // Two arrays of equivalent types give the first's.
-        (Ty::Array(_), Ty::Array(_)) | (Ty::Dynamic(_), Ty::Dynamic(_)) if a.equivalent(b) => {
+        (Ty::Array(_), Ty::Array(_))
+        | (Ty::Dynamic(_), Ty::Dynamic(_))
+        | (Ty::Associative(_), Ty::Associative(_))
+            if a.equivalent(b) =>
+        {
             a.clone()
         }
         // `null` takes the handle's type.
@@ -1038,6 +1048,7 @@ pub(crate) fn initial(ty: &Ty) -> Value {
             }
         }
         Ty::Dynamic(_) => Value::Array(Arc::new([])),
+        Ty::Associative(_) => Value::unknown(Reason::Unmodelled(Construct::AssociativeArray)),
         Ty::Struct(ty) => Value::Struct(
             ty.members
                 .iter()
@@ -1187,6 +1198,7 @@ fn singular(ty: &Ty) -> &Ty {
     match ty {
         Ty::Array(array) => singular(&array.element),
         Ty::Dynamic(dynamic) => singular(&dynamic.element),
+        Ty::Associative(array) => singular(&array.element),
         ty => ty,
     }
 }
@@ -1240,9 +1252,11 @@ fn streamed(ty: &Ty) -> Result<u64, Reason> {
         Ty::Struct(ty) => ty.members.iter().try_fold(0u64, |sum, member| {
             Ok(sum.saturating_add(streamed(&member.ty)?))
         }),
-        // A string's length, a dynamic array's or a queue's size and the
+        // A string's length, the size of an array that is not fixed and the
         // object a handle refers to are known only once the design runs.
-        Ty::String | Ty::Dynamic(_) | Ty::Class(_) | Ty::Null => Err(Reason::Runtime),
+        Ty::String | Ty::Dynamic(_) | Ty::Associative(_) | Ty::Class(_) | Ty::Null => {
+            Err(Reason::Runtime)
+        }
         Ty::Real { .. } => Err(Reason::Invalid),
         Ty::Unknown(why) => Err(why.reason()),
     }

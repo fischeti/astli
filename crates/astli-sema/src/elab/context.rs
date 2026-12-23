@@ -265,7 +265,7 @@ impl Elaboration {
                         }
                         // An array's elements are compared, each at the type.
                         _ => match self.self_type(cx, item) {
-                            Ty::Array(_) | Ty::Dynamic(_) => own(item, f),
+                            Ty::Array(_) | Ty::Dynamic(_) | Ty::Associative(_) => own(item, f),
                             _ => self.sized_at(cx, item, &common, f),
                         },
                     }

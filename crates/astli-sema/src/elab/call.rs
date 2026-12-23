@@ -499,7 +499,9 @@ impl Elaboration {
         let returns = self.type_of(owner, at.symbol);
         bound.insert(at.symbol, initial(&returns));
         *run.locals.borrow_mut() = bound;
-        self.declare(callee, *scope);
+        if let Err(reason) = self.declare(callee, *scope) {
+            return Value::unknown(reason);
+        }
 
         DEPTH.set(DEPTH.get() + 1);
         let flow = self.block(callee, body);
@@ -513,11 +515,12 @@ impl Elaboration {
         self.convert(value, &returns)
     }
 
-    /// Gives each variable `scope` declares its initial value.
-    fn declare(&self, cx: Cx, scope: ScopeId) {
+    /// Gives each variable `scope` declares its initial value; why not for
+    /// an associative array, whose entries have none to write or read.
+    fn declare(&self, cx: Cx, scope: ScopeId) -> Result<(), Reason> {
         let hir = &self.design[cx.file];
         let Some(run) = cx.run else {
-            return;
+            return Ok(());
         };
         for member in &hir[scope].members {
             let Member::Declare(symbol) = member else {
@@ -531,12 +534,16 @@ impl Elaboration {
                 symbol: *symbol,
             };
             let ty = self.type_in(cx, at);
+            if let Ty::Associative(_) = ty {
+                return Err(Reason::Unmodelled(Construct::AssociativeArray));
+            }
             let value = match data.init {
                 Some(init) => self.eval_assign(cx, init, &ty),
                 None => initial(&ty),
             };
             run.locals.borrow_mut().insert(*symbol, value);
         }
+        Ok(())
     }
 
     /// Takes a step of the run's budget; `false` once it is spent.
@@ -580,10 +587,10 @@ impl Elaboration {
                 scope,
                 join: None,
                 stmts,
-            } => {
-                self.declare(cx, *scope);
-                self.block(cx, stmts)
-            }
+            } => match self.declare(cx, *scope) {
+                Ok(()) => self.block(cx, stmts),
+                Err(reason) => Flow::Stop(reason),
+            },
             StmtKind::If {
                 condition,
                 then_branch,
@@ -604,7 +611,9 @@ impl Elaboration {
                 ..
             } => self.case(cx, *keyword, *inside, *selector, items),
             StmtKind::For { header, body } => {
-                self.declare(cx, header.scope);
+                if let Err(reason) = self.declare(cx, header.scope) {
+                    return Flow::Stop(reason);
+                }
                 for &init in &header.init {
                     if let Err(reason) = self.effect(cx, init) {
                         return Flow::Stop(reason);
@@ -723,7 +732,7 @@ impl Elaboration {
                 Ty::Packed(Packed::vector(8, true, false)),
             ),
             (Ty::Unknown(unknown), _) => return Flow::Stop(unknown.reason()),
-            (Ty::Dynamic(_) | Ty::String, value) => {
+            (Ty::Dynamic(_) | Ty::Associative(_) | Ty::String, value) => {
                 return Flow::Stop(value.reason().unwrap_or(Reason::Invalid));
             }
             _ => return Flow::Stop(Reason::Invalid),
@@ -946,26 +955,32 @@ pub(crate) fn method_type(base: &Ty, name: &str) -> Ty {
         (Ty::Dynamic(dynamic), "pop_front" | "pop_back") if dynamic.queue => {
             dynamic.element.clone()
         }
-        (Ty::Dynamic(dynamic), _) => array_method_type(&dynamic.element, name),
-        (Ty::Array(array), _) => array_method_type(&array.element, name),
+        (Ty::Associative(_), "num" | "size" | "exists" | "first" | "last" | "next" | "prev") => {
+            Ty::INT
+        }
+        (Ty::Dynamic(dynamic), _) => array_method_type(&dynamic.element, base.index(0), name),
+        (Ty::Array(array), _) => array_method_type(&array.element, base.index(0), name),
+        (Ty::Associative(array), _) => array_method_type(&array.element, base.index(0), name),
         (Ty::Unknown(why), _) => Ty::Unknown(*why),
         (Ty::Class(_) | Ty::Null, _) => Ty::unknown(Reason::Runtime),
         _ => Ty::unknown(Reason::Unmodelled(Construct::Method)),
     }
 }
 
-/// What the method `name` of an unpacked array of `element`s returns.
-fn array_method_type(element: &Ty, name: &str) -> Ty {
+/// What the method `name` of an unpacked array of `element`s, indexed by
+/// `index`, returns.
+fn array_method_type(element: &Ty, index: Ty, name: &str) -> Ty {
     let queue = |element: Ty| {
         Ty::Dynamic(Arc::new(DynamicTy {
             queue: true,
+            limit: None,
             element,
         }))
     };
     match name {
         "sum" | "product" | "and" | "or" | "xor" => element.clone(),
         "min" | "max" | "unique" | "find" | "find_first" | "find_last" => queue(element.clone()),
-        "find_index" | "find_first_index" | "find_last_index" | "unique_index" => queue(Ty::INT),
+        "find_index" | "find_first_index" | "find_last_index" | "unique_index" => queue(index),
         _ => Ty::unknown(Reason::Unmodelled(Construct::Method)),
     }
 }

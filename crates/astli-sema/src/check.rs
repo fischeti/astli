@@ -933,6 +933,7 @@ fn holds_struct(ty: &Ty) -> bool {
         Ty::Struct(_) => true,
         Ty::Array(array) => holds_struct(&array.element),
         Ty::Dynamic(array) => holds_struct(&array.element),
+        Ty::Associative(array) => holds_struct(&array.element),
         _ => false,
     }
 }

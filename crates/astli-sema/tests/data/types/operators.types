@@ -21,12 +21,12 @@ m
   26:22: arr4: array [0:2] of logic signed [7:0]
   27:13: dar1: dynamic array of bit [7:0]
   28:13: dar2: dynamic array of bit [0:7]
-  29:13: aar1: unknown
-  30:13: aar2: unknown
-  31:13: aar3: unknown
+  29:13: aar1: associative array [bit signed [31:0]] of bit [7:0]
+  30:13: aar2: associative array [bit signed [31:0]] of bit [0:7]
+  31:13: aar3: associative array [*] of bit [0:7]
   32:13: q1: queue of bit [7:0]
   33:13: q2: queue of bit [0:7]
-  34:13: q3: unknown
+  34:13: q3: queue of bit [0:7]
   35:44: foo: struct {a: logic [13:0]; b: bit}
   36:50: spPackedArray: struct {a: logic [13:0]; b: bit} [3:0]
   37:36: upUnion: union {a: logic [13:0]; b: bit signed [31:0]}
