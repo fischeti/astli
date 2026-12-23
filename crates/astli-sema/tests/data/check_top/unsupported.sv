@@ -64,6 +64,10 @@ endpackage
 
 module keyed (output int y);
   localparam int Distinct = tables::distinct(8);
+  localparam int Sizes [2] = '{4, 8};
+  // An array's method but `size` is a cause, called without parentheses
+  // too.
+  logic [Sizes.sum-1:0] total;
   logic [tables::Widths["a"]-1:0] row;
   logic [Distinct-1:0] column;
   initial begin
@@ -71,6 +75,7 @@ module keyed (output int y);
     y = tables::seeds["a"] + tables::seeds.num();
     row = '0;
     column = '0;
+    total = '0;
   end
 endmodule
 

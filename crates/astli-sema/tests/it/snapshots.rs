@@ -329,7 +329,7 @@ fn kind(kind: &SymbolKind) -> &'static str {
         SymbolKind::Clocking(_) => "clocking",
         SymbolKind::Covergroup(_) => "covergroup",
         SymbolKind::Coverpoint(_) => "cover point",
-        SymbolKind::Iterator => "iterator",
+        SymbolKind::Iterator(_) => "iterator",
         SymbolKind::Instance(_) => "instance",
         SymbolKind::Block(_) => "block",
         SymbolKind::Label(_) => "label",

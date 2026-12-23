@@ -937,7 +937,7 @@ impl<'d> Resolver<'d> {
                 self.wildcard(scope, symbol, instance);
             }
             // Walked where the block or statement stands.
-            SymbolKind::Block(_) | SymbolKind::Label(_) | SymbolKind::Iterator => {}
+            SymbolKind::Block(_) | SymbolKind::Label(_) | SymbolKind::Iterator(_) => {}
         }
     }
 

@@ -255,7 +255,7 @@ fn disagreements(
                     // A label.
                     SymbolKind::Block(_) | SymbolKind::Label(_) => true,
                     // The iterator of a `with`.
-                    SymbolKind::Iterator => true,
+                    SymbolKind::Iterator(_) => true,
                     // A constant a block or a subroutine declares.
                     SymbolKind::Parameter(_) | SymbolKind::EnumMember { .. } => matches!(
                         design[symbol.file][declared.scope].kind,

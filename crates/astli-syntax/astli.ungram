@@ -155,8 +155,12 @@ BinExpr =
 TernaryExpr =
   condition:Expr '?' then_value:Expr ':' else_value:Expr
 
+// An array's `and`, `or`, `xor` and `unique` methods are named by keywords.
 FieldExpr =
-  Expr '.' (field:('IDENT' | 'ESCAPED_IDENT' | 'new') | MacroCall)
+  Expr '.' (
+    field:('IDENT' | 'ESCAPED_IDENT' | 'new' | 'and' | 'or' | 'xor' | 'unique')
+  | MacroCall
+  )
 
 ScopeExpr =
   Expr '::' member:('IDENT' | 'ESCAPED_IDENT' | 'new')

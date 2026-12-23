@@ -790,6 +790,26 @@ impl Design {
         }
     }
 
+    /// The array whose index `base.name`, written in `file`, asks for: that
+    /// of the array method whose iterator `base` is, if `name` is its index
+    /// method, `index` unless the call names another.
+    pub(crate) fn indexed(&self, file: FileId, base: ExprId, name: &str) -> Option<ExprId> {
+        let Some(Resolution::Declared(at)) = self.names(file).expr(base) else {
+            return None;
+        };
+        let SymbolKind::Iterator(Some(array)) = self.symbol(at).kind else {
+            return None;
+        };
+        // A `with`'s scope declares its iterator, then the index method if
+        // the call names one.
+        let hir = &self[at.file];
+        let index = match hir[self.symbol(at).scope].members.get(1) {
+            Some(Member::Declare(index)) => &*hir[*index].name.text,
+            _ => "index",
+        };
+        (name == index).then_some(array)
+    }
+
     /// The class `expr`, a type's name in `file`, names from `scope`;
     /// `unpacked` counts the unpacked dimensions of the typedefs it goes
     /// through. `depth` counts those so far, and the classes whose base was

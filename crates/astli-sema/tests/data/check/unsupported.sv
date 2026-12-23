@@ -23,6 +23,8 @@ module m (bus_if bus, input logic clk, input logic [7:0] a, output logic [7:0] y
     // A loop over it adds no cause: its variable has the array's.
     foreach (bus.counts[i]) if (i != 0) bus.counts[i] = 0;
   end
-  // The method is one cause, however many checks it leaves undone.
-  always_comb y = (d.sum() with (item * 2)) + 8'd1;
+  // A method is none: it has a type.
+  always_comb q = (d.sum() with (item * 2)) + 8'd1;
+  // The function is one cause, however many checks it leaves undone.
+  always_comb y = $get_coverage() + 8'd1;
 endmodule

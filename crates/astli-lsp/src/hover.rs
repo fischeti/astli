@@ -225,6 +225,7 @@ impl<'a> Hover<'a> {
             | SymbolKind::Genvar(_)
             | SymbolKind::Typedef(_)
             | SymbolKind::EnumMember { .. }
+            | SymbolKind::Iterator(Some(_))
             | SymbolKind::Subroutine { .. } => typed(&elaboration.symbol_type(body, at), name),
             _ => None,
         };
@@ -527,7 +528,7 @@ fn kind(kind: &SymbolKind) -> String {
             CROSS_KW => "cross",
             _ => "cover point",
         },
-        SymbolKind::Iterator => "iterator",
+        SymbolKind::Iterator(_) => "iterator",
         SymbolKind::Instance(_) => "instance",
         SymbolKind::Block(_) => "block",
         SymbolKind::Label(_) => "label",

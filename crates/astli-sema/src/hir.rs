@@ -133,6 +133,19 @@ impl Hir {
         types
     }
 
+    /// The array and the method `expr`, what a `with` follows, names:
+    /// `a.sum()`, or `a.sum` without parentheses.
+    pub(crate) fn method(&self, expr: ExprId) -> Option<(ExprId, &str)> {
+        let method = match self[expr].kind {
+            ExprKind::Call { callee, .. } => callee,
+            _ => expr,
+        };
+        match &self[method].kind {
+            ExprKind::Member { base, name } => Some((*base, &name.text)),
+            _ => None,
+        }
+    }
+
     /// How each name `opaque` spells is spelled.
     pub fn spelled(&self, opaque: OpaqueId) -> impl Iterator<Item = &str> {
         (self[opaque].names.iter()).map(|&name| match &self[name].kind {
@@ -438,8 +451,10 @@ pub enum SymbolKind {
     /// point of a variable alone is named by it, and any other has no name.
     Coverpoint(Coverpoint),
     /// What a `with` names each element it runs over: `item`, unless the
-    /// call names it.
-    Iterator,
+    /// call names it. It holds the array an array method runs over; `None`
+    /// for a cover point's values, and for the name a call gives the
+    /// iterator's index method.
+    Iterator(Option<ExprId>),
     /// Anything else with a name and a body not lowered: a nettype, a
     /// configuration.
     Other(OpaqueId),

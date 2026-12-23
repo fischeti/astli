@@ -111,6 +111,7 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
         if let ExprKind::Member { base, name } = &hir[id].kind
             && let Some(ty) = known_struct(elaboration, file, scope, *base)
             && !ty.members.iter().any(|member| member.name == name.text)
+            && design.indexed(file, *base, &name.text).is_none()
         {
             let mut diagnostic =
                 diagnostics::not_in_struct(ty.union, ty.name.as_deref(), &name.text, name.span);

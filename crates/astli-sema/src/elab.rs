@@ -789,6 +789,12 @@ impl Elaboration {
             | SymbolKind::Net(Data { ty, .. })
             | SymbolKind::Variable(Data { ty, .. }) => self.resolve_type(cx, ty),
             SymbolKind::Genvar(_) => Ty::INTEGER,
+            SymbolKind::Iterator(Some(array)) => match self.self_type(cx, *array) {
+                Ty::Array(array) => array.element.clone(),
+                Ty::Dynamic(array) => array.element.clone(),
+                Ty::Associative(array) => array.element.clone(),
+                ty => types::derived([&ty], Reason::Invalid),
+            },
             SymbolKind::Subroutine {
                 returns: Some(ty), ..
             } => self.resolve_type(cx, ty),

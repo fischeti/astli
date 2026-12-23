@@ -5,3 +5,4 @@
 47:5: warning[unsupported-construct] astli does not read a randsequence statement
 56:36: error[unsupported-construct] astli does not evaluate an associative array
 66:29: error[unsupported-construct] astli does not evaluate an associative array
+70:10: error[unsupported-construct] astli does not evaluate the method `sum`

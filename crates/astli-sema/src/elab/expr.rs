@@ -133,27 +133,48 @@ impl Elaboration {
                 if let Some((cx, at)) = self.through(cx, expr, *base, &name.text) {
                     return self.type_in(cx, at);
                 }
-                let base = self.self_type(cx, *base);
-                if let Some(member) = member(&base, &name.text) {
+                let base_ty = self.self_type(cx, *base);
+                if let Some(member) = member(&base_ty, &name.text) {
                     return member.ty;
+                }
+                if let Some(index) = self.iterator_index(cx, *base, &name.text, &[]) {
+                    return index;
                 }
                 // A member of an object, `h.m` or `this.m`: what its class
                 // declares or inherits.
                 match self.resolution(cx, expr) {
                     Some(Resolution::Declared(at)) if self.in_class(at) => self.type_in(cx, at),
-                    // An enum's or an associative array's method called
-                    // without parentheses.
-                    _ => match &base {
+                    // A built-in method called without parentheses.
+                    _ => match &base_ty {
                         Ty::Packed(Packed {
                             shape: Shape::Enum(_),
                             ..
                         })
-                        | Ty::Associative(_) => method_type(&base, &name.text),
-                        _ => types::derived([&base], Reason::Unresolved),
+                        | Ty::String
+                        | Ty::Array(_)
+                        | Ty::Dynamic(_)
+                        | Ty::Associative(_) => match method_type(&base_ty, &name.text, None) {
+                            // No method's name, so a member it does not have.
+                            Ty::Unknown(why)
+                                if why.reason() == Reason::Unmodelled(Construct::Method) =>
+                            {
+                                Ty::unknown(Reason::Unresolved)
+                            }
+                            ty => ty,
+                        },
+                        _ => types::derived([&base_ty], Reason::Unresolved),
                     },
                 }
             }
             ExprKind::Call { callee, args } => self.call_type(cx, *callee, args),
+            ExprKind::With { base, with } => match hir.method(*base) {
+                Some((array, method)) => {
+                    let each = self.self_type(cx, with.expr);
+                    method_type(&self.self_type(cx, array), method, Some(each))
+                }
+                // A cover point's values.
+                None => Ty::unknown(self.unevaluated(cx, &hir[expr].kind)),
+            },
             ExprKind::Concat(parts) => self.concat_type(cx, parts),
             ExprKind::Stream { concat, .. } => self.stream_type(cx, *concat),
             ExprKind::Replication { count, concat } => {

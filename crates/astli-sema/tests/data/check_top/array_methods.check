@@ -1,0 +1,8 @@
+27:13: error[incompatible-type] a `queue of bit signed [31:0]` does not convert to `bit signed [31:0]`
+28:13: error[incompatible-type] a `queue of bit signed [31:0]` does not convert to `bit signed [31:0]`
+29:13: error[incompatible-type] a `queue of bit signed [31:0]` does not convert to `state_e`
+30:12: error[incompatible-type] a `bit signed [31:0]` does not convert to `string`
+31:13: error[incompatible-type] a `bit signed [31:0]` does not convert to `state_e`
+32:13: error[incompatible-type] a `string` does not convert to `bit signed [31:0]`
+33:29: error[invalid-operand] `&` does not take a `string`
+34:45: error[not-in-struct] struct `entry_t` has no member `identity`

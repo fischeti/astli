@@ -425,7 +425,7 @@ impl Walk<'_> {
                 }
             }
             SymbolKind::Instance(instance) => self.instance(id, instance),
-            SymbolKind::Block(_) | SymbolKind::Label(_) | SymbolKind::Iterator => {}
+            SymbolKind::Block(_) | SymbolKind::Label(_) | SymbolKind::Iterator(_) => {}
         }
     }
 

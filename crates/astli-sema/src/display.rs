@@ -389,7 +389,7 @@ impl Printer<'_> {
                     printer.options(&point.options);
                 });
             }
-            SymbolKind::Iterator => self.line(format_args!("iterator {name}")),
+            SymbolKind::Iterator(_) => self.line(format_args!("iterator {name}")),
             SymbolKind::Instance(instance) => {
                 let parameters = match instance.parameters.as_slice() {
                     [] => String::new(),
