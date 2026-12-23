@@ -32,3 +32,17 @@ module m import p::*; #(parameter int Width = 2) (input logic [Width-1:0] raw);
     assign state = unused[0] ? Idle : 3'd1;
   end
 endmodule
+
+// So has what a file declares at its top level.
+class unpackaged;
+  int queue [$];
+  string text;
+
+  function void step();
+    text = queue;
+  endfunction
+endclass
+
+function automatic string joined(int queue [$]);
+  return queue;
+endfunction

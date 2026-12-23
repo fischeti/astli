@@ -625,7 +625,7 @@ impl Elaboration {
 
     /// The body of a file's top level, or of a definition's or a package's
     /// scope, at its defaults.
-    fn default_body(&self, file: FileId, scope: ScopeId) -> BodyId {
+    pub(crate) fn default_body(&self, file: FileId, scope: ScopeId) -> BodyId {
         self.defaults[&(file, scope)]
     }
 

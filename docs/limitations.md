@@ -840,8 +840,10 @@ reader of typed bodies emits labels, local constants or a `with`. **Where**
 ### A file's top level has no typed body
 
 A name declared at a file's top level, outside any package, stands at the
-file's body in a typed body, but no `Built` has a frame for that body, so
-nothing types its declarations ([S81](sema.md#decisions)). **Revisit
+file's body in a typed body, but neither what the tops build nor
+`Built::packages` has a frame for that body, so no typed body holds its
+declarations ([S81](sema.md#decisions)). `check` types them all the same,
+in a frame of its own; the width rules of `lint` do not. **Revisit
 when** a reader of typed bodies meets a design that declares at the top
 level. **Where** `astli-sema/src/built.rs`
 
