@@ -60,6 +60,15 @@ impl Elaboration {
                 let ty = self.self_type(cx, expr);
                 Some((0, ty.bits()?, ty))
             }
+            // A variable of an interface or a generate block, not a part of
+            // one.
+            ExprKind::Member { base, .. }
+                if matches!(self.resolution(cx, expr), Some(Resolution::Declared(_)))
+                    || self.interface(cx, *base).is_some() =>
+            {
+                let ty = self.self_type(cx, expr);
+                Some((0, ty.bits()?, ty))
+            }
             ExprKind::Select { base, index, range } => {
                 let (offset, bits, ty) = self.reached(cx, *base)?;
                 let index = self.integer(cx, *index);
