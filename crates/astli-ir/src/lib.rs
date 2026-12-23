@@ -55,12 +55,18 @@
 //! whole all the same: whatever drives a signal is a node that writes it,
 //! or an instance. What a node may do to anything that is no signal of its
 //! module, [`Uses::beyond`] says.
+//!
+//! # As Verilog
+//!
+//! A [`Printer`] writes a module that holds nothing opaque as plain
+//! Verilog, for tools that read no more, and refuses any other.
 
 mod dump;
 mod lower;
 mod scopes;
 mod uses;
 mod value;
+mod verilog;
 
 use std::ops::{Index, Range};
 
@@ -70,6 +76,7 @@ use astli_text::Span;
 
 pub use lower::Modules;
 pub use value::{Binary, Op, Value, ValueId};
+pub use verilog::{Printer, Refusal, Verilog};
 
 /// A module, by its place among those of a [`Modules`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -86,6 +93,12 @@ impl ModuleId {
 pub struct SignalId(u32);
 
 impl SignalId {
+    /// The signal at `index` of [`Module::signals`], for a module made by
+    /// hand.
+    pub fn new(index: usize) -> SignalId {
+        SignalId(u32::try_from(index).expect("fewer than 2^32 signals"))
+    }
+
     pub fn index(self) -> usize {
         self.0 as usize
     }

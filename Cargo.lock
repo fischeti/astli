@@ -208,6 +208,7 @@ dependencies = [
  "astli-syntax",
  "astli-testing",
  "astli-text",
+ "expect-test",
  "rayon",
  "rustc-hash 2.1.4",
 ]

@@ -6,9 +6,15 @@ use crate::{SignalId, Source};
 
 /// A [`Value`] of a [`Module`](crate::Module).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ValueId(pub(crate) u32);
+pub struct ValueId(u32);
 
 impl ValueId {
+    /// The value at `index` of [`Module::values`](crate::Module::values),
+    /// for a module made by hand.
+    pub fn new(index: usize) -> ValueId {
+        ValueId(u32::try_from(index).expect("fewer than 2^32 values"))
+    }
+
     pub fn index(self) -> usize {
         self.0 as usize
     }
