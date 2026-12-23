@@ -369,6 +369,27 @@ impl Ty {
         }
     }
 
+    /// Whether an unpacked array of this type, not an associative one, takes
+    /// an array of type `source`: fixed, dynamic or a queue, of equivalent
+    /// elements, and of as many where both sizes are fixed. A dimension
+    /// further in may be of another kind too, as the standard's own example
+    /// gives an `int [][]` to an `int [2][100]`.
+    pub(crate) fn takes_array(&self, source: &Ty) -> bool {
+        let (mine, theirs) = match (self, source) {
+            (Ty::Array(a), Ty::Array(b)) => {
+                if a.left.abs_diff(a.right) != b.left.abs_diff(b.right) {
+                    return false;
+                }
+                (&a.element, &b.element)
+            }
+            (Ty::Array(a), Ty::Dynamic(b)) => (&a.element, &b.element),
+            (Ty::Dynamic(a), Ty::Array(b)) => (&a.element, &b.element),
+            (Ty::Dynamic(a), Ty::Dynamic(b)) => (&a.element, &b.element),
+            _ => return false,
+        };
+        mine.equivalent(theirs) || mine.takes_array(theirs)
+    }
+
     pub fn packed(&self) -> Option<&Packed> {
         match self {
             Ty::Packed(packed) => Some(packed),

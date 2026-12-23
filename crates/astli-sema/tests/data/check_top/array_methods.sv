@@ -16,7 +16,7 @@ module top;
   initial begin
     // Each of these is right.
     numbers = fixed.find with (item > 5);
-    numbers = names.find with (item != "a").size;
+    count = names.find with (item != "a").size;
     names = names.map with (item.toupper());
     entries = entries.find_first(e, at) with (e.id == e.at);
     count = entries.sum with (item.id);

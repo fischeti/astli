@@ -774,17 +774,15 @@ fn mismatch(
         Ty::Struct(_) => {
             (source != target).then_some("an unpacked struct takes only a value of its own type")
         }
-        Ty::Array(_) if shaped || fill || stream => None,
+        Ty::Array(_) | Ty::Dynamic(_)
+            if fill || stream || expr.is_some_and(|expr| takes_shape(hir, expr)) =>
+        {
+            None
+        }
         Ty::Array(array) => match source {
             // Text fills an array of bytes from its left, whatever its size.
             Ty::Packed(_) if text && array.element.is_byte() => None,
-            Ty::Array(other)
-                if other.left.abs_diff(other.right) == array.left.abs_diff(array.right)
-                    && other.element.equivalent(&array.element) =>
-            {
-                None
-            }
-            Ty::Dynamic(_) => None,
+            _ if target.takes_array(source) => None,
             _ => Some(
                 "an unpacked array takes only an array of as many elements of an equivalent type",
             ),
@@ -798,8 +796,17 @@ fn mismatch(
         .then_some(
             "an associative array takes only one of an equivalent type with equivalent keys",
         ),
-        Ty::Dynamic(_) => matches!(source, Ty::Associative(_))
-            .then_some("a dynamic array or a queue takes no associative array"),
+        Ty::Dynamic(array) => match source {
+            // Text fills an array of bytes, and other tools take a `string`
+            // as one.
+            Ty::Packed(_) if text && array.element.is_byte() => None,
+            Ty::String if array.element.is_byte() => None,
+            Ty::Associative(_) => Some("a dynamic array or a queue takes no associative array"),
+            _ if target.takes_array(source) => None,
+            _ => Some(
+                "a dynamic array or a queue takes only an array whose elements are of an equivalent type",
+            ),
+        },
         Ty::Interface(target) => match source {
             Ty::Null => None,
             Ty::Interface(source) if target.takes(source) => None,
@@ -811,6 +818,21 @@ fn mismatch(
             ),
         },
         Ty::Null | Ty::Unknown(_) => None,
+    }
+}
+
+/// Whether `expr`, given to an unpacked array, takes its type: a
+/// concatenation, a replication or a pattern, or a choice of one, whose arms
+/// are each given to the array.
+fn takes_shape(hir: &Hir, expr: ExprId) -> bool {
+    match hir[expr].kind {
+        ExprKind::Concat(_) | ExprKind::Replication { .. } | ExprKind::Pattern { .. } => true,
+        ExprKind::Conditional {
+            then_value,
+            else_value,
+            ..
+        } => takes_shape(hir, then_value) || takes_shape(hir, else_value),
+        _ => false,
     }
 }
 

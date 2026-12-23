@@ -507,8 +507,12 @@ member has a type, which `Elaboration::expr_type` gives, and no symbol.
 a handle given the handle of another class, which would need what each
 class extends. A `ref` or `output` argument, and the key an associative
 array is indexed by, or a pattern for one gives, are not compared either
-([S50](sema.md#decisions)). **Revisit when** a design's mistake hides in
-one. **Where** `astli-sema/src/typing.rs`
+([S50](sema.md#decisions)). Of what is given to an unpacked array, a fill
+such as `'0`, a replication and the items of a concatenation are not
+compared with its elements, nor a `string` given to a dynamic array or a
+queue of bytes, which `slang` accepts though the standard asks for a cast.
+**Revisit when** a design's mistake hides in one. **Where**
+`astli-sema/src/typing.rs`
 
 ### What an array method may be called on and with is not checked
 
