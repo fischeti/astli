@@ -13,6 +13,8 @@
 // Two instances share one body where one is given what the other leaves at
 // its default, as `u_given` and `u_unset` do: the default is checked, as
 // `u_unset` uses it, and so is the override.
+//
+// An array of instances gives each of them its overrides, as `u_array` does.
 typedef enum logic [1:0] {A, B, C} first_e;
 typedef enum logic [1:0] {X, Y} second_e;
 
@@ -42,4 +44,5 @@ module top (output logic o, output logic [1:0] q1, output logic [1:0] q2);
   ordered #(logic, 1) u_ordered ();
   shared #(.T(string), .Init(0)) u_given ();
   shared #(.T(string)) u_unset ();
+  ordered #(logic, 1) u_array [2] ();
 endmodule
