@@ -135,7 +135,8 @@ The driver builds no more than the enabled rules ask for.
 ### What `check` says it does not read
 
 Each [`Reason`](../crates/astli-sema/src/unknown.rs) an unknown has, and
-what `check` says of it ([S83](#decisions)):
+what `check` says of it ([S83](#decisions)). The constructs behind the first
+and the `Unmodelled` ones are listed in [`constructs.md`](constructs.md):
 
 | Reason | Told by | Why |
 | --- | --- | --- |
