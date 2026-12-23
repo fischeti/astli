@@ -13,6 +13,8 @@
 //! built as each of its `//>` lines asks, what it gives in a `.top`;
 //! `sites/*.sv`, with the `.svh` beside it that it may include, what stands
 //! at each offset a `// ^` line marks in either, in a `.sites`;
+//! `extents/*.sv`, with its `.svh` likewise, the text each process and
+//! instance spans, in an `.extents`;
 //! `context/*.sv` elaborated, the type and value each expression of a
 //! parameter's value, a continuous assignment, a process's expression
 //! statement and an `if`'s condition has where it stands, in a `.context`; `unknown/*.sv`, each
@@ -42,7 +44,7 @@ use std::sync::Arc;
 
 use astli_parse::{Parsed, parse_expanded};
 use astli_preproc::{Build, Session};
-use astli_sema::typed::TypedBody;
+use astli_sema::typed::{self, TypedBody};
 use astli_sema::{
     BodyId, Built, Design, Driver, Elaboration, ExprId, ExprKind, Hir, Member, Node, Parameter,
     Reason, Resolution, Root, ScopeId, SiteKind, Sites, StmtId, StmtKind, SymbolId, SymbolKind,
@@ -193,8 +195,20 @@ fn snapshots_top() {
 #[test]
 fn snapshots_sites() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/sites");
-    snapshots::check_with(&root, "sites", &["svh"], |name, text| {
-        let mut session = Session::new().building(Build::new().include_dir(&root));
+    including(&root, "sites", sited);
+}
+
+#[test]
+fn snapshots_extents() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/extents");
+    including(&root, "extents", extents);
+}
+
+/// Checks each `.sv` in `root`, which may include the `.svh`s beside it, as
+/// `snapshots` does.
+fn including(root: &Path, extension: &str, write: fn(&Origins, &Parsed) -> String) {
+    snapshots::check_with(root, extension, &["svh"], |name, text| {
+        let mut session = Session::new().building(Build::new().include_dir(root));
         let file = session.add(name, text);
         let expanded = session.expand(file);
         let parsed = parse_expanded(&session, &expanded.tokens);
@@ -203,8 +217,38 @@ fn snapshots_sites() {
             "{name}: {:?}",
             (expanded.diagnostics.iter().chain(&parsed.diagnostics)).collect::<Vec<_>>()
         );
-        sited(session.origins(), &parsed)
+        write(session.origins(), &parsed)
     });
+}
+
+/// The extent of each process and instance the typed bodies below `top`
+/// list: where it starts, and its text as spelled there.
+fn extents(origins: &Origins, parsed: &Parsed) -> String {
+    let elaboration = elaborated(parsed);
+    let (_, hir) = elaboration.design().files().next().unwrap();
+    let top = elaboration.top("top").expect("a case has a `top`");
+    let built = Built::new(&elaboration, &[top]);
+    TypedBody::each(&elaboration, &built, |typed, _| {
+        let mut out = String::new();
+        for member in typed.members() {
+            let extent = match member {
+                typed::Member::Process(process) => process.extent,
+                typed::Member::Instance(typed::Instance { symbol, .. })
+                | typed::Member::Leaf { symbol, .. } => match &hir[*symbol].kind {
+                    SymbolKind::Instance(instance) => instance.extent,
+                    kind => unreachable!("{kind:?} is no instance"),
+                },
+                _ => continue,
+            };
+            let spelled = origins.spelled(extent);
+            let path = origins.path(spelled.src_id).unwrap().file_name().unwrap();
+            let at = origins.line_col(spelled.src_id, spelled.start);
+            let text = origins.slice(extent);
+            writeln!(out, "{}:{at}\n{text}\n", path.display()).unwrap();
+        }
+        out
+    })
+    .concat()
 }
 
 /// What stands at each offset the case's `// ^` lines mark, in it and in

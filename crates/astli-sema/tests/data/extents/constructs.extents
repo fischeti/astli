@@ -1,0 +1,54 @@
+constructs.sv:11:14
+always_ff @(posedge clk) begin
+    q <= b;
+  end
+
+constructs.sv:14:3
+always_comb x = b[0];
+
+constructs.sv:15:3
+initial begin : start
+    $display("start");
+  end : start
+
+constructs.sv:18:3
+final $display("done");
+
+constructs.sv:20:9
+assert property (@(posedge clk) x |-> y) else $error("not held");
+
+constructs.sv:21:8
+assert final (x || y);
+
+constructs.sv:22:14
+assert property (@(posedge clk) x);
+
+constructs.sv:23:21
+assert property (@(posedge clk) y);
+
+constructs.sv:24:14
+assert final (x);
+
+constructs.sv:26:14
+leaf #(
+      .W(2)
+  ) u_leaf (
+      .a(x),
+      .q(y)
+  )
+
+constructs.sv:33:3
+leaf u_first (x, y)
+
+constructs.sv:33:3
+leaf u_first (x, y), u_second [1:0] (.a(y), .q())
+
+constructs.sv:34:3
+and #1 (z, x, y)
+
+constructs.sv:34:3
+and #1 (z, x, y), g (z, y, x)
+
+constructs.sv:35:14
+or (z, x, y)
+

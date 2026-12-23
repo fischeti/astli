@@ -1,0 +1,31 @@
+placed.sv:3:18
+always_ff @(posedge clk) begin Q <= D; end
+
+placed.sv:4:20
+leaf NAME (.a(x), .q(y))
+
+placed.sv:17:3
+always_ff @(posedge clk) begin
+    q[1] <= x;
+  end
+
+placed.sv:20:3
+always_ff
+
+placed.sv:21:3
+leaf
+
+placed.sv:7:14
+leaf
+
+placed.svh:1:1
+always_ff @(posedge clk) begin
+  q[3] <= x;
+end
+
+placed.svh:4:1
+leaf u_header (
+    .a(x),
+    .q(y)
+)
+

@@ -248,7 +248,10 @@ pub struct Process {
     /// Its keyword: `ALWAYS_FF_KW`, `ASSERT_KW` and so on.
     pub kind: SyntaxKind,
     pub body: StmtId,
+    /// The keyword's span.
     pub span: Span,
+    /// The whole process's span, as [`hir::Process::extent`] is.
+    pub extent: Span,
 }
 
 /// A function or a task, its statements typed in the frame.
@@ -931,6 +934,7 @@ impl Builder<'_> {
                     kind: process.kind,
                     body,
                     span: process.span,
+                    extent: process.extent,
                 }));
             }
             hir::Member::Alias(nets) => members.push(Member::Alias(own(self, nets))),
