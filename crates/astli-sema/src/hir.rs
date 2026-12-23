@@ -721,6 +721,8 @@ pub struct Data {
     /// A net's net type, `wire` or `supply0`; `const` for a variable
     /// written with it, else `var` for one written with that.
     pub keyword: Option<SyntaxKind>,
+    /// `automatic` or `static`, for a variable written with one.
+    pub lifetime: Option<SyntaxKind>,
     pub ty: Type,
     /// A net's delay, `wire #2 w`.
     pub delay: Option<Timing>,

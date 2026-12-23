@@ -131,6 +131,7 @@ impl Lower<'_> {
                             };
                             let data = Data {
                                 keyword: None,
+                                lifetime: None,
                                 ty,
                                 delay: None,
                                 init: None,
@@ -1218,6 +1219,7 @@ impl Lower<'_> {
                         let name = self.name(&name);
                         let data = Data {
                             keyword: None,
+                            lifetime: None,
                             ty: Type {
                                 kind: TypeKind::Opaque(self.empty(
                                     scope,

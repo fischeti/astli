@@ -650,6 +650,7 @@ impl<'d> Resolver<'d> {
             },
             kind: SymbolKind::Net(Data {
                 keyword: None,
+                lifetime: None,
                 ty: Type {
                     kind: TypeKind::Implicit { signing: None },
                     dims: Vec::new(),
