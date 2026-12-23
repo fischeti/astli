@@ -314,7 +314,23 @@ impl<'d> Resolver<'d> {
     pub(crate) fn run(mut self) -> Names {
         self.implicit_nets(self.hir.root());
         self.scope(self.hir.root());
+        self.attributes();
         self.names
+    }
+
+    /// Resolves the names of attributes' values, with none of what `check`
+    /// and the lints are told of the names of code.
+    fn attributes(&mut self) {
+        let hir = self.hir;
+        let (loose, members) = (self.names.loose.len(), self.names.members.len());
+        let (ported, ambiguous) = (self.names.ported.len(), self.names.ambiguous.len());
+        for attribute in hir.attributes.values().flatten() {
+            self.value(attribute.scope, attribute.value);
+        }
+        self.names.loose.truncate(loose);
+        self.names.members.truncate(members);
+        self.names.ported.truncate(ported);
+        self.names.ambiguous.truncate(ambiguous);
     }
 
     // ---------------------------------------------------------------- lookup

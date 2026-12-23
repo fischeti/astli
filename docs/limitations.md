@@ -655,6 +655,17 @@ what that misses is an index written two ways that agree at every
 value, as `N-1` and `N-2+1` do. **Revisit when** a design's bug hides
 in one. **Where** `astli-lint/src/widths.rs`
 
+### Some attributes are only in the tree
+
+The HIR keeps the attributes of declarations, ports, instances, processes,
+statements and design units ([S90](sema.md#decisions)). Those on a
+continuous assignment, a generate construct, a `bind`, a struct's member, a
+modport's entry, a bin, a port connection, an operator and a call are not
+lowered, nor are those of a method defined outside its class. A name in an
+attribute's value is no site, so an editor neither finds nor renames it.
+**Revisit when** a reader of the HIR honours one of them. **Where**
+`astli-sema/src/lower.rs` (`Lower::attributes`)
+
 ### Associative arrays and unpacked unions have no value
 
 A constant computed from one is unknown, and so is what a constant function

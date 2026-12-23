@@ -46,6 +46,7 @@ pub fn lower(parsed: &Parsed) -> Hir {
         directives: directives(&parsed.root),
         timescale: Timescale::DEFAULT,
         file_timescale: Timescale::DEFAULT,
+        attributes: Vec::new(),
     };
     let root = lower.scope(ScopeKind::File, None, None);
     let mut definitions = Vec::new();
@@ -73,6 +74,7 @@ pub fn lower(parsed: &Parsed) -> Hir {
             lower.include(root, &include);
         }
     }
+    lower.attribute_values();
     lower.hir
 }
 
@@ -95,6 +97,17 @@ pub(crate) struct Lower<'a> {
     /// What the file's top level declares, which a design element after no
     /// `` `timescale `` takes.
     file_timescale: Timescale,
+    /// The attributes met so far, lowered last so that their values'
+    /// expressions come after the code's.
+    attributes: Vec<Written>,
+}
+
+/// An attribute to lower: what it stands on, and where.
+struct Written {
+    on: Attributed,
+    scope: ScopeId,
+    timescale: Timescale,
+    spec: ast::AttributeSpec,
 }
 
 impl Lower<'_> {
@@ -153,6 +166,56 @@ impl Lower<'_> {
     fn stmt(&mut self, kind: StmtKind, span: Span) -> StmtId {
         self.hir.stmts.push(Stmt { kind, span });
         StmtId(self.hir.stmts.len() as u32 - 1)
+    }
+
+    // ------------------------------------------------------------ attributes
+
+    /// Notes the attributes `node`, standing in `scope`, starts with as
+    /// written on `on`.
+    fn attributes(&mut self, on: Attributed, scope: ScopeId, node: &SyntaxNode) {
+        for attributes in node.children().map_while(ast::Attributes::cast) {
+            for spec in attributes.attribute_specs() {
+                self.attributes.push(Written {
+                    on,
+                    scope,
+                    timescale: self.timescale,
+                    spec,
+                });
+            }
+        }
+    }
+
+    /// Notes the attributes of `node`, a declaration, as written on each
+    /// symbol it declared: the members of `scope` from `first` on.
+    fn declared(&mut self, scope: ScopeId, first: usize, node: &SyntaxNode) {
+        for at in first..self.hir[scope].members.len() {
+            if let Member::Declare(symbol) = self.hir[scope].members[at]
+                && !matches!(self.hir[symbol].kind, SymbolKind::EnumMember { .. })
+            {
+                self.attributes(Attributed::Symbol(symbol), scope, node);
+            }
+        }
+    }
+
+    /// Lowers the attributes met.
+    fn attribute_values(&mut self) {
+        let (exprs, opaques) = (self.hir.exprs.len(), self.hir.opaques.len());
+        for written in std::mem::take(&mut self.attributes) {
+            let Some(name) = written.spec.name() else {
+                continue;
+            };
+            self.timescale = written.timescale;
+            let scope = written.scope;
+            let attribute = Attribute {
+                name: self.name(&name),
+                value: written.spec.expr().map(|value| self.expr_of(scope, value)),
+                scope,
+            };
+            let on = self.hir.attributes.entry(written.on).or_default();
+            on.push(attribute);
+        }
+        self.hir.attribute_exprs = self.hir.exprs.len() - exprs;
+        self.hir.attribute_opaques = self.hir.opaques.len() - opaques;
     }
 
     // ----------------------------------------------------------------- spans
@@ -313,8 +376,9 @@ impl Lower<'_> {
     /// Lowers `item` standing in `scope`, a scope of items rather than
     /// statements: a file, a design element, a generate block.
     fn member(&mut self, scope: ScopeId, item: ast::Item) {
+        let first = self.hir[scope].members.len();
         if self.declaration(scope, &item) {
-            return;
+            return self.declared(scope, first, item.syntax());
         }
         match item {
             ast::Item::ContinuousAssign(assign) => {
@@ -334,6 +398,7 @@ impl Lower<'_> {
                 for instance in instances {
                     self.push(scope, Member::Declare(instance));
                 }
+                self.declared(scope, first, instantiation.syntax());
             }
             ast::Item::BindDirective(bind) => self.bind(scope, &bind),
             ast::Item::Defparam(defparam) => {
@@ -365,6 +430,7 @@ impl Lower<'_> {
                 for instance in self.instances(scope, instance, gate.instances()) {
                     self.push(scope, Member::Declare(instance));
                 }
+                self.declared(scope, first, gate.syntax());
             }
             ast::Item::ProceduralBlock(block) => {
                 let Some(keyword) = block.keyword() else {
@@ -376,6 +442,7 @@ impl Lower<'_> {
                     None => None,
                 };
                 let body = body.unwrap_or_else(|| self.stmt(StmtKind::Empty, span));
+                self.attributes(Attributed::Process(body), scope, block.syntax());
                 let span = self.token_span(&keyword);
                 let process = Process {
                     kind: keyword.kind(),
@@ -432,15 +499,17 @@ impl Lower<'_> {
                     self.push(scope, Member::Generate(body));
                 }
                 (Some(label), Some(ast::Item::ImmediateAssertion(assertion))) => {
-                    let stmt = self.deferred(scope, &assertion);
+                    let body = self.deferred(scope, &assertion);
+                    self.asserted(scope, body, stmt.syntax());
                     let name = self.name(&label);
-                    self.declare(scope, name, SymbolKind::Label(stmt));
+                    self.declare(scope, name, SymbolKind::Label(body));
                 }
                 (Some(label), Some(ast::Item::ConcurrentAssertion(assertion))) => {
                     match self.assertion(scope, &assertion) {
-                        Some(stmt) => {
+                        Some(body) => {
+                            self.asserted(scope, body, stmt.syntax());
                             let name = self.name(&label);
-                            self.declare(scope, name, SymbolKind::Label(stmt));
+                            self.declare(scope, name, SymbolKind::Label(body));
                         }
                         None => self.other(scope, stmt.syntax(), Some(label)),
                     }
@@ -486,6 +555,7 @@ impl Lower<'_> {
         let kind = self.concurrent(scope, assertion)?;
         let span = self.span(assertion.syntax());
         let body = self.stmt(kind, span);
+        self.asserted(scope, body, assertion.syntax());
         let process = Process {
             kind: keyword.kind(),
             body,
@@ -503,6 +573,7 @@ impl Lower<'_> {
             .map_or(ASSERT_KW, |keyword| keyword.kind());
         let item = ast::Item::ImmediateAssertion(assertion.clone());
         let body = (self.body(scope, item)).expect("an assertion declares nothing");
+        self.attributes(Attributed::Process(body), scope, assertion.syntax());
         let span = match assertion.keyword() {
             Some(keyword) => self.token_span(&keyword),
             None => self.span(assertion.syntax()),
@@ -514,6 +585,13 @@ impl Lower<'_> {
         };
         self.push(scope, Member::Process(process));
         body
+    }
+
+    /// Notes the attributes of `node`, an assertion standing among items or
+    /// its label's statement, whose statement is `body`.
+    fn asserted(&mut self, scope: ScopeId, body: StmtId, node: &SyntaxNode) {
+        self.attributes(Attributed::Process(body), scope, node);
+        self.attributes(Attributed::Stmt(body), scope, node);
     }
 
     /// Lowers `item` if it declares something, as it may in a scope of items
@@ -1420,6 +1498,7 @@ impl Lower<'_> {
                     port.ty = ty;
                     port.default = init.or(port.default);
                 }
+                self.attributes(Attributed::Symbol(port), scope, decl.syntax());
                 continue;
             }
             let kind = match keyword {
@@ -1662,6 +1741,7 @@ impl Lower<'_> {
                 default,
             };
             let symbol = self.declare(scope, name, SymbolKind::Port(port));
+            self.attributes(Attributed::Symbol(symbol), scope, &child);
             self.ports.push(symbol);
         }
         known
@@ -1695,6 +1775,7 @@ impl Lower<'_> {
                     }
                     port.default = default.or(port.default);
                 }
+                self.attributes(Attributed::Symbol(port), scope, decl.syntax());
                 continue;
             }
             let port = Port {

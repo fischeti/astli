@@ -48,7 +48,7 @@ use crate::types::{
     self, ArrayTy, AssociativeTy, ClassTy, DynamicTy, EnumTy, MemberTy, Packed, Shape, StructTy, Ty,
 };
 use crate::unknown::Reason;
-use crate::value::{self, Bits, Literal, Value};
+use crate::value::{self, Bit, Bits, Literal, Value};
 use call::system_reason;
 pub(crate) use context::Step;
 pub use context::{Context, Root};
@@ -455,6 +455,15 @@ impl Elaboration {
     /// itself.
     pub fn eval(&self, body: BodyId, expr: ExprId) -> Value {
         self.eval_self(self.cx(body), expr)
+    }
+
+    /// The value of `attribute`, written in `body`'s file, as `body` sees
+    /// it: `1'b1` where none is written.
+    pub fn attribute(&self, body: BodyId, attribute: &Attribute) -> Value {
+        match attribute.value {
+            Some(value) => self.eval(body, value),
+            None => Value::Bits(Bits::bit_value(Bit::One)),
+        }
     }
 
     /// `body`, for a walk that asks the type and value of many of its
