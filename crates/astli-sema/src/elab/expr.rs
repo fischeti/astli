@@ -841,7 +841,7 @@ impl Elaboration {
 
     /// The bits of each block a `<<` stream reverses: those of a type, or
     /// a constant above 0.
-    fn slice_size(&self, cx: Cx, slice: ExprId) -> Result<u64, Reason> {
+    pub(super) fn slice_size(&self, cx: Cx, slice: ExprId) -> Result<u64, Reason> {
         if !self.is_value(cx, slice) {
             let ty = self.type_or_expr(cx, slice);
             return ty

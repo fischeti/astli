@@ -1001,13 +1001,23 @@ anyway. **Revisit when** one compilation unit over all files is built.
 
 ## The word IR
 
-### Every process and assignment is opaque
+### Every process is opaque
 
-A node says which bits it reads and writes, not what it computes
-([`ir.md`](ir.md)). What it lists errs towards too much: a write in a
-branch whose condition is a constant 0 counts, and so do all the reads and
-writes of a function, whatever it is called with. **Revisit when** the
-construct lowers. **Where** `astli-ir/src/uses.rs`
+A process's node says which bits it reads and writes, not what it computes
+([`ir.md`](ir.md)), and so does a gate's. What it lists errs towards too
+much: a write in a branch whose condition is a constant 0 counts, and so do
+all the reads and writes of a function, whatever it is called with.
+**Revisit when** the construct lowers. **Where** `astli-ir/src/uses.rs`
+
+### Some assignments and connections are opaque
+
+Those that call a function on what is no constant, nearly all there are in
+the benchmarks; that write a `z`; that write to an index that is computed, or
+to a `<<` stream; an `alias`; and what a `bind` connects. So is a connection
+to a module no file declares. A drive strength and a delay are ignored, as
+synthesis ignores them. **Revisit when** functions inline, which
+processes need too, or a design to be lowered has another of them.
+**Where** `astli-ir/src/expr.rs`
 
 ### An interface port of a top has no signals
 

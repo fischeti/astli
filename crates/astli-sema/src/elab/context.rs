@@ -96,6 +96,25 @@ impl Walked<'_> {
         }
     }
 
+    /// Where in a value of type `ty` each value the pattern `expr` gives it
+    /// goes: its first bit, the value and the type of the slot it fills.
+    pub(crate) fn pattern(&self, expr: ExprId, ty: &Ty) -> Option<Vec<(u64, ExprId, Ty)>> {
+        let elaboration = self.elaboration;
+        let ExprKind::Pattern { items, .. } = &elaboration.design[self.file][expr].kind else {
+            return None;
+        };
+        let mut found = Vec::new();
+        elaboration.filled(self.cx(), items, None, ty, 0, &mut found)?;
+        Some(found)
+    }
+
+    /// How many bits each block a `<<` stream reverses has, `slice` being
+    /// what it writes before its operands, a constant or a type: `None`
+    /// where sema cannot tell.
+    pub fn slice_size(&self, slice: ExprId) -> Option<u64> {
+        self.elaboration.slice_size(self.cx(), slice).ok()
+    }
+
     /// The type a `case`'s `selector` and its `labels`, or an `inside`'s
     /// operand and its set, are compared at: the widest of them.
     pub fn case_type(&self, selector: ExprId, labels: &[ExprId]) -> Ty {

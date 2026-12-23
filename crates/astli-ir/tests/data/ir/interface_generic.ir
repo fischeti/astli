@@ -1,0 +1,43 @@
+module top at top
+  input clk: logic
+  net one.clk: logic
+  var one.valid: logic
+  var one.ready: logic
+  var one.data: logic [7:0]
+  var one.seen: logic
+  %0: 1 = clk
+  assign %0: connection at 15:13
+    reads clk
+    writes one.clk
+  instance u_any: any at top.u_any
+    inout it.clk to one.clk
+      reads one.clk
+      writes one.clk
+    inout it.valid to one.valid
+      reads one.valid
+      writes one.valid
+    inout it.ready to one.ready
+      reads one.ready
+      writes one.ready
+    inout it.data to one.data
+      reads one.data
+      writes one.data
+    inout it.seen to one.seen
+      reads one.seen
+      writes one.seen
+module any at top.u_any
+  inout it.clk: logic
+  inout it.valid: logic
+  inout it.ready: logic
+  inout it.data: logic [7:0]
+  inout it.seen: logic
+  %0: 1 = it.seen
+  %1: 3 = it.data[2:0]
+  %2: 1 = it.ready
+  %3: 4 = concat %1 %2
+  assign %0: assign at 10:10
+    reads it.seen
+    writes it.valid
+  assign %3: assign at 11:10
+    reads it.ready, it.data[2:0]
+    writes it.data[7:4]

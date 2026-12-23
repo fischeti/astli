@@ -521,6 +521,41 @@ impl<'a> Scopes<'a> {
         self.named.get(&*name).copied()
     }
 
+    /// The net or variable that `expr`, written in `file`, names as seen
+    /// from `at`, through the blocks and interfaces it goes through.
+    pub fn signal_at(&self, at: At, file: FileId, expr: ExprId) -> Option<SignalId> {
+        let found = match self.elaboration.names(file).expr(expr) {
+            Some(Resolution::Declared(symbol)) => Some(symbol),
+            _ => None,
+        };
+        match &self.elaboration.design()[file][expr].kind {
+            ExprKind::Member { base, name } => {
+                let Named::One(of) = self.name(at, file, *base)? else {
+                    return None;
+                };
+                match found.and_then(|symbol| self.signal_of(of, symbol)) {
+                    Some(signal) => Some(signal),
+                    // Only the body says what a generic interface port's
+                    // member is.
+                    None => self.signal_named(of, &spelled_name(&name.text)),
+                }
+            }
+            _ => self.signal_of(self.declaring(at, found?)?, found?),
+        }
+    }
+
+    /// Adds the net `name`, which no source declares, for the port
+    /// `declared`.
+    pub fn between(&mut self, name: Box<str>, ty: Ty, declared: SymbolRef) -> SignalId {
+        self.signals.push(Signal {
+            name,
+            net: true,
+            ty,
+            declared,
+        });
+        SignalId(self.signals.len() as u32 - 1)
+    }
+
     /// The scopes that are part of the module.
     pub fn inside(&self) -> impl Iterator<Item = At> {
         (0..self.all.len()).filter(|&at| self.all[at].inside)

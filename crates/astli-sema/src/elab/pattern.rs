@@ -267,6 +267,48 @@ impl Elaboration {
         }
     }
 
+    /// Where in a value of type `target` each value the pattern `items`
+    /// gives it goes, `inherited` the default around it: the first bit, from
+    /// `offset` on, as [`reach`](crate::Elaboration::reach) counts them, the
+    /// value and the type of the slot. `None` where sema cannot tell, or a
+    /// slot has no fixed size.
+    pub(super) fn filled(
+        &self,
+        cx: Cx,
+        items: &[PatternItem],
+        inherited: Option<ExprId>,
+        target: &Ty,
+        offset: u64,
+        found: &mut Vec<(u64, ExprId, Ty)>,
+    ) -> Option<()> {
+        let slots = self.slots(cx, items, target).ok()?;
+        let fillers = self.fillers(cx, items, inherited, &slots).ok()?;
+        // A packed value's first slot is its most significant.
+        let packed = matches!(slots.whole, Whole::Packed { .. });
+        let mut at = match packed {
+            true => offset + target.bits()?,
+            false => offset,
+        };
+        for (filler, ty) in fillers.into_iter().zip(&slots.tys) {
+            let bits = ty.bits()?;
+            if packed {
+                at -= bits;
+            }
+            match filler? {
+                Filler::Default(value) if self.spreads(cx, value, ty) => {
+                    self.filled(cx, &[], Some(value), ty, at, found)?;
+                }
+                Filler::Assign(value) | Filler::Default(value) => {
+                    found.push((at, value, ty.clone()));
+                }
+            }
+            if !packed {
+                at += bits;
+            }
+        }
+        Some(())
+    }
+
     /// Whether `expr` is a value rather than a type.
     pub(super) fn is_value(&self, cx: Cx, expr: ExprId) -> bool {
         let hir = &self.design[cx.file];

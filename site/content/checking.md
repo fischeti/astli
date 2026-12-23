@@ -119,16 +119,23 @@ A value is written as a SystemVerilog literal, with `integer` beside it where it
 
 ### The hardware as a graph
 
-`astli elab --ir` writes the hardware each module describes: its ports and signals, what drives each of them, and what each port of its instances is connected to. Generate blocks and interfaces are flattened into the module, so a signal is named through them, as `gen_lane[0].bus.valid`. A process or an assignment is `opaque`: the graph says which bits it reads and writes, not what it computes.
+`astli elab --ir` writes the hardware each module describes: its ports and signals, what drives each of them, and what each port of its instances is connected to. Generate blocks and interfaces are flattened into the module, so a signal is named through them, as `gen_lane[0].bus.valid`. An assignment and a connection are given as the operations that compute their value, each a line of its own with its width. A process is `opaque`: the graph says which bits it reads and writes, not what it computes. So is an assignment that calls a function.
 
 ```console
 $ astli elab --ir -f src.f --top counter
 module counter at counter
   input clk_i: logic
   output count_o: logic [3:0]
-  opaque: always_ff at rtl/counter.sv:5:3
+  output last_o: logic
+  %0: 4 = count_o
+  %1: 4 = 4'd15
+  %2: 1 = eq %0 %1
+  opaque: always_ff at rtl/counter.sv:6:3
     reads clk_i, count_o
     writes count_o
+  assign %2: assign at rtl/counter.sv:9:10
+    reads count_o
+    writes last_o
 ```
 
 !!! warning "A preview"

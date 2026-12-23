@@ -11,12 +11,19 @@ module top at top
   var unused: logic
   var start: logic
   net sum: logic
+  %0: 1 = a_i[1]
+  %1: 1 = a_i[2]
+  %2: 1 = xor %0 %1
+  %3: 8 = a_i
+  %4: 3 = sel_i
+  %5: 1 = pick %3 at %4
+  %6: 3 = 3'd0
   simulation: initial value at 17:16
     writes q_o
   simulation: initial value at 26:9
     reads a_i[0]
     writes start
-  opaque: assign at 27:8
+  assign %2: assign at 27:8
     reads a_i[2:1]
     writes sum
   opaque: always_comb at 38:3
@@ -31,10 +38,10 @@ module top at top
   opaque: always_latch at 49:3
     reads sel_i[2], mem[11:8]
     writes y_o[3:0]
-  opaque: assign at 50:10
-    reads a_i[?], sel_i
+  assign %5: assign at 50:10
+    reads a_i, sel_i
     writes y_o[4]
-  opaque: assign at 50:31
+  assign %6: assign at 50:31
     writes y_o[7:5]
   opaque: assign at 51:10
     reads q_o, sum

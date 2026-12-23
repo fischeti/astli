@@ -55,13 +55,28 @@ An expression is a value for each operation, bottom up, its conversions
 written out in the typed body already. `&&`, `||` and `!` are on one-bit
 `Ne`-zero values; a reduction `&` is `Eq` to all ones, `|` is `Ne` to zero, `^` is
 `Parity`; a select at a constant is `Extract`, at a value `Pick`. A name reads
-the signal's bits, `Read`.
+the signal's bits, `Read`, and a constant select of one reads those alone.
+
+- A sign is extended by a `Concat` that repeats it.
+- A `Pick` counts bits, so an index is multiplied by its element's width and
+  taken from the end the range starts at, at a width where none it can hold
+  wraps around into the word. A slice that can start below the first element
+  selects from the word with `Undef` below it.
+- What sema gives a value is a `Constant`: a parameter, a call of a constant
+  function, `$clog2`. The arm of a `?:` that a constant rules out is not
+  lowered, nor is the right of an `&&` whose left is 0, as either may select
+  what the parameters leave out.
+- An `x` or a `z` in the pattern of `==?` or `inside` masks its bit. `===` with
+  a constant that has one is 0 (I3).
 
 A continuous assignment is an `Assign` node for each part its left side
 names: a concatenation gives one per operand. A net's initialiser is one
 too. A port connection is a `Link`: a value for an input, parts for an
 output. Where an output is wider or narrower than what it drives, lowering
-adds a signal between them.
+adds a signal between them, `u_core.count`. An input left out has its
+declared default. An array of instances is one instance, whose links are as
+wide as all its elements' ports together, the last element's in the lowest
+bits: an input they share is repeated.
 
 A process is run symbolically: each variable it writes holds a value, and a
 branch runs both arms from one state and joins each variable they differ in
