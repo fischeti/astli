@@ -81,7 +81,13 @@ impl Walked<'_> {
         let cx = self.cx();
         match stands {
             Root::Own => elaboration.by_itself(cx, root, &mut f),
-            Root::At(ty) => elaboration.sized_at(cx, root, ty, &mut f),
+            // An item of a `case … inside` may be a range.
+            Root::At(ty) => match elaboration.design[self.file][root].kind {
+                ExprKind::Range { op: COLON, lo, hi } => {
+                    elaboration.range_at(cx, root, [lo, hi], ty, &mut f)
+                }
+                _ => elaboration.sized_at(cx, root, ty, &mut f),
+            },
             Root::Given(target) => elaboration.given_to(cx, root, target, &mut f),
         }
     }
@@ -236,6 +242,32 @@ impl Elaboration {
         f(Step::Out);
     }
 
+    /// The range `item`, whose `bounds` are compared at `ty`: it is no
+    /// value, its bounds are.
+    fn range_at(
+        &self,
+        cx: Cx,
+        item: ExprId,
+        bounds: [ExprId; 2],
+        ty: &Ty,
+        f: &mut dyn FnMut(Step),
+    ) {
+        let own = self.self_type(cx, item);
+        f(Step::Into(Context {
+            expr: item,
+            own: own.clone(),
+            ty: own,
+            target: None,
+        }));
+        for bound in bounds {
+            match self.design[cx.file][bound].kind {
+                ExprKind::Keyword(DOLLAR) => self.by_itself(cx, bound, f),
+                _ => self.sized_at(cx, bound, ty, f),
+            }
+        }
+        f(Step::Out);
+    }
+
     /// What `expr`, evaluated at `ty`, is made of, each as it is evaluated.
     fn operands(&self, cx: Cx, expr: ExprId, ty: &Ty, f: &mut dyn FnMut(Step)) {
         let hir = &self.design[cx.file];
@@ -310,22 +342,8 @@ impl Elaboration {
                 self.sized_at(cx, *tested, &common, f);
                 for &item in set {
                     match &hir[item].kind {
-                        // A range is no value, its bounds are.
                         ExprKind::Range { op: COLON, lo, hi } => {
-                            let own_ty = self.self_type(cx, item);
-                            f(Step::Into(Context {
-                                expr: item,
-                                own: own_ty.clone(),
-                                ty: own_ty,
-                                target: None,
-                            }));
-                            for bound in [*lo, *hi] {
-                                match hir[bound].kind {
-                                    ExprKind::Keyword(DOLLAR) => own(bound, f),
-                                    _ => self.sized_at(cx, bound, &common, f),
-                                }
-                            }
-                            f(Step::Out);
+                            self.range_at(cx, item, [*lo, *hi], &common, f)
                         }
                         // An array's elements are compared, each at the type.
                         _ => match self.self_type(cx, item) {
