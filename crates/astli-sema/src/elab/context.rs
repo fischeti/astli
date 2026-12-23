@@ -117,6 +117,21 @@ impl Elaboration {
                 target: Some(target.clone()),
             }))
         };
+        // `new[n]` makes an array of the target's type, which `new[n](source)`
+        // fills from what is given to one.
+        if let Ty::Dynamic(_) = target
+            && let Some((_, source)) = hir.new_array(expr)
+        {
+            give(f, target.clone());
+            match (&hir[expr].kind, source) {
+                (ExprKind::Call { callee, .. }, Some(source)) => {
+                    self.by_itself(cx, *callee, f);
+                    self.given_to(cx, source, target, f);
+                }
+                _ => self.operands(cx, expr, target, f),
+            }
+            return f(Step::Out);
+        }
         match (&hir[expr].kind, target) {
             (ExprKind::Pattern { ty, items }, _) => {
                 let ty = match ty {

@@ -63,6 +63,11 @@ impl Elaboration {
                 BANG | AMP | PIPE | CARET | TILDE_AMP | TILDE_PIPE | TILDE_CARET | CARET_TILDE => {
                     Ty::bit(self.self_type(cx, *operand).four_state())
                 }
+                // A shallow copy, of the class its handle is declared with.
+                NEW_KW => match self.self_type(cx, *operand) {
+                    class @ Ty::Class(_) => class,
+                    ty => types::derived([&ty], Reason::Invalid),
+                },
                 op => Ty::unknown(Reason::Unmodelled(Construct::Syntax(*op))),
             },
             ExprKind::Postfix { operand, .. } => self.self_type(cx, *operand),
@@ -270,6 +275,11 @@ impl Elaboration {
 
     fn assigned(&self, cx: Cx, expr: ExprId, target: &Ty) -> Value {
         let hir = &self.design[cx.file];
+        if let Ty::Dynamic(dynamic) = target
+            && let Some((size, source)) = hir.new_array(expr)
+        {
+            return self.new_array(cx, size, source, target, &dynamic.element);
+        }
         match (&hir[expr].kind, target) {
             (ExprKind::Pattern { ty, items }, _) => {
                 let ty = match ty {
@@ -390,6 +400,7 @@ impl Elaboration {
                 PLUS_PLUS | MINUS_MINUS => {
                     (self.step(cx, *operand, *op, true)).unwrap_or(Value::unknown(Reason::Runtime))
                 }
+                NEW_KW => Value::unknown(Reason::Runtime),
                 op => match self.eval_self(cx, *operand) {
                     Value::Bits(bits) => Value::Bits(Bits::bit_value(reduce(*op, &bits))),
                     value => value::derived([&value], Reason::Invalid),

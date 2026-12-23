@@ -511,8 +511,11 @@ array is indexed by, or a pattern for one gives, are not compared either
 such as `'0`, a replication and the items of a concatenation are not
 compared with its elements, nor a `string` given to a dynamic array or a
 queue of bytes, which `slang` accepts though the standard asks for a cast.
-**Revisit when** a design's mistake hides in one. **Where**
-`astli-sema/src/typing.rs`
+`new[n]` given to anything but a dynamic array is not reported, nor is
+`new[n](a)` given to a queue or a fixed array, or one whose `a` is no array
+([S92](sema.md#decisions)). `this` by itself has no type, so neither it nor
+`new this` is compared. **Revisit when** a design's mistake hides in one.
+**Where** `astli-sema/src/typing.rs`
 
 ### What an array method may be called on and with is not checked
 

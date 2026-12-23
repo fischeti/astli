@@ -1,0 +1,10 @@
+p
+  38:18: Sized: bit signed [31:0] = 32'sd4
+  39:18: Empty: bit signed [31:0] = 32'sd0
+  40:18: Negative: bit signed [31:0] = unknown
+  41:27: Cut: logic [31:0] = 32'bxxxxxxxx000000000000001000000001
+  42:27: Padded: logic [31:0] = 32'd197121
+  43:26: Unwritten: logic [3:0] = 4'bx1x0
+  44:18: Running: bit signed [31:0] = unknown
+  45:18: Huge: bit signed [31:0] = unknown
+  46:18: Apart: bit signed [31:0] = 32'sd3

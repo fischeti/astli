@@ -687,18 +687,10 @@ impl<'a> Roots<'a> {
 
 /// Whether `expr` of `hir` is `construct` itself, where sema leaves its
 /// type or value unknown: a stream it gives no value, a call of what sema
-/// does not run. A constructor is none, whose type is what it is given
-/// to, and nor is `$`, a queue's last index.
+/// does not run. `$`, a queue's last index, is none.
 fn stands_for(hir: &Hir, expr: ExprId, construct: Construct) -> bool {
-    let constructor = |callee: ExprId| match &hir[callee].kind {
-        ExprKind::Keyword(SyntaxKind::NEW_KW) => true,
-        ExprKind::Name(name) => &**name == "new",
-        ExprKind::Member { name, .. } | ExprKind::Scoped { name, .. } => &*name.text == "new",
-        _ => false,
-    };
     match (construct, &hir[expr].kind) {
-        (_, ExprKind::Call { callee, .. }) if constructor(*callee) => false,
-        (_, ExprKind::Keyword(SyntaxKind::NEW_KW | SyntaxKind::DOLLAR)) => false,
+        (_, ExprKind::Keyword(SyntaxKind::DOLLAR)) => false,
         (Construct::Stream, ExprKind::Stream { .. })
         | (Construct::Tagged, ExprKind::Tagged { .. })
         | (Construct::ToleranceRange, ExprKind::Range { .. })
