@@ -76,8 +76,8 @@ fn agrees(target: &str) {
     assert!(compared > 0, "{target}: nothing was compared");
 }
 
-// Designs that take seconds and that the Verilator of a Linux distribution
-// reads. Each of the larger ones takes a minute, for modules much like these.
+// Designs that the Verilator of a Linux distribution reads and that take a
+// minute or two. Each of the larger ones takes many.
 
 #[test]
 fn verilator_ara_agrees_with_its_source() {
@@ -100,8 +100,18 @@ fn verilator_cvfpu_agrees_with_its_source() {
 }
 
 #[test]
+fn verilator_ita_agrees_with_its_source() {
+    agrees("ita.default");
+}
+
+#[test]
 fn verilator_opope_agrees_with_its_source() {
     agrees("opope.default");
+}
+
+#[test]
+fn verilator_redmule_agrees_with_its_source() {
+    agrees("redmule.default");
 }
 
 #[test]
