@@ -1,0 +1,26 @@
+15:37: error[invalid-enum-value] `C` has the value `A` has, 2'd0
+15:52: error[invalid-enum-value] `D` has the value `A` has, 2'd0
+36:25: error[invalid-operand] `&` does not take a `real`
+40:27: error[index-out-of-range] index 2 is outside the array's range, [0:1]
+48:23: error[index-out-of-range] index 2 is outside the array's range, [0:1]
+54:35: error[index-out-of-range] index 2 is outside the array's range, [0:1]
+55:28: error[index-out-of-range] index 3 is outside the array's range, [0:1]
+56:36: error[index-out-of-range] index 4 is outside the array's range, [0:1]
+61:16: error[incompatible-type] a `array [0:1] of logic [1:0]` does not convert to `array [0:0] of logic [1:0]`
+65:16: error[incompatible-type] a `array [0:1] of logic [1:0]` does not convert to `array [0:1] of logic [2:0]`
+68:18: error[incompatible-type] a `array [0:1] of logic [1:0]` does not convert to `array [0:1] of logic [0:0]`
+72:12: error[multiple-drivers] `w0` is driven by a continuous assignment in `g_part[1]` and again in `g_part[0]`
+72:22: error[empty-select] an indexed part-select is at least one bit wide, but this one is 0
+73:12: error[multiple-drivers] `w1` is driven by a continuous assignment in `g_part[1]` and again in `g_part[0]`
+76:42: error[invalid-enum-value] `B` has the value `A` has, 2'd1
+83:16: error[incompatible-type] a `array [0:1] of logic [2:0]` does not convert to `array [0:1] of logic [0:0]`
+90:17: error[index-out-of-range] index 2 is outside the array's range, [0:1]
+92:12: error[multiple-drivers] `w2` is driven by a continuous assignment in `g_function[0]` and again in `g_function[1]`
+98:16: error[incompatible-type] a `array [0:1] of logic [1:0]` does not convert to `array [0:1] of logic [0:0]`
+109:23: error[incompatible-type] a `other_if` does not convert to `bus_if`
+112:16: error[invalid-operand] `~` does not take a `real`
+117:31: error[index-out-of-range] index 2 is outside the array's range, [0:1]
+122:21: error[index-out-of-range] index 2 is outside the array's range, [0:1]
+127:22: error[index-out-of-range] index 2 is outside the array's range, [0:1]
+137:14: error[multiple-drivers] `w4` is driven by a continuous assignment in `g_y` and again in `g_y`
+137:19: error[invalid-operand] `~` does not take a `real`

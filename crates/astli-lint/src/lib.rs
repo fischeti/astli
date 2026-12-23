@@ -83,7 +83,8 @@ pub use waiver::{INVALID_WAIVER, Waivers};
 
 use astli_parse::SyntaxTree;
 use astli_sema::{
-    Access, BodyId, Built, Elaboration, FileId, Frame, Resolution, ScopeId, SymbolRef, accesses,
+    Access, BodyId, Built, Elaboration, FileId, Frame, Resolution, ScopeId, SymbolRef, Walked,
+    accesses,
 };
 use astli_text::{Diagnostic, Edit, Origins, Severity, apply};
 use rayon::prelude::*;
@@ -112,30 +113,28 @@ fn walk(
     // A package has one value whatever reaches it, so what it declares is
     // walked whether or not a top uses it.
     let packages = Built::packages(elaboration);
-    let frames: Vec<&Frame> = built.frames().iter().chain(packages.frames()).collect();
-    // Each frame is walked on its own, so they are walked apart.
-    let (found, operated): (Vec<_>, Vec<_>) = (frames.par_iter())
-        .map(|frame| {
-            let walked = elaboration.walk(frame.body);
-            let mut widths = widths.then(|| widths::Walk::new(elaboration, &walked));
-            let mut operations = (counters.as_ref())
-                .map(|counters| operations::Walk::new(elaboration, frame, &walked, counters));
-            elaboration.conversions(frame, &walked, |conversion| {
-                if let Some(walk) = &mut operations {
-                    walk.conversion(conversion.clone());
-                }
-                if let Some(walk) = &mut widths {
-                    walk.conversion(frame, conversion);
-                }
-            });
+    let each = |frame: &Frame, walked: &Walked| {
+        let mut widths = widths.then(|| widths::Walk::new(elaboration, walked));
+        let mut operations = (counters.as_ref())
+            .map(|counters| operations::Walk::new(elaboration, frame, walked, counters));
+        elaboration.conversions(frame, walked, |conversion| {
             if let Some(walk) = &mut operations {
-                elaboration.operations(frame, &walked, |operation| walk.operation(operation));
+                walk.conversion(conversion.clone());
             }
-            (
-                widths.map(widths::Walk::finish),
-                operations.map(operations::Walk::finish),
-            )
-        })
+            if let Some(walk) = &mut widths {
+                walk.conversion(frame, conversion);
+            }
+        });
+        if let Some(walk) = &mut operations {
+            elaboration.operations(frame, walked, |operation| walk.operation(operation));
+        }
+        (
+            widths.map(widths::Walk::finish),
+            operations.map(operations::Walk::finish),
+        )
+    };
+    let (found, operated): (Vec<_>, Vec<_>) = ([built, &packages].into_iter())
+        .flat_map(|built| elaboration.walk_each(built, each))
         .unzip();
     let files = elaboration.design().files().count();
     (

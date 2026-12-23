@@ -1,0 +1,2 @@
+7:19: [width-trunc] `w` is 3 bits wide, and is truncated to the 2 of `y[i]`
+12:21: [width-trunc] `v[0+:W]` is 3 bits wide, and is truncated to the 2 of `z[i]`

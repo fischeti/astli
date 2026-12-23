@@ -18,6 +18,7 @@ use astli_text::{Diagnostic, Severity, Span};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
+use crate::alike;
 use crate::bind::Bound;
 use crate::built::Built;
 use crate::conversions::{Conversion, ConversionKind};
@@ -43,10 +44,11 @@ pub(crate) fn built(
     defaults: bool,
     tops: bool,
 ) -> Vec<(FileId, Diagnostic)> {
-    let frames = built.frames();
-    // Each frame is typed on its own, so they are walked apart.
-    let walked: Vec<_> = (frames.par_iter())
-        .map(|frame| {
+    // Each frame is typed on its own, so they are walked apart, and those
+    // that repeat what one before finds not at all.
+    let walked: Vec<_> = (alike::distinct(elaboration, built).par_iter())
+        .map(|&at| {
+            let frame = &built.frames()[at];
             let walked = elaboration.walk(frame.body);
             let mut walk = Walk::new(elaboration, frame.file, frame.body, &walked, defaults);
             let error = tops && !defaults;

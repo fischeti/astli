@@ -59,6 +59,7 @@
 //! design and is shared across threads, which run its queries at once.
 
 mod access;
+mod alike;
 mod bind;
 mod built;
 mod check;

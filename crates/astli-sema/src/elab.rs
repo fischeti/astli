@@ -267,6 +267,13 @@ impl Walked<'_> {
         self.elaboration
     }
 
+    /// Makes this a walk of `body`, which gives each expression the type it
+    /// has in the body walked before, though not its value.
+    pub(crate) fn move_to(&mut self, body: BodyId) {
+        self.body = body;
+        self.kept.values.get_mut().clear();
+    }
+
     /// [`Elaboration::expr_type`] in this body.
     pub fn expr_type(&self, expr: ExprId) -> Ty {
         self.elaboration.self_type(self.cx(), expr)
