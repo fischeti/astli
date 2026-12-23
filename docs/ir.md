@@ -15,15 +15,17 @@ HIR ──▶ typed body ──▶ word IR ──▶ check, structural lint, clo
 ## What it promises
 
 - **It is whole.** Every driver of a signal is a node that writes it or an
-  instance, and every process, assignment, gate and instance built is there
-  once. What is not lowered is an opaque node that lists the bits it reads
-  and writes.
+  instance, and every process, assignment, gate and instance built is there.
+  A process gives a node for each part it writes that is driven differently,
+  and one for each statement of it that only simulation runs. What is not
+  lowered is an opaque node that lists the bits it reads and writes.
 - **What is lowered is exact.** A value computes what the RTL computes under
   synthesis semantics. Where a node is not sure, it is opaque; nothing in
   between is marked or guessed.
 - **It has one form per construct.** Nothing is optimised, but that an
-  operation on constants is folded and a variable equal on both sides of a
-  branch gets no mux.
+  operation on constants is folded and a variable that both sides of a
+  branch leave with the same value, or the same operation on the same
+  values, gets no mux.
 - **It names what it comes from.** Signals and instances keep their names
   through the blocks and interfaces they stand in, `gen_lane[0].bus.valid`,
   spelled as escaped identifiers where they must be, so no two are alike.
@@ -42,8 +44,8 @@ module depends on its own body and on its children's ports alone.
 | I3 | A word is two-state, with `undef` for a value the source does not define: an `x` it writes, a select out of range, a division by zero, a `case` that says nothing of a value its enum has no member for. A reader may take `undef` for any value, and not the same one twice. A signal never holds an `x`, so `a === 'x` is 0. A `z` is not lowered | This is what synthesis makes of the source. What `x` does in simulation is the source's behaviour, not its hardware's. |
 | I4 | Registers and latches are inferred from what a process does, never from its keyword | A process is lowered once, and whether an `always_comb` holds state is what a rule asks of the result. |
 | I5 | An asynchronous reset is a field of a register, a synchronous one is not | `if (!rst_ni) q <= '0; else q <= d;` on a clock alone is one circuit whether `rst_ni` is a reset or an enable that loads zero. The mux is kept, and what knows which signals are resets decides. |
-| I6 | A `case` that covers every value of its selector makes no latch without a `default`, as `coverage` has it (S75) | `inferred-latch` and the graph then agree, and so do they with synthesis. |
-| I7 | A process that does not lower is one opaque node, whole, with why. What synthesis ignores, an `initial` or `final` procedure, an assertion, a variable's initial value, is a simulation node, which is not opaque | A half-lowered process would be wrong without saying so. Of the benchmarks' processes only simulation is ignored, and a tool refuses the opaque alone. |
+| I6 | A `case` that covers every value of its selector makes no latch without a `default`, as `coverage` has it (S75), nor does a `unique` or `priority` one, or such an `if` without an `else`. What an enum has no member for is `undef` in the bits every item writes; in any other bit the variable holds, as the source has it | `inferred-latch` and the graph then agree, and so do they with synthesis. |
+| I7 | A process that does not lower is one opaque node, whole, with why. What synthesis ignores, an `initial` or `final` procedure, an assertion, a variable's initial value, a `$display` or a delay in a process that lowers, is a simulation node, which is not opaque | A half-lowered process would be wrong without saying so. Of the benchmarks' processes only simulation is ignored, and a tool refuses the opaque alone. |
 | I8 | Operations have no sign, and operands have the width they are used at | Every extension is a value of its own, so a reader needs no typing rules. It also means widths, signs and implicit conversions are gone: `x = sum` and `x = sum[7:0]` are one graph, and the rules that tell them apart read the typed body. |
 | I9 | The bits of a signal are numbered as `Elaboration::reach` numbers them: a packed value's from its least significant, an unpacked array's from its left bound's element, an unpacked struct's from its first member | One word per signal, whatever its type, and one numbering for what a node writes and what `check` compares. |
 | I10 | A crate of its own, over `astli-sema`'s public API | A reader of the hardware needs none of its internals, and a tool that builds on astli reads the same types astli does. |
@@ -82,7 +84,8 @@ A process is run symbolically: each variable it writes holds a value, and a
 branch runs both arms from one state and joins each variable they differ in
 with a `Mux`. A loop unrolls, a call inlines, and after a `break` each later
 iteration depends on not having left. What a variable holds at the end is
-its data; the paths on which it is not written are the enable's:
+its data; the paths on which it is not written are the enable's. Bits
+written on different paths are parts of their own, each with its enable:
 
 | The process | Gives |
 | --- | --- |
@@ -90,6 +93,20 @@ its data; the paths on which it is not written are the enable's:
 | waits for a second edge, whose level the outermost `if` tests | the same with a `reset`, its value that arm's |
 | waits for no edge, and writes on every path | an `Assign` |
 | waits for no edge, and leaves a path without a write | a `Latch` |
+
+- A process that waits for no edge and reads a signal before it writes it
+  reads the signal, as synthesis has it, so logic that feeds itself is a loop
+  through the signal.
+- An `automatic` variable of a block is `undef` until it is written, or 0 if
+  it is two-state. One without the keyword keeps its value from run to run,
+  so a process that reads it before writing it is opaque.
+- Which of two edges is the reset is found by trying: the process is run with
+  the one signal at the level its edge leads to, then at the other, and
+  neither run may read the other signal. The first must give each register it
+  writes a constant. A register it does not write holds while the reset does.
+- What stands in a process and only simulation runs, a `$display`, `$error`
+  or `$finish`, an assertion that writes nothing, a delay on an assignment, is
+  a simulation node beside those the process gives.
 
 ## Checked by simulation
 
@@ -119,11 +136,15 @@ the parameters it has in the design. Its ports are packed as I9 says and an
 interface port gets an interface. Each one-bit input changes on its own, since
 any may be a clock or a reset. Verilator has no `x`, so the model runs with
 24 choices of what each `x` and each register's first value is, and an output
-bit that is not the same in all of them is not compared.
+bit that is not the same in all of them is not compared. One that differs
+from the source is run with up to 384 choices before it counts, as it may
+depend on an `x` that seldom shows.
 
 It leaves out a module with a port that goes both ways or is an unpacked
 struct, and it can report a difference that is none where a variable's
 initial value, which the graph ignores, matters only in a rare state.
+Outputs are read later than any delay on an assignment ends, as the graph
+ignores that too, and assertions are off, as random inputs break them.
 
 ## What reads it
 

@@ -58,7 +58,39 @@ module top at top
   %14: 1 = more[2].valid
   %15: 8 = more[2].data
   %16: 1 = w.inner.ready
-  %17: 1 = 1'd0
+  %17: 1 = b[0].clk
+  %18: 1 = b[0].valid
+  %19: 1 = b[0].ready
+  %20: 1 = and %18 %19
+  %21: 1 = b[1].clk
+  %22: 1 = b[1].valid
+  %23: 1 = b[1].ready
+  %24: 1 = and %22 %23
+  %25: 1 = one.clk
+  %26: 1 = one.valid
+  %27: 1 = one.ready
+  %28: 1 = and %26 %27
+  %29: 1 = 1'd0
+  %30: 1 = w.inner.clk
+  %31: 1 = w.inner.valid
+  %32: 1 = w.inner.ready
+  %33: 1 = and %31 %32
+  %34: 1 = more[0].clk
+  %35: 1 = more[0].valid
+  %36: 1 = more[0].ready
+  %37: 1 = and %35 %36
+  %38: 1 = more[1].clk
+  %39: 1 = more[1].valid
+  %40: 1 = more[1].ready
+  %41: 1 = and %39 %40
+  %42: 1 = more[2].clk
+  %43: 1 = more[2].valid
+  %44: 1 = more[2].ready
+  %45: 1 = and %43 %44
+  %46: 1 = more[3].clk
+  %47: 1 = more[3].valid
+  %48: 1 = more[3].ready
+  %49: 1 = and %47 %48
   assign %2: assign at 40:10
     reads b[1].seen, w.inner.ready
     writes seen
@@ -83,30 +115,30 @@ module top at top
   assign %11: connection at 36:17
     reads clk
     writes more[3].clk
-  opaque: always_ff at 11:3
+  reg posedge %17 %20: always_ff at 11:3
     reads b[0].clk, b[0].valid, b[0].ready
     writes b[0].seen
-  opaque: always_ff at 11:3
+  reg posedge %21 %24: always_ff at 11:3
     reads b[1].clk, b[1].valid, b[1].ready
     writes b[1].seen
-  opaque: always_ff at 11:3
+  reg posedge %25 %28: always_ff at 11:3
     reads one.clk, one.valid, one.ready
     writes one.seen
-  assign %17: connection at 15:19
+  assign %29: connection at 15:19
     writes w.inner.clk
-  opaque: always_ff at 11:3
+  reg posedge %30 %33: always_ff at 11:3
     reads w.inner.clk, w.inner.valid, w.inner.ready
     writes w.inner.seen
-  opaque: always_ff at 11:3
+  reg posedge %34 %37: always_ff at 11:3
     reads more[0].clk, more[0].valid, more[0].ready
     writes more[0].seen
-  opaque: always_ff at 11:3
+  reg posedge %38 %41: always_ff at 11:3
     reads more[1].clk, more[1].valid, more[1].ready
     writes more[1].seen
-  opaque: always_ff at 11:3
+  reg posedge %42 %45: always_ff at 11:3
     reads more[2].clk, more[2].valid, more[2].ready
     writes more[2].seen
-  opaque: always_ff at 11:3
+  reg posedge %46 %49: always_ff at 11:3
     reads more[3].clk, more[3].valid, more[3].ready
     writes more[3].seen
   instance u_first: source at top.u_first

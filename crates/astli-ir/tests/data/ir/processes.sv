@@ -14,7 +14,8 @@ module top #(parameter int W = 8) (
   input logic [2:0] sel_i,
   inout wire pad_io,
   output logic [W-1:0] y_o,
-  output logic q_o = 1'b0
+  output logic q_o = 1'b0,
+  output logic [7:0] count_o, zeroed_o
 );
   typedef struct packed {
     logic valid;
@@ -52,4 +53,18 @@ module top #(parameter int W = 8) (
   always @(posedge clk_i) pkg::count = pkg::count + 1;
   initial $display("%b", unused);
   assert property (@(posedge clk_i) sum |-> q_o);
+
+  // Two that lower, here where nothing is simulated, as an older Verilator
+  // is wrong about them: a nonblocking assignment wins over a blocking one,
+  // and an automatic variable of two states starts as 0.
+  always @(posedge clk_i) begin
+    if (sel_i[0]) count_o <= count_o + 1;
+    if (sel_i[1]) count_o = a_i;
+    if (sel_i[2]) count_o[1:0] <= 2'b10;
+  end
+  always_comb begin
+    automatic bit [7:0] zero;
+    if (sel_i[0]) zero = a_i;
+    zeroed_o = zero;
+  end
 endmodule

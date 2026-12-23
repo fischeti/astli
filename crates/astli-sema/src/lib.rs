@@ -91,7 +91,7 @@ pub use design::{Design, FileId, SymbolRef};
 pub use diagnostics::{EVALUATION_LIMIT, UNSUPPORTED, UNSUPPORTED_CONSTRUCT};
 pub use elab::{
     Blocks, BodyId, CaseValue, Child, ChildKind, Context, Coverage, Elaboration, Matched, Operator,
-    Root, TopError, TopSetting, TopValue, Walked,
+    Root, TopError, TopSetting, TopValue, Walked, compound,
 };
 pub use hierarchy::{
     BodyEntry, ChildEntry, Connected, Connection, DefinitionEntry, EntryKind, Hierarchy,

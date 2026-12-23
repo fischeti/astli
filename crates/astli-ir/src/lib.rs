@@ -40,7 +40,9 @@
 //!
 //! What a module computes are its [`Value`]s, each an [`Op`] over values
 //! before it, and all of them words of two-state bits. A [`Node`] drives
-//! signals from values: continuously, as a register or as a latch. Only a
+//! signals from values: continuously, as a register or as a latch. A
+//! process gives a node for each part it writes that differs in how it is
+//! driven, so one process may be several. Only a
 //! node holds state, and only through a signal does a value reach another
 //! node, so a loop of logic is one through signals.
 //!
@@ -50,8 +52,8 @@
 //!
 //! # Opaque nodes
 //!
-//! A process or an assignment that is not lowered, today every process, is
-//! an [`Opaque`](NodeKind::Opaque) node: it says which bits it reads and
+//! A process or an assignment that is not lowered is an
+//! [`Opaque`](NodeKind::Opaque) node: it says which bits it reads and
 //! writes, where it stands and [`Why`], not what it computes. The graph is
 //! whole all the same: whatever drives a signal is a node that writes it,
 //! or an instance. What a node may do to anything that is no signal of its
@@ -65,7 +67,9 @@
 mod build;
 mod dump;
 mod expr;
+mod held;
 mod lower;
+mod process;
 mod scopes;
 mod uses;
 mod value;
@@ -224,7 +228,8 @@ pub enum NodeKind {
     /// What is not lowered: it may compute anything from what it reads.
     Opaque(Why),
     /// What synthesis ignores: an `initial` or `final` procedure, an
-    /// assertion, a variable's initial value.
+    /// assertion, a variable's initial value, a `$display` in a process
+    /// whose other statements are lowered.
     Simulation,
 }
 

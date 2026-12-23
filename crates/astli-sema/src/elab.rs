@@ -53,7 +53,7 @@ use call::system_reason;
 pub(crate) use context::Step;
 pub use context::{Context, Root};
 pub use coverage::{CaseValue, Coverage, Matched};
-pub use expr::Operator;
+pub use expr::{Operator, compound};
 use expr::{four_state, literal_type};
 use shared::{Arena, Memo, Shards};
 pub use top::{TopError, TopSetting, TopValue};
