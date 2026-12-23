@@ -6,9 +6,9 @@ use std::cell::Cell;
 use astli_syntax::SyntaxKind::{self, *};
 use rustc_hash::FxHashMap;
 
-use super::expr::{initial, truth};
+use super::expr::{ELEMENTS, initial, truth};
 use super::format::sformatf;
-use super::{Body, BodyId, Cx, Elaboration, Given, Run};
+use super::{Body, BodyId, Cx, Elaboration, Given, Run, whole};
 use crate::bind::{Bound, bind};
 use crate::design::SymbolRef;
 use crate::hir::*;
@@ -210,31 +210,203 @@ impl Elaboration {
     }
 
     pub(super) fn call(&self, cx: Cx, callee: ExprId, args: &[Arg]) -> Value {
+        (self.called(cx, callee, args)).unwrap_or_else(Value::unknown)
+    }
+
+    /// Calls `callee`, and gives what it returns, which is unknown for a
+    /// function run whose value is; why not, if sema does not run it.
+    fn called(&self, cx: Cx, callee: ExprId, args: &[Arg]) -> Result<Value, Reason> {
         let hir = &self.design[cx.file];
         match &hir[callee].kind {
-            ExprKind::System(name) => self.system(cx, name, args),
+            ExprKind::System(name) => Ok(self.system(cx, name, args)),
             ExprKind::Name(_) | ExprKind::Scoped { .. } => match self.function(cx, callee) {
                 Some(at) => self.run(cx, at, args),
-                None => Value::unknown(match self.resolution(cx, callee) {
+                None => Err(match self.resolution(cx, callee) {
                     Some(Resolution::Declared(at)) => self.uncallable(at),
                     _ => self.unresolved(cx, callee),
                 }),
             },
             ExprKind::Member { base, name } => self.method(cx, *base, &name.text, args),
-            _ => Value::unknown(Reason::Unmodelled(Construct::Method)),
+            _ => Err(Reason::Unmodelled(Construct::Method)),
         }
     }
 
     /// What the built-in method `name` of `base` returns given `args`: an
-    /// enum's, or a dynamic array's or a queue's `size`.
-    pub(super) fn method(&self, cx: Cx, base: ExprId, name: &str, args: &[Arg]) -> Value {
-        if name != "size" {
-            return self.enum_method(cx, base, name, args);
+    /// enum's, a dynamic array's or a queue's `size`, or one that adds or
+    /// removes elements; why not, if sema does not run it.
+    pub(super) fn method(
+        &self,
+        cx: Cx,
+        base: ExprId,
+        name: &str,
+        args: &[Arg],
+    ) -> Result<Value, Reason> {
+        let ty = self.self_type(cx, base);
+        match &ty {
+            _ if name == "size" => match self.dynamic_size(cx, base) {
+                Some(size) => Ok(Value::Bits(Bits::from_u64(32, true, size as u64))),
+                None => Err(self.not_enum(ty)),
+            },
+            Ty::Dynamic(_) if resizes(name) => self.resized(cx, base, name, args),
+            Ty::Packed(Packed {
+                shape: Shape::Enum(_),
+                ..
+            }) => Ok(self.enum_method(cx, base, name, args)),
+            _ => Err(self.not_enum(ty)),
         }
-        match self.dynamic_size(cx, base) {
-            Some(size) => Value::Bits(Bits::from_u64(32, true, size as u64)),
-            None => Value::unknown(self.not_enum(self.self_type(cx, base))),
+    }
+
+    /// Runs the method `name` of `base`, a queue or a dynamic array the
+    /// running function may write, that adds or removes elements, and gives
+    /// what it returns, which is nothing but for a `pop`; why not, if sema
+    /// does not run it.
+    fn resized(&self, cx: Cx, base: ExprId, name: &str, args: &[Arg]) -> Result<Value, Reason> {
+        let unmodelled = Reason::Unmodelled(Construct::Method);
+        let Some(place) = self.place(cx, base) else {
+            // A variable outside the function, or an element of a queue.
+            return Err(self.eval_self(cx, base).reason().unwrap_or(unmodelled));
+        };
+        let Ty::Dynamic(dynamic) = &place.ty else {
+            return Err(self.not_enum(place.ty));
+        };
+        // An argument may itself change the queue, `q.push_back(q.pop_front())`.
+        let mut given = Vec::new();
+        for (at, arg) in args.iter().enumerate() {
+            let ty = match (name, at) {
+                ("insert" | "delete", 0) => &Ty::INTEGER,
+                _ => &dynamic.element,
+            };
+            match arg {
+                Arg::Positional(Some(arg)) => given.push(self.eval_assign(cx, *arg, ty)),
+                _ => return Err(unmodelled),
+            }
         }
+        let mut items = match self.read(cx, &place) {
+            Value::Array(items) => items.to_vec(),
+            // What was added to or removed from it, it stays unknown.
+            unknown => return Ok(unknown),
+        };
+        // An index outside the queue, or with an unknown bit, changes nothing.
+        let index = |index: &Value, end: usize| match index {
+            Value::Unknown(why) => Err(why.reason()),
+            index => Ok((whole(index).ok())
+                .and_then(|index| usize::try_from(index).ok())
+                .filter(|&index| index < end)),
+        };
+        let mut popped = None;
+        match (name, given.as_slice()) {
+            ("delete", []) => items.clear(),
+            _ if !dynamic.queue => return Err(unmodelled),
+            ("delete", [at]) => {
+                if let Some(at) = index(at, items.len())? {
+                    items.remove(at);
+                }
+            }
+            ("insert", [at, item]) => {
+                if let Some(at) = index(at, items.len() + 1)? {
+                    items.insert(at, item.clone());
+                }
+            }
+            ("push_front", [item]) => items.insert(0, item.clone()),
+            ("push_back", [item]) => items.push(item.clone()),
+            ("pop_front", []) if !items.is_empty() => popped = Some(items.remove(0)),
+            ("pop_back", []) => popped = items.pop(),
+            ("pop_front", []) => {}
+            _ => return Err(unmodelled),
+        }
+        items.truncate(dynamic.limit.unwrap_or(items.len()));
+        if items.len() as u64 > ELEMENTS {
+            return Err(Reason::Budget);
+        }
+        // It is copied to be changed, which a loop that fills a long one pays
+        // for out of the budget.
+        if let Some(steps) = cx.steps {
+            steps.set(steps.get().saturating_sub(items.len() as u32 / 16));
+        }
+        self.write(cx, &place, Value::Array(items.into()));
+        // An empty queue gives what reading past its end does.
+        Ok(popped.unwrap_or_else(|| initial(&dynamic.element)))
+    }
+
+    /// Notes that `expr`, just evaluated to `value`, may have left a write
+    /// to the running function's variables undone: it is unknown, so sema
+    /// did not run all of it, and something in it writes.
+    pub(super) fn lose(&self, cx: Cx, expr: ExprId, value: &Value) {
+        if let (Some(run), Value::Unknown(why)) = (cx.run, value)
+            && run.lost.get().is_none()
+            && self.may_write(cx, expr)
+        {
+            run.lost.set(Some(why.reason()));
+        }
+    }
+
+    /// Whether evaluating `expr` may write a variable of the running
+    /// function: an assignment, an increment, a queue's `pop`, or a call
+    /// that writes an argument back, as one sema does not evaluate may.
+    fn may_write(&self, cx: Cx, expr: ExprId) -> bool {
+        let hir = &self.design[cx.file];
+        let is_let = |name: ExprId| {
+            matches!(self.resolution(cx, name), Some(Resolution::Declared(at))
+                if matches!(self.design.symbol(at).kind, SymbolKind::Let { .. }))
+        };
+        let writes = match &hir[expr].kind {
+            ExprKind::Assign { .. }
+            | ExprKind::Postfix { .. }
+            | ExprKind::Unary {
+                op: PLUS_PLUS | MINUS_MINUS,
+                ..
+            }
+            | ExprKind::Constrained { .. } => true,
+            // What a `let` stands for is not evaluated, and may write.
+            ExprKind::Name(_) | ExprKind::Scoped { .. } => is_let(expr),
+            // A method called without parentheses.
+            ExprKind::Member { base, name } => {
+                resizes(&name.text) && matches!(self.self_type(cx, *base), Ty::Dynamic(_))
+            }
+            ExprKind::Call { callee, .. } => match &hir[*callee].kind {
+                ExprKind::System(name) => {
+                    name.starts_with("$dist_")
+                        || matches!(
+                            &**name,
+                            "$cast"
+                                | "$sscanf"
+                                | "$fscanf"
+                                | "$fgets"
+                                | "$fread"
+                                | "$ferror"
+                                | "$value$plusargs"
+                                | "$random"
+                        )
+                }
+                ExprKind::Member { base, name } => match self.self_type(cx, *base) {
+                    Ty::Dynamic(_) => resizes(&name.text),
+                    Ty::Packed(_) | Ty::Array(_) | Ty::String | Ty::Struct(_) => false,
+                    // An associative array's `first`, or an object's.
+                    _ => true,
+                },
+                _ => (self.function(cx, *callee)).is_none_or(|at| !self.reads_only(at)),
+            },
+            _ => false,
+        };
+        let mut found = writes;
+        hir.expr_children(expr, |node| {
+            if let Node::Expr(child) = node {
+                found = found || self.may_write(cx, child);
+            }
+        });
+        found
+    }
+
+    /// Whether the function at `at` takes inputs alone.
+    fn reads_only(&self, at: SymbolRef) -> bool {
+        let hir = &self.design[at.file];
+        let SymbolKind::Subroutine { ports, .. } = &hir[at.symbol].kind else {
+            return false;
+        };
+        ports.iter().all(|&port| match &hir[port].kind {
+            SymbolKind::Port(port) => port.direction.is_none_or(|it| it == INPUT_KW),
+            _ => false,
+        })
     }
 
     /// Why a call of `at`, no function sema runs, gives no value.
@@ -567,24 +739,39 @@ impl Elaboration {
 
     // ---------------------------------------------------- constant functions
 
-    /// Runs the function at `at`, its arguments `args` evaluated in `cx`.
-    fn run(&self, cx: Cx, at: SymbolRef, args: &[Arg]) -> Value {
+    /// Runs the function at `at`, its arguments `args` evaluated in `cx`,
+    /// and gives what it returns; why not, if a constant function may not do
+    /// what it does or sema cannot run it.
+    fn run(&self, cx: Cx, at: SymbolRef, args: &[Arg]) -> Result<Value, Reason> {
         let hir = &self.design[at.file];
         let SymbolKind::Subroutine {
-            scope, ports, body, ..
+            scope,
+            ports,
+            body,
+            prototype,
+            ..
         } = &self.design.symbol(at).kind
         else {
-            return Value::unknown(Reason::Invalid);
+            return Err(Reason::Invalid);
         };
+        // Foreign code, which only running calls.
+        if *prototype {
+            return Err(Reason::Runtime);
+        }
         let Some(owner) = self.owner(cx, at) else {
-            return Value::unknown(self.foreign(at));
+            return Err(self.foreign(at));
         };
         if DEPTH.get() >= MAX_DEPTH {
-            return Value::unknown(Reason::Budget);
+            return Err(Reason::Budget);
+        }
+        // An argument a constant function writes back is not constant.
+        if !self.reads_only(at) {
+            return Err(Reason::Runtime);
         }
         let run = Run {
             function: Some(at.symbol),
             locals: Default::default(),
+            lost: Default::default(),
         };
         let budget = Cell::new(MAX_STEPS);
         let callee = Cx {
@@ -599,12 +786,8 @@ impl Elaboration {
         let mut bound = FxHashMap::default();
         for &port in ports {
             let SymbolKind::Port(declared) = &hir[port].kind else {
-                return Value::unknown(Reason::Invalid);
+                return Err(Reason::Invalid);
             };
-            // An argument a constant function writes back is not constant.
-            if declared.direction.is_some_and(|it| it != INPUT_KW) {
-                return Value::unknown(Reason::Runtime);
-            }
             let given = given.iter().find_map(|&(it, given)| match given {
                 Bound::Expr(value) if it == port => Some(value),
                 _ => None,
@@ -614,7 +797,7 @@ impl Elaboration {
                 Some(value) => self.eval_assign(cx, value, &ty),
                 None => match declared.default {
                     Some(default) => self.eval_assign(callee, default, &ty),
-                    None => return Value::unknown(Reason::Invalid),
+                    None => return Err(Reason::Invalid),
                 },
             };
             bound.insert(port, value);
@@ -622,20 +805,21 @@ impl Elaboration {
         let returns = self.type_of(owner, at.symbol);
         bound.insert(at.symbol, initial(&returns));
         *run.locals.borrow_mut() = bound;
-        if let Err(reason) = self.declare(callee, *scope) {
-            return Value::unknown(reason);
-        }
+        self.declare(callee, *scope)?;
 
         DEPTH.set(DEPTH.get() + 1);
         let flow = self.block(callee, body);
         DEPTH.set(DEPTH.get() - 1);
+        if let Some(reason) = run.lost.get() {
+            return Err(reason);
+        }
         let value = match flow {
             Flow::Return(Some(value)) => value,
             Flow::Next | Flow::Return(None) => run.locals.borrow()[&at.symbol].clone(),
-            Flow::Break | Flow::Continue => Value::unknown(Reason::Invalid),
-            Flow::Stop(reason) => Value::unknown(reason),
+            Flow::Break | Flow::Continue => return Err(Reason::Invalid),
+            Flow::Stop(reason) => return Err(reason),
         };
-        self.convert(value, &returns)
+        Ok(self.convert(value, &returns))
     }
 
     /// Gives each variable `scope` declares its initial value; why not for
@@ -1015,31 +1199,52 @@ impl Elaboration {
                 placed(self.assign(cx, *op, *lhs, *rhs).is_some())
             }
             ExprKind::Unary {
-                op: PLUS_PLUS | MINUS_MINUS,
+                op: op @ (PLUS_PLUS | MINUS_MINUS),
                 operand,
             }
-            | ExprKind::Postfix { operand, .. } => {
-                placed(self.place(cx, *operand).is_some())?;
-                self.eval_self(cx, expr);
-                Ok(())
+            | ExprKind::Postfix { op, operand } => {
+                placed(self.step(cx, *operand, *op, true).is_some())
             }
             ExprKind::Call { callee, args } => match &hir[*callee].kind {
                 // Messages change nothing; a fatal one ends elaboration.
                 ExprKind::System(name) => {
-                    match matches!(&**name, "$display" | "$write" | "$info" | "$warning") {
-                        true => Ok(()),
-                        false => Err(system_reason(name)),
+                    if !matches!(&**name, "$display" | "$write" | "$info" | "$warning") {
+                        return Err(system_reason(name));
                     }
-                }
-                _ => {
-                    self.call(cx, *callee, args);
+                    for arg in args {
+                        if let Arg::Positional(Some(arg)) = arg {
+                            self.eval_self(cx, *arg);
+                        }
+                    }
                     Ok(())
                 }
+                _ => self.called(cx, *callee, args).map(drop),
             },
+            // A method called without parentheses, `q.delete;`.
+            ExprKind::Member { base, name } => self.method(cx, *base, &name.text, &[]).map(drop),
+            // A call for its effect alone, `void'(f())`.
+            ExprKind::Cast { ty, operand }
+                if matches!(hir[*ty].kind, ExprKind::Keyword(VOID_KW))
+                    && matches!(
+                        hir[*operand].kind,
+                        ExprKind::Call { .. } | ExprKind::Member { .. }
+                    ) =>
+            {
+                self.effect(cx, *operand)
+            }
             ExprKind::Opaque(opaque) => Err(Reason::Opaque(cx.file, *opaque)),
             _ => Err(Reason::Unmodelled(Construct::Statement)),
         }
     }
+}
+
+/// Whether the method `name` of a queue or a dynamic array adds or removes
+/// elements.
+fn resizes(name: &str) -> bool {
+    matches!(
+        name,
+        "push_front" | "push_back" | "pop_front" | "pop_back" | "insert" | "delete"
+    )
 }
 
 /// What the built-in method `name` of a value of type `base` returns: an
@@ -1076,6 +1281,10 @@ pub(crate) fn method_type(base: &Ty, name: &str, with: Option<Ty>) -> Ty {
         (Ty::Dynamic(_), "size") => Ty::INT,
         (Ty::Dynamic(dynamic), "pop_front" | "pop_back") if dynamic.queue => {
             dynamic.element.clone()
+        }
+        // The others that add or remove elements return nothing.
+        (Ty::Dynamic(array), _) if resizes(name) && (array.queue || name == "delete") => {
+            Ty::unknown(Reason::Invalid)
         }
         (Ty::Associative(_), "num" | "size" | "exists" | "first" | "last" | "next" | "prev") => {
             Ty::INT

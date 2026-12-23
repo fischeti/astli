@@ -6,3 +6,4 @@
 56:36: error[unsupported-construct] astli does not evaluate an associative array
 66:29: error[unsupported-construct] astli does not evaluate an associative array
 70:10: error[unsupported-construct] astli does not evaluate the method `sum`
+104:26: error[unsupported-construct] astli does not evaluate the method `least`

@@ -1,0 +1,20 @@
+p
+  52:18: WithOutput = runtime
+  58:18: WithInout = runtime
+  64:18: WithRef = runtime
+  70:18: InExpression = runtime
+  76:18: BySystemFunction = runtime
+  84:18: ByTask = invalid
+  89:18: ByForeign = runtime
+  97:18: Sorted = not modelled: method
+  103:18: Reversed = not modelled: method
+  109:19: Put = not modelled: method
+  115:18: PushedNested = not modelled: method
+  121:18: PoppedNested = not modelled: method
+  126:18: PushedOutside = runtime
+  132:18: DeletedSomewhere = runtime
+  140:18: PoppedByLet = not modelled: let
+  147:18: Filled = budget
+pooled
+  160:18: Pushed = runtime
+  165:18: Popped = runtime

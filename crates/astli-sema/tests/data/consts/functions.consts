@@ -14,3 +14,5 @@ p
   69:14: M: logic signed [31:0] = unknown
   70:14: N: logic signed [31:0] = 32'sd22
   71:14: O: logic signed [31:0] = 32'sd22
+  83:14: P: logic signed [31:0] = 32'sd1332
+  96:14: R: logic signed [31:0] = 32'sd2

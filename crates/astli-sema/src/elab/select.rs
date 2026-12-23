@@ -7,7 +7,7 @@ use std::sync::Arc;
 use astli_syntax::SyntaxKind::{self, *};
 
 use super::expr::{ELEMENTS, Operator, apply, compound, initial, member, merge, operand};
-use super::{Cx, Elaboration};
+use super::{Cx, Elaboration, whole};
 use crate::hir::*;
 use crate::resolve::Resolution;
 use crate::types::{ArrayTy, Packed, Shape, Ty};
@@ -62,7 +62,8 @@ impl Elaboration {
             }
             ExprKind::Select { base, index, range } => {
                 let (offset, bits, ty) = self.reached(cx, *base)?;
-                let selected = self.selected(cx, &ty, *index, *range).ok()?;
+                let index = self.integer(cx, *index);
+                let selected = self.selected(cx, &ty, index, *range).ok()?;
                 let (first, width) = match selected.part {
                     Part::Bits {
                         offset: Some(first),
@@ -102,12 +103,13 @@ impl Elaboration {
     }
 
     /// What `[index]`, or `[index op end]` with a range, takes of a value of
-    /// type `base`, or why sema cannot tell.
+    /// type `base`, or why sema cannot tell. `index` is its value, taken once
+    /// by the caller as evaluating it may write, `a[i++]`.
     pub(super) fn selected(
         &self,
         cx: Cx,
         base: &Ty,
-        index: ExprId,
+        index: Result<i64, Reason>,
         range: Option<(SyntaxKind, ExprId)>,
     ) -> Result<Selected, Reason> {
         let (left, right) = match base {
@@ -117,7 +119,6 @@ impl Elaboration {
         };
         // What is selected is the same whatever the index, and only where
         // it is depends on its value.
-        let index = self.integer(cx, index);
         // The indices taken, lowest first; none where the index is unknown.
         let (low, count) = match range {
             None => (index.ok(), 1),
@@ -220,10 +221,11 @@ impl Elaboration {
         };
         // An index sema cannot evaluate selects what it cannot either; one
         // with an unknown bit reads `x`.
-        if let Value::Unknown(why) = self.eval_self(cx, index) {
+        let index = self.eval_self(cx, index);
+        if let Value::Unknown(why) = index {
             return Value::Unknown(why);
         }
-        match self.selected(cx, &ty, index, range) {
+        match self.selected(cx, &ty, whole(&index), range) {
             Ok(selected) => take(value, &selected),
             Err(reason) => Value::unknown(reason),
         }
@@ -236,7 +238,7 @@ impl Elaboration {
         }
         let Some(member) = member(&ty, name) else {
             // A built-in method called without parentheses.
-            return self.method(cx, base, name, &[]);
+            return (self.method(cx, base, name, &[])).unwrap_or_else(Value::unknown);
         };
         match (self.eval_self(cx, base), member.offset, &member.ty) {
             (Value::Bits(bits), Some(offset), Ty::Packed(packed)) => Value::Bits(
@@ -270,7 +272,8 @@ impl Elaboration {
             },
             ExprKind::Select { base, index, range } => {
                 let mut place = self.place(cx, *base)?;
-                let selected = self.selected(cx, &place.ty, *index, *range).ok()?;
+                let index = self.integer(cx, *index);
+                let selected = self.selected(cx, &place.ty, index, *range).ok()?;
                 let step = match selected.part {
                     Part::Bits {
                         offset: Some(offset),
@@ -307,7 +310,7 @@ impl Elaboration {
     }
 
     /// What `place` holds.
-    fn read(&self, cx: Cx, place: &Place) -> Value {
+    pub(super) fn read(&self, cx: Cx, place: &Place) -> Value {
         let Some(run) = cx.run else {
             return Value::unknown(Reason::Runtime);
         };
@@ -334,7 +337,7 @@ impl Elaboration {
     }
 
     /// Writes `value`, of `place`'s type, to it.
-    fn write(&self, cx: Cx, place: &Place, value: Value) {
+    pub(super) fn write(&self, cx: Cx, place: &Place, value: Value) {
         let Some(run) = cx.run else {
             return;
         };
@@ -369,11 +372,16 @@ impl Elaboration {
     }
 
     /// `++x`, `x++`, `--x` or `x--`: the value after it when `prefix`,
-    /// before it otherwise.
-    pub(super) fn step(&self, cx: Cx, operand: ExprId, op: SyntaxKind, prefix: bool) -> Value {
-        let Some(place) = self.place(cx, operand) else {
-            return Value::unknown(Reason::Runtime);
-        };
+    /// before it otherwise; `None` if `x` is nothing a constant function may
+    /// write.
+    pub(super) fn step(
+        &self,
+        cx: Cx,
+        operand: ExprId,
+        op: SyntaxKind,
+        prefix: bool,
+    ) -> Option<Value> {
+        let place = self.place(cx, operand)?;
         let before = self.read(cx, &place);
         let after = match &before {
             Value::Bits(bits) => {
@@ -387,7 +395,7 @@ impl Elaboration {
             before => value::derived([before], Reason::Invalid),
         };
         self.write(cx, &place, after.clone());
-        if prefix { after } else { before }
+        Some(if prefix { after } else { before })
     }
 }
 

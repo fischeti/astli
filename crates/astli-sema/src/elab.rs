@@ -321,6 +321,9 @@ pub(crate) struct Run {
     /// loop's header, which returns nothing.
     function: Option<SymbolId>,
     locals: RefCell<FxHashMap<SymbolId, Value>>,
+    /// Why what the locals hold is no longer known, once an expression may
+    /// have left a write to one undone: the run then gives no value.
+    lost: Cell<Option<Reason>>,
 }
 
 // Threads share an elaboration, as an editor's requests or a linter's
@@ -1312,11 +1315,7 @@ impl Elaboration {
         {
             return bits.to_i64().ok_or(Reason::Invalid);
         }
-        match self.eval_self(cx, expr) {
-            // One with an unknown bit, or too wide, is no integer.
-            Value::Bits(bits) => bits.to_i64().ok_or(Reason::Invalid),
-            value => Err(value::cause([&value], Reason::Invalid)),
-        }
+        whole(&self.eval_self(cx, expr))
     }
 
     /// `expr` as a dimension's bound, an `int`: an unsigned value that fits
@@ -1335,6 +1334,14 @@ impl Elaboration {
                 .map(|bound| i64::from(bound as i32)),
         };
         bound.ok_or(Reason::Invalid)
+    }
+}
+
+/// `value` as an integer: one with an unknown bit, or too wide, is none.
+fn whole(value: &Value) -> Result<i64, Reason> {
+    match value {
+        Value::Bits(bits) => bits.to_i64().ok_or(Reason::Invalid),
+        value => Err(value::cause([value], Reason::Invalid)),
     }
 }
 
