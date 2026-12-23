@@ -48,7 +48,10 @@ impl Elaboration {
             // A system function called without parentheses, as `$time`.
             ExprKind::System(name) => self.system_type(cx, name, &[]),
             ExprKind::Name(_) | ExprKind::Scoped { .. } => match self.resolution(cx, expr) {
-                Some(Resolution::Declared(at)) => self.type_in(cx, at),
+                Some(Resolution::Declared(at)) => match self.design.symbol(at).kind {
+                    SymbolKind::Let { .. } => self.let_type(cx, at, &[]),
+                    _ => self.type_in(cx, at),
+                },
                 _ => Ty::unknown(self.unresolved(cx, expr)),
             },
             ExprKind::Unary { op, operand } => match op {
@@ -851,7 +854,10 @@ impl Elaboration {
                     SymbolKind::Parameter(parameter) if parameter.is_type => {
                         Cast::To(self.type_in(cx, at))
                     }
-                    SymbolKind::Parameter(_) => self.width_cast(cx, target, operand),
+                    // A port, as a `let`'s formal is, may be given a constant.
+                    SymbolKind::Parameter(_) | SymbolKind::Let { .. } | SymbolKind::Port(_) => {
+                        self.width_cast(cx, target, operand)
+                    }
                     _ => Cast::To(Ty::unknown(Reason::Invalid)),
                 },
                 _ => Cast::To(Ty::unknown(self.unresolved(cx, target))),

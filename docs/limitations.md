@@ -519,6 +519,20 @@ no operator compares, a method that returns nothing used as a value, or an
 index asked of a `[*]`. **Revisit when** a design gets one wrong.
 **Where** `method_type` in `astli-sema/src/elab/call.rs`
 
+### A `let` has a type and no value
+
+A parameter, a width or a generate condition computed from a `let` is told
+as unsupported ([S40](sema.md#decisions), [S83](sema.md#decisions)), and so
+is a use whose type takes an argument's value, `W'(x)` over a formal `W`.
+An argument a formal without a type stands for is typed by itself, where
+the expression it is put into may be wider: `add(a, b)` given to more bits
+than `a` and `b` have keeps the carry, and its arguments are listed at
+their own width. The `let`'s own expression is not checked with the types
+a use gives it, nor is an argument that cannot be cast to its formal's
+type, or a `let` that uses itself, reported. **Revisit when** a design
+computes a constant with one. **Where** `let_type` in
+`astli-sema/src/elab/call.rs`
+
 ### A type parameter's restriction is not held to
 
 `type enum E` admits only an enum, but sema lowers it as any type parameter,

@@ -2188,6 +2188,20 @@ impl Type {
             packed: 0,
         }
     }
+
+    /// Whether it says nothing of what it is of, as a `let`'s formal may:
+    /// written as no type, or as `untyped`.
+    pub(crate) fn is_untyped(&self) -> bool {
+        let none = matches!(
+            self.kind,
+            TypeKind::Implicit { signing: None }
+                | TypeKind::Builtin {
+                    keyword: UNTYPED_KW,
+                    ..
+                }
+        );
+        none && self.dims.is_empty()
+    }
 }
 
 /// From `node`'s first token on: a directive in the trivia before it stands

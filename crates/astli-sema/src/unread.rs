@@ -426,6 +426,14 @@ impl<'a> Roots<'a> {
                 };
                 return self.tell(file, diagnostic);
             }
+            // What a `let` stands for, whose type is its expression's.
+            if need == Need::Type
+                && let Some(expanded) = self.elaboration.expanded(body, expr)
+            {
+                (body, expr) = expanded;
+                (file, _) = self.elaboration.scope(body);
+                continue;
+            }
             // An element of an array of what sema does not type, whose
             // array type is known as far as its dimensions go.
             if need == Need::Type {
@@ -543,6 +551,13 @@ impl<'a> Roots<'a> {
             ExprKind::Member { .. } if construct == Construct::Method => {
                 let found = self.design().names(file).expr(expr);
                 !matches!(found, Some(Resolution::Declared(_)))
+            }
+            // A `let` used without arguments.
+            ExprKind::Name(_) | ExprKind::Scoped { .. }
+                if construct == Construct::Syntax(SyntaxKind::LET_DECL) =>
+            {
+                matches!(self.design().names(file).expr(expr), Some(Resolution::Declared(at))
+                    if matches!(self.design().symbol(at).kind, SymbolKind::Let { .. }))
             }
             _ => stands_for(hir, expr, construct),
         }

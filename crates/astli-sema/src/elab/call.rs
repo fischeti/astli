@@ -8,7 +8,7 @@ use rustc_hash::FxHashMap;
 
 use super::expr::{initial, truth};
 use super::format::sformatf;
-use super::{Cx, Elaboration, Run};
+use super::{Body, BodyId, Cx, Elaboration, Given, Run};
 use crate::bind::{Bound, bind};
 use crate::design::SymbolRef;
 use crate::hir::*;
@@ -56,7 +56,10 @@ impl Elaboration {
             ExprKind::System(name) => self.system_type(cx, name, args),
             ExprKind::Name(_) | ExprKind::Scoped { .. } => match self.function(cx, callee) {
                 Some(at) => self.type_in(cx, at),
-                None => Ty::unknown(self.uncallable(cx, callee)),
+                None => match self.resolution(cx, callee) {
+                    Some(Resolution::Declared(at)) => self.let_type(cx, at, args),
+                    _ => Ty::unknown(self.unresolved(cx, callee)),
+                },
             },
             // A method of an object's class, or one of those every array,
             // string and enum has.
@@ -69,6 +72,93 @@ impl Elaboration {
             },
             _ => Ty::unknown(Reason::Unmodelled(Construct::Method)),
         }
+    }
+
+    /// The type of a use of the `let` at `at`, given `args`: its expression's
+    /// where each formal is of the type it is declared with, which what it
+    /// is given is cast to, or if it has none, of what it is given.
+    pub(super) fn let_type(&self, cx: Cx, at: SymbolRef, args: &[Arg]) -> Ty {
+        match self.let_body(cx, at, args) {
+            Ok(body) if DEPTH.get() < MAX_DEPTH => {
+                DEPTH.set(DEPTH.get() + 1);
+                let ty = self.type_of(body, at.symbol);
+                DEPTH.set(DEPTH.get() - 1);
+                ty
+            }
+            Ok(_) => Ty::unknown(Reason::Budget),
+            Err(reason) => Ty::unknown(reason),
+        }
+    }
+
+    /// The body the `let` at `at` is typed in, given `args`: one for every
+    /// use that gives its formals the same types, so that a `let` built of
+    /// others does not type them again for each path to one.
+    fn let_body(&self, cx: Cx, at: SymbolRef, args: &[Arg]) -> Result<BodyId, Reason> {
+        let SymbolKind::Let { scope, ports, .. } = &self.design.symbol(at).kind else {
+            return Err(self.uncallable(at));
+        };
+        let owner = self.owner(cx, at).ok_or_else(|| self.foreign(at))?;
+        let hir = &self.design[at.file];
+        let actuals = bind(hir, ports, args, self.design.names(cx.file));
+        let mut types = Vec::new();
+        for &port in ports {
+            let SymbolKind::Port(Port { ty, default, .. }) = &hir[port].kind else {
+                continue;
+            };
+            if !ty.is_untyped() {
+                continue;
+            }
+            let actual = actuals.iter().find_map(|&(formal, actual)| match actual {
+                Bound::Expr(actual) if formal == port => Some(actual),
+                _ => None,
+            });
+            let ty = match (actual, default) {
+                (Some(actual), _) => self.self_type(cx, actual),
+                (None, Some(default)) => self.self_type(self.cx(owner), *default),
+                (None, None) => return Err(Reason::Invalid),
+            };
+            match ty {
+                Ty::Unknown(why) => return Err(why.reason()),
+                ty => types.push((port, ty)),
+            }
+        }
+        let mut lets = self.lets.shard(&(owner, at.symbol));
+        let bodies = lets.entry((owner, at.symbol)).or_default();
+        let same = |&body: &BodyId| {
+            let given = &self.bodies.get(body.index()).given;
+            (types.iter()).all(|(port, ty)| matches!(&given[port], Given::Type(it) if it == ty))
+        };
+        if let Some(&body) = bodies.iter().find(|body| same(body)) {
+            return Ok(body);
+        }
+        let body = self.new_body(Body {
+            file: at.file,
+            scope: *scope,
+            parent: Some(owner),
+            given: (types.into_iter())
+                .map(|(port, ty)| (port, Given::Type(ty)))
+                .collect(),
+            passed: Vec::new(),
+        });
+        bodies.push(body);
+        Ok(body)
+    }
+
+    /// The body and the expression a use of a `let` stands for, if `expr`,
+    /// written in `body`, is one.
+    pub(crate) fn expanded(&self, body: BodyId, expr: ExprId) -> Option<(BodyId, ExprId)> {
+        let cx = self.cx(body);
+        let (name, args) = match &self.design[cx.file][expr].kind {
+            ExprKind::Call { callee, args } => (*callee, &**args),
+            _ => (expr, &[][..]),
+        };
+        let Some(Resolution::Declared(at)) = self.resolution(cx, name) else {
+            return None;
+        };
+        let SymbolKind::Let { expr, .. } = self.design.symbol(at).kind else {
+            return None;
+        };
+        Some((self.let_body(cx, at, args).ok()?, expr))
     }
 
     /// What `base.name(args)` returns where that is an iterator's index
@@ -122,7 +212,10 @@ impl Elaboration {
             ExprKind::System(name) => self.system(cx, name, args),
             ExprKind::Name(_) | ExprKind::Scoped { .. } => match self.function(cx, callee) {
                 Some(at) => self.run(cx, at, args),
-                None => Value::unknown(self.uncallable(cx, callee)),
+                None => Value::unknown(match self.resolution(cx, callee) {
+                    Some(Resolution::Declared(at)) => self.uncallable(at),
+                    _ => self.unresolved(cx, callee),
+                }),
             },
             ExprKind::Member { base, name } => self.method(cx, *base, &name.text, args),
             _ => Value::unknown(Reason::Unmodelled(Construct::Method)),
@@ -141,11 +234,8 @@ impl Elaboration {
         }
     }
 
-    /// Why `callee`, a name that is no function sema runs, gives no value.
-    fn uncallable(&self, cx: Cx, callee: ExprId) -> Reason {
-        let Some(Resolution::Declared(at)) = self.resolution(cx, callee) else {
-            return self.unresolved(cx, callee);
-        };
+    /// Why a call of `at`, no function sema runs, gives no value.
+    fn uncallable(&self, at: SymbolRef) -> Reason {
         match self.design.symbol(at).kind {
             SymbolKind::Other(opaque) => Reason::Opaque(at.file, opaque),
             // A `let`, which is not evaluated.

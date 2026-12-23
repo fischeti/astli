@@ -1499,7 +1499,8 @@ fn instantiated(
 }
 
 /// A call's arguments that its subroutine does not take, where sema
-/// resolves it to a function, a task, a class's method or a DPI import.
+/// resolves it to a function, a task, a class's method, a DPI import or a
+/// `let`.
 fn called(
     design: &Design,
     file: FileId,
@@ -1521,7 +1522,9 @@ fn called(
         return;
     };
     let declared = design.symbol(subroutine);
-    let SymbolKind::Subroutine { scope, ports, .. } = &declared.kind else {
+    let (SymbolKind::Subroutine { scope, ports, .. } | SymbolKind::Let { scope, ports, .. }) =
+        &declared.kind
+    else {
         return;
     };
     // `new` alone constructs whatever it is assigned to, not the class

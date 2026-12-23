@@ -331,11 +331,12 @@ impl Elaboration {
     }
 
     /// The arguments of a call: each given to its input where the callee is
-    /// a subroutine the design declares, and by itself otherwise.
+    /// a subroutine the design declares or a `let`, and by itself otherwise.
     fn arguments(&self, cx: Cx, callee: ExprId, args: &[Arg], f: &mut dyn FnMut(Step)) {
         let mut given = Vec::new();
         if let Some(Resolution::Declared(at)) = self.resolution(cx, callee)
-            && let SymbolKind::Subroutine { ports, .. } = &self.design.symbol(at).kind
+            && let SymbolKind::Subroutine { ports, .. } | SymbolKind::Let { ports, .. } =
+                &self.design.symbol(at).kind
         {
             let theirs = &self.design[at.file];
             let owner = self.owner(cx, at);
@@ -343,6 +344,13 @@ impl Elaboration {
                 let Bound::Expr(value) = actual else {
                     continue;
                 };
+                // A `let`'s formal with no type stands for what it is given.
+                if let SymbolKind::Port(Port { ty, .. }) = &theirs[formal].kind
+                    && ty.is_untyped()
+                    && theirs.is_let_formal(formal)
+                {
+                    continue;
+                }
                 // An argument written without a direction has the one before
                 // it, and the first an input's.
                 let place = ports.iter().position(|&it| it == formal).unwrap_or(0);

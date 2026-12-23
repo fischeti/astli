@@ -540,8 +540,9 @@ fn check_frames(elaboration: &Elaboration, built: &Built) -> Vec<Checked> {
             }
         }
         // And each given conversion is one listed, or what an operator
-        // gives its operands: a cast, a pattern, a concatenation of an
-        // unpacked array's elements, a conditional choosing patterns.
+        // gives its operands: a cast, as a `let`'s formal with a type is of
+        // its argument, a pattern, a concatenation of an unpacked array's
+        // elements, a conditional choosing patterns.
         for (id, expr) in typed.exprs() {
             if !matches!(
                 expr.kind,
@@ -582,7 +583,10 @@ fn check_frames(elaboration: &Elaboration, built: &Built) -> Vec<Checked> {
                         | hir::ExprKind::Conditional { .. }
                 )
             );
-            if !operator && !given.contains_key(&expr.hir) {
+            let cast = matches!(inside, Some(hir::ExprKind::Call { callee, .. })
+                if matches!(elaboration.names(file).expr(*callee), Some(Resolution::Declared(at))
+                    if matches!(elaboration.design().symbol(at).kind, SymbolKind::Let { .. })));
+            if !operator && !cast && !given.contains_key(&expr.hir) {
                 say(
                     expr.hir,
                     format!("given to {}, which no conversion lists", expr.ty),
