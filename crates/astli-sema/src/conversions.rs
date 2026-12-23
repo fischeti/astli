@@ -168,9 +168,7 @@ impl<F: FnMut(Conversion)> Walk<'_, F> {
                 self.expr(value);
             }
             SymbolKind::Instance(instance) => {
-                if instance.dims.is_empty() {
-                    self.instance(symbol);
-                }
+                self.instance(symbol, instance.dims.is_empty());
                 let outer = std::mem::replace(&mut self.arguments_only, true);
                 for arg in instance.parameters.iter().chain(&instance.connections) {
                     if let Arg::Positional(Some(value))
@@ -218,9 +216,10 @@ impl<F: FnMut(Conversion)> Walk<'_, F> {
         }
     }
 
-    /// Each override of `instance` and each of its connections to an input
-    /// or an output, in the body it builds.
-    fn instance(&mut self, instance: SymbolId) {
+    /// Each override of `instance` and, if it is `single`, each of its
+    /// connections to an input or an output, in the body it builds. A
+    /// connection of an array of instances may be split across them.
+    fn instance(&mut self, instance: SymbolId, single: bool) {
         let elaboration = self.elaboration;
         let at = SymbolRef {
             file: self.frame.file,
@@ -241,6 +240,9 @@ impl<F: FnMut(Conversion)> Walk<'_, F> {
                     value,
                 });
             }
+        }
+        if !single {
+            return;
         }
         for (port, connection) in elaboration.connections(at) {
             let SymbolKind::Port(Port {
