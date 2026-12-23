@@ -4,27 +4,25 @@
 
 use astli_syntax::SyntaxKind::{self, *};
 
-use crate::bind::{Bound, bind};
-use crate::built::Frame;
 use crate::design::SymbolRef;
-use crate::elab::{BodyId, Elaboration, Operator, Walked};
-use crate::hir::*;
-use crate::resolve::Resolution;
+use crate::elab::Operator;
+use crate::hir::SymbolId;
+use crate::typed::{
+    Connected, Connection, Data, ExprId, ExprKind, Instance, Member, Parameter, Stands, StmtId,
+    StmtKind, Subroutine, Timing, TypedBody,
+};
 
 /// A value given to something of a type, or two values compared.
-#[derive(Debug, Clone)]
-pub struct Conversion {
-    pub kind: ConversionKind,
-    /// Whether it stands in a class, where nothing is evaluated: typing
-    /// reads it, and the width rules do not.
-    pub in_class: bool,
-    /// Whether a branch around it that a constant condition rules out
-    /// never evaluates it, as one parameter's value or another's decides.
-    pub unevaluated: bool,
+#[derive(Debug, Clone, Copy)]
+pub struct Conversion<'a> {
+    pub kind: ConversionKind<'a>,
+    /// What keeps the frame from evaluating it: typing reads what stands
+    /// in a class or in a branch ruled out, and the width rules do not.
+    pub stands: Stands,
 }
 
-#[derive(Debug, Clone)]
-pub enum ConversionKind {
+#[derive(Debug, Clone, Copy)]
+pub enum ConversionKind<'a> {
     /// `lhs = rhs` or `<=`, or a compound assignment, by its operator.
     Assign {
         op: SyntaxKind,
@@ -32,36 +30,36 @@ pub enum ConversionKind {
         rhs: ExprId,
     },
     /// A net's or a variable's initialiser.
-    Init { symbol: SymbolId, value: ExprId },
+    Init { data: &'a Data, value: ExprId },
     /// A parameter's default, where the frame's body is given no other.
-    Default { parameter: SymbolId, value: ExprId },
-    /// An override of a parameter of `definition` by the instance, in the
-    /// body it builds.
+    Default {
+        parameter: &'a Parameter,
+        value: ExprId,
+    },
+    /// An override of a parameter of the instance's definition.
     Override {
-        instance: SymbolId,
-        definition: SymbolRef,
-        body: BodyId,
+        instance: &'a Instance,
         parameter: SymbolId,
         value: ExprId,
     },
-    /// A connection of the instance to an input or an output of
-    /// `definition`, in the body it builds.
+    /// A connection of the instance to an input or an output of its
+    /// definition.
     Connection {
-        instance: SymbolId,
-        definition: SymbolRef,
-        body: BodyId,
-        port: SymbolId,
+        instance: &'a Instance,
+        connection: &'a Connection,
         output: bool,
-        connection: Bound,
     },
     /// An argument of a call to an input of the subroutine.
     Argument {
         subroutine: SymbolRef,
-        formal: SymbolId,
+        formal: SymbolRef,
         value: ExprId,
     },
     /// What a function returns.
-    Return { function: SymbolId, value: ExprId },
+    Return {
+        function: &'a Subroutine,
+        value: ExprId,
+    },
     /// A comparison's operands, by its operator.
     Compare {
         op: SyntaxKind,
@@ -70,212 +68,157 @@ pub enum ConversionKind {
     },
 }
 
-impl Elaboration {
-    /// Gives `f` each conversion in `frame`, in the order of a walk of its
-    /// members, each before what it holds. A property's operators, a type,
-    /// a pattern's keys, what `::` follows and constraints hold none, and an
-    /// instance's overrides and connections only the arguments of calls.
-    /// Which branches a constant condition rules out is read through
-    /// `walked`, the frame body's.
-    pub fn conversions(&self, frame: &Frame, walked: &Walked, f: impl FnMut(Conversion)) {
+impl TypedBody {
+    /// Gives `f` each conversion in the frame, in the order of its members,
+    /// each before what it holds. What a property's operators, a type and
+    /// constraints hold is not typed, and an instance's overrides and
+    /// connections give only the arguments of calls.
+    pub fn conversions<'a>(&'a self, f: impl FnMut(Conversion<'a>)) {
         let mut walk = Walk {
-            elaboration: self,
-            frame,
-            walked,
-            unevaluated: 0,
-            hir: &self.design()[frame.file],
-            in_class: false,
+            body: self,
             arguments_only: false,
             function: None,
             f,
         };
-        walk.scope(frame.scope);
+        walk.members(self.members());
     }
 }
 
 struct Walk<'a, F> {
-    elaboration: &'a Elaboration,
-    frame: &'a Frame,
-    walked: &'a Walked<'a>,
-    /// How many branches around what is walked a constant condition rules
-    /// out.
-    unevaluated: u32,
-    hir: &'a Hir,
-    in_class: bool,
+    body: &'a TypedBody,
     /// Whether what is walked is an instance's override or connection, of
     /// which only the arguments of calls are given.
     arguments_only: bool,
     /// The function whose body is walked, if it returns a value.
-    function: Option<SymbolId>,
+    function: Option<&'a Subroutine>,
     f: F,
 }
 
-impl<F: FnMut(Conversion)> Walk<'_, F> {
-    fn give(&mut self, kind: ConversionKind) {
-        let (in_class, unevaluated) = (self.in_class, self.unevaluated > 0);
-        (self.f)(Conversion {
-            kind,
-            in_class,
-            unevaluated,
-        });
+impl<'a, F: FnMut(Conversion<'a>)> Walk<'a, F> {
+    /// Gives `kind`, which stands as `expr` does.
+    fn give(&mut self, kind: ConversionKind<'a>, expr: ExprId) {
+        let stands = self.body[expr].stands;
+        (self.f)(Conversion { kind, stands });
     }
 
-    /// Walks what `walk` does as a branch that is `evaluated`, or not.
-    fn branch(&mut self, evaluated: bool, walk: impl FnOnce(&mut Self)) {
-        self.unevaluated += u32::from(!evaluated);
-        walk(self);
-        self.unevaluated -= u32::from(!evaluated);
-    }
-
-    fn scope(&mut self, scope: ScopeId) {
-        let hir = self.hir;
-        for member in &hir[scope].members {
+    fn members(&mut self, members: &'a [Member]) {
+        for member in members {
             match member {
-                Member::Assign(assignments) => {
-                    for &assignment in assignments {
-                        self.expr(assignment);
+                Member::Assign(assignments) => self.exprs(assignments),
+                Member::Process(process) => self.stmt(process.body),
+                Member::Data(data) => self.data(data),
+                // An override replaces the default, which is then never
+                // evaluated, and may not fit the parameters the instance
+                // gives the rest. The override is given where it stands.
+                Member::Parameter(parameter) => {
+                    if let Some(value) = parameter.default
+                        && !self.body[value].stands.beside
+                    {
+                        self.give(ConversionKind::Default { parameter, value }, value);
+                        self.expr(value);
                     }
                 }
-                Member::Process(process) => self.stmt(process.body),
-                Member::Declare(symbol) => self.declared(*symbol),
+                Member::Instance(instance) => self.instance(instance),
+                Member::Leaf {
+                    overrides,
+                    connections,
+                    ..
+                } => self.arguments(overrides.iter().chain(connections).copied()),
+                Member::Subroutine(subroutine) => {
+                    let returns = subroutine.returns.as_ref().map(|_| subroutine);
+                    let outer = std::mem::replace(&mut self.function, returns);
+                    self.locals(&subroutine.locals);
+                    self.stmts(&subroutine.body);
+                    self.function = outer;
+                }
+                Member::Class { members, .. } => self.members(members),
                 _ => {}
             }
         }
     }
 
-    fn declared(&mut self, symbol: SymbolId) {
-        let hir = self.hir;
-        match &hir[symbol].kind {
-            SymbolKind::Net(data) | SymbolKind::Variable(data) => {
-                if let Some(value) = data.init {
-                    self.give(ConversionKind::Init { symbol, value });
-                    self.expr(value);
-                }
-            }
-            // An override replaces the default, which is then never
-            // evaluated, and may not fit the parameters the instance gives
-            // the rest. The override is given where it stands.
-            SymbolKind::Parameter(Parameter {
-                is_type: false,
-                value: Some(value),
-                ..
-            }) if self.frame.defaults(symbol) => {
-                let value = *value;
-                self.give(ConversionKind::Default {
-                    parameter: symbol,
-                    value,
-                });
-                self.expr(value);
-            }
-            SymbolKind::Instance(instance) => {
-                self.instance(symbol, instance.dims.is_empty());
-                let outer = std::mem::replace(&mut self.arguments_only, true);
-                for arg in instance.parameters.iter().chain(&instance.connections) {
-                    if let Arg::Positional(Some(value))
-                    | Arg::Named {
-                        value: Some(value), ..
-                    } = arg
-                    {
-                        self.expr(*value);
-                    }
-                }
-                self.arguments_only = outer;
-            }
-            SymbolKind::Subroutine {
-                scope,
-                returns,
-                body,
-                ..
-            } => {
-                let outer = std::mem::replace(&mut self.function, returns.as_ref().map(|_| symbol));
-                self.locals(*scope);
-                for &stmt in body {
-                    self.stmt(stmt);
-                }
-                self.function = outer;
-            }
-            SymbolKind::Class(class) => {
-                let outer = std::mem::replace(&mut self.in_class, true);
-                self.scope(class.scope);
-                self.in_class = outer;
-            }
-            _ => {}
+    fn data(&mut self, data: &'a Data) {
+        if let Some(value) = data.init {
+            self.give(ConversionKind::Init { data, value }, value);
+            self.expr(value);
         }
     }
 
-    /// The initialisers of the variables a block, a loop or a function
-    /// declares.
-    fn locals(&mut self, scope: ScopeId) {
-        let hir = self.hir;
-        for member in &hir[scope].members {
-            if let Member::Declare(symbol) = member
-                && let SymbolKind::Variable(_) = hir[*symbol].kind
-            {
-                self.declared(*symbol);
-            }
+    fn locals(&mut self, locals: &'a [Data]) {
+        for data in locals {
+            self.data(data);
         }
     }
 
-    /// Each override of `instance` and, if it is `single`, each of its
-    /// connections to an input or an output, in the body it builds. A
-    /// connection of an array of instances may be split across them.
-    fn instance(&mut self, instance: SymbolId, single: bool) {
-        let elaboration = self.elaboration;
-        let at = SymbolRef {
-            file: self.frame.file,
-            symbol: instance,
-        };
-        let Some((definition, body)) = elaboration.child(self.frame.body, at) else {
-            return;
-        };
-        let theirs = &elaboration.design()[definition.file];
-        for (parameter, value) in elaboration.overrides(at) {
-            if let SymbolKind::Parameter(Parameter { is_type: false, .. }) = theirs[parameter].kind
-            {
-                self.give(ConversionKind::Override {
-                    instance,
-                    definition,
-                    body,
-                    parameter,
-                    value,
-                });
-            }
-        }
-        if !single {
-            return;
-        }
-        for (port, connection) in elaboration.connections(at) {
-            let SymbolKind::Port(Port {
-                direction: Some(direction @ (INPUT_KW | OUTPUT_KW)),
-                ..
-            }) = theirs[port].kind
-            else {
-                continue;
-            };
-            let at = SymbolRef {
-                file: definition.file,
-                symbol: port,
-            };
-            // An interface port after an input takes its direction, but is
-            // given no value.
-            if elaboration.interface_port(at).is_some() {
-                continue;
-            }
-            self.give(ConversionKind::Connection {
+    /// Each override of `instance` and, if it is a single one, each of its
+    /// connections to an input or an output. A connection of an array of
+    /// instances may be split across them.
+    fn instance(&mut self, instance: &'a Instance) {
+        for &(parameter, value) in &instance.overrides {
+            let kind = ConversionKind::Override {
                 instance,
-                definition,
-                body,
-                port,
-                output: direction == OUTPUT_KW,
+                parameter,
+                value,
+            };
+            self.give(kind, value);
+        }
+        let connected = |connection: &Connection| match connection.value {
+            Connected::Expr(value) => Some(value),
+            _ => None,
+        };
+        for connection in instance.connections.iter().filter(|_| !instance.array) {
+            let Some(direction @ (INPUT_KW | OUTPUT_KW)) = connection.direction else {
+                continue;
+            };
+            let stands = match connection.value {
+                Connected::Nothing => continue,
+                Connected::Expr(value) => self.body[value].stands,
+                Connected::Wildcard { .. } => Stands::default(),
+            };
+            let kind = ConversionKind::Connection {
+                instance,
                 connection,
-            });
+                output: direction == OUTPUT_KW,
+            };
+            (self.f)(Conversion { kind, stands });
+        }
+        self.arguments(instance.overrides.iter().map(|it| it.1));
+        self.arguments(instance.connections.iter().filter_map(connected));
+    }
+
+    /// The arguments of the calls in `exprs`, alone.
+    fn arguments(&mut self, exprs: impl Iterator<Item = ExprId>) {
+        let outer = std::mem::replace(&mut self.arguments_only, true);
+        exprs.for_each(|expr| self.expr(expr));
+        self.arguments_only = outer;
+    }
+
+    fn stmts(&mut self, stmts: &'a [StmtId]) {
+        for &stmt in stmts {
+            self.stmt(stmt);
         }
     }
 
     fn stmt(&mut self, stmt: StmtId) {
-        let hir = self.hir;
-        match &hir[stmt].kind {
-            StmtKind::Block { scope, .. } => self.locals(*scope),
+        let body = self.body;
+        match &body[stmt].kind {
+            StmtKind::Empty | StmtKind::Break | StmtKind::Continue | StmtKind::Opaque(_) => {}
+            StmtKind::Expr(expr)
+            | StmtKind::Trigger(expr)
+            | StmtKind::ProceduralAssign { expr, .. } => self.expr(*expr),
+            StmtKind::Disable(expr) => self.exprs(expr.as_slice()),
+            StmtKind::Return(value) => {
+                if let Some(value) = *value {
+                    if let Some(function) = self.function {
+                        self.give(ConversionKind::Return { function, value }, value);
+                    }
+                    self.expr(value);
+                }
+            }
+            StmtKind::Block { locals, stmts, .. } => {
+                self.locals(locals);
+                self.stmts(stmts);
+            }
             StmtKind::If {
                 condition,
                 then_branch,
@@ -283,128 +226,122 @@ impl<F: FnMut(Conversion)> Walk<'_, F> {
                 ..
             } => {
                 self.expr(*condition);
-                let taken = self.walked.taken(*condition);
-                for (stmt, way) in [(then_branch, true), (else_branch, false)] {
-                    if let Some(stmt) = stmt {
-                        self.branch(taken != Some(!way), |walk| walk.stmt(*stmt));
-                    }
-                }
-                return;
+                self.stmts(then_branch.as_slice());
+                self.stmts(else_branch.as_slice());
             }
-            StmtKind::For { header, .. } => self.locals(header.scope),
-            StmtKind::Return(Some(value)) => {
-                if let Some(function) = self.function {
-                    let value = *value;
-                    self.give(ConversionKind::Return { function, value });
-                }
-            }
-            // What a property's operators build holds none.
-            StmtKind::ConcurrentAssertion { pass, fail, .. } => {
-                for stmt in [pass, fail].into_iter().flatten() {
-                    self.stmt(*stmt);
-                }
-                return;
-            }
-            _ => {}
-        }
-        hir.stmt_children(stmt, |child| self.child(child));
-    }
-
-    fn expr(&mut self, expr: ExprId) {
-        let hir = self.hir;
-        match &hir[expr].kind {
-            ExprKind::Assign { op, lhs, rhs, .. } if !self.arguments_only => {
-                let (op, lhs, rhs) = (*op, *lhs, *rhs);
-                self.give(ConversionKind::Assign { op, lhs, rhs });
-            }
-            ExprKind::Binary { op, lhs, rhs }
-                if !self.arguments_only && Operator::of(*op) == Some(Operator::Compare) =>
-            {
-                let (op, lhs, rhs) = (*op, *lhs, *rhs);
-                self.give(ConversionKind::Compare { op, lhs, rhs });
-            }
-            // The right of `&&`, `&&&`, `||` or `->` is not evaluated where
-            // the left decides.
-            ExprKind::Binary {
-                op: op @ (AMP_AMP | AMP_AMP_AMP | PIPE_PIPE | MINUS_GT),
-                lhs,
-                rhs,
+            StmtKind::Case {
+                selector, items, ..
             } => {
-                self.expr(*lhs);
-                let decides = self.walked.taken(*lhs) == Some(*op == PIPE_PIPE);
-                self.branch(!decides, |walk| walk.expr(*rhs));
-                return;
+                self.exprs(selector.as_slice());
+                for item in items {
+                    self.exprs(&item.labels);
+                    self.stmts(item.body.as_slice());
+                }
             }
-            ExprKind::Conditional {
+            StmtKind::For {
+                locals,
+                init,
                 condition,
-                then_value,
-                else_value,
+                step,
+                body,
+            } => {
+                self.locals(locals);
+                self.exprs(init);
+                self.exprs(condition.as_slice());
+                self.exprs(step);
+                self.stmts(body.as_slice());
+            }
+            StmtKind::Foreach { array, body, .. } => {
+                self.expr(*array);
+                self.stmts(body.as_slice());
+            }
+            StmtKind::Loop {
+                condition, body, ..
+            }
+            | StmtKind::Wait { condition, body } => {
+                self.exprs(condition.as_slice());
+                self.stmts(body.as_slice());
+            }
+            StmtKind::Timed { timing, body } => {
+                self.timing(timing);
+                self.stmts(body.as_slice());
+            }
+            StmtKind::Assertion {
+                condition,
+                pass,
+                fail,
                 ..
             } => {
                 self.expr(*condition);
-                let taken = self.walked.taken(*condition);
-                self.branch(taken != Some(false), |walk| walk.expr(*then_value));
-                self.branch(taken != Some(true), |walk| walk.expr(*else_value));
-                return;
+                self.stmts(pass.as_slice());
+                self.stmts(fail.as_slice());
             }
-            ExprKind::Call { callee, args } => self.arguments(*callee, args),
-            // A type holds none, and neither does a pattern's key.
-            ExprKind::Pattern { items, .. } => {
-                for item in items {
-                    self.expr(item.value);
+            // Its clock and `disable iff` stand beside what is evaluated.
+            StmtKind::ConcurrentAssertion { pass, fail, .. } => {
+                self.stmts(pass.as_slice());
+                self.stmts(fail.as_slice());
+            }
+        }
+    }
+
+    fn timing(&mut self, timing: &'a Timing) {
+        let events = match timing {
+            Timing::Delay(_, values) => return self.exprs(values),
+            Timing::Star => return,
+            Timing::Repeat(count, events) => {
+                self.expr(*count);
+                events
+            }
+            Timing::Events(events) => events,
+        };
+        for event in events {
+            self.expr(event.expr);
+            self.exprs(event.iff.as_slice());
+        }
+    }
+
+    fn exprs(&mut self, exprs: &'a [ExprId]) {
+        for &expr in exprs {
+            self.expr(expr);
+        }
+    }
+
+    fn expr(&mut self, expr: ExprId) {
+        let body = self.body;
+        match &body[expr].kind {
+            &ExprKind::Assign { op, lhs, rhs, .. } if !self.arguments_only => {
+                self.give(ConversionKind::Assign { op, lhs, rhs }, expr);
+            }
+            &ExprKind::Binary { op, lhs, rhs }
+                if !self.arguments_only && Operator::of(op) == Some(Operator::Compare) =>
+            {
+                self.give(ConversionKind::Compare { op, lhs, rhs }, expr);
+            }
+            ExprKind::Call {
+                subroutine: Some(subroutine),
+                args,
+                ..
+            } => {
+                for arg in args {
+                    if let (Some(formal), true) = (arg.formal, arg.input) {
+                        let kind = ConversionKind::Argument {
+                            subroutine: *subroutine,
+                            formal,
+                            value: arg.value,
+                        };
+                        self.give(kind, arg.value);
+                    }
                 }
-                return;
             }
-            ExprKind::Cast { operand, .. } => return self.expr(*operand),
-            // What `::` follows names a package or a class; a property's
-            // operators and constraints hold none.
-            ExprKind::Type(_)
-            | ExprKind::Scoped { .. }
-            | ExprKind::Property(_)
-            | ExprKind::Constrained { .. } => return,
             _ => {}
         }
-        hir.expr_children(expr, |child| self.child(child));
-    }
-
-    fn child(&mut self, child: Node) {
-        match child {
-            Node::Expr(expr) => self.expr(expr),
-            Node::Stmt(stmt) => self.stmt(stmt),
-        }
-    }
-
-    /// Each argument of a call of a subroutine the design declares, given
-    /// to one of its inputs.
-    fn arguments(&mut self, callee: ExprId, args: &[Arg]) {
-        let elaboration = self.elaboration;
-        let names = elaboration.names(self.frame.file);
-        let Some(Resolution::Declared(subroutine)) = names.expr(callee) else {
-            return;
-        };
-        let SymbolKind::Subroutine { ports, .. } = &elaboration.design().symbol(subroutine).kind
-        else {
-            return;
-        };
-        let theirs = &elaboration.design()[subroutine.file];
-        for (formal, actual) in bind(theirs, ports, args, names) {
-            let Bound::Expr(value) = actual else {
-                continue;
-            };
-            // An argument written without a direction has the one before
-            // it, and the first an input's.
-            let place = ports.iter().position(|&it| it == formal).unwrap_or(0);
-            let direction = (ports[..=place].iter().rev()).find_map(|&id| match theirs[id].kind {
-                SymbolKind::Port(Port { direction, .. }) => direction,
-                _ => None,
-            });
-            if direction.is_none_or(|direction| direction == INPUT_KW) {
-                self.give(ConversionKind::Argument {
-                    subroutine,
-                    formal,
-                    value,
-                });
-            }
+        body.operands(expr, |operand| self.expr(operand));
+        if let ExprKind::Assign {
+            timing: Some(timing),
+            ..
+        } = &body[expr].kind
+        {
+            self.timing(timing);
         }
     }
 }

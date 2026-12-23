@@ -12,7 +12,7 @@ use astli_text::Span;
 /// target as wide as it.
 pub(crate) fn mixed_signedness(cx: &mut DesignCx) {
     let conversions = cx.options.flag("conversions");
-    for mixed in &cx.operations.mixed {
+    for mixed in &cx.built.mixed {
         let given = matches!(mixed.kind, MixedKind::Given { .. });
         // A macro's user can change it only in the macro.
         if given && !conversions || cx.written_by_macro(mixed.at) {

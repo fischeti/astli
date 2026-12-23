@@ -25,7 +25,7 @@ use crate::diagnostics;
 use crate::elab::{BodyId, ChildKind, Elaboration, Walked};
 use crate::hir::*;
 use crate::resolve::Resolution;
-use crate::typed::{self, TypedBody};
+use crate::typed::{self, Connected, TypedBody};
 use crate::types::{Packed, Shape, Ty};
 use crate::unread::Roots;
 use crate::value::Value;
@@ -50,9 +50,9 @@ pub(crate) fn built(
         // told file by file.
         let local = !tops || defaults;
         let mut roots = Roots::new(elaboration, frame.file, frame.body, walked, error, local);
-        elaboration.conversions(frame, walked, |conversion| {
-            roots.conversion(&conversion);
-            walk.conversion(conversion);
+        typed.conversions(|conversion| {
+            roots.conversion(&typed, &conversion);
+            walk.conversion(&typed, conversion);
         });
         roots.operands(&typed);
         walk.operands(&typed);
@@ -238,14 +238,6 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn symbol_type(&self, symbol: SymbolId) -> Ty {
-        let at = SymbolRef {
-            file: self.file,
-            symbol,
-        };
-        self.elaboration.symbol_type(self.body, at)
-    }
-
     /// Whether `expr`, written in `file`, is text: a string literal, a
     /// concatenation, replication or choice of them, or a parameter with no
     /// type of its own whose value is text.
@@ -296,7 +288,7 @@ impl<'a> Walk<'a> {
 
     /// An enum assigned by a compound assignment, `state += 1`, which gives
     /// it the integer its operator computes.
-    fn compound(&mut self, target: &Ty, rhs: ExprId) {
+    fn compound(&mut self, target: &Ty, rhs: &typed::Expr) {
         let Ty::Packed(Packed {
             shape: Shape::Enum(_),
             ..
@@ -306,16 +298,16 @@ impl<'a> Walk<'a> {
         };
         // The operator computes in the enum's base type and the other
         // operand's.
-        let source = match self.walked.expr_type(rhs) {
+        let source = match &rhs.own {
             Ty::Packed(Packed {
                 shape: Shape::Enum(other),
                 ..
             }) => Ty::Packed(other.base.clone()),
             Ty::Unknown(_) => return,
-            other => other,
+            other => other.clone(),
         };
         let reason = "a compound assignment computes an integer, which an enum takes only cast";
-        let at = self.hir()[rhs].span;
+        let at = self.hir()[rhs.hir].span;
         self.report(incompatible(reason, &source, target, Target::Compound, at));
     }
 
@@ -407,109 +399,92 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// Reports a value given where its type does not convert to the type
-    /// it is given to. A comparison is no conversion.
-    fn conversion(&mut self, conversion: Conversion) {
+    /// Reports a value given in `body` where its type does not convert to
+    /// the type it is given to. A comparison is no conversion.
+    fn conversion(&mut self, body: &TypedBody, conversion: Conversion) {
         let design = self.elaboration.design();
         let hir = self.hir();
         match conversion.kind {
             // A stream unpacks the bits of whatever it is given into its
             // operands, whatever their types, but needs as many as it has.
             ConversionKind::Assign { lhs, rhs, .. }
-                if matches!(hir[lhs].kind, ExprKind::Stream { .. }) =>
+                if matches!(body[lhs].kind, typed::ExprKind::Stream { .. }) =>
             {
-                let (stream, ty) = (self.walked.expr_type(lhs), self.walked.expr_type(rhs));
-                if let (Some(needed), Some(given)) = (stream.width(), ty.bits())
-                    && given < u64::from(needed)
+                let (stream, given) = (&body[lhs].own, &body[rhs]);
+                if let (Some(needed), Some(bits)) = (stream.width(), given.own.bits())
+                    && bits < u64::from(needed)
                 {
                     let reason = "a stream unpacks only what is as wide as it, or wider";
-                    self.report(incompatible(
-                        reason,
-                        &ty,
-                        &stream,
-                        Target::Assign,
-                        hir[rhs].span,
-                    ));
+                    let at = hir[given.hir].span;
+                    self.report(incompatible(reason, &given.own, stream, Target::Assign, at));
                 }
             }
             ConversionKind::Assign { op, lhs, rhs } => {
-                let target = self.walked.expr_type(lhs);
+                let target = &body[lhs].own;
                 match op {
-                    EQ | LT_EQ => self.convert(&target, rhs, Target::Assign),
-                    _ => self.compound(&target, rhs),
+                    EQ | LT_EQ => self.convert(target, &body[rhs], Target::Assign),
+                    _ => self.compound(target, &body[rhs]),
                 }
             }
-            ConversionKind::Init { symbol, value } => {
-                let target = self.symbol_type(symbol);
-                self.convert(&target, value, Target::Assign);
+            ConversionKind::Init { data, value } => {
+                self.convert(&data.ty, &body[value], Target::Assign);
             }
             ConversionKind::Default { parameter, value } => {
-                let target = self.symbol_type(parameter);
-                let name = &hir[parameter].name.text;
-                self.convert(&target, value, Target::Parameter { name });
+                let name = &hir[parameter.symbol].name.text;
+                self.convert(&parameter.ty, &body[value], Target::Parameter { name });
             }
             ConversionKind::Override {
-                definition,
-                body,
+                instance,
                 parameter,
                 value,
-                ..
             } => {
-                let target = self.elaboration.type_of(body, parameter);
-                let name = &design[definition.file][parameter].name.text;
-                self.convert(&target, value, Target::Parameter { name });
+                let target = self.elaboration.type_of(instance.body, parameter);
+                let name = &design[instance.definition.file][parameter].name.text;
+                self.convert(&target, &body[value], Target::Parameter { name });
             }
             // An input's connection converts to the port's type, and the
             // port's type to an output's connection.
             ConversionKind::Connection {
-                definition,
-                body,
-                port,
+                instance,
+                connection,
                 output,
-                connection: Bound::Expr(connection),
-                ..
             } => {
-                let ty = self.elaboration.type_of(body, port);
+                let ty = &connection.ty;
                 let target = Target::Port {
-                    name: &design[definition.file][port].name.text,
-                    definition: &design.symbol(definition).name.text,
+                    name: &design[instance.definition.file][connection.port].name.text,
+                    definition: &design.symbol(instance.definition).name.text,
                     output,
                 };
-                if !output {
-                    return self.convert(&ty, connection, target);
-                }
-                if let ExprKind::Stream { .. } = hir[connection].kind {
-                    return;
-                }
-                let into = self.walked.expr_type(connection);
-                if let Some(reason) = mismatch(&into, &ty, None, false, hir) {
-                    let at = hir[connection].span;
-                    self.report(incompatible(reason, &ty, &into, target, at));
-                }
-            }
-            // A `.name` or a `.*` connects the declaration of the port's
-            // name where the instance stands.
-            ConversionKind::Connection {
-                definition,
-                body,
-                port,
-                output,
-                connection: Bound::Name(Resolution::Declared(found), at),
-                ..
-            } => {
-                let ty = self.elaboration.type_of(body, port);
-                let named = self.elaboration.symbol_type(self.body, found);
-                let target = Target::Port {
-                    name: &design[definition.file][port].name.text,
-                    definition: &design.symbol(definition).name.text,
-                    output,
-                };
-                let (from, into, text) = match output {
-                    false => (&named, &ty, self.named_text(found, 0)),
-                    true => (&ty, &named, false),
-                };
-                if let Some(reason) = mismatch(into, from, None, text, hir) {
-                    self.report_for(Some(port), incompatible(reason, from, into, target, at));
+                match connection.value {
+                    Connected::Expr(value) if !output => self.convert(ty, &body[value], target),
+                    Connected::Expr(value) => {
+                        let into = &body[value];
+                        if let typed::ExprKind::Stream { .. } = into.kind {
+                            return;
+                        }
+                        if let Some(reason) = mismatch(&into.own, ty, None, false, hir) {
+                            let at = hir[into.hir].span;
+                            self.report(incompatible(reason, ty, &into.own, target, at));
+                        }
+                    }
+                    // A `.*` connects the declaration of the port's name
+                    // where the instance stands.
+                    Connected::Wildcard {
+                        place: Some(place),
+                        span,
+                    } => {
+                        let found = place.symbol();
+                        let named = self.elaboration.symbol_type(self.body, found);
+                        let (from, into, text) = match output {
+                            false => (&named, ty, self.named_text(found, 0)),
+                            true => (ty, &named, false),
+                        };
+                        if let Some(reason) = mismatch(into, from, None, text, hir) {
+                            let found = incompatible(reason, from, into, target, span);
+                            self.report_for(Some(connection.port), found);
+                        }
+                    }
+                    Connected::Wildcard { place: None, .. } | Connected::Nothing => {}
                 }
             }
             ConversionKind::Argument {
@@ -517,22 +492,19 @@ impl<'a> Walk<'a> {
                 formal,
                 value,
             } => {
-                let at = SymbolRef {
-                    file: subroutine.file,
-                    symbol: formal,
-                };
-                let target = self.elaboration.symbol_type(self.body, at);
+                let target = self.elaboration.symbol_type(self.body, formal);
                 let to = Target::Argument {
-                    name: &design[subroutine.file][formal].name.text,
+                    name: &design.symbol(formal).name.text,
                     function: &design.symbol(subroutine).name.text,
                 };
-                self.convert(&target, value, to);
+                self.convert(&target, &body[value], to);
             }
             ConversionKind::Return { function, value } => {
-                let target = self.symbol_type(function);
-                self.convert(&target, value, Target::Return);
+                if let Some(target) = &function.returns {
+                    self.convert(target, &body[value], Target::Return);
+                }
             }
-            ConversionKind::Connection { .. } | ConversionKind::Compare { .. } => {}
+            ConversionKind::Compare { .. } => {}
         }
     }
 
@@ -608,21 +580,21 @@ impl<'a> Walk<'a> {
     }
 
     /// Reports `source` where its type does not convert to `target`.
-    fn convert(&mut self, target: &Ty, source: ExprId, to: Target) {
-        let ty = self.walked.expr_type(source);
+    fn convert(&mut self, target: &Ty, source: &typed::Expr, to: Target) {
+        let (source, ty) = (source.hir, &source.own);
         let hir = self.hir();
         let text = self.textual(self.file, source);
-        let reason = mismatch(target, &ty, Some(source), text, hir);
-        if let Some(reason) = reason.or_else(|| self.unrelated(target, &ty)) {
-            self.report(incompatible(reason, &ty, target, to, hir[source].span));
+        let reason = mismatch(target, ty, Some(source), text, hir);
+        if let Some(reason) = reason.or_else(|| self.unrelated(target, ty)) {
+            self.report(incompatible(reason, ty, target, to, hir[source].span));
         } else if let Some((items, wanted, target, at)) = pattern_count(hir, target, source) {
             self.report(diagnostics::pattern_count(items, wanted, &target, at));
         } else if let ExprKind::Stream { .. } = hir[source].kind
-            && let (Ty::Packed(into), Ty::Packed(stream)) = (target, &ty)
+            && let (Ty::Packed(into), Ty::Packed(stream)) = (target, ty)
             && stream.width > into.width
         {
             let reason = "a stream unpacks only into what is as wide as it, or wider";
-            self.report(incompatible(reason, &ty, target, to, hir[source].span));
+            self.report(incompatible(reason, ty, target, to, hir[source].span));
         }
     }
 

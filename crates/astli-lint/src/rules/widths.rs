@@ -19,7 +19,7 @@ pub(crate) fn shift_overflow(cx: &mut DesignCx) {
 }
 
 fn decided(cx: &mut DesignCx, shifts: bool) {
-    for decided in cx.decided {
+    for decided in &cx.built.decided {
         if decided.kind.is_shift() != shifts || cx.origins.placed_by(decided.at.src_id).is_some() {
             continue;
         }
@@ -79,7 +79,7 @@ pub(crate) fn real_conversion(cx: &mut DesignCx) {
 }
 
 fn report(cx: &mut DesignCx, which: fn(Change) -> bool) {
-    for width in cx.widths {
+    for width in &cx.built.widths {
         // A macro's user can change it only in the macro.
         if !which(width.change) || cx.origins.placed_by(width.source.src_id).is_some() {
             continue;

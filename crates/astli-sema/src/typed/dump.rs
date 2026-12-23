@@ -126,9 +126,14 @@ impl Dump<'_> {
             }
             Member::Leaf {
                 symbol,
+                overrides,
                 connections,
             } => {
                 self.line(depth, format!("leaf {}", self.name(*symbol)));
+                for value in overrides {
+                    self.line(depth + 1, "override");
+                    self.expr(*value, depth + 2);
+                }
                 for connection in connections {
                     self.expr(*connection, depth + 1);
                 }
