@@ -10,6 +10,11 @@ use expect_test::expect;
 
 use crate::{Case, simulate};
 
+pub fn signal(module: &Module, name: &str) -> SignalId {
+    let found = (module.signals.iter()).position(|signal| &*signal.name == name);
+    SignalId::new(found.unwrap_or_else(|| panic!("no signal {name}")))
+}
+
 /// A module whose values and nodes are given one at a time, in place of
 /// what its source lowers to.
 struct Hand<'m> {
@@ -26,8 +31,7 @@ impl Hand<'_> {
     }
 
     fn signal(&self, name: &str) -> SignalId {
-        let found = (self.module.signals.iter()).position(|signal| &*signal.name == name);
-        SignalId::new(found.unwrap_or_else(|| panic!("no signal {name}")))
+        signal(self.module, name)
     }
 
     fn value(&mut self, width: u64, op: Op) -> ValueId {

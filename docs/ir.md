@@ -125,6 +125,40 @@ It leaves out a module with a port that goes both ways or is an unpacked
 struct, and it can report a difference that is none where a variable's
 initial value, which the graph ignores, matters only in a rare state.
 
+## Clocks and resets
+
+`Domains` says of each register and latch the tops build what its clock and
+its asynchronous reset begin at, and which registers its data comes from, on
+which clocks. The design is never flattened:
+
+1. Each module is **summed up** once, in parallel and after the modules it
+   instantiates: what each of its registers and outputs follows, in terms of
+   its inputs, and which inputs reach a clock or a reset.
+2. The tree is walked **down from the tops**, giving each instance what its
+   inputs bring. A step is one instance, and equal answers are shared, so
+   the 280,000 instances of a manycore take a second.
+
+```systemverilog
+assign clk_o = clk_i & en_q;      // u_gate, en_q a latch open while clk_i is low
+always_ff @(posedge gated) ...    // clock: posedge clk_i, through logic and state
+```
+
+A signal is cut where some reader or driver takes a part of it, and each
+piece is followed alone, through ports too where a module only passes it on.
+So a clock beside data in one struct is a clock, and the data is not.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| C1 | A clock is a set of origins: inputs of the top, and signals no hardware drives, as a testbench's clock. Each has the edge that acts and whether logic, a mux or a register stands between | Which operand of `clk & en` is the clock, nothing says. Both are origins, and a reader sees that a gate joins them. |
+| C2 | A register on a clock's way is followed to its own clock, and a latch to its enable, never to their data | A divider's output changes when its clock does. So does a clock gate's enable, which then adds no origin of its own to the clock it gates. |
+| C3 | The select of a mux is an origin marked as only selecting, and two clocks are compared without it. Where an arm is a constant it counts in full | A clock mux is switched while nothing depends on it, but `en ? clk : 0` is a gate. |
+| C4 | A register on a reset's way is an origin, and its own reset another | A synchronizer's output is asserted by the pin and released by the register, and whether two resets are released together is what a reset crossing asks. |
+| C5 | What is not lowered is followed to all it reads, and is an origin besides. In a fan-in it is named, as it may hold state on any clock | A PLL's two outputs both follow its reference, and are not one clock. |
+| C6 | A fan-in names one register of each clock and reset it comes from | A cone of thousands of registers has few domains, and one register is enough to name a crossing by. |
+
+A synchronous reset is not found (I5): what tells one is a rule's to say,
+from the signals that are resets elsewhere.
+
 ## What reads it
 
 - `check --top` lowers every design it builds and compares drivers on the
@@ -133,14 +167,16 @@ initial value, which the graph ignores, matters only in a rare state.
 - Rules that ask what the code builds: a latch, an asynchronous reset, a
   register's keyword. Rules on widths, signs, selects and `case` read the
   typed body, and the rest the source.
-- Clocks and resets followed through the hierarchy from a summary of each
-  module.
+- `Domains`, the clocks and resets followed through the hierarchy, which
+  the rules on them will read.
 
 ## How it is held
 
-`tests/data/ir` holds the graph of each case and its Verilog, or why there is
-none. The `verilator_` tests simulate each case that prints, graphs made by
-hand with every operation, register and latch, and each module of seven of the
-benchmark designs that prints. The `corpus_benchmarks` tests
-count the opaque nodes of each benchmark variant in the `ir.txt` beside its
-`check.txt`, a count that only falls: a change that raises one says why.
+`tests/data/ir` holds the graph of each case and its Verilog, or why there
+is none. The `verilator_` tests simulate each case that prints, graphs made
+by hand with every operation, register and latch, and each module of seven
+of the benchmark designs that prints. The `domains` tests follow clocks and
+resets through modules whose registers are made by hand. The
+`corpus_benchmarks` tests count the opaque nodes of each benchmark variant
+in the `ir.txt` beside its `check.txt`, a count that only falls: a change
+that raises one says why.

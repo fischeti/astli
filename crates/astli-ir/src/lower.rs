@@ -104,6 +104,30 @@ impl<'a> Modules<'a> {
             .collect()
     }
 
+    /// The module of each top.
+    pub(crate) fn tops(&self) -> Vec<ModuleId> {
+        let frames = (self.built.tops().iter()).filter_map(|&top| self.built.frame_of(top));
+        frames.filter_map(|frame| self.of_frame[frame]).collect()
+    }
+
+    /// The modules that `id` instantiates, some more than once.
+    pub(crate) fn below(&self, id: ModuleId) -> Vec<ModuleId> {
+        let scopes = Scopes::new(self, self.frames[id.index()], false);
+        let bodies = (scopes.inside()).map(|at| self.built.frames()[scopes.all[at].frame].body);
+        let mut below = Vec::new();
+        for body in bodies {
+            for child in self.elaboration.children(body).iter() {
+                if let ChildKind::Instance { body, .. } = &child.kind
+                    && let Some(frame) = self.built.frame_of(*body)
+                    && let Some(id) = self.of_frame[frame]
+                {
+                    below.push(id);
+                }
+            }
+        }
+        below
+    }
+
     /// Where the module `id` first stands in the tree, the names from the
     /// top down.
     pub fn path(&self, id: ModuleId) -> &'a str {

@@ -582,6 +582,18 @@ verilog.text; verilog.left_out;  // the nodes only simulation runs that write so
 A `Refusal` is a span and a message, one for each thing in the module that
 is not lowered, so a module is printed whole or not at all.
 
+```rust
+let domains = Domains::new(&modules);  // lowers each module once, and keeps none
+for flop in domains.instances().flat_map(|it| domains.flops(it)) {
+    domains.clock(flop); domains.reset(flop);  // &Tied: each Reach an origin, its edge and what is between
+    for launch in domains.fan_in(flop).flops { /* one register of each clock and reset */ }
+}
+```
+
+`Domains` borrows nothing. What it holds of an instance is what its inputs
+bring, and a fan-in is made from that when it is asked for. `Domains::of`
+takes how a module is lowered, for a tool that changes the graph first.
+
 ## Formatting
 
 ```rust

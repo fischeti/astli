@@ -57,16 +57,25 @@
 //! or an instance. What a node may do to anything that is no signal of its
 //! module, [`Uses::beyond`] says.
 //!
+//! # Clocks and resets
+//!
+//! [`Domains`] follows each register's clock and reset through the
+//! hierarchy to where they begin, and says which registers its data comes
+//! from, on which clocks.
+//!
 //! # As Verilog
 //!
 //! A [`Printer`] writes a module that holds nothing opaque as plain
 //! Verilog, for tools that read no more, and refuses any other.
 
 mod build;
+mod domains;
 mod dump;
 mod expr;
+mod flow;
 mod lower;
 mod scopes;
+mod summary;
 mod uses;
 mod value;
 mod verilog;
@@ -77,6 +86,7 @@ use astli_sema::{Construct, FileId, SymbolRef, Ty};
 use astli_syntax::SyntaxKind;
 use astli_text::Span;
 
+pub use domains::{Domains, FanIn, Flop, InstanceId, Launch, Origin, Reach, Tied, Unknown};
 pub use lower::Modules;
 pub use value::{Binary, Op, Value, ValueId};
 pub use verilog::{Printer, Refusal, Verilog};

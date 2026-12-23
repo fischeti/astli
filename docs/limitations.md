@@ -1034,6 +1034,24 @@ through an interface port does too. **Revisit when** what `check` compares
 moves to the graph, or a design meant for synthesis has one.
 **Where** `astli-ir/src/uses.rs`
 
+### A clock or a reset of more than 64 origins is one of its own
+
+Its logic is not listed further, and it is said to begin at the signal it is
+taken from, marked opaque, so an input behind it is not counted among those
+that reach a clock. Without a limit an output that is logic over a whole
+module would list it all, at each level above. **Revisit when** a design
+gates one reset by so many signals. **Where** `astli-ir/src/summary.rs`
+(`ORIGINS`)
+
+### An instance of an unknown module drives only what nothing else does
+
+Its ports have no direction, so each signal connected to it may be driven by
+it. Where something else drives the signal, clocks and resets are followed
+to that alone; otherwise one missing definition would make the clock it is
+given a clock of its own everywhere. **Revisit when** a clock is found with
+a second driver in a module no file declares. An `extern` declaration says
+the directions. **Where** `astli-ir/src/summary.rs` (`Summary::new`)
+
 ## Packages
 
 ### HTTPS needs a CPU from about 2013, unless built with `aws-lc-rs`

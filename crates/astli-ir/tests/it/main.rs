@@ -13,6 +13,7 @@
 
 mod benchmarks;
 mod by_hand;
+mod domains;
 mod simulate;
 
 use std::fmt::Write;

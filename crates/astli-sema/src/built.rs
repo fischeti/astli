@@ -306,7 +306,7 @@ impl Built {
     }
 
     /// The tops built for sure.
-    pub(crate) fn tops(&self) -> &[BodyId] {
+    pub fn tops(&self) -> &[BodyId] {
         &self.tops
     }
 
