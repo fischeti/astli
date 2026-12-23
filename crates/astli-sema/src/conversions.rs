@@ -252,6 +252,15 @@ impl<F: FnMut(Conversion)> Walk<'_, F> {
             else {
                 continue;
             };
+            let at = SymbolRef {
+                file: definition.file,
+                symbol: port,
+            };
+            // An interface port after an input takes its direction, but is
+            // given no value.
+            if elaboration.interface_port(at).is_some() {
+                continue;
+            }
             self.give(ConversionKind::Connection {
                 instance,
                 definition,

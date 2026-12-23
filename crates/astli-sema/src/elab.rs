@@ -26,6 +26,7 @@ mod context;
 mod coverage;
 mod expr;
 mod format;
+mod interface;
 mod pattern;
 mod select;
 mod shared;
@@ -102,9 +103,12 @@ enum Given {
     Literal(Literal),
     /// A genvar's value in one iteration of its loop.
     Genvar(Value),
-    /// The body of the interface instance an interface port is connected
-    /// to.
-    Interface(BodyId),
+    /// The body of the interface an interface port is connected to, or why
+    /// sema does not know it.
+    Interface(Result<BodyId, Reason>),
+    /// No type: what a type parameter of an interface has where only a
+    /// port names the interface.
+    Open,
     /// The type of what a use of a `let` gives a formal with none.
     Type(Ty),
 }
@@ -805,9 +809,13 @@ impl Elaboration {
                 }
             }
             SymbolKind::Let { expr, .. } => self.self_type(cx, *expr),
-            SymbolKind::Port(Port { ty, .. })
-            | SymbolKind::Net(Data { ty, .. })
-            | SymbolKind::Variable(Data { ty, .. }) => self.resolve_type(cx, ty),
+            SymbolKind::Port(Port { ty, .. }) => match self.port_interface(cx, at, ty) {
+                Some(interface) => self.dimensioned(cx, interface, ty),
+                None => self.resolve_type(cx, ty),
+            },
+            SymbolKind::Net(Data { ty, .. }) | SymbolKind::Variable(Data { ty, .. }) => {
+                self.resolve_type(cx, ty)
+            }
             SymbolKind::Genvar(_) => Ty::INTEGER,
             SymbolKind::Iterator(Some(array)) => match self.self_type(cx, *array) {
                 Ty::Array(array) => array.element.clone(),
@@ -819,7 +827,8 @@ impl Elaboration {
                 returns: Some(ty), ..
             } => self.resolve_type(cx, ty),
             SymbolKind::Other(opaque) => Ty::unknown(Reason::Opaque(cx.file, *opaque)),
-            SymbolKind::Instance(_) | SymbolKind::Block(_) => Ty::unknown(Reason::Undecided),
+            SymbolKind::Instance(instance) => self.instance_type(cx, at, instance),
+            SymbolKind::Block(_) => Ty::unknown(Reason::Undecided),
             _ => Ty::unknown(Reason::Invalid),
         }
     }
@@ -843,6 +852,7 @@ impl Elaboration {
         }
         match self.given(cx.body, symbol) {
             Some(Given::Override { body, file, expr }) => Some((Cx::new(body, file), expr)),
+            Some(Given::Open) => None,
             _ => default.map(|default| (self.cx(cx.body), default)),
         }
     }
@@ -944,8 +954,13 @@ impl Elaboration {
             }
             TypeKind::Index { array, dim } => self.self_type(cx, *array).index(*dim),
         };
+        self.dimensioned(cx, base, ty)
+    }
+
+    /// `base` with the dimensions `ty` writes, evaluated in `cx`.
+    fn dimensioned(&self, cx: Cx, base: Ty, ty: &Type) -> Ty {
         let (packed, unpacked) = ty.dims.split_at(ty.packed);
-        let mut whole = match packed.is_empty() {
+        let whole = match packed.is_empty() {
             true => base,
             false => match base {
                 Ty::Packed(base) => match self.packed_array(cx, base, packed) {
@@ -955,8 +970,12 @@ impl Elaboration {
                 base => return types::derived([&base], Reason::Invalid),
             },
         };
-        // The first unpacked dimension is the outermost.
-        for dim in unpacked.iter().rev() {
+        self.unpacked(cx, whole, unpacked)
+    }
+
+    /// `whole` with the unpacked dimensions `dims`, the first the outermost.
+    fn unpacked(&self, cx: Cx, mut whole: Ty, dims: &[Dim]) -> Ty {
+        for dim in dims.iter().rev() {
             let hir = &self.design[cx.file];
             let dollar = |expr: ExprId| matches!(hir[expr].kind, ExprKind::Keyword(DOLLAR));
             let queue = match *dim {
@@ -1169,12 +1188,23 @@ impl Elaboration {
         }
     }
 
-    /// The type a name stands for: a typedef's, or a type parameter's.
-    fn named_type(&self, cx: Cx, name: ExprId) -> Ty {
+    /// The type a name stands for: a typedef's, a type parameter's, a
+    /// class's, or a virtual interface's.
+    fn named_type(&self, cx: Cx, path: ExprId) -> Ty {
+        if let Some(interface) = self.virtual_type(cx, path) {
+            return interface;
+        }
         // A specialization, `C#(8)`, is its class.
-        let name = match self.design[cx.file][name].kind {
-            ExprKind::Call { callee, .. } => callee,
-            _ => name,
+        let name = match &self.design[cx.file][path].kind {
+            ExprKind::Call { callee, .. } => *callee,
+            // `bus.id_t`, a type the interface of a port declares.
+            ExprKind::Member { base, name } => {
+                if let Ty::Interface(interface) = self.self_type(cx, *base) {
+                    return self.interface_member(&interface, &name.text);
+                }
+                return Ty::unknown(self.unresolved(cx, path));
+            }
+            _ => path,
         };
         let Some(Resolution::Declared(at)) = self.resolution(cx, name) else {
             return Ty::unknown(self.unresolved(cx, name));
@@ -1188,10 +1218,6 @@ impl Elaboration {
                 name: symbol.name.text.clone(),
                 class: at,
             })),
-            SymbolKind::Definition {
-                keyword: INTERFACE_KW,
-                ..
-            } => Ty::unknown(Reason::Unmodelled(Construct::Interface)),
             SymbolKind::Other(opaque) => Ty::unknown(Reason::Opaque(at.file, opaque)),
             _ => Ty::unknown(Reason::Invalid),
         }

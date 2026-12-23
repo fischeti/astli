@@ -9,14 +9,10 @@ package twice;
   localparam int Q = 3;
 endpackage
 
-interface bus_if;
-endinterface
-
 module causes #(parameter int K) (input logic [3:0] a, output logic [3:0] y);
-  // Not modelled: a specifier that needs the instance's path, a type sema
-  // has no shape for, and what an associative array holds.
+  // Not modelled: a specifier that needs the instance's path, and what an
+  // associative array holds.
   localparam string Path = $sformatf("%m");
-  virtual bus_if handle;
   localparam int Codes[string] = '{"a": 1};
   localparam int Code = Codes["a"];
   // What only running the design decides.

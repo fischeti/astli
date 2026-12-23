@@ -1420,11 +1420,12 @@ impl<'d> Resolver<'d> {
                 let TypeKind::Named(named) = ty.kind else {
                     return None;
                 };
+                // An array of them has an array's methods.
+                if selects.is_some_and(|it| it < ty.dims.len() - ty.packed) {
+                    return Some(Resolution::Unknown);
+                }
                 let hir = &design[at.file];
-                let named = match hir[named].kind {
-                    ExprKind::Member { base, .. } => base,
-                    _ => named,
-                };
+                let named = hir.interface_name(named);
                 let found = match &hir[named].kind {
                     ExprKind::Name(_) | ExprKind::Scoped { .. } if at.file == self.file => {
                         self.names.expr(named)

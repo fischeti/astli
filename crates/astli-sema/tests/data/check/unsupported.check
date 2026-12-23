@@ -1,4 +1,4 @@
-10:18: warning[unsupported-construct] astli does not type `bus`, an interface type
-14:5: warning[unsupported-construct] astli does not read a randsequence statement
-18:3: warning[unsupported-construct] astli does not read a specify block
-29:19: warning[unsupported-construct] astli does not type `$get_coverage`
+6:21: warning[unsupported-construct] astli does not type `bus`, an interface type
+10:5: warning[unsupported-construct] astli does not read a randsequence statement
+14:3: warning[unsupported-construct] astli does not read a specify block
+26:19: warning[unsupported-construct] astli does not type `$get_coverage`

@@ -461,8 +461,9 @@ of these. **Where** `astli-sema/src/check.rs`
 
 `cb.name` resolves to what the block names it for only in the block's own
 file, after the block ([S38](sema.md#decisions)); through an interface
-port or a virtual interface, `bus.cb.valid`, it is unknown, so a testbench
-driving an interface through its clocking block drives nothing sema sees.
+port or a virtual interface, `bus.cb.valid`, it has its type
+([S87](sema.md#decisions)) but resolves to nothing, so a testbench driving
+an interface through its clocking block drives nothing sema sees.
 **Revisit when** a drive through a clocking block is to be checked from
 another file. **Where** `Resolver::hierarchical`
 
@@ -744,17 +745,6 @@ definition. The corpus has no `config`, and each of its paths starts at a
 top or within its definition. **Revisit when** a design needs one in its
 tree. **Where** `astli-sema/src/lower.rs`, `astli-sema/src/elab/tree.rs`
 
-### An interface port connected through another instance sees no interface
-
-An interface port's connection is looked for where it is declared around
-the instance, so `.bus(u_sub.bus)`, which the standard allows when it
-passes no array of instances or generate block, connects no interface:
-what the port's body reads of it is unknown, and a generate construct
-deciding on it undecided. A hierarchical name to a member of it,
-`u_sub.bus.data`, is found, since it follows each name. **Revisit when** a design connects one this way: the
-connection would follow its names as a hierarchical name does, checking
-that none is an array or a block. **Where** `astli-sema/src/elab/tree.rs`
-
 ### Drivers through an interface are compared only in what `--top` builds
 
 Without a top, nothing says which interface instance a port is connected
@@ -918,16 +908,18 @@ loop no instance runs. Each leaves the check it would have fed undone, as
 before, but silent. **Revisit when** a design passes `check --top` with one
 of them hiding an error. **Where** `Roots` in `astli-sema/src/unread.rs`
 
-### A member of an interface port is untyped at a definition's defaults
+### Some of what is read through an interface is not checked
 
-At its defaults a definition's interface port is connected to nothing, so
-sema does not know the interface's parameters and types none of its
-members: `check` without a top warns once per port a check reads through,
-as the bus adapters of the corpus and the benchmarks do some 50 times. With tops,
-the port's connection gives the members their types. **Revisit when** the
-warnings drown what else a check without a top says: typing the members at
-the interface's own defaults would end them. **Where** `Elaboration::through`
-in `astli-sema/src/elab/expr.rs`
+An interface has a type ([S87](sema.md#decisions)), but a method called
+through one has only its result's: the arguments of `bus.send(x)` are not
+held to the formals of `send`. An interface's own interface port,
+`v.bus.data` where `v` is a virtual `pair_if (bus_if bus)`, is connected by
+the instance `v` refers to, which only running decides, so it is untyped,
+and told. A port that selects another modport than its instance's
+connection is told only where both write one, and two virtual interfaces
+compared with `==` are not held to one type. **Revisit when** a design
+hides an error behind one of them. **Where**
+`astli-sema/src/elab/interface.rs`, `astli-sema/src/typing.rs`
 
 ### `$unit` is the file's own
 

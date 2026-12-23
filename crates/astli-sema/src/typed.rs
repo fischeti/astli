@@ -1075,7 +1075,13 @@ impl Builder<'_> {
         };
         let mut connections = Vec::new();
         for &port in ports {
+            let at = SymbolRef {
+                file: definition.file,
+                symbol: port,
+            };
             let direction = match &theirs[port].kind {
+                // It is given no value, whatever the port before it is.
+                _ if elaboration.interface_port(at).is_some() => None,
                 SymbolKind::Port(port) => port.direction,
                 _ => None,
             };

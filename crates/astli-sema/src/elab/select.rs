@@ -231,6 +231,9 @@ impl Elaboration {
 
     pub(super) fn member_value(&self, cx: Cx, base: ExprId, name: &str) -> Value {
         let ty = self.self_type(cx, base);
+        if let Ty::Interface(interface) = &ty {
+            return self.interface_value(interface, name);
+        }
         let Some(member) = member(&ty, name) else {
             // A built-in method called without parentheses.
             return self.method(cx, base, name, &[]);

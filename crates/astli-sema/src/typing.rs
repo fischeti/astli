@@ -23,7 +23,7 @@ use crate::built::Built;
 use crate::conversions::{Conversion, ConversionKind};
 use crate::design::{FileId, SymbolRef};
 use crate::diagnostics;
-use crate::elab::{BodyId, Elaboration, Walked};
+use crate::elab::{BodyId, ChildKind, Elaboration, Walked};
 use crate::hir::*;
 use crate::operations::{Operation, OperationKind};
 use crate::resolve::Resolution;
@@ -63,6 +63,7 @@ pub(crate) fn built(
                 walk.operation(operation);
             });
             roots.undecided();
+            walk.interfaces();
             let roots = roots.found.into_iter().map(|(file, it)| (file, None, it));
             let found = walk
                 .found
@@ -512,6 +513,77 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// Checks what each instance the body holds connects to an interface
+    /// port.
+    fn interfaces(&mut self) {
+        for child in self.elaboration.children(self.body).iter() {
+            // What a `bind` adds is written in the scope of another body.
+            if let ChildKind::Instance {
+                symbol, definition, ..
+            } = child.kind
+                && symbol.file == self.file
+            {
+                for (port, connection) in self.elaboration.interface_connections(symbol) {
+                    self.interface_connection(definition, port, connection);
+                }
+            }
+        }
+    }
+
+    /// Reports what is connected to the interface port `port` of
+    /// `definition` where it is no instance of the interface the port names,
+    /// nor a port of one. Its parameters may be any, as the port has those
+    /// of what it is connected to.
+    fn interface_connection(&mut self, definition: SymbolRef, port: SymbolId, connection: Bound) {
+        let elaboration = self.elaboration;
+        let design = elaboration.design();
+        // At its definition's defaults, the port is the interface it names.
+        let Some(defaults) = elaboration.body(definition) else {
+            return;
+        };
+        let mut target = elaboration.type_of(defaults, port);
+        let (mut source, at, symbol) = match connection {
+            Bound::Expr(expr) => (self.walked.expr_type(expr), self.hir()[expr].span, None),
+            Bound::Name(Resolution::Declared(found), at) => {
+                (elaboration.symbol_type(self.body, found), at, Some(port))
+            }
+            Bound::Name(..) => return,
+        };
+        // An array is matched element by element.
+        for ty in [&mut target, &mut source] {
+            while let Ty::Array(array) = ty {
+                *ty = array.element.clone();
+            }
+        }
+        let Ty::Interface(wanted) = &target else {
+            return;
+        };
+        let reason = match &source {
+            Ty::Unknown(_) => return,
+            Ty::Interface(given) if given.is_virtual => {
+                "an interface port takes an instance, not a virtual interface, a variable"
+            }
+            Ty::Interface(given) if given.definition != wanted.definition => {
+                "an interface port takes only an instance of the interface it names"
+            }
+            Ty::Interface(given)
+                if given.modport.is_some()
+                    && wanted.modport.is_some()
+                    && given.modport != wanted.modport =>
+            {
+                "a port that names a modport takes no other one"
+            }
+            Ty::Interface(_) => return,
+            _ => "an interface port takes only an instance of the interface it names",
+        };
+        let to = Target::Port {
+            name: &design[definition.file][port].name.text,
+            definition: &design.symbol(definition).name.text,
+            output: false,
+        };
+        self.report_for(symbol, incompatible(reason, &source, &target, to, at));
+    }
+
     /// Reports `source` where its type does not convert to `target`.
     fn convert(&mut self, target: &Ty, source: ExprId, to: Target) {
         let ty = self.walked.expr_type(source);
@@ -547,7 +619,9 @@ impl<'a> Walk<'a> {
                     op,
                     EQ_EQ | BANG_EQ | EQ_EQ_EQ | BANG_EQ_EQ | LT | LT_EQ | GT | GT_EQ
                 ),
-                Ty::Class(_) | Ty::Null => !matches!(op, EQ_EQ | BANG_EQ | EQ_EQ_EQ | BANG_EQ_EQ),
+                Ty::Class(_) | Ty::Interface(_) | Ty::Null => {
+                    !matches!(op, EQ_EQ | BANG_EQ | EQ_EQ_EQ | BANG_EQ_EQ)
+                }
                 _ => false,
             };
             if refused {
@@ -630,7 +704,7 @@ impl<'a> Walk<'a> {
                 op,
                 TILDE | AMP | PIPE | CARET | TILDE_AMP | TILDE_PIPE | TILDE_CARET | CARET_TILDE
             ),
-            Ty::String | Ty::Class(_) | Ty::Null => op != BANG,
+            Ty::String | Ty::Class(_) | Ty::Interface(_) | Ty::Null => op != BANG,
             _ => false,
         };
         if refused {
@@ -663,6 +737,9 @@ fn mismatch(
     // A stream converts to any type made of bits, an aggregate or a string
     // as well as a vector.
     let stream = matches!(kind, Some(ExprKind::Stream { .. }));
+    if let (Ty::Interface(_), false) = (source, matches!(target, Ty::Interface(_))) {
+        return Some("an interface converts only to a virtual interface");
+    }
     match target {
         Ty::Packed(Packed {
             shape: Shape::Enum(_),
@@ -723,6 +800,16 @@ fn mismatch(
         ),
         Ty::Dynamic(_) => matches!(source, Ty::Associative(_))
             .then_some("a dynamic array or a queue takes no associative array"),
+        Ty::Interface(target) => match source {
+            Ty::Null => None,
+            Ty::Interface(source) if target.takes(source) => None,
+            Ty::Interface(source) if target.alike(source) => {
+                Some("a modport selected of an interface gives neither all of it nor another one")
+            }
+            _ => Some(
+                "a virtual interface takes only its own interface built with the same parameters, or `null`",
+            ),
+        },
         Ty::Null | Ty::Unknown(_) => None,
     }
 }

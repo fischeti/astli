@@ -7,6 +7,7 @@ use std::sync::Arc;
 use astli_text::Span;
 
 use crate::design::{FileId, SymbolRef};
+use crate::elab::BodyId;
 use crate::unknown::{Reason, Unknown};
 
 /// The type of a declaration or an expression.
@@ -34,10 +35,12 @@ pub enum Ty {
     /// A handle to an object of a class, or of one extending it. Every
     /// specialization of a parameterized class is the one class.
     Class(Arc<ClassTy>),
-    /// `null`, which any handle may hold.
+    /// An interface: what an instance of one and an interface port are, and
+    /// a virtual interface refers to.
+    Interface(Arc<InterfaceTy>),
+    /// `null`, which any handle or virtual interface may hold.
     Null,
-    /// A type sema does not model, or cannot decide, as an interface. It
-    /// keeps its reason.
+    /// A type sema does not model, or cannot decide. It keeps its reason.
     Unknown(Unknown),
 }
 
@@ -46,6 +49,46 @@ pub enum Ty {
 pub struct ClassTy {
     pub name: Box<str>,
     pub class: SymbolRef,
+}
+
+/// An interface, by its definition and the parameters it is built with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InterfaceTy {
+    /// Its definition's name, with the value of each parameter where they are
+    /// known, as `bus_if #(W = 8)`.
+    pub name: Box<str>,
+    pub definition: SymbolRef,
+    /// The body its members are read in: the instance's, or for a virtual
+    /// interface the definition's built with the parameters it writes.
+    pub body: BodyId,
+    /// The definition's body with these parameters and nothing else an
+    /// instance decides, so that two of equal parameters have one.
+    pub parameters: BodyId,
+    /// Whether each parameter an instance may override is known: not in a
+    /// class, whose own parameters have no value, nor for a port that no
+    /// instance connects.
+    pub decided: bool,
+    /// The modport selected of it, `phy` of `virtual bus_if.phy`, or the
+    /// clocking block an expression names, as `bus.cb` does.
+    pub modport: Option<Box<str>>,
+    /// Whether it is a virtual interface, a variable that refers to an
+    /// instance, rather than an instance or a port connected to one.
+    pub is_virtual: bool,
+}
+
+impl InterfaceTy {
+    /// Whether it is `other` but for their modports: one definition built
+    /// with the same parameters, or with some sema does not know.
+    pub(crate) fn alike(&self, other: &InterfaceTy) -> bool {
+        self.definition == other.definition
+            && (self.parameters == other.parameters || !self.decided || !other.decided)
+    }
+
+    /// Whether a virtual interface of this type may refer to an `other`: one
+    /// alike that selects no other modport, nor any where this has none.
+    pub(crate) fn takes(&self, other: &InterfaceTy) -> bool {
+        self.alike(other) && (other.modport.is_none() || self.modport == other.modport)
+    }
 }
 
 /// A packed type, by its bits and how they are organised.
@@ -265,7 +308,27 @@ impl Ty {
             Ty::Dynamic(dynamic) => dynamic.element.four_state(),
             Ty::Associative(array) => array.element.four_state(),
             Ty::Struct(ty) => ty.members.iter().any(|member| member.ty.four_state()),
-            Ty::Real { .. } | Ty::String | Ty::Class(_) | Ty::Null | Ty::Unknown(_) => false,
+            Ty::Real { .. }
+            | Ty::String
+            | Ty::Class(_)
+            | Ty::Interface(_)
+            | Ty::Null
+            | Ty::Unknown(_) => false,
+        }
+    }
+
+    /// Whether it is unknown, or an element or a member of it is.
+    pub(crate) fn holds_unknown(&self) -> bool {
+        match self {
+            Ty::Unknown(_) => true,
+            Ty::Array(array) => array.element.holds_unknown(),
+            Ty::Dynamic(dynamic) => dynamic.element.holds_unknown(),
+            Ty::Associative(array) => {
+                array.element.holds_unknown() || array.index.as_ref().is_some_and(Ty::holds_unknown)
+            }
+            Ty::Struct(ty) => ty.members.iter().any(|member| member.ty.holds_unknown()),
+            Ty::Interface(interface) => !interface.decided,
+            Ty::Packed(_) | Ty::Real { .. } | Ty::String | Ty::Class(_) | Ty::Null => false,
         }
     }
 
@@ -273,7 +336,8 @@ impl Ty {
     /// signing and states, an enum only to itself; unpacked arrays of as
     /// many equivalent elements, dynamic ones and queues of equivalent
     /// elements, whatever a queue's bound, and associative ones of
-    /// equivalent keys too. What sema cannot type is equivalent to anything.
+    /// equivalent keys too; an interface of one definition and equal
+    /// parameters, unless each selects a modport of its own. What sema cannot type is equivalent to anything.
     ///
     /// A packed struct or union is its bits, as a packed array is, so its
     /// members do not matter: it is equivalent to a vector of its width,
@@ -299,6 +363,7 @@ impl Ty {
                 };
                 keys && a.element.equivalent(&b.element)
             }
+            (Ty::Interface(a), Ty::Interface(b)) => a.takes(b) || b.takes(a),
             (Ty::Unknown(_), _) | (_, Ty::Unknown(_)) => true,
             _ => self == other,
         }
@@ -336,6 +401,7 @@ impl Ty {
             | Ty::Dynamic(_)
             | Ty::Associative(_)
             | Ty::Class(_)
+            | Ty::Interface(_)
             | Ty::Null
             | Ty::Unknown(_) => None,
         }
@@ -413,6 +479,16 @@ impl fmt::Display for Ty {
             },
             Ty::Struct(ty) => write!(f, "{ty}"),
             Ty::Class(class) => f.write_str(&class.name),
+            Ty::Interface(interface) => {
+                if interface.is_virtual {
+                    f.write_str("virtual ")?;
+                }
+                f.write_str(&interface.name)?;
+                match &interface.modport {
+                    Some(modport) => write!(f, ".{modport}"),
+                    None => Ok(()),
+                }
+            }
             Ty::Null => f.write_str("null"),
             Ty::Unknown(_) => f.write_str("unknown"),
         }

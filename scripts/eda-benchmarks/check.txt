@@ -28,38 +28,14 @@ error: 1 of 45 files has errors
 $ astli check --top ita -F ita/variants/default/filelist.f
 $ astli check --top mempool_system -F mempool/variants/minpool/filelist.f
 mempool/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-mempool/main/hardware/deps/reqrsp_interface/src/axi_to_reqrsp.sv:440:18: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/axi_to_reqrsp.sv:441:18: warning[unsupported-construct]: astli does not type `axi`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_demux.sv:116:21: warning[unsupported-construct]: astli does not type `slv`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_demux.sv:117:21: warning[unsupported-construct]: astli does not type `mst`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_mux.sv:166:18: warning[unsupported-construct]: astli does not type `slv`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_mux.sv:167:18: warning[unsupported-construct]: astli does not type `mst`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_to_axi.sv:309:15: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_to_axi.sv:310:15: warning[unsupported-construct]: astli does not type `axi`, an interface type
 mempool/main/hardware/src/tcdm_adapter.sv:189:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 mempool/main/hardware/src/mempool_system.sv:379:30: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 $ astli check --top mempool_system -F mempool/variants/mempool/filelist.f
 mempool/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-mempool/main/hardware/deps/reqrsp_interface/src/axi_to_reqrsp.sv:440:18: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/axi_to_reqrsp.sv:441:18: warning[unsupported-construct]: astli does not type `axi`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_demux.sv:116:21: warning[unsupported-construct]: astli does not type `slv`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_demux.sv:117:21: warning[unsupported-construct]: astli does not type `mst`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_mux.sv:166:18: warning[unsupported-construct]: astli does not type `slv`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_mux.sv:167:18: warning[unsupported-construct]: astli does not type `mst`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_to_axi.sv:309:15: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_to_axi.sv:310:15: warning[unsupported-construct]: astli does not type `axi`, an interface type
 mempool/main/hardware/src/tcdm_adapter.sv:189:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 mempool/main/hardware/src/mempool_system.sv:379:30: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 $ astli check --top mempool_system -F mempool/variants/terapool/filelist.f
 mempool/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-mempool/main/hardware/deps/reqrsp_interface/src/axi_to_reqrsp.sv:440:18: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/axi_to_reqrsp.sv:441:18: warning[unsupported-construct]: astli does not type `axi`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_demux.sv:116:21: warning[unsupported-construct]: astli does not type `slv`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_demux.sv:117:21: warning[unsupported-construct]: astli does not type `mst`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_mux.sv:166:18: warning[unsupported-construct]: astli does not type `slv`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_mux.sv:167:18: warning[unsupported-construct]: astli does not type `mst`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_to_axi.sv:309:15: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-mempool/main/hardware/deps/reqrsp_interface/src/reqrsp_to_axi.sv:310:15: warning[unsupported-construct]: astli does not type `axi`, an interface type
 mempool/main/hardware/src/tcdm_adapter.sv:189:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 mempool/main/hardware/src/mempool_system.sv:379:30: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 $ astli check --top NV_nvdla -F nvdla/variants/top/filelist.f
@@ -82,22 +58,6 @@ snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:319:33: warning[un
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:325:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: error[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
 snitch_cluster/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-snitch_cluster/main/hw/reqrsp_interface/src/axi_to_reqrsp.sv:443:18: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/axi_to_reqrsp.sv:444:18: warning[unsupported-construct]: astli does not type `axi`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_demux.sv:118:21: warning[unsupported-construct]: astli does not type `slv`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_demux.sv:119:21: warning[unsupported-construct]: astli does not type `mst`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_iso.sv:106:18: warning[unsupported-construct]: astli does not type `src`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_iso.sv:112:18: warning[unsupported-construct]: astli does not type `dst`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_mux.sv:89:18: warning[unsupported-construct]: astli does not type `slv`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_mux.sv:90:18: warning[unsupported-construct]: astli does not type `mst`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_to_axi.sv:312:15: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_to_axi.sv:313:15: warning[unsupported-construct]: astli does not type `axi`, an interface type
-snitch_cluster/main/hw/mem_interface/src/mem_wide_narrow_mux.sv:179:16: warning[unsupported-construct]: astli does not type `in_wide`, an interface type
-snitch_cluster/main/hw/mem_interface/src/mem_wide_narrow_mux.sv:180:16: warning[unsupported-construct]: astli does not type `in_ext`, an interface type
-snitch_cluster/main/hw/tcdm_interface/src/reqrsp_to_tcdm.sv:88:23: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-snitch_cluster/main/hw/tcdm_interface/src/reqrsp_to_tcdm.sv:89:23: warning[unsupported-construct]: astli does not type `tcdm`, an interface type
-snitch_cluster/main/hw/tcdm_interface/src/tcdm_mux.sv:115:35: warning[unsupported-construct]: astli does not type `slv`, an interface type
-snitch_cluster/main/hw/tcdm_interface/src/tcdm_mux.sv:116:35: warning[unsupported-construct]: astli does not type `mst`, an interface type
 error: 1 of 205 files has errors
 $ astli check --top snitch_cluster_default_synth -F snitch_cluster/variants/default/filelist.f
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:307:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
@@ -107,22 +67,6 @@ snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:319:33: warning[un
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:325:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: error[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
 snitch_cluster/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-snitch_cluster/main/hw/reqrsp_interface/src/axi_to_reqrsp.sv:443:18: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/axi_to_reqrsp.sv:444:18: warning[unsupported-construct]: astli does not type `axi`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_demux.sv:118:21: warning[unsupported-construct]: astli does not type `slv`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_demux.sv:119:21: warning[unsupported-construct]: astli does not type `mst`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_iso.sv:106:18: warning[unsupported-construct]: astli does not type `src`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_iso.sv:112:18: warning[unsupported-construct]: astli does not type `dst`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_mux.sv:89:18: warning[unsupported-construct]: astli does not type `slv`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_mux.sv:90:18: warning[unsupported-construct]: astli does not type `mst`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_to_axi.sv:312:15: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_to_axi.sv:313:15: warning[unsupported-construct]: astli does not type `axi`, an interface type
-snitch_cluster/main/hw/mem_interface/src/mem_wide_narrow_mux.sv:179:16: warning[unsupported-construct]: astli does not type `in_wide`, an interface type
-snitch_cluster/main/hw/mem_interface/src/mem_wide_narrow_mux.sv:180:16: warning[unsupported-construct]: astli does not type `in_ext`, an interface type
-snitch_cluster/main/hw/tcdm_interface/src/reqrsp_to_tcdm.sv:88:23: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-snitch_cluster/main/hw/tcdm_interface/src/reqrsp_to_tcdm.sv:89:23: warning[unsupported-construct]: astli does not type `tcdm`, an interface type
-snitch_cluster/main/hw/tcdm_interface/src/tcdm_mux.sv:115:35: warning[unsupported-construct]: astli does not type `slv`, an interface type
-snitch_cluster/main/hw/tcdm_interface/src/tcdm_mux.sv:116:35: warning[unsupported-construct]: astli does not type `mst`, an interface type
 error: 1 of 206 files has errors
 $ astli check --top snitch_cluster_default_synth -F snitch_cluster/variants/default_latch/filelist.f
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:307:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
@@ -132,22 +76,6 @@ snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:319:33: warning[un
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:325:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: error[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
 snitch_cluster/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-snitch_cluster/main/hw/reqrsp_interface/src/axi_to_reqrsp.sv:443:18: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/axi_to_reqrsp.sv:444:18: warning[unsupported-construct]: astli does not type `axi`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_demux.sv:118:21: warning[unsupported-construct]: astli does not type `slv`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_demux.sv:119:21: warning[unsupported-construct]: astli does not type `mst`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_iso.sv:106:18: warning[unsupported-construct]: astli does not type `src`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_iso.sv:112:18: warning[unsupported-construct]: astli does not type `dst`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_mux.sv:89:18: warning[unsupported-construct]: astli does not type `slv`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_mux.sv:90:18: warning[unsupported-construct]: astli does not type `mst`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_to_axi.sv:312:15: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_to_axi.sv:313:15: warning[unsupported-construct]: astli does not type `axi`, an interface type
-snitch_cluster/main/hw/mem_interface/src/mem_wide_narrow_mux.sv:179:16: warning[unsupported-construct]: astli does not type `in_wide`, an interface type
-snitch_cluster/main/hw/mem_interface/src/mem_wide_narrow_mux.sv:180:16: warning[unsupported-construct]: astli does not type `in_ext`, an interface type
-snitch_cluster/main/hw/tcdm_interface/src/reqrsp_to_tcdm.sv:88:23: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-snitch_cluster/main/hw/tcdm_interface/src/reqrsp_to_tcdm.sv:89:23: warning[unsupported-construct]: astli does not type `tcdm`, an interface type
-snitch_cluster/main/hw/tcdm_interface/src/tcdm_mux.sv:115:35: warning[unsupported-construct]: astli does not type `slv`, an interface type
-snitch_cluster/main/hw/tcdm_interface/src/tcdm_mux.sv:116:35: warning[unsupported-construct]: astli does not type `mst`, an interface type
 error: 1 of 206 files has errors
 $ astli check --top snitch_cluster_occamy_synth -F snitch_cluster/variants/occamy/filelist.f
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:307:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
@@ -157,37 +85,9 @@ snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:319:33: warning[un
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:325:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 snitch_cluster/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: error[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
 snitch_cluster/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-snitch_cluster/main/hw/reqrsp_interface/src/axi_to_reqrsp.sv:443:18: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/axi_to_reqrsp.sv:444:18: warning[unsupported-construct]: astli does not type `axi`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_demux.sv:118:21: warning[unsupported-construct]: astli does not type `slv`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_demux.sv:119:21: warning[unsupported-construct]: astli does not type `mst`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_iso.sv:106:18: warning[unsupported-construct]: astli does not type `src`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_iso.sv:112:18: warning[unsupported-construct]: astli does not type `dst`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_mux.sv:89:18: warning[unsupported-construct]: astli does not type `slv`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_mux.sv:90:18: warning[unsupported-construct]: astli does not type `mst`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_to_axi.sv:312:15: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-snitch_cluster/main/hw/reqrsp_interface/src/reqrsp_to_axi.sv:313:15: warning[unsupported-construct]: astli does not type `axi`, an interface type
-snitch_cluster/main/hw/mem_interface/src/mem_wide_narrow_mux.sv:179:16: warning[unsupported-construct]: astli does not type `in_wide`, an interface type
-snitch_cluster/main/hw/mem_interface/src/mem_wide_narrow_mux.sv:180:16: warning[unsupported-construct]: astli does not type `in_ext`, an interface type
-snitch_cluster/main/hw/tcdm_interface/src/reqrsp_to_tcdm.sv:88:23: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-snitch_cluster/main/hw/tcdm_interface/src/reqrsp_to_tcdm.sv:89:23: warning[unsupported-construct]: astli does not type `tcdm`, an interface type
-snitch_cluster/main/hw/tcdm_interface/src/tcdm_mux.sv:115:35: warning[unsupported-construct]: astli does not type `slv`, an interface type
-snitch_cluster/main/hw/tcdm_interface/src/tcdm_mux.sv:116:35: warning[unsupported-construct]: astli does not type `mst`, an interface type
 error: 1 of 207 files has errors
 $ astli check --top spatz_cluster_wrapper -F spatz/variants/default/filelist.f
 spatz/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-spatz/main/hw/ip/reqrsp_interface/src/axi_to_reqrsp.sv:440:18: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-spatz/main/hw/ip/reqrsp_interface/src/axi_to_reqrsp.sv:441:18: warning[unsupported-construct]: astli does not type `axi`, an interface type
-spatz/main/hw/ip/reqrsp_interface/src/reqrsp_demux.sv:116:21: warning[unsupported-construct]: astli does not type `slv`, an interface type
-spatz/main/hw/ip/reqrsp_interface/src/reqrsp_demux.sv:117:21: warning[unsupported-construct]: astli does not type `mst`, an interface type
-spatz/main/hw/ip/reqrsp_interface/src/reqrsp_iso.sv:101:18: warning[unsupported-construct]: astli does not type `src`, an interface type
-spatz/main/hw/ip/reqrsp_interface/src/reqrsp_iso.sv:107:18: warning[unsupported-construct]: astli does not type `dst`, an interface type
-spatz/main/hw/ip/reqrsp_interface/src/reqrsp_mux.sv:170:18: warning[unsupported-construct]: astli does not type `slv`, an interface type
-spatz/main/hw/ip/reqrsp_interface/src/reqrsp_mux.sv:171:18: warning[unsupported-construct]: astli does not type `mst`, an interface type
-spatz/main/hw/ip/reqrsp_interface/src/reqrsp_to_axi.sv:314:15: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-spatz/main/hw/ip/reqrsp_interface/src/reqrsp_to_axi.sv:315:15: warning[unsupported-construct]: astli does not type `axi`, an interface type
-spatz/main/hw/ip/tcdm_interface/src/reqrsp_to_tcdm.sv:85:23: warning[unsupported-construct]: astli does not type `reqrsp`, an interface type
-spatz/main/hw/ip/tcdm_interface/src/reqrsp_to_tcdm.sv:86:23: warning[unsupported-construct]: astli does not type `tcdm`, an interface type
 $ astli check --top spi_host_synth -F spi_host/variants/default/filelist.f
 spi_host/main/src/spi_host/rtl/spi_host_reg_top.sv:2402:5: warning[multiple-drivers]: `s_reg_win_req` is driven by instance `i_regs` and by a continuous assignment
 spi_host/main/src/spi_host/rtl/spi_host_reg_top.sv:2403:5: warning[assigned-input]: `rdata` is an input of modport `out`, which nothing writes through it

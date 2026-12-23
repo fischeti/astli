@@ -339,11 +339,7 @@ impl Design {
             return None;
         };
         let hir = &self[port.file];
-        // `bus_if.mp bus` names the interface `bus_if`.
-        let named = match hir[named].kind {
-            ExprKind::Member { base, .. } => base,
-            _ => named,
-        };
+        let named = hir.interface_name(named);
         if let ExprKind::Keyword(INTERFACE_KW) = hir[named].kind {
             return Some(None);
         }
@@ -870,7 +866,8 @@ impl Design {
         let ExprKind::Member { base, name } = &self[at.file][named].kind else {
             return None;
         };
-        let Some(Resolution::Declared(interface)) = self.names(at.file).expr(*base) else {
+        let interface = self[at.file].interface_name(*base);
+        let Some(Resolution::Declared(interface)) = self.names(at.file).expr(interface) else {
             return None;
         };
         let SymbolKind::Definition {
