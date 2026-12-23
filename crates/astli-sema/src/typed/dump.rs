@@ -10,9 +10,11 @@ impl TypedBody {
     /// with its own type where that differs, its value where it is a
     /// constant and the place a name resolves to, and each conversion with
     /// what it changes.
-    pub fn dump(&self, elaboration: &Elaboration, built: &Built) -> String {
+    pub fn dump(&self, walked: &Walked, built: &Built) -> String {
+        let elaboration = walked.elaboration();
         let mut dump = Dump {
             typed: self,
+            walked,
             elaboration,
             built,
             hir: &elaboration.design()[self.file],
@@ -29,6 +31,7 @@ impl TypedBody {
 
 struct Dump<'a> {
     typed: &'a TypedBody,
+    walked: &'a Walked<'a>,
     elaboration: &'a Elaboration,
     built: &'a Built,
     hir: &'a Hir,
@@ -60,15 +63,14 @@ impl Dump<'_> {
             Member::Data(data) => self.data("data", data, depth),
             Member::Parameter(parameter) => {
                 let name = self.name(parameter.symbol);
-                let line = match &parameter.value {
-                    Some(value) => {
-                        format!(
-                            "parameter {name}: {} = {}",
-                            self.ty(&parameter.ty),
-                            self.value(value)
-                        )
+                let line = match &self.hir[parameter.symbol].kind {
+                    SymbolKind::Parameter(hir::Parameter { is_type: true, .. }) => {
+                        format!("parameter type {name} = {}", self.ty(&parameter.ty))
                     }
-                    None => format!("parameter type {name} = {}", self.ty(&parameter.ty)),
+                    _ => {
+                        let ty = self.ty(&parameter.ty);
+                        format!("parameter {name}: {ty} = {}", self.held(parameter.symbol))
+                    }
                 };
                 self.line(depth, line);
                 if let Some(default) = parameter.default {
@@ -82,6 +84,8 @@ impl Dump<'_> {
                 }
                 if let Some(value) = value {
                     write!(line, " = {}", self.value(value)).unwrap();
+                } else if let SymbolKind::EnumMember { .. } = self.hir[*symbol].kind {
+                    write!(line, " = {}", self.held(*symbol)).unwrap();
                 }
                 self.line(depth, line);
             }
@@ -473,8 +477,8 @@ impl Dump<'_> {
                 line
             }
         };
-        if let Some(value) = &expr.value {
-            write!(line, " = {}", self.value(value)).unwrap();
+        if let Some(value) = typed.value(self.walked, id) {
+            write!(line, " = {}", self.value(&value)).unwrap();
         }
         match &expr.kind {
             ExprKind::Name(place) => {
@@ -532,6 +536,11 @@ impl Dump<'_> {
             }
             None => "nowhere".to_string(),
         }
+    }
+
+    /// The value of the frame's `symbol`, a parameter or an enum's member.
+    fn held(&self, symbol: SymbolId) -> String {
+        self.value(&self.elaboration.value(self.typed.body, symbol))
     }
 
     fn value(&self, value: &Value) -> String {

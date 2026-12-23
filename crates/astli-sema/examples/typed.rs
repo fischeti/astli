@@ -67,7 +67,7 @@ fn main() {
 
     let start = Instant::now();
     if mode == "--count" {
-        let counts = TypedBody::each(&elaboration, &built, |typed| {
+        let counts = TypedBody::each(&elaboration, &built, |typed, _| {
             let exprs = typed.exprs().count();
             let conversions = (typed.exprs())
                 .filter(|(_, expr)| matches!(expr.kind, ExprKind::Convert { .. }))
@@ -86,8 +86,8 @@ fn main() {
     }
     // Then the packages, which what the top builds holds none of.
     for built in [built, Built::packages(&elaboration)] {
-        for dump in TypedBody::each(&elaboration, &built, |typed| {
-            typed.dump(&elaboration, &built)
+        for dump in TypedBody::each(&elaboration, &built, |typed, walked| {
+            typed.dump(walked, &built)
         }) {
             print!("{dump}");
         }

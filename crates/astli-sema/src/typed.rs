@@ -6,11 +6,10 @@
 //! the blocks it builds. Each expression carries its own type and the type
 //! it is evaluated at where it stands, and where a value computed at one
 //! type is used at another, a [`Convert`](ExprKind::Convert) stands between
-//! them. A constant carries its value there, and keeps the expression it is
-//! folded from. Each name is resolved to a [`Place`], the frame and the
-//! symbol, so the variable of each iteration of a generate loop is one place
-//! of its own. Statements stay statements, in their order and with their
-//! timing controls.
+//! them. [`TypedBody::value`] folds a constant there, when asked. Each name
+//! is resolved to a [`Place`], the frame and the symbol, so the variable of
+//! each iteration of a generate loop is one place of its own. Statements
+//! stay statements, in their order and with their timing controls.
 //!
 //! It adds no meaning of its own: each expression's types are
 //! [`Walked::context`]'s, each value [`Walked::eval_in`]'s, each
@@ -117,10 +116,10 @@ pub enum Member {
     Data(Data),
     Parameter(Parameter),
     /// Any other declaration: a port, a typedef, a genvar and an enum's
-    /// member with their types, the member with its value too, and the
-    /// genvar at the block an iteration builds; and what has neither, a
-    /// modport, a clocking block, a covergroup, a property, whose contents
-    /// are not typed.
+    /// member with their types, the genvar with its value too at the block
+    /// an iteration builds; and what has neither, a modport, a clocking
+    /// block, a covergroup, a property, whose contents are not typed. An
+    /// enum's member has the value [`Elaboration::value`] gives.
     Declare {
         symbol: SymbolId,
         ty: Option<Ty>,
@@ -185,13 +184,12 @@ pub struct Data {
     pub init: Option<ExprId>,
 }
 
+/// A parameter, whose value [`Elaboration::value`] gives.
 #[derive(Debug, Clone)]
 pub struct Parameter {
     pub symbol: SymbolId,
     /// Its type, or the type a type parameter names.
     pub ty: Ty,
-    /// Its value in the frame; `None` for a type parameter.
-    pub value: Option<Value>,
     /// Its default, given to its type in the frame's body, whether or not
     /// an instance overrides it: the instances sharing a body may differ in
     /// that, and each one's overrides say which it gives. An override is
@@ -421,9 +419,6 @@ pub struct Expr {
     /// The type its value has: its own, or one the expression around it
     /// evaluates it at, or for a conversion the type it converts to.
     pub ty: Ty,
-    /// Its value at `ty`, where it is a constant: unknown, with its reason,
-    /// where sema cannot evaluate one.
-    pub value: Option<Box<Value>>,
     pub kind: ExprKind,
 }
 
@@ -589,9 +584,10 @@ impl Change {
 
 impl TypedBody {
     /// The typed body of `built`'s frame at `frame`, its place in
-    /// [`Built::frames`].
-    pub fn new(elaboration: &Elaboration, built: &Built, frame: usize) -> TypedBody {
+    /// [`Built::frames`], typed by `walked`, a walk of the frame's body.
+    pub fn new(walked: &Walked, built: &Built, frame: usize) -> TypedBody {
         let at = &built.frames()[frame];
+        let elaboration = walked.elaboration();
         let hir = &elaboration.design()[at.file];
         let mut builder = Builder {
             elaboration,
@@ -600,7 +596,7 @@ impl TypedBody {
             body: at.body,
             file: at.file,
             hir,
-            walked: &elaboration.walk(at.body),
+            walked,
             function: None,
             stmts: Vec::new(),
             exprs: Vec::with_capacity(64),
@@ -617,7 +613,8 @@ impl TypedBody {
         }
     }
 
-    /// `f` of each frame's typed body, in the order of [`Built::frames`]:
+    /// `f` of each frame's typed body and the walk that typed it, which
+    /// [`value`](Self::value) takes, in the order of [`Built::frames`]:
     /// built in parallel, a frame per task, each dropped once `f` is done
     /// with it unless `f` keeps it. A thread holds one at a time, so what
     /// it holds is bounded by the largest frame. The packages' are those of
@@ -626,12 +623,15 @@ impl TypedBody {
     pub fn each<R: Send>(
         elaboration: &Elaboration,
         built: &Built,
-        f: impl Fn(TypedBody) -> R + Sync,
+        f: impl Fn(TypedBody, &Walked) -> R + Sync,
     ) -> Vec<R> {
         (0..built.frames().len())
             .into_par_iter()
             .with_max_len(1)
-            .map(|frame| f(TypedBody::new(elaboration, built, frame)))
+            .map(|frame| {
+                let walked = elaboration.walk(built.frames()[frame].body);
+                f(TypedBody::new(&walked, built, frame), &walked)
+            })
             .collect()
     }
 
@@ -664,6 +664,77 @@ impl TypedBody {
     /// Every statement, each after what it holds.
     pub fn stmts(&self) -> impl Iterator<Item = (StmtId, &Stmt)> {
         (self.stmts.iter().enumerate()).map(|(i, stmt)| (StmtId(i as u32), stmt))
+    }
+
+    /// The value of `expr` at its type where it stands, where it is a
+    /// constant: unknown, with its reason, where sema cannot evaluate one.
+    /// Folded when asked, by `walked`, a walk of the frame's body.
+    pub fn value(&self, walked: &Walked, expr: ExprId) -> Option<Value> {
+        (self.is_constant(walked, expr)).then(|| self.folded(walked, expr))
+    }
+
+    fn folded(&self, walked: &Walked, expr: ExprId) -> Value {
+        let at = &self[expr];
+        let given = match &at.kind {
+            ExprKind::Convert { how, .. } => *how != How::Operand,
+            // Given to an unpacked array, a concatenation's parts are its
+            // elements, and a bounded queue keeps those that fit.
+            _ => matches!(at.ty, Ty::Array(_) | Ty::Dynamic(_)),
+        };
+        walked.eval_in(&Context {
+            expr: at.hir,
+            own: at.own.clone(),
+            ty: at.ty.clone(),
+            target: given.then(|| at.ty.clone()),
+        })
+    }
+
+    /// Whether `expr` is a constant: its operands are, or what may ask only
+    /// their types, a system function, a method or a member, as `$bits(x)`
+    /// does, has a value whatever they are.
+    fn is_constant(&self, walked: &Walked, expr: ExprId) -> bool {
+        let mut operands = true;
+        let mut all = |operand| operands &= self.is_constant(walked, operand);
+        let by_type = match &self[expr].kind {
+            ExprKind::Name(place) => {
+                let (Place::Frame { symbol, .. } | Place::Shared { symbol, .. }) = match place {
+                    Some(place) => place,
+                    None => return false,
+                };
+                return matches!(
+                    walked.elaboration().design().symbol(*symbol).kind,
+                    SymbolKind::Parameter(hir::Parameter { is_type: false, .. })
+                        | SymbolKind::EnumMember { .. }
+                        | SymbolKind::Genvar(_)
+                );
+            }
+            // A callee, or what only running gives, as `$time`, and what
+            // writes a variable or unpacks into one.
+            ExprKind::System(_)
+            | ExprKind::Unary {
+                op: PLUS_PLUS | MINUS_MINUS | NEW_KW,
+                ..
+            }
+            | ExprKind::Postfix { .. }
+            | ExprKind::Assign { .. }
+            | ExprKind::Convert {
+                how: How::Unpacked, ..
+            }
+            | ExprKind::Other(_) => return false,
+            // A call's callee is no operand to fold.
+            ExprKind::Call { callee, args } => {
+                args.iter().for_each(|arg| all(arg.value));
+                matches!(
+                    self[*callee].kind,
+                    ExprKind::System(_) | ExprKind::Member { .. }
+                )
+            }
+            kind => {
+                self.operands(expr, &mut all);
+                matches!(kind, ExprKind::Member { .. })
+            }
+        };
+        operands || by_type && self.folded(walked, expr).reason().is_none()
     }
 
     /// The operands of `expr`, as its kind holds them, in order.
@@ -736,29 +807,6 @@ fn transparent(hir: &Hir, expr: hir::ExprId, ty: &Ty) -> bool {
         hir::ExprKind::Concat(_) => matches!(ty, Ty::Array(_) | Ty::Dynamic(_)),
         _ => false,
     }
-}
-
-/// When an expression is folded to a constant.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Fold {
-    Never,
-    /// Where each operand is a constant.
-    Operands,
-    /// Where each operand is, or where its value is known whatever they
-    /// are: a system function, a method, a member, which may ask only a
-    /// type, as `$bits(x)` does.
-    Known,
-    Always,
-}
-
-/// What a constant is folded to.
-struct Folded {
-    /// At the type its node has.
-    node: Box<Value>,
-    /// At the type it stands at, where it is converted to it.
-    operand: Option<Box<Value>>,
-    /// Given to its target, where it is.
-    given: Option<Box<Value>>,
 }
 
 struct Builder<'a> {
@@ -916,25 +964,19 @@ impl Builder<'_> {
                 let default = (parameter.value)
                     .filter(|_| !parameter.is_type)
                     .map(|value| self.root(value, Root::Given(&ty)));
-                let value = (!parameter.is_type).then(|| self.elaboration.value(self.body, symbol));
                 Member::Parameter(Parameter {
                     symbol,
                     ty,
-                    value,
                     default,
                 })
             }
-            SymbolKind::Port(_) | SymbolKind::Typedef(_) | SymbolKind::Genvar(_) => {
-                Member::Declare {
-                    symbol,
-                    ty: Some(self.symbol_type(symbol)),
-                    value: None,
-                }
-            }
-            SymbolKind::EnumMember { .. } => Member::Declare {
+            SymbolKind::Port(_)
+            | SymbolKind::Typedef(_)
+            | SymbolKind::Genvar(_)
+            | SymbolKind::EnumMember { .. } => Member::Declare {
                 symbol,
                 ty: Some(self.symbol_type(symbol)),
-                value: Some(self.elaboration.value(self.body, symbol)),
+                value: None,
             },
             SymbolKind::Instance(instance) => self.instance(symbol, instance),
             SymbolKind::Subroutine {
@@ -1356,9 +1398,8 @@ impl Builder<'_> {
     }
 
     /// The expression `context` gives, from its `operands`, each with the
-    /// HIR expression it stands for: converted as it stands, and folded
-    /// where it is a constant. Its operands' nodes are those from `start`
-    /// on.
+    /// HIR expression it stands for: converted as it stands. Its operands'
+    /// nodes are those from `start` on.
     fn node(
         &mut self,
         context: Context,
@@ -1367,22 +1408,13 @@ impl Builder<'_> {
     ) -> ExprId {
         let hir = self.hir;
         let expr = context.expr;
-        let (kind, fold) = self.kind(expr, operands);
+        let kind = self.kind(expr, operands);
         // A hierarchical name's base names a scope, not a value of the
         // name's.
-        let operands = match kind {
-            ExprKind::Name(_) if !operands.is_empty() => {
-                self.exprs.truncate(start);
-                &[]
-            }
-            _ => operands,
-        };
+        if let ExprKind::Name(_) = kind {
+            self.exprs.truncate(start);
+        }
         let transparent = transparent(hir, expr, &context.ty);
-        let folded = self.values(&context, &kind, fold, operands, transparent);
-        let (value, operand, given) = match folded {
-            Some(folded) => (Some(folded.node), folded.operand, folded.given),
-            None => (None, None, None),
-        };
         let Context {
             own, ty, target, ..
         } = context;
@@ -1391,81 +1423,28 @@ impl Builder<'_> {
             hir: expr,
             ty: if transparent { ty } else { own.clone() },
             own,
-            value,
             kind,
         });
         if let Some(ty) = converted {
-            id = self.convert(id, ty, How::Operand, operand);
+            id = self.convert(id, ty, How::Operand);
         }
-        if let Some(target) = target {
-            if target != self[id].ty {
-                let how = match hir[expr].kind {
-                    hir::ExprKind::Stream { .. } => How::Stream,
-                    _ => How::Given,
-                };
-                id = self.convert(id, target, how, given);
-            } else if given.is_some() {
-                // Given to what it is already, it is evaluated as given: a
-                // concatenation's parts as an unpacked array's elements.
-                self.exprs[id.index()].value = given;
-            }
+        if let Some(target) = target
+            && target != self[id].ty
+        {
+            let how = match hir[expr].kind {
+                hir::ExprKind::Stream { .. } => How::Stream,
+                _ => How::Given,
+            };
+            id = self.convert(id, target, how);
         }
         id
     }
 
-    /// What the expression `context` gives, of `kind`, is folded to, where
-    /// it is a constant.
-    fn values(
-        &self,
-        context: &Context,
-        kind: &ExprKind,
-        fold: Fold,
-        operands: &[(hir::ExprId, ExprId)],
-        transparent: bool,
-    ) -> Option<Folded> {
-        let folded = match fold {
-            Fold::Never => return None,
-            Fold::Always => true,
-            // A call's callee is no operand to fold.
-            Fold::Operands | Fold::Known => match kind {
-                ExprKind::Call { args, .. } => args.iter().all(|arg| self.is_constant(arg.value)),
-                _ => operands.iter().all(|(_, it)| self.is_constant(*it)),
-            },
-        };
-        if !folded && fold != Fold::Known {
-            return None;
-        }
-        let at = |ty: &Ty| {
-            self.walked.eval_in(&Context {
-                expr: context.expr,
-                own: context.own.clone(),
-                ty: ty.clone(),
-                target: None,
-            })
-        };
-        let node = at(match transparent {
-            true => &context.ty,
-            false => &context.own,
-        });
-        // Of what may ask only a type, a value known whatever the operands
-        // are.
-        if !folded && node.reason().is_some() {
-            return None;
-        }
-        let converted = !transparent && context.ty != context.own;
-        Some(Folded {
-            node: node.into(),
-            operand: converted.then(|| at(&context.ty).into()),
-            given: (context.target.is_some()).then(|| self.walked.eval_in(context).into()),
-        })
-    }
-
-    fn convert(&mut self, operand: ExprId, to: Ty, how: How, value: Option<Box<Value>>) -> ExprId {
+    fn convert(&mut self, operand: ExprId, to: Ty, how: How) -> ExprId {
         let from = &self[operand];
         let expr = Expr {
             hir: from.hir,
             own: from.own.clone(),
-            value,
             kind: ExprKind::Convert {
                 operand,
                 change: Change::between(&from.ty, &to),
@@ -1481,76 +1460,59 @@ impl Builder<'_> {
         ExprId(self.exprs.len() as u32 - 1)
     }
 
-    fn is_constant(&self, expr: ExprId) -> bool {
-        self[expr].value.is_some()
-    }
-
-    /// What `expr` is, from its operands, and when it is folded. Where the
-    /// walk did not give an operand, as it gives none of what has no value,
-    /// the operands it did give stand by themselves.
-    fn kind(&mut self, expr: hir::ExprId, operands: &[(hir::ExprId, ExprId)]) -> (ExprKind, Fold) {
-        (self.operator(expr, operands)).unwrap_or_else(|| {
-            let all = operands.iter().map(|it| it.1).collect();
-            (ExprKind::Other(all), Fold::Never)
-        })
+    /// What `expr` is, from its operands. Where the walk did not give an
+    /// operand, as it gives none of what has no value, the operands it did
+    /// give stand by themselves.
+    fn kind(&mut self, expr: hir::ExprId, operands: &[(hir::ExprId, ExprId)]) -> ExprKind {
+        (self.operator(expr, operands))
+            .unwrap_or_else(|| ExprKind::Other(operands.iter().map(|it| it.1).collect()))
     }
 
     fn operator(
         &mut self,
         expr: hir::ExprId,
         operands: &[(hir::ExprId, ExprId)],
-    ) -> Option<(ExprKind, Fold)> {
-        use Fold::*;
+    ) -> Option<ExprKind> {
         let hir = self.hir;
         let find = |hir: hir::ExprId| operands.iter().find(|(it, _)| *it == hir).map(|it| it.1);
         let list = |exprs: &[hir::ExprId]| exprs.iter().map(|&it| find(it)).collect::<Option<_>>();
         Some(match &hir[expr].kind {
-            hir::ExprKind::Literal { .. } | hir::ExprKind::Time { .. } => {
-                (ExprKind::Literal, Always)
-            }
+            hir::ExprKind::Literal { .. } | hir::ExprKind::Time { .. } => ExprKind::Literal,
             hir::ExprKind::Name(_) | hir::ExprKind::Scoped { .. } => {
-                let resolved = self.resolved(expr);
-                (ExprKind::Name(self.place(expr)), self.fold_name(resolved))
+                ExprKind::Name(self.place(expr))
             }
-            // A callee, or what only running gives, as `$time`.
-            hir::ExprKind::System(name) => (ExprKind::System(name.clone()), Never),
-            hir::ExprKind::Unary { op, operand } => {
-                let fold = match op {
-                    PLUS_PLUS | MINUS_MINUS | NEW_KW => Never,
-                    _ => Operands,
-                };
-                let operand = find(*operand)?;
-                (ExprKind::Unary { op: *op, operand }, fold)
-            }
-            hir::ExprKind::Postfix { op, operand } => {
-                let operand = find(*operand)?;
-                (ExprKind::Postfix { op: *op, operand }, Never)
-            }
-            hir::ExprKind::Binary { op, lhs, rhs } => {
-                let (lhs, rhs) = (find(*lhs)?, find(*rhs)?);
-                (ExprKind::Binary { op: *op, lhs, rhs }, Operands)
-            }
+            hir::ExprKind::System(name) => ExprKind::System(name.clone()),
+            hir::ExprKind::Unary { op, operand } => ExprKind::Unary {
+                op: *op,
+                operand: find(*operand)?,
+            },
+            hir::ExprKind::Postfix { op, operand } => ExprKind::Postfix {
+                op: *op,
+                operand: find(*operand)?,
+            },
+            hir::ExprKind::Binary { op, lhs, rhs } => ExprKind::Binary {
+                op: *op,
+                lhs: find(*lhs)?,
+                rhs: find(*rhs)?,
+            },
             hir::ExprKind::Conditional {
                 matched,
                 condition,
                 then_value,
                 else_value,
-            } => {
-                let kind = ExprKind::Conditional {
-                    locals: self.matched(*matched),
-                    condition: find(*condition)?,
-                    then_value: find(*then_value)?,
-                    else_value: find(*else_value)?,
-                };
-                (kind, Operands)
-            }
+            } => ExprKind::Conditional {
+                locals: self.matched(*matched),
+                condition: find(*condition)?,
+                then_value: find(*then_value)?,
+                else_value: find(*else_value)?,
+            },
             hir::ExprKind::Select { base, index, range } => {
                 let range = match range {
                     Some((op, end)) => Some((*op, find(*end)?)),
                     None => None,
                 };
                 let (base, index) = (find(*base)?, find(*index)?);
-                (ExprKind::Select { base, index, range }, Operands)
+                ExprKind::Select { base, index, range }
             }
             hir::ExprKind::Member { base, name } => {
                 let cx = self.elaboration.cx(self.body);
@@ -1568,17 +1530,17 @@ impl Builder<'_> {
                             let frame = self.built.frame_of(body)?;
                             Some(Place::Frame { frame, symbol })
                         });
-                        (ExprKind::Name(place), self.fold_name(at))
+                        ExprKind::Name(place)
                     }
                     None => {
                         let base = find(*base)?;
                         let name = name.text.clone();
-                        (ExprKind::Member { base, name }, Known)
+                        ExprKind::Member { base, name }
                     }
                 }
             }
             hir::ExprKind::Call { callee, args } => {
-                let callee_typed = find(*callee)?;
+                let typed = find(*callee)?;
                 let formals = self.arguments(*callee, args);
                 let args = (args.iter())
                     .filter_map(|arg| match arg {
@@ -1595,46 +1557,39 @@ impl Builder<'_> {
                         })
                     })
                     .collect();
-                let fold = match &hir[*callee].kind {
-                    hir::ExprKind::System(_) | hir::ExprKind::Member { .. } => Known,
-                    _ => Operands,
-                };
-                let callee = callee_typed;
-                (ExprKind::Call { callee, args }, fold)
+                ExprKind::Call {
+                    callee: typed,
+                    args,
+                }
             }
-            hir::ExprKind::Concat(parts) => (ExprKind::Concat(list(parts)?), Operands),
-            hir::ExprKind::Replication { count, concat } => {
-                let (count, concat) = (find(*count)?, find(*concat)?);
-                (ExprKind::Replication { count, concat }, Operands)
-            }
+            hir::ExprKind::Concat(parts) => ExprKind::Concat(list(parts)?),
+            hir::ExprKind::Replication { count, concat } => ExprKind::Replication {
+                count: find(*count)?,
+                concat: find(*concat)?,
+            },
             hir::ExprKind::Pattern { .. } => {
-                let items = operands.iter().map(|it| it.1).collect();
-                (ExprKind::Pattern(items), Operands)
+                ExprKind::Pattern(operands.iter().map(|it| it.1).collect())
             }
             hir::ExprKind::Stream { op, slice, concat } => {
                 let hir::ExprKind::Concat(parts) = &hir[*concat].kind else {
                     return None;
                 };
-                let slice = slice.and_then(find);
-                let parts = list(parts)?;
-                (
-                    ExprKind::Stream {
-                        op: *op,
-                        slice,
-                        parts,
-                    },
-                    Operands,
-                )
+                ExprKind::Stream {
+                    op: *op,
+                    slice: slice.and_then(find),
+                    parts: list(parts)?,
+                }
             }
-            hir::ExprKind::Cast { operand, .. } => (ExprKind::Cast(find(*operand)?), Operands),
-            hir::ExprKind::Inside { expr: tested, set } => {
-                let (expr, set) = (find(*tested)?, list(set)?);
-                (ExprKind::Inside { expr, set }, Operands)
-            }
-            hir::ExprKind::Range { op, lo, hi } => {
-                let (lo, hi) = (find(*lo)?, find(*hi)?);
-                (ExprKind::Range { op: *op, lo, hi }, Operands)
-            }
+            hir::ExprKind::Cast { operand, .. } => ExprKind::Cast(find(*operand)?),
+            hir::ExprKind::Inside { expr: tested, set } => ExprKind::Inside {
+                expr: find(*tested)?,
+                set: list(set)?,
+            },
+            hir::ExprKind::Range { op, lo, hi } => ExprKind::Range {
+                op: *op,
+                lo: find(*lo)?,
+                hi: find(*hi)?,
+            },
             hir::ExprKind::Assign {
                 op,
                 lhs: written,
@@ -1651,35 +1606,17 @@ impl Builder<'_> {
                     } = &mut self.exprs[rhs.index()].kind
                 {
                     *how = How::Unpacked;
-                    self.exprs[rhs.index()].value = None;
                 }
                 let timing = timing.as_ref().map(|timing| self.timing(timing));
-                let op = *op;
-                (
-                    ExprKind::Assign {
-                        op,
-                        lhs,
-                        rhs,
-                        timing,
-                    },
-                    Never,
-                )
+                ExprKind::Assign {
+                    op: *op,
+                    lhs,
+                    rhs,
+                    timing,
+                }
             }
             _ => return None,
         })
-    }
-
-    /// When a name of `at` is folded: where it is a constant.
-    fn fold_name(&self, at: Option<SymbolRef>) -> Fold {
-        let design = self.elaboration.design();
-        match at.map(|at| &design.symbol(at).kind) {
-            Some(
-                SymbolKind::Parameter(hir::Parameter { is_type: false, .. })
-                | SymbolKind::EnumMember { .. }
-                | SymbolKind::Genvar(_),
-            ) => Fold::Always,
-            _ => Fold::Never,
-        }
     }
 
     /// The formal each argument of a call of `callee` is given to, by the
