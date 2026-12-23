@@ -154,7 +154,7 @@ impl<F: FnMut(Conversion)> Walk<'_, F> {
                 is_type: false,
                 value: Some(value),
                 ..
-            }) if !self.elaboration.is_given(self.frame.body, symbol) => {
+            }) if self.frame.defaults(symbol) => {
                 let value = *value;
                 self.give(ConversionKind::Default {
                     parameter: symbol,

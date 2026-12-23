@@ -1,3 +1,5 @@
-17:28: error[incompatible-type] a pattern of 3 items does not convert to `array [0:1] of bit signed [31:0]`
-32:24: error[incompatible-type] a pattern of 3 items does not convert to `array [0:1] of bit signed [31:0]`
-35:20: error[incompatible-type] a `bit signed [31:0]` does not convert to `first_e`
+21:28: error[incompatible-type] a pattern of 3 items does not convert to `array [0:1] of bit signed [31:0]`
+33:62: error[incompatible-type] a `bit signed [31:0]` does not convert to `string`
+39:24: error[incompatible-type] a pattern of 3 items does not convert to `array [0:1] of bit signed [31:0]`
+42:20: error[incompatible-type] a `bit signed [31:0]` does not convert to `first_e`
+43:30: error[incompatible-type] a `bit signed [31:0]` does not convert to `string`

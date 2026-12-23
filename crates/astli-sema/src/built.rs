@@ -77,6 +77,17 @@ pub struct Frame {
     /// The frame a generate block is built in, by its place in
     /// [`Built::frames`]; `None` for a body.
     pub parent: Option<usize>,
+    /// The parameters every instance that builds the body gives a value, in
+    /// order, or a top is given: whose defaults it never evaluates.
+    given: Box<[SymbolId]>,
+}
+
+impl Frame {
+    /// Whether something that builds the body leaves its parameter `symbol`
+    /// at its default.
+    pub(crate) fn defaults(&self, symbol: SymbolId) -> bool {
+        self.given.binary_search(&symbol).is_err()
+    }
 }
 
 /// An instance a body holds, to walk once the body's frames are made.
@@ -174,7 +185,37 @@ impl Built {
                 0,
             );
         }
+        built.find_given(elaboration);
         built
+    }
+
+    /// Works out what each frame's `given` holds, from every instance built.
+    fn find_given(&mut self, elaboration: &Elaboration) {
+        let mut found: FxHashMap<BodyId, Box<[SymbolId]>> = (self.tops.iter())
+            .map(|&top| (top, elaboration.given_top(top)))
+            .collect();
+        for frame in &self.frames {
+            for child in elaboration.children(frame.body).iter() {
+                let ChildKind::Instance {
+                    body,
+                    given,
+                    certain: true,
+                    ..
+                } = &child.kind
+                else {
+                    continue;
+                };
+                let all = found.entry(*body).or_insert_with(|| given.clone());
+                if all != given {
+                    *all = (all.iter().copied())
+                        .filter(|it| given.binary_search(it).is_ok())
+                        .collect();
+                }
+            }
+        }
+        for frame in &mut self.frames {
+            frame.given = found.remove(&frame.body).unwrap_or_default();
+        }
     }
 
     /// Each of `definitions` built at its parameters' defaults, with the
@@ -371,6 +412,7 @@ impl Built {
                 file,
                 scope,
                 parent,
+                given: Box::default(),
             });
         }
         for child in elaboration.children(body).iter() {

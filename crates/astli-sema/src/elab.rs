@@ -489,10 +489,14 @@ impl Elaboration {
         Some(offset..offset + width)
     }
 
-    /// Whether `body`'s parameter `symbol` is given a value from outside
-    /// the body: an instance's override, a `defparam`, or a top's.
-    pub(crate) fn is_given(&self, body: BodyId, symbol: SymbolId) -> bool {
-        self.given(body, symbol).is_some()
+    /// The parameters the top `top` is given a value for, by what sets it
+    /// or a `defparam`. An instance's body may be shared by one giving what
+    /// another leaves out, so [`ChildKind::Instance`] says it of each.
+    pub(crate) fn given_top(&self, top: BodyId) -> Box<[SymbolId]> {
+        let mut given: Box<[SymbolId]> =
+            (self.bodies.get(top.index()).given.keys().copied()).collect();
+        given.sort_unstable();
+        given
     }
 
     /// What each name `file` uses refers to.

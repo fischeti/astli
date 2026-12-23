@@ -83,6 +83,9 @@ pub enum ChildKind {
         symbol: SymbolRef,
         definition: SymbolRef,
         body: BodyId,
+        /// The parameters the instance's override or a `defparam` gives a
+        /// value, in order. The instances sharing a body may differ in it.
+        given: Box<[SymbolId]>,
         /// An array's dimensions; `None` if one cannot be evaluated.
         dims: Option<Vec<(i64, i64)>>,
         /// Whether `definition` is surely the one built: not where more
@@ -858,6 +861,11 @@ impl Elaboration {
             (head.symbol == symbol && head.index.is_none()).then_some((&passing.action, rest))
         });
         let passed = self.split_passing(definition, passing, &mut given);
+        let mut set: Box<[SymbolId]> = (given.iter())
+            .filter(|(_, given)| matches!(given, Given::Override { .. }))
+            .map(|(&parameter, _)| parameter)
+            .collect();
+        set.sort_unstable();
         let body = self.instantiate(definition, given, passed);
         let dims = (instance.dims.iter())
             .map(|dim| match dim {
@@ -880,6 +888,7 @@ impl Elaboration {
                 symbol,
                 definition,
                 body,
+                given: set,
                 dims,
                 certain,
             },
