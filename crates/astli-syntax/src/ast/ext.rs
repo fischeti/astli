@@ -9,7 +9,7 @@ use super::{Declarator, PropExpr, TernaryExpr, TypeOrExpr, TypeRef, WaitOrderStm
 use super::{IndexExpr, Item, MinTypMaxExpr, ParenExpr, PatternItem, ReplicationExpr, StreamExpr};
 use super::{PropertyCaseItem, PropertySpec, PropertyUnaryExpr, Repetition, SequenceDelay};
 use crate::SyntaxKind::{COLON, COVERPOINT_KW, FUNCTION_KW, MATCHES_KW, WITH_KW};
-use crate::SyntaxKind::{COMMA, ELSE_KW, EQ, EXTENDS_KW, IFF_KW, IMPLEMENTS_KW, L_BRACK, R_BRACK};
+use crate::SyntaxKind::{COMMA, ELSE_KW, EQ, EXTENDS_KW, IFF_KW, L_BRACK, R_BRACK};
 use crate::{SyntaxElement, SyntaxKind, SyntaxNode};
 
 /// The `n`th child that can be viewed as `N`.
@@ -341,8 +341,11 @@ impl ClassDecl {
         after(self.syntax(), EXTENDS_KW).find_map(TypeRef::cast)
     }
 
+    /// The interface classes it implements, or, of an interface class, those
+    /// it extends past the first.
     pub fn implements(&self) -> impl Iterator<Item = TypeRef> {
-        after(self.syntax(), IMPLEMENTS_KW).filter_map(TypeRef::cast)
+        let extended = usize::from(self.extends_token().is_some());
+        support::children(self.syntax()).skip(extended)
     }
 }
 

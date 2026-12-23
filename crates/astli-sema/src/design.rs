@@ -722,6 +722,30 @@ impl Design {
         Resolution::Unknown
     }
 
+    /// Whether `class` is `base`, or extends it, through however many
+    /// classes; `None` where one of them is not known, or implements an
+    /// interface class, whose own bases are not followed.
+    pub(crate) fn extends(&self, class: SymbolRef, base: SymbolRef) -> Option<bool> {
+        let mut class = class;
+        for _ in 0..BASE_DEPTH {
+            if class == base {
+                return Some(true);
+            }
+            let SymbolKind::Class(Class { implements, .. }) = &self.symbol(class).kind else {
+                return None;
+            };
+            if !implements.is_empty() {
+                return None;
+            }
+            class = match self.base(class, 0) {
+                Base::None => return Some(false),
+                Base::Unknown => return None,
+                Base::Class(base) => base,
+            };
+        }
+        None
+    }
+
     /// The class `class` extends, its name found from where `class` is
     /// declared, `depth` classes and typedefs in.
     fn base(&self, class: SymbolRef, depth: usize) -> Base {

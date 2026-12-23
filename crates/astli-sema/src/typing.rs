@@ -589,7 +589,8 @@ impl<'a> Walk<'a> {
         let ty = self.walked.expr_type(source);
         let hir = self.hir();
         let text = self.textual(self.file, source);
-        if let Some(reason) = mismatch(target, &ty, Some(source), text, hir) {
+        let reason = mismatch(target, &ty, Some(source), text, hir);
+        if let Some(reason) = reason.or_else(|| self.unrelated(target, &ty)) {
             self.report(incompatible(reason, &ty, target, to, hir[source].span));
         } else if let Some((items, wanted, target, at)) = pattern_count(hir, target, source) {
             self.report(diagnostics::pattern_count(items, wanted, &target, at));
@@ -600,6 +601,17 @@ impl<'a> Walk<'a> {
             let reason = "a stream unpacks only into what is as wide as it, or wider";
             self.report(incompatible(reason, &ty, target, to, hir[source].span));
         }
+    }
+
+    /// Why a handle of type `source` is not given to one of type `target`:
+    /// its class is not the target's, and extends nothing that is.
+    fn unrelated(&self, target: &Ty, source: &Ty) -> Option<&'static str> {
+        let (Ty::Class(target), Ty::Class(source)) = (target, source) else {
+            return None;
+        };
+        let related = (self.elaboration.design()).extends(source.class, target.class);
+        (related == Some(false))
+            .then_some("a handle takes only one of its own class, or of a class that extends it")
     }
 
     fn binary(&mut self, op: SyntaxKind, lhs: ExprId, rhs: ExprId) {
@@ -695,6 +707,14 @@ impl<'a> Walk<'a> {
     }
 
     fn unary(&mut self, op: SyntaxKind, operand: ExprId, at: Span) {
+        if op == NEW_KW {
+            // A shallow copy, `new handle`.
+            let ty = self.walked.expr_type(operand);
+            if !matches!(ty, Ty::Class(_) | Ty::Unknown(_)) {
+                self.report(diagnostics::invalid_operand("new", &ty, at));
+            }
+            return;
+        }
         let Some(spelled) = spelled(op) else {
             return;
         };
