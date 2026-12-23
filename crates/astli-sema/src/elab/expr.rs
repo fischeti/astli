@@ -222,7 +222,7 @@ impl Elaboration {
     /// `expr` evaluated at its own type.
     pub(super) fn eval_self(&self, cx: Cx, expr: ExprId) -> Value {
         let ty = self.self_type(cx, expr);
-        self.eval_at(cx, expr, &ty)
+        self.eval_kept(cx, expr, &ty, || true)
     }
 
     /// `expr` assigned to a declaration of type `target`: evaluated at the
@@ -283,6 +283,15 @@ impl Elaboration {
     /// `expr` evaluated where the expression around it has type `ty`: at
     /// least as wide as its own, and signed only if the expression is.
     pub(super) fn eval_at(&self, cx: Cx, expr: ExprId, ty: &Ty) -> Value {
+        self.eval_kept(cx, expr, ty, || self.self_type(cx, expr) == *ty)
+    }
+
+    /// [`eval_at`](Self::eval_at), where `own` says whether `ty` is the type
+    /// `expr` has by itself. A walk keeps what an expression is at that one,
+    /// which is what most operands are taken at.
+    fn eval_kept(&self, cx: Cx, expr: ExprId, ty: &Ty, own: impl FnOnce() -> bool) -> Value {
+        // A test recording what each operand is taken at evaluates all of
+        // it.
         #[cfg(test)]
         let recording = super::context::tests::record(cx, expr, ty);
         #[cfg(not(test))]
@@ -290,13 +299,7 @@ impl Elaboration {
         if let Ty::Unknown(why) = ty {
             return Value::Unknown(*why);
         }
-        // A walk keeps what an expression is at its own type, which is what
-        // most operands are taken at. A test recording what each operand is
-        // taken at evaluates all of it.
-        let Some(kept) = cx
-            .kept
-            .filter(|_| !recording && self.self_type(cx, expr) == *ty)
-        else {
+        let Some(kept) = cx.kept.filter(|_| !recording && own()) else {
             return self.value_at(cx, expr, ty);
         };
         if let Some(value) = kept.values.borrow().get(&expr) {
