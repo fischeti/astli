@@ -417,7 +417,7 @@ impl<'a> Roots<'a> {
             expr = self.deepest(file, body, expr, reason, need);
             let design = self.design();
             let hir = &design[file];
-            if stands_for(hir, expr, construct) {
+            if self.stands(file, expr, construct) {
                 let named = self.named(file, expr, root);
                 let at = hir[expr].span;
                 let diagnostic = match need {
@@ -535,6 +535,19 @@ impl<'a> Roots<'a> {
         }
     }
 
+    /// [`stands_for`], or a method called without parentheses, which only
+    /// what the name declares tells from a member.
+    fn stands(&self, file: FileId, expr: ExprId, construct: Construct) -> bool {
+        let hir = &self.design()[file];
+        match hir[expr].kind {
+            ExprKind::Member { .. } if construct == Construct::Method => {
+                let found = self.design().names(file).expr(expr);
+                !matches!(found, Some(Resolution::Declared(_)))
+            }
+            _ => stands_for(hir, expr, construct),
+        }
+    }
+
     /// Why `expr`'s type or value, as `need` asks, is unknown in `body`.
     fn reason_of(&self, body: BodyId, expr: ExprId, need: Need) -> Option<Reason> {
         match need {
@@ -646,14 +659,8 @@ impl<'a> Roots<'a> {
                 }
                 _ => None,
             },
-            ExprKind::With { base, .. } => match &hir[*base].kind {
-                ExprKind::Call { callee, .. } => match &hir[*callee].kind {
-                    ExprKind::Member { name, .. } => Some(name.text.to_string()),
-                    _ => None,
-                },
-                ExprKind::Member { name, .. } => Some(name.text.to_string()),
-                _ => None,
-            },
+            ExprKind::With { base, .. } => hir.method(*base).map(|(_, name)| name.to_string()),
+            ExprKind::Member { name, .. } => Some(name.text.to_string()),
             _ => None,
         };
         match root {

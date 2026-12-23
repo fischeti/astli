@@ -403,9 +403,10 @@ A class's names resolve and its expressions are typed
 ([S9](sema.md#decisions), [S47](sema.md#decisions)), but no width lint
 compares inside it, and every specialization of a parameterized class
 shares one scope, so its parameters have no value, and what depends on
-them no type. A member of what a function returns, `f().m`, is unknown,
-and so is what `q.push_back(x)` does with its argument, which may then be
-an output. A method or a
+them no type. A member of what a function returns, `f().m`, is unknown, and
+so is one of an array method's iterator, `item.m` over a queue of handles;
+nor is it known what `q.push_back(x)` does with its argument, which may
+then be an output. A method or a
 constraint defined outside its class, `C::f`, where `C` is not declared
 around it, is opaque, as when a package includes the class from one file
 and defines its methods in another's scope. **Revisit when** a rule needs
@@ -507,6 +508,16 @@ class extends. A `ref` or `output` argument, and the key an associative
 array is indexed by, or a pattern for one gives, are not compared either
 ([S50](sema.md#decisions)). **Revisit when** a design's mistake hides in
 one. **Where** `astli-sema/src/typing.rs`
+
+### What an array method may be called on and with is not checked
+
+An array method has the type the standard gives it
+([S88](sema.md#decisions)), and what it is given to is checked, but not the
+call: a `find` or a `map` without its `with`, a `reverse` with one, a
+`with` whose value is no condition where one is due, a `sort` of elements
+no operator compares, a method that returns nothing used as a value, or an
+index asked of a `[*]`. **Revisit when** a design gets one wrong.
+**Where** `method_type` in `astli-sema/src/elab/call.rs`
 
 ### A type parameter's restriction is not held to
 
@@ -795,11 +806,11 @@ holds the scope of its block or the HIR id of its statement, which the
 typed statement keeps. A `localparam` or an enum's member that a block or a
 subroutine declares is folded at each of its uses, and
 `Elaboration::value` and `symbol_type` give its value and type in the
-frame's body. The iterator of an array method's `with` has no type sema
-knows, so its uses are unknown, and its symbol says only which `with`
-declares it ([S81](sema.md#decisions)). **Revisit when** a reader of typed
-bodies emits labels or local constants, or sema types an array method's
-`with`. **Where** `astli-sema/src/typed.rs`
+frame's body. The iterator of an array method's `with` is one element of
+the array its symbol holds, whose type `symbol_type` gives
+([S81](sema.md#decisions), [S88](sema.md#decisions)). **Revisit when** a
+reader of typed bodies emits labels, local constants or a `with`. **Where**
+`astli-sema/src/typed.rs`
 
 ### A file's top level has no typed body
 

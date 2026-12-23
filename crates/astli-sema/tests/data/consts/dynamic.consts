@@ -6,7 +6,7 @@ p
   11:18: Repeated: dynamic array of bit signed [31:0] = '{32'sd7, 32'sd7, 32'sd7}
   12:18: Empty: queue of bit signed [31:0] = '{}
   13:18: A: bit signed [31:0] = 32'sd6
-  14:18: B: bit signed [31:0] = 32'sd4
+  14:18: B: bit signed [31:0] = 32'sd8
   15:18: C: bit signed [31:0] = 32'sd3
   16:18: D: bit signed [31:0] = 32'sd0
   17:18: E: bit signed [31:0] = -32'sd1

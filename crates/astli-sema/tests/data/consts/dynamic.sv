@@ -11,7 +11,7 @@ package p;
   localparam int Repeated[] = '{3{7}};
   localparam int Empty[$] = {};
   localparam int A = $size(Joined);
-  localparam int B = Queue.size();
+  localparam int B = Queue.size() + Queue.size;
   localparam int C = Queue[2];
   localparam int D = Queue[9];
   localparam int E = $right(Empty);

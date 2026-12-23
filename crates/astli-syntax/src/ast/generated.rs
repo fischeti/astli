@@ -2894,7 +2894,10 @@ impl FieldExpr {
         support::child(&self.syntax)
     }
     pub fn field(&self) -> Option<SyntaxToken> {
-        support::token(&self.syntax, &[IDENT, ESCAPED_IDENT, NEW_KW])
+        support::token(
+            &self.syntax,
+            &[IDENT, ESCAPED_IDENT, NEW_KW, AND_KW, OR_KW, XOR_KW, UNIQUE_KW],
+        )
     }
     pub fn macro_call(&self) -> Option<MacroCall> {
         support::child(&self.syntax)

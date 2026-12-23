@@ -923,7 +923,8 @@ impl Lower<'_> {
             }
             None => (self.expr_of(scope, callee), vec![self.item(with)]),
         };
-        let with = self.with(scope, names, &condition);
+        let array = self.hir.method(base).map(|(array, _)| array);
+        let with = self.with(scope, names, array, &condition);
         Some(ExprKind::With { base, with })
     }
 
@@ -941,16 +942,18 @@ impl Lower<'_> {
     }
 
     /// `with (…)`, its expression over `names`, which a scope of its own
-    /// declares: the iterator, and an array method's index method if named.
+    /// declares: the iterator, over `array` if an array method's, and the
+    /// iterator's index method if named.
     pub(super) fn with(
         &mut self,
         scope: ScopeId,
         names: Vec<Name>,
+        mut array: Option<ExprId>,
         condition: &ast::ParenExpr,
     ) -> With {
         let inner = self.scope(ScopeKind::Loop, Some(scope), None);
         for name in names {
-            self.declare(inner, name, SymbolKind::Iterator);
+            self.declare(inner, name, SymbolKind::Iterator(array.take()));
         }
         let expr = self.paren(inner, condition);
         With { scope: inner, expr }

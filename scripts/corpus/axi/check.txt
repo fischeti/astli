@@ -16,7 +16,6 @@ src/axi_test.sv:296:7: warning[unsupported-construct]: astli does not type `axi`
 src/axi_test.sv:309:9: warning[unsupported-construct]: astli does not type `axi`, an interface type
 src/axi_test.sv:1988:7: warning[unsupported-construct]: astli does not type `axi`, an interface type
 src/axi_test.sv:2010:9: warning[unsupported-construct]: astli does not type `axi`, an interface type
-src/axi_test.sv:2140:29: warning[unsupported-construct]: astli does not type the method `find`
 test/tb_axi_dw_pkg.sv:122:7: warning[unsupported-construct]: astli does not type `slv_port_axi`, an interface type
 test/tb_axi_dw_pkg.sv:128:7: warning[unsupported-construct]: astli does not type `mst_port_axi`, an interface type
 test/tb_axi_dw_pkg.sv:167:11: warning[unsupported-construct]: astli does not type `slv_port_vif`, an interface type

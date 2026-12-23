@@ -1,0 +1,69 @@
+m
+  10:5: beat_t: beat_t
+  11:44: entry_t: entry_t
+  13:15: fixed: array [0:3] of logic [7:0]
+  14:15: dynamic: dynamic array of logic [7:0]
+  15:15: list: queue of logic [7:0]
+  16:15: by_name: associative array [string] of logic [7:0]
+  17:15: by_any: associative array [*] of logic [7:0]
+  18:15: grid: array [0:1] of associative array [string] of logic [7:0]
+  19:10: beats: queue of beat_t
+  20:11: entries: queue of entry_t
+  21:10: words: array [0:2] of string
+  23:9: bits: array [0:1023] of logic
+  26:10: list: queue of logic [7:0]
+  26:17: fixed.find with (item > 5): queue of logic [7:0]
+  27:10: list: queue of logic [7:0]
+  27:17: dynamic.find(x) with (x == x.index): queue of logic [7:0]
+  28:10: list: queue of logic [7:0]
+  28:17: list.find_first() with (item === 8'hxx): queue of logic [7:0]
+  29:10: list: queue of logic [7:0]
+  29:17: by_name.find_last with (item.index == "a"): queue of logic [7:0]
+  30:10: list: queue of logic [7:0]
+  30:17: by_any.find with (item == 1): queue of logic [7:0]
+  31:10: beats: queue of beat_t
+  31:18: beats.find with (item.last && item.id == 3): queue of beat_t
+  32:10: list: queue of logic [7:0]
+  32:17: fixed.min: queue of logic [7:0]
+  33:10: list: queue of logic [7:0]
+  33:17: fixed.max(): queue of logic [7:0]
+  34:10: words: array [0:2] of string
+  34:18: words.max with (item.atoi): queue of string
+  35:10: list: queue of logic [7:0]
+  35:17: dynamic.unique(x) with (x < 5): queue of logic [7:0]
+  37:10: list: queue of logic [7:0]
+  37:17: fixed.find_index with (item == 3): queue of bit signed [31:0]
+  38:10: list: queue of logic [7:0]
+  38:17: by_name.find_first_index with (item == 3): queue of string
+  39:10: list: queue of logic [7:0]
+  39:17: list.find_last_index(s) with (s > 2): queue of bit signed [31:0]
+  40:10: list: queue of logic [7:0]
+  40:17: fixed.unique_index: queue of bit signed [31:0]
+  42:10: list: queue of logic [7:0]
+  42:17: fixed.find(x) with (x > 5).unique: queue of logic [7:0]
+  43:10: list[0]: logic [7:0]
+  43:20: fixed.unique.size: bit signed [31:0]
+  44:10: list[0]: logic [7:0]
+  44:20: fixed.find_first with (item == 1).size(): bit signed [31:0]
+  46:10: list[0]: logic [7:0]
+  46:20: fixed.sum: logic [7:0]
+  47:10: list[0]: logic [7:0]
+  47:20: fixed.sum with (int'(item)): bit signed [31:0]
+  48:10: list[0]: logic [7:0]
+  48:20: beats.xor() with (item.id): logic [3:0]
+  49:10: list[0]: logic [7:0]
+  49:20: bits.sum with (int'(item)): bit signed [31:0]
+  50:10: list[0]: logic [7:0]
+  50:20: grid.sum with (item.sum with (item + 16'd1)): logic [15:0]
+  52:10: fixed: array [0:3] of logic [7:0]
+  52:18: fixed.map with (item + 9'd1): array [0:3] of logic [8:0]
+  53:10: dynamic: dynamic array of logic [7:0]
+  53:20: dynamic.map(a) with (a == fixed[a.index]): dynamic array of logic
+  54:10: by_name: associative array [string] of logic [7:0]
+  54:20: by_name.map() with (real'(item)): associative array [string] of real
+  57:10: list: queue of logic [7:0]
+  57:17: grid.find with (item.index(1) == item.index(2)): queue of associative array [string] of logic [7:0]
+  58:10: list: queue of logic [7:0]
+  58:17: entries.find(e, at) with (e.index != e.at): queue of entry_t
+  59:10: list: queue of logic [7:0]
+  59:17: entries.map with (item.index): queue of bit signed [31:0]

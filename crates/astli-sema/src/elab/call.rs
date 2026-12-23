@@ -15,7 +15,7 @@ use crate::hir::*;
 use crate::resolve::Resolution;
 use std::sync::Arc;
 
-use crate::types::{self, DynamicTy, Packed, Shape, Ty};
+use crate::types::{self, ArrayTy, AssociativeTy, DynamicTy, Packed, Shape, Ty};
 use crate::unknown::Reason;
 use crate::value::{self, Bit, Bits, Value};
 
@@ -62,10 +62,35 @@ impl Elaboration {
             // string and enum has.
             ExprKind::Member { base, name } => match self.function(cx, callee) {
                 Some(at) => self.type_in(cx, at),
-                None => method_type(&self.self_type(cx, *base), &name.text),
+                None => match self.iterator_index(cx, *base, &name.text, args) {
+                    Some(index) => index,
+                    None => method_type(&self.self_type(cx, *base), &name.text, None),
+                },
             },
             _ => Ty::unknown(Reason::Unmodelled(Construct::Method)),
         }
+    }
+
+    /// What `base.name(args)` returns where that is an iterator's index
+    /// method: an index of the array's first dimension, or of the one
+    /// `args` counts to.
+    pub(super) fn iterator_index(
+        &self,
+        cx: Cx,
+        base: ExprId,
+        name: &str,
+        args: &[Arg],
+    ) -> Option<Ty> {
+        let array = self.design.indexed(cx.file, base, name)?;
+        let dimension = match positional(args, 0) {
+            Some(dimension) => self.integer(cx, dimension),
+            None => Ok(1),
+        };
+        Some(match dimension.map(|it| usize::try_from(it - 1)) {
+            Ok(Ok(dimension)) => self.self_type(cx, array).index(dimension),
+            Ok(Err(_)) => Ty::unknown(Reason::Invalid),
+            Err(reason) => Ty::unknown(reason),
+        })
     }
 
     /// The string `$sformatf` makes of `args`: the first a format, and the
@@ -99,15 +124,20 @@ impl Elaboration {
                 Some(at) => self.run(cx, at, args),
                 None => Value::unknown(self.uncallable(cx, callee)),
             },
-            // A dynamic array's or a queue's `size()`.
-            ExprKind::Member { base, name } if &*name.text == "size" => {
-                match self.dynamic_size(cx, *base) {
-                    Some(size) => Value::Bits(Bits::from_u64(32, true, size as u64)),
-                    None => Value::unknown(self.not_enum(self.self_type(cx, *base))),
-                }
-            }
-            ExprKind::Member { base, name } => self.enum_method(cx, *base, &name.text, args),
+            ExprKind::Member { base, name } => self.method(cx, *base, &name.text, args),
             _ => Value::unknown(Reason::Unmodelled(Construct::Method)),
+        }
+    }
+
+    /// What the built-in method `name` of `base` returns given `args`: an
+    /// enum's, or a dynamic array's or a queue's `size`.
+    pub(super) fn method(&self, cx: Cx, base: ExprId, name: &str, args: &[Arg]) -> Value {
+        if name != "size" {
+            return self.enum_method(cx, base, name, args);
+        }
+        match self.dynamic_size(cx, base) {
+            Some(size) => Value::Bits(Bits::from_u64(32, true, size as u64)),
+            None => Value::unknown(self.not_enum(self.self_type(cx, base))),
         }
     }
 
@@ -139,7 +169,7 @@ impl Elaboration {
     /// What the method `name` of `base`, a value of an enum type, returns
     /// given `args`; unknown for any other method or type. `num`, `first`
     /// and `last` ask only the type, so `base` need not be constant.
-    pub(super) fn enum_method(&self, cx: Cx, base: ExprId, name: &str, args: &[Arg]) -> Value {
+    fn enum_method(&self, cx: Cx, base: ExprId, name: &str, args: &[Arg]) -> Value {
         let ty = self.self_type(cx, base);
         let Ty::Packed(Packed {
             shape: Shape::Enum(enum_ty),
@@ -919,11 +949,10 @@ impl Elaboration {
     }
 }
 
-/// The `index`th positional argument.
-/// What the method `name` of a value of type `base` returns: an enum's, a
-/// string's, or an unpacked array's that are functions, but for those a
-/// `with` clause types.
-pub(crate) fn method_type(base: &Ty, name: &str) -> Ty {
+/// What the built-in method `name` of a value of type `base` returns: an
+/// enum's, a string's or an unpacked array's, whose `with` expression, if
+/// it has one, is of type `with`.
+pub(crate) fn method_type(base: &Ty, name: &str, with: Option<Ty>) -> Ty {
     match (base, name) {
         (
             Ty::Packed(Packed {
@@ -958,18 +987,38 @@ pub(crate) fn method_type(base: &Ty, name: &str) -> Ty {
         (Ty::Associative(_), "num" | "size" | "exists" | "first" | "last" | "next" | "prev") => {
             Ty::INT
         }
-        (Ty::Dynamic(dynamic), _) => array_method_type(&dynamic.element, base.index(0), name),
-        (Ty::Array(array), _) => array_method_type(&array.element, base.index(0), name),
-        (Ty::Associative(array), _) => array_method_type(&array.element, base.index(0), name),
+        // As many elements at the same indices, each what `with` gives.
+        (Ty::Array(array), "map") => mapped(with, |element| {
+            Ty::Array(Arc::new(ArrayTy { element, ..**array }))
+        }),
+        (Ty::Dynamic(array), "map") => mapped(with, |element| {
+            Ty::Dynamic(Arc::new(DynamicTy { element, ..**array }))
+        }),
+        (Ty::Associative(array), "map") => mapped(with, |element| {
+            let index = array.index.clone();
+            Ty::Associative(Arc::new(AssociativeTy { index, element }))
+        }),
+        (Ty::Array(array), _) => array_method_type(&array.element, base.index(0), name, with),
+        (Ty::Dynamic(array), _) => array_method_type(&array.element, base.index(0), name, with),
+        (Ty::Associative(array), _) => array_method_type(&array.element, base.index(0), name, with),
         (Ty::Unknown(why), _) => Ty::Unknown(*why),
         (Ty::Class(_) | Ty::Null, _) => Ty::unknown(Reason::Runtime),
         _ => Ty::unknown(Reason::Unmodelled(Construct::Method)),
     }
 }
 
+/// The array `map` makes of elements of type `with`, which it must have.
+fn mapped(with: Option<Ty>, array: impl FnOnce(Ty) -> Ty) -> Ty {
+    match with {
+        Some(element) => array(element),
+        None => Ty::unknown(Reason::Invalid),
+    }
+}
+
 /// What the method `name` of an unpacked array of `element`s, indexed by
-/// `index`, returns.
-fn array_method_type(element: &Ty, index: Ty, name: &str) -> Ty {
+/// `index`, returns, its `with` expression of type `with`. A reduction is of
+/// the values `with` gives, the others of the array's own elements.
+fn array_method_type(element: &Ty, index: Ty, name: &str, with: Option<Ty>) -> Ty {
     let queue = |element: Ty| {
         Ty::Dynamic(Arc::new(DynamicTy {
             queue: true,
@@ -978,9 +1027,11 @@ fn array_method_type(element: &Ty, index: Ty, name: &str) -> Ty {
         }))
     };
     match name {
-        "sum" | "product" | "and" | "or" | "xor" => element.clone(),
+        "sum" | "product" | "and" | "or" | "xor" => with.unwrap_or_else(|| element.clone()),
         "min" | "max" | "unique" | "find" | "find_first" | "find_last" => queue(element.clone()),
         "find_index" | "find_first_index" | "find_last_index" | "unique_index" => queue(index),
+        // These return nothing.
+        "reverse" | "sort" | "rsort" | "shuffle" => Ty::unknown(Reason::Invalid),
         _ => Ty::unknown(Reason::Unmodelled(Construct::Method)),
     }
 }
@@ -998,6 +1049,7 @@ pub(super) fn system_reason(name: &str) -> Reason {
     }
 }
 
+/// The `index`th positional argument.
 fn positional(args: &[Arg], index: usize) -> Option<ExprId> {
     match args.get(index)? {
         Arg::Positional(value) => *value,

@@ -394,7 +394,7 @@ fn of_symbol(design: &Analysed, symbol: SymbolRef) -> Option<Kind> {
         SymbolKind::Parameter(parameter) if parameter.is_type => Kind::of(Role::TypeParameter),
         SymbolKind::Parameter(_) => Kind::of(Role::Variable).with(READONLY),
         SymbolKind::Net(_) => Kind::of(Role::Variable).with(NET),
-        SymbolKind::Variable(_) | SymbolKind::Genvar(_) | SymbolKind::Iterator => {
+        SymbolKind::Variable(_) | SymbolKind::Genvar(_) | SymbolKind::Iterator(_) => {
             Kind::of(Role::Variable)
         }
         SymbolKind::Typedef(ty) => Kind::of(match ty.kind {
