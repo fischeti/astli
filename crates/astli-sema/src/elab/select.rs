@@ -117,10 +117,7 @@ impl Elaboration {
         };
         // What is selected is the same whatever the index, and only where
         // it is depends on its value.
-        let index = match self.eval_self(cx, index) {
-            Value::Bits(bits) => bits.to_i64().ok_or(Reason::Invalid),
-            index => Err(value::cause([&index], Reason::Invalid)),
-        };
+        let index = self.integer(cx, index);
         // The indices taken, lowest first; none where the index is unknown.
         let (low, count) = match range {
             None => (index.ok(), 1),

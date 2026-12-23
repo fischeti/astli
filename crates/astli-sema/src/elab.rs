@@ -285,7 +285,7 @@ impl Walked<'_> {
         index: ExprId,
         range: Option<(SyntaxKind, ExprId)>,
     ) -> Option<(i64, i64)> {
-        let constant = |expr: ExprId| self.eval(expr).bits()?.to_i64();
+        let constant = |expr: ExprId| self.elaboration.integer(self.cx(), expr).ok();
         let first = constant(index)?;
         let (a, b) = match range {
             None => (first, first),
@@ -446,7 +446,10 @@ impl Elaboration {
             elaboration: self,
             body,
             file: self.scope(body).0,
-            kept: Kept::default(),
+            kept: Kept {
+                types: RefCell::new(FxHashMap::with_capacity_and_hasher(64, Default::default())),
+                values: RefCell::default(),
+            },
         }
     }
 
@@ -602,20 +605,28 @@ impl Elaboration {
     /// one file declares, which one a compiler keeps being a guess.
     pub(crate) fn owner(&self, cx: Cx, at: SymbolRef) -> Option<BodyId> {
         let hir = &self.design[at.file];
-        // The scopes around `at`, out to its definition's or its file's.
-        let mut scope = self.design.symbol(at).scope;
-        let mut around = vec![scope];
-        while !matches!(hir[scope].kind, ScopeKind::Definition | ScopeKind::File) {
-            scope = hir[scope].parent?;
-            around.push(scope);
-        }
+        let home = self.design.symbol(at).scope;
+        let outermost =
+            |scope: ScopeId| matches!(hir[scope].kind, ScopeKind::Definition | ScopeKind::File);
         let mut body = Some(cx.body);
         while let Some(id) = body {
             let held = self.bodies.get(id.index());
-            if held.file == at.file && around.contains(&held.scope) {
-                return Some(id);
+            // Whether the body's scope is one around `at`, out to its
+            // definition's or its file's.
+            if held.file == at.file {
+                let mut scope = home;
+                while scope != held.scope && !outermost(scope) {
+                    scope = hir[scope].parent?;
+                }
+                if scope == held.scope {
+                    return Some(id);
+                }
             }
             body = held.parent;
+        }
+        let mut scope = home;
+        while !outermost(scope) {
+            scope = hir[scope].parent?;
         }
         let package = |owner: Option<SymbolId>| {
             owner.is_some_and(|owner| {
@@ -1238,6 +1249,12 @@ impl Elaboration {
 
     /// `expr` as a constant integer, or why it is none.
     fn integer(&self, cx: Cx, expr: ExprId) -> Result<i64, Reason> {
+        // Most are a literal, `[7:0]`, read as it is written.
+        if let ExprKind::Literal { value, .. } = &self.design[cx.file][expr].kind
+            && let Literal::Bits(bits) = &**value
+        {
+            return bits.to_i64().ok_or(Reason::Invalid);
+        }
         match self.eval_self(cx, expr) {
             // One with an unknown bit, or too wide, is no integer.
             Value::Bits(bits) => bits.to_i64().ok_or(Reason::Invalid),

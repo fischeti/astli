@@ -10,7 +10,10 @@ use crate::design::{FileId, SymbolRef};
 use crate::unknown::{Reason, Unknown};
 
 /// The type of a declaration or an expression.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// It is `Eq`, as each type it holds is, so that two sharing an `Arc`
+/// compare by its pointer.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ty {
     /// A packed type: a vector of bits, however they are organised.
     Packed(Packed),
@@ -39,14 +42,14 @@ pub enum Ty {
 }
 
 /// A class, by the declaration that names it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClassTy {
     pub name: Box<str>,
     pub class: SymbolRef,
 }
 
 /// A packed type, by its bits and how they are organised.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Packed {
     pub width: u32,
     pub signed: bool,
@@ -57,7 +60,7 @@ pub struct Packed {
 }
 
 /// How a packed type's bits are organised.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Shape {
     /// A single bit: `logic`, `bit`.
     Scalar,
@@ -79,7 +82,7 @@ pub enum Shape {
 }
 
 /// An unpacked array of a fixed size, indexed `[left:right]`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArrayTy {
     pub left: i64,
     pub right: i64,
@@ -88,7 +91,7 @@ pub struct ArrayTy {
 
 /// A dynamic array, `[]`, or a queue, `[$]`: indexed from 0 to its size
 /// less one.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DynamicTy {
     pub queue: bool,
     /// The most elements a bounded queue holds, 4 for `[$:3]`: those past
@@ -109,7 +112,7 @@ impl DynamicTy {
 }
 
 /// An associative array: an entry of type `element` for each key written.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssociativeTy {
     /// The type of a key, `string` in `[string]`; `None` for `[*]`, which
     /// any integral value indexes.
@@ -121,7 +124,7 @@ pub struct AssociativeTy {
 ///
 /// Two are the same type only if they are declared in the same place, as
 /// their members' declarations tell.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructTy {
     /// The name of the typedef that declares it, if one does.
     pub name: Option<Box<str>>,
@@ -130,7 +133,7 @@ pub struct StructTy {
     pub members: Vec<MemberTy>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemberTy {
     pub name: Box<str>,
     /// The file the member is declared in, whose session `span` resolves
@@ -143,7 +146,7 @@ pub struct MemberTy {
 
 /// An enum: its base type and its members, each a symbol whose value a
 /// body gives.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnumTy {
     /// The name of the typedef that declares it, if one does.
     pub name: Option<Box<str>>,
