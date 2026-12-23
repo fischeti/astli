@@ -2,7 +2,7 @@
 //! expression's own type is [`Walked::expr_type`]'s; each tree, read back
 //! as contexts, is the one [`Walked::context`] gives its root, each value
 //! where it stands [`Walked::eval_in`]'s; and each conversion
-//! [`Elaboration::conversions`] lists stands at the type it is given to.
+//! [`TypedBody::conversions`] lists stands at the type it is given to.
 //! And each [`Place`] is a declaration its frame lists, but for the kinds
 //! [`Place`] names.
 //! Over every frame of each file of `tests/data` elaborated alone, each of
@@ -68,70 +68,46 @@ fn read(typed: &TypedBody, root: ExprId, out: &mut Vec<Read>) {
     }
 }
 
-/// The type a conversion's value is given to, as typing reads it; `None`
-/// for one this view does not give, or a comparison.
+/// The type a conversion's value is given to, as the elaboration has it;
+/// `None` for one this view does not give, or a comparison.
 fn target(
     elaboration: &Elaboration,
+    typed: &TypedBody,
     walked: &Walked,
-    frame: &crate::built::Frame,
     kind: &ConversionKind,
 ) -> Option<(hir::ExprId, Ty)> {
-    let file = frame.file;
-    let symbol_type = |symbol| elaboration.symbol_type(frame.body, SymbolRef { file, symbol });
-    Some(match kind {
+    let symbol_type = |symbol| {
+        let file = typed.file();
+        elaboration.symbol_type(typed.body(), SymbolRef { file, symbol })
+    };
+    let (value, ty) = match *kind {
         ConversionKind::Assign {
             op: EQ | LT_EQ,
             lhs,
             rhs,
-        } => (*rhs, walked.expr_type(*lhs)),
-        ConversionKind::Init { symbol, value } => (*value, symbol_type(*symbol)),
-        ConversionKind::Default { parameter, value } => (*value, symbol_type(*parameter)),
+        } => (rhs, walked.expr_type(typed[lhs].hir)),
+        ConversionKind::Init { data, value } => (value, symbol_type(data.symbol)),
+        ConversionKind::Default { parameter, value } => (value, symbol_type(parameter.symbol)),
         ConversionKind::Override {
-            body,
+            instance,
             parameter,
             value,
-            ..
-        } => (*value, elaboration.type_of(*body, *parameter)),
+        } => (value, elaboration.type_of(instance.body, parameter)),
         ConversionKind::Connection {
             instance,
-            body,
-            port,
-            output: false,
             connection,
-            ..
-        } => {
-            let value = match connection {
-                Bound::Expr(value) => *value,
-                // A `.name` spells its name, which is its value; a `.*`
-                // spells none.
-                Bound::Name(_, span) => {
-                    let hir = &elaboration.design()[file];
-                    let SymbolKind::Instance(instance) = &hir[*instance].kind else {
-                        return None;
-                    };
-                    instance.connections.iter().find_map(|arg| match arg {
-                        hir::Arg::Implicit { name, value } if name.span == *span => Some(*value),
-                        _ => None,
-                    })?
-                }
-            };
-            (value, elaboration.type_of(*body, *port))
+            output: false,
+        } => match connection.value {
+            Connected::Expr(value) => (value, elaboration.type_of(instance.body, connection.port)),
+            _ => return None,
+        },
+        ConversionKind::Argument { formal, value, .. } => {
+            (value, elaboration.symbol_type(typed.body(), formal))
         }
-        ConversionKind::Argument {
-            subroutine,
-            formal,
-            value,
-            ..
-        } => {
-            let formal = SymbolRef {
-                file: subroutine.file,
-                symbol: *formal,
-            };
-            (*value, elaboration.symbol_type(frame.body, formal))
-        }
-        ConversionKind::Return { function, value } => (*value, symbol_type(*function)),
+        ConversionKind::Return { function, value } => (value, symbol_type(function.symbol)),
         _ => return None,
-    })
+    };
+    Some((typed[value].hir, ty))
 }
 
 /// What a typed body declares, each with its type where it gives one.
@@ -192,7 +168,7 @@ fn places(typed: &TypedBody, walked: &Walked, built: &Built) -> FxHashSet<Place>
         match &expr.kind {
             ExprKind::Name(_) => places.extend(typed.place(walked, built, id)),
             // An argument's formal is where the subroutine is.
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args, .. } => {
                 let Some(callee) = typed.place(walked, built, *callee) else {
                     continue;
                 };
@@ -383,11 +359,9 @@ fn check_frames(elaboration: &Elaboration, built: &Built) -> Vec<Checked> {
         // Each conversion's value, and the type it is given to.
         let mut given: FxHashMap<hir::ExprId, Ty> = FxHashMap::default();
         let mut conversions = Vec::new();
-        elaboration.conversions(frame, walked, |conversion| {
-            conversions.push(conversion.kind)
-        });
+        typed.conversions(|conversion| conversions.push(conversion.kind));
         for kind in &conversions {
-            if let Some((value, ty)) = target(elaboration, walked, frame, kind) {
+            if let Some((value, ty)) = target(elaboration, &typed, walked, kind) {
                 given.insert(value, ty);
             }
         }
@@ -522,7 +496,7 @@ fn check_frames(elaboration: &Elaboration, built: &Built) -> Vec<Checked> {
 
         // Each conversion stands at the type it is given to.
         for kind in &conversions {
-            if let Some((value, ty)) = target(elaboration, walked, frame, kind) {
+            if let Some((value, ty)) = target(elaboration, &typed, walked, kind) {
                 let found = final_ty(value);
                 if !found.contains(&ty) {
                     let found: Vec<String> = found.iter().map(Ty::to_string).collect();
@@ -530,11 +504,11 @@ fn check_frames(elaboration: &Elaboration, built: &Built) -> Vec<Checked> {
                 }
             }
             if let ConversionKind::Compare { op, lhs, rhs } = kind {
-                let lhs_expr = lhs;
-                let (lhs, rhs) = (final_ty(*lhs), final_ty(*rhs));
+                let lhs_expr = typed[*lhs].hir;
+                let (lhs, rhs) = (final_ty(lhs_expr), final_ty(typed[*rhs].hir));
                 if lhs.is_empty() || lhs != rhs {
                     let op = op.punctuation_text().unwrap_or("?");
-                    say(*lhs_expr, format!("`{op}` compares {lhs:?} with {rhs:?}"));
+                    say(lhs_expr, format!("`{op}` compares {lhs:?} with {rhs:?}"));
                 }
             }
         }

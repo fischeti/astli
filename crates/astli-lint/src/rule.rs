@@ -10,15 +10,14 @@ use astli_syntax::{SyntaxKind, SyntaxNode, SyntaxToken, significant_range};
 use astli_text::{Code, Diagnostic, Origins, Severity, Span};
 use rowan::TextRange;
 
+use crate::built::Findings;
 use crate::nodes::Nodes;
-use crate::operations::Operations;
 use crate::options::{OptionKind, Options, RuleOption};
 use crate::rules::{
     begin, case, declarations, docs, drivers, expressions, files, forbidden, generate, instances,
     items, labels, names, portability, preproc, procedural, registers, resets, selects, shadows,
     signedness, tokens, types, unused, widths,
 };
-use crate::widths::{Decided, Width};
 use crate::{Level, Linter};
 
 /// Every rule, in the order `--list` prints them: by group, then by name.
@@ -62,21 +61,21 @@ pub static RULES: &[Rule] = &[
         name: "case-incomplete",
         group: Group::Suspicious,
         summary: "a `case` with no `default` whose items leave a member of its enum, or a value of its selector of at most 16 bits, unmatched, in what `--top` builds",
-        check: Check::Frames(case::case_incomplete),
+        check: Check::Built(case::case_incomplete),
         options: &[],
     },
     Rule {
         name: "case-overlap",
         group: Group::Suspicious,
         summary: "a `case` item every value of which the items before it match, or in a `unique` or `unique0` case, one value of which one before it does, in what `--top` builds",
-        check: Check::Frames(case::case_overlap),
+        check: Check::Built(case::case_overlap),
         options: &[],
     },
     Rule {
         name: "constant-comparison",
         group: Group::Suspicious,
         summary: "a comparison whose operands' widths decide its result, or with the same operand on both sides, in what `--top` builds",
-        check: Check::Widths(widths::constant_comparison),
+        check: Check::Built(widths::constant_comparison),
         options: &[],
     },
     Rule {
@@ -104,28 +103,28 @@ pub static RULES: &[Rule] = &[
         name: "inferred-latch",
         group: Group::Suspicious,
         summary: "a variable an `always_comb` or `always @*` assigns on some paths and not on another, where it keeps its value in a latch, in what `--top` builds",
-        check: Check::Frames(procedural::inferred_latch),
+        check: Check::Built(procedural::inferred_latch),
         options: &[],
     },
     Rule {
         name: "mixed-signedness",
         group: Group::Suspicious,
         summary: "a binary operator, comparison or `?:` whose operands differ in signedness, so that it reads the signed one as unsigned, in what `--top` builds",
-        check: Check::Operations(signedness::mixed_signedness),
+        check: Check::Built(signedness::mixed_signedness),
         options: &[CONVERSIONS],
     },
     Rule {
         name: "real-conversion",
         group: Group::Suspicious,
         summary: "a real rounded to an integral target, port or argument, in what `--top` builds",
-        check: Check::Widths(widths::real_conversion),
+        check: Check::Built(widths::real_conversion),
         options: &[],
     },
     Rule {
         name: "select-out-of-range",
         group: Group::Suspicious,
         summary: "a constant bit-select, part-select or index outside a vector's or an array's range, in what `--top` builds",
-        check: Check::Operations(selects::select_out_of_range),
+        check: Check::Built(selects::select_out_of_range),
         options: &[],
     },
     Rule {
@@ -139,7 +138,7 @@ pub static RULES: &[Rule] = &[
         name: "shift-overflow",
         group: Group::Suspicious,
         summary: "a shift by a constant that moves out every bit its operand is computed at, in what `--top` builds",
-        check: Check::Widths(widths::shift_overflow),
+        check: Check::Built(widths::shift_overflow),
         options: &[],
     },
     Rule {
@@ -223,14 +222,14 @@ pub static RULES: &[Rule] = &[
         name: "width-expand",
         group: Group::Suspicious,
         summary: "a value extended to a wider target, port or operand, in what `--top` builds",
-        check: Check::Widths(widths::width_expand),
+        check: Check::Built(widths::width_expand),
         options: &[],
     },
     Rule {
         name: "width-trunc",
         group: Group::Suspicious,
         summary: "a value truncated to a narrower target or port, in what `--top` builds",
-        check: Check::Widths(widths::width_trunc),
+        check: Check::Built(widths::width_trunc),
         options: &[],
     },
     Rule {
@@ -797,7 +796,7 @@ impl Rule {
         match self.check {
             Check::Tree(_) | Check::Waivers => Layer::Tree,
             Check::Design(_) => Layer::Design,
-            Check::Widths(_) | Check::Operations(_) | Check::Frames(_) => Layer::Built,
+            Check::Built(_) => Layer::Built,
         }
     }
 }
@@ -818,14 +817,8 @@ pub enum Layer {
 pub(crate) enum Check {
     Tree(fn(&mut Cx)),
     Design(fn(&mut DesignCx)),
-    /// A built rule, which judges what a definition holds in each body the
-    /// tops build of it.
-    Frames(fn(&mut DesignCx)),
-    /// A built rule, which reads the widths that differ in what the tops
-    /// build.
-    Widths(fn(&mut DesignCx)),
-    /// A built rule, which reads the operations of what the tops build.
-    Operations(fn(&mut DesignCx)),
+    /// Of what the tops build.
+    Built(fn(&mut DesignCx)),
     /// A rule over what the others made of a file's waivers, which neither
     /// pass runs: [`Waivers::unused`] reports it once both have.
     ///
@@ -911,15 +904,9 @@ pub(crate) struct DesignCx<'a, 'd> {
     pub accesses: &'a [Access],
     /// The design, each definition at its parameters' defaults.
     pub elaboration: &'d Elaboration,
-    /// The widths that differ in the file, in what the tops build; none
-    /// without them.
-    pub widths: &'a [Width],
-    /// The comparisons and shifts in the file whose widths decide their
-    /// result, in what the tops build; none without them.
-    pub decided: &'a [Decided],
-    /// What the built rules read of the file's operations, in what the
-    /// tops build; nothing without them.
-    pub operations: &'a Operations,
+    /// What the built rules read of the file, in what the tops build;
+    /// nothing without them.
+    pub built: &'a Findings,
     /// The rule, and the values of its options.
     pub options: Options<'a>,
     pub severity: Severity,

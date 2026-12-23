@@ -109,6 +109,14 @@ pub enum Place {
     Shared { body: BodyId, symbol: SymbolRef },
 }
 
+impl Place {
+    /// What is declared there.
+    pub fn symbol(self) -> SymbolRef {
+        let (Place::Frame { symbol, .. } | Place::Shared { symbol, .. }) = self;
+        symbol
+    }
+}
+
 /// One thing standing in a frame, or in a class it declares.
 #[derive(Debug, Clone)]
 pub enum Member {
@@ -129,9 +137,11 @@ pub enum Member {
     /// builds.
     Instance(Instance),
     /// A gate, a switch, or an instance of a definition no file declares:
-    /// its connections in the order written, each by itself.
+    /// its overrides and its connections in the order written, each by
+    /// itself.
     Leaf {
         symbol: SymbolId,
+        overrides: Vec<ExprId>,
         connections: Vec<ExprId>,
     },
     /// An instance a `bind` adds at the end of a definition's body. Its
@@ -492,6 +502,8 @@ pub enum ExprKind {
     },
     Call {
         callee: ExprId,
+        /// The subroutine it calls, where sema resolves one.
+        subroutine: Option<SymbolRef>,
         args: Vec<Argument>,
     },
     Concat(Vec<ExprId>),
@@ -571,6 +583,9 @@ pub struct Argument {
     /// The formal it is given to, where the callee is a subroutine sema
     /// resolves.
     pub formal: Option<SymbolRef>,
+    /// Whether that formal is an input: declared one, or with no direction
+    /// where the one before it is, or none is.
+    pub input: bool,
     /// An input's given to its type; any other by itself.
     pub value: ExprId,
 }
@@ -766,7 +781,7 @@ impl TypedBody {
             }
             | ExprKind::Other(_) => return false,
             // A call's callee is no operand to fold.
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args, .. } => {
                 args.iter().for_each(|arg| all(arg.value));
                 matches!(
                     self[*callee].kind,
@@ -834,7 +849,7 @@ impl TypedBody {
                 }
             }
             ExprKind::Member { base, .. } => f(*base),
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args, .. } => {
                 f(*callee);
                 args.iter().for_each(|arg| f(arg.value));
             }
@@ -1190,16 +1205,21 @@ impl Builder<'_> {
             None => elaboration.child(self.body, at),
         };
         let Some((definition, body)) = built else {
-            let connections = (instance.connections.iter())
-                .filter_map(|arg| match arg {
-                    hir::Arg::Positional(value) | hir::Arg::Named { value, .. } => *value,
-                    hir::Arg::Implicit { value, .. } => Some(*value),
-                    hir::Arg::Wildcard(_) => None,
-                })
-                .map(|value| self.root(value, Root::Own))
-                .collect();
+            let own = |builder: &mut Self, args: &[hir::Arg]| {
+                (args.iter())
+                    .filter_map(|arg| match arg {
+                        hir::Arg::Positional(value) | hir::Arg::Named { value, .. } => *value,
+                        hir::Arg::Implicit { value, .. } => Some(*value),
+                        hir::Arg::Wildcard(_) => None,
+                    })
+                    .map(|value| builder.root(value, Root::Own))
+                    .collect()
+            };
+            let overrides = self.beside(|builder| own(builder, &instance.parameters));
+            let connections = own(self, &instance.connections);
             return Member::Leaf {
                 symbol,
+                overrides,
                 connections,
             };
         };
@@ -1675,7 +1695,8 @@ impl Builder<'_> {
             }
             hir::ExprKind::Call { callee, args } => {
                 let typed = find(*callee)?;
-                let formals = self.arguments(*callee, args);
+                let subroutine = self.subroutine(*callee);
+                let formals = subroutine.map_or_else(Vec::new, |it| self.formals_of(it, args));
                 let args = (args.iter())
                     .filter_map(|arg| match arg {
                         hir::Arg::Positional(value) | hir::Arg::Named { value, .. } => *value,
@@ -1683,16 +1704,17 @@ impl Builder<'_> {
                         hir::Arg::Wildcard(_) => None,
                     })
                     .filter_map(|value| {
-                        let formal = formals.iter().find(|(it, _)| *it == value);
-                        let formal = formal.map(|it| it.1);
+                        let formal = formals.iter().find(|it| it.0 == value);
                         Some(Argument {
-                            formal,
+                            formal: formal.map(|it| it.1),
+                            input: formal.is_some_and(|it| it.2),
                             value: find(value)?,
                         })
                     })
                     .collect();
                 ExprKind::Call {
                     callee: typed,
+                    subroutine,
                     args,
                 }
             }
@@ -1753,28 +1775,42 @@ impl Builder<'_> {
         })
     }
 
-    /// The formal each argument of a call of `callee` is given to, by the
-    /// argument's value, where the callee is a subroutine sema resolves.
-    fn arguments(&self, callee: hir::ExprId, args: &[hir::Arg]) -> Vec<(hir::ExprId, SymbolRef)> {
+    /// The subroutine `callee` names, where sema resolves one.
+    fn subroutine(&self, callee: hir::ExprId) -> Option<SymbolRef> {
+        let at = self.resolved(callee)?;
+        let kind = &self.elaboration.design().symbol(at).kind;
+        matches!(kind, SymbolKind::Subroutine { .. }).then_some(at)
+    }
+
+    /// The formal of `subroutine` each argument of a call of it is given
+    /// to, by the argument's value, and whether it is an input.
+    fn formals_of(
+        &self,
+        subroutine: SymbolRef,
+        args: &[hir::Arg],
+    ) -> Vec<(hir::ExprId, SymbolRef, bool)> {
         let design = self.elaboration.design();
-        let Some(subroutine) = self.resolved(callee) else {
-            return Vec::new();
-        };
         let SymbolKind::Subroutine { ports, .. } = &design.symbol(subroutine).kind else {
             return Vec::new();
         };
         let theirs = &design[subroutine.file];
         let names = self.elaboration.names(self.file);
         (bind(theirs, ports, args, names).into_iter())
-            .filter_map(|(formal, bound)| match bound {
-                Bound::Expr(value) => Some((
-                    value,
-                    SymbolRef {
-                        file: subroutine.file,
-                        symbol: formal,
-                    },
-                )),
-                Bound::Name(..) => None,
+            .filter_map(|(formal, bound)| {
+                let Bound::Expr(value) = bound else {
+                    return None;
+                };
+                let place = ports.iter().position(|&it| it == formal).unwrap_or(0);
+                let direction =
+                    (ports[..=place].iter().rev()).find_map(|&id| match &theirs[id].kind {
+                        SymbolKind::Port(port) => port.direction,
+                        _ => None,
+                    });
+                let formal = SymbolRef {
+                    file: subroutine.file,
+                    symbol: formal,
+                };
+                Some((value, formal, direction.is_none_or(|it| it == INPUT_KW)))
             })
             .collect()
     }

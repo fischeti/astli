@@ -67,6 +67,7 @@
 //! assert!(lint(&tree, &waivers, &Config::default()).is_empty());
 //! ```
 
+mod built;
 mod config;
 mod nodes;
 mod operations;
@@ -82,7 +83,6 @@ pub use rule::{Group, Layer, RULES, Rule};
 pub use waiver::{INVALID_WAIVER, Waivers};
 
 use astli_parse::SyntaxTree;
-use astli_sema::typed::TypedBody;
 use astli_sema::{
     Access, BodyId, Built, Elaboration, FileId, Resolution, ScopeId, SymbolRef, accesses,
 };
@@ -90,64 +90,10 @@ use astli_text::{Diagnostic, Edit, Origins, Severity, apply};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use built::Findings;
 use nodes::Nodes;
-use operations::Operations;
 use options::Options;
 use rule::{Check, Cx, DesignCx};
-use widths::BuiltFindings;
-
-/// What the built rules read of each file in what `built` builds, and in
-/// each package: what the width rules do if `widths`, and what the others
-/// do of its operations if `operations`. Typing a body is most of what
-/// either costs, so one walk of each serves both.
-fn walk(
-    elaboration: &Elaboration,
-    built: &Built,
-    widths: bool,
-    operations: bool,
-) -> (Option<Vec<BuiltFindings>>, Option<Vec<Operations>>) {
-    if !widths && !operations {
-        return (None, None);
-    }
-    let counters = operations.then(|| operations::counters(elaboration));
-    // A package has one value whatever reaches it, so what it declares is
-    // walked whether or not a top uses it.
-    let packages = Built::packages(elaboration);
-    let frames: Vec<(&Built, usize)> = [built, &packages]
-        .into_iter()
-        .flat_map(|built| (0..built.frames().len()).map(move |at| (built, at)))
-        .collect();
-    // Each frame is walked on its own, so they are walked apart.
-    let (found, operated): (Vec<_>, Vec<_>) = (frames.par_iter())
-        .map(|&(built, at)| {
-            let frame = &built.frames()[at];
-            let walked = elaboration.walk(frame.body);
-            let mut widths = widths.then(|| widths::Walk::new(elaboration, &walked));
-            let mut operations = (counters.as_ref())
-                .map(|counters| operations::Walk::new(elaboration, frame, &walked, counters));
-            elaboration.conversions(frame, &walked, |conversion| {
-                if let Some(walk) = &mut operations {
-                    walk.conversion(conversion.clone());
-                }
-                if let Some(walk) = &mut widths {
-                    walk.conversion(frame, conversion);
-                }
-            });
-            if let Some(walk) = &mut operations {
-                walk.operations(&TypedBody::new(&walked, built, at));
-            }
-            (
-                widths.map(widths::Walk::finish),
-                operations.map(operations::Walk::finish),
-            )
-        })
-        .unzip();
-    let files = elaboration.design().files().count();
-    (
-        widths.then(|| widths::by_file(elaboration, found.into_iter().flatten())),
-        operations.then(|| operations::by_file(files, operated.into_iter().flatten())),
-    )
-}
 
 /// What the rules `config` leaves on find in `tree` that its `waivers` do
 /// not cover, in the order of the file.
@@ -280,12 +226,9 @@ pub struct Linter<'d> {
     /// Each body the tops build of each file's definitions and generate
     /// blocks, by the definition's or block's scope; `None` without them.
     frames: Option<Vec<Vec<(ScopeId, BodyId)>>>,
-    /// What the width rules read of each file, in what the tops build;
+    /// What the built rules read of each file, in what the tops build;
     /// `None` without them, or with no such rule on.
-    widths: Option<Vec<BuiltFindings>>,
-    /// What the other built rules read of each file's operations, in what
-    /// the tops build; `None` without them, or with no such rule on.
-    operations: Option<Vec<Operations>>,
+    built: Option<Vec<Findings>>,
 }
 
 impl<'d> Linter<'d> {
@@ -340,11 +283,8 @@ impl<'d> Linter<'d> {
                 }
             }
         }
-        let (mut widths, mut operations) = (false, false);
-        for config in configs {
-            widths |= config.any(|rule| matches!(rule.check, Check::Widths(_)));
-            operations |= config.any(|rule| matches!(rule.check, Check::Operations(_)));
-        }
+        let on = (configs.into_iter())
+            .any(|config| config.any(|rule| matches!(rule.check, Check::Built(_))));
         let frames = built.map(|built| {
             let mut frames = vec![Vec::new(); ids.len()];
             for frame in built.frames() {
@@ -352,10 +292,7 @@ impl<'d> Linter<'d> {
             }
             frames
         });
-        let (widths, operations) = match built {
-            Some(built) => walk(elaboration, built, widths, operations),
-            None => (None, None),
-        };
+        let built = (built.filter(|_| on)).map(|built| built::read(elaboration, built));
         Linter {
             elaboration,
             files,
@@ -364,8 +301,7 @@ impl<'d> Linter<'d> {
             members,
             named_elsewhere,
             frames,
-            widths,
-            operations,
+            built,
         }
     }
 
@@ -411,9 +347,8 @@ impl<'d> Linter<'d> {
     ) -> Vec<Diagnostic> {
         let names = self.elaboration.design().names(file);
         let accesses = &self.files[file.index()];
-        let widths = self.widths.as_ref().map(|it| &it[file.index()]);
-        let operations = self.operations.as_ref().map(|it| &it[file.index()]);
-        let none = Operations::default();
+        let built = self.built.as_ref().map(|it| &it[file.index()]);
+        let none = Findings::default();
         let mut found = Vec::new();
         run(
             config,
@@ -423,9 +358,7 @@ impl<'d> Linter<'d> {
             |options, severity, found| {
                 let check = match options.rule.check {
                     Check::Design(check) => check,
-                    Check::Frames(check) if self.frames.is_some() => check,
-                    Check::Widths(check) if widths.is_some() => check,
-                    Check::Operations(check) if operations.is_some() => check,
+                    Check::Built(check) if built.is_some() => check,
                     _ => return false,
                 };
                 check(&mut DesignCx {
@@ -435,9 +368,7 @@ impl<'d> Linter<'d> {
                     names,
                     accesses,
                     elaboration: self.elaboration,
-                    widths: widths.map_or(&[], |it| &it.widths),
-                    decided: widths.map_or(&[], |it| &it.decided),
-                    operations: operations.unwrap_or(&none),
+                    built: built.unwrap_or(&none),
                     options,
                     severity,
                     found,

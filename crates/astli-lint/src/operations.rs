@@ -2,22 +2,14 @@
 //! constant select outside the range of what it selects from, and operands
 //! of differing signedness.
 
-use astli_sema::typed::{self, TypedBody};
+use astli_sema::typed::{self, Connected, TypedBody};
 use astli_sema::{
-    Arg, Bound, Conversion, ConversionKind, Elaboration, ExprId, ExprKind, FileId, Frame, Operator,
-    Packed, Parameter, Resolution, ScopeKind, Shape, StmtKind, SymbolKind, SymbolRef, Ty, Value,
-    Walked,
+    Arg, Conversion, ConversionKind, Elaboration, ExprId, ExprKind, Frame, Operator, Packed,
+    Parameter, Resolution, ScopeKind, Shape, StmtKind, SymbolKind, SymbolRef, Ty, Value, Walked,
 };
 use astli_syntax::SyntaxKind::{self, *};
 use astli_text::Span;
 use rustc_hash::{FxHashMap, FxHashSet};
-
-/// What the built rules read of one file's operations.
-#[derive(Debug, Clone, Default)]
-pub struct Operations {
-    pub selects: Vec<Select>,
-    pub mixed: Vec<Mixed>,
-}
 
 /// A constant select that reaches outside the range of what it selects from.
 #[derive(Debug, Clone)]
@@ -90,32 +82,6 @@ pub enum Target {
     Return { function: Box<str> },
 }
 
-/// What the built rules read of each file's operations, by the file's
-/// index, of what [`Walk`] found in each frame, once however many bodies
-/// build each.
-pub(crate) fn by_file(
-    files: usize,
-    walked: impl Iterator<Item = (FileId, Operations)>,
-) -> Vec<Operations> {
-    let mut by_file = vec![Operations::default(); files];
-    let mut seen = FxHashSet::default();
-    for (file, found) in walked {
-        let into = &mut by_file[file.index()];
-        for select in found.selects {
-            if seen.insert((file, select.at, 0)) {
-                into.selects.push(select);
-            }
-        }
-        for mixed in found.mixed {
-            let kind = 1 + u8::from(matches!(mixed.kind, MixedKind::Given { .. }));
-            if seen.insert((file, mixed.at, kind)) {
-                into.mixed.push(mixed);
-            }
-        }
-    }
-    by_file
-}
-
 /// The variables a `for` assigns in its header rather than declares, each
 /// a loop's variable as much as one it declares.
 pub(crate) fn counters(elaboration: &Elaboration) -> FxHashSet<SymbolRef> {
@@ -151,7 +117,8 @@ pub(crate) struct Walk<'a> {
     /// bitwise operator, as many as of the operation, whose low bits only
     /// its operands' low bits make.
     kept: FxHashMap<ExprId, u32>,
-    found: Operations,
+    selects: Vec<Select>,
+    mixed: Vec<Mixed>,
 }
 
 impl<'a> Walk<'a> {
@@ -169,13 +136,14 @@ impl<'a> Walk<'a> {
             walked,
             counters,
             kept: FxHashMap::default(),
-            found: Operations::default(),
+            selects: Vec::new(),
+            mixed: Vec::new(),
         }
     }
 
-    /// What it found, for [`by_file`].
-    pub(crate) fn finish(self) -> (FileId, Operations) {
-        (self.frame.file, self.found)
+    /// What it found, for [`built::read`](crate::built::read).
+    pub(crate) fn finish(self) -> (Vec<Select>, Vec<Mixed>) {
+        (self.selects, self.mixed)
     }
 
     /// The operations the frame evaluates, each before its operands, as how
@@ -305,7 +273,7 @@ impl<'a> Walk<'a> {
         if !differs || self.not_negative(signed) {
             return;
         }
-        self.found.mixed.push(Mixed {
+        self.mixed.push(Mixed {
             at: hir[expr.hir].span,
             kind: MixedKind::Operands {
                 op,
@@ -439,98 +407,89 @@ impl<'a> Walk<'a> {
     /// given to. A constant sema knows is a pattern of bits its author
     /// chose, and what a class holds or a branch a constant condition rules
     /// out is not evaluated.
-    pub(crate) fn conversion(&mut self, conversion: Conversion) {
-        if conversion.in_class || conversion.unevaluated {
+    pub(crate) fn conversion(&mut self, body: &TypedBody, conversion: &Conversion) {
+        if conversion.stands.in_class || conversion.stands.unevaluated {
             return;
         }
         let elaboration = self.elaboration;
         let design = elaboration.design();
-        let file = self.frame.file;
-        let hir = &design[file];
+        let hir = &design[self.frame.file];
+        let argument;
         let (value, target, to) = match conversion.kind {
             ConversionKind::Assign {
                 op: EQ | LT_EQ,
                 lhs,
                 rhs,
-            } => (
-                rhs,
-                self.walked.expr_type(lhs),
-                Target::Written(hir[lhs].span),
-            ),
-            ConversionKind::Init { symbol, value } => {
-                let target = elaboration.symbol_type(self.frame.body, SymbolRef { file, symbol });
-                (value, target, Target::Written(hir[symbol].name.span))
+            } => {
+                let lhs = &body[lhs];
+                (rhs, &lhs.own, Target::Written(hir[lhs.hir].span))
+            }
+            ConversionKind::Init { data, value } => {
+                let to = Target::Written(hir[data.symbol].name.span);
+                (value, &data.ty, to)
             }
             ConversionKind::Connection {
-                definition,
-                body,
-                port,
+                instance,
+                connection,
                 output,
-                connection: Bound::Expr(connection),
-                ..
             } => {
-                let ty = elaboration.type_of(body, port);
+                let Connected::Expr(value) = connection.value else {
+                    return;
+                };
+                let definition = instance.definition;
+                let port = design[definition.file][connection.port].name.text.clone();
+                let definition = design.symbol(definition).name.text.clone();
                 if output {
                     // The port's value is given to its connection.
-                    let into = self.walked.expr_type(connection);
-                    if given(&ty, &into) {
-                        self.found.mixed.push(Mixed {
-                            at: hir[connection].span,
+                    let into = &body[value];
+                    if given(&connection.ty, &into.own) {
+                        self.mixed.push(Mixed {
+                            at: hir[into.hir].span,
                             kind: MixedKind::Given {
-                                target: Target::Output {
-                                    port: design[definition.file][port].name.text.clone(),
-                                    definition: design.symbol(definition).name.text.clone(),
-                                },
+                                target: Target::Output { port, definition },
                             },
                             path: self.frame.path.clone(),
                         });
                     }
                     return;
                 }
-                let to = Target::Port {
-                    port: design[definition.file][port].name.text.clone(),
-                    definition: design.symbol(definition).name.text.clone(),
-                };
-                (connection, ty, to)
+                (value, &connection.ty, Target::Port { port, definition })
             }
             ConversionKind::Argument {
                 subroutine,
                 formal,
                 value,
             } => {
-                let at = SymbolRef {
-                    file: subroutine.file,
-                    symbol: formal,
-                };
+                argument = elaboration.symbol_type(self.frame.body, formal);
                 let to = Target::Argument {
-                    formal: design[subroutine.file][formal].name.text.clone(),
+                    formal: design.symbol(formal).name.text.clone(),
                     subroutine: design.symbol(subroutine).name.text.clone(),
                 };
-                (value, elaboration.symbol_type(self.frame.body, at), to)
+                (value, &argument, to)
             }
             ConversionKind::Return { function, value } => {
-                let at = SymbolRef {
-                    file,
-                    symbol: function,
+                let Some(returns) = &function.returns else {
+                    return;
                 };
                 let to = Target::Return {
-                    function: hir[function].name.text.clone(),
+                    function: hir[function.symbol].name.text.clone(),
                 };
-                (value, elaboration.symbol_type(self.frame.body, at), to)
+                (value, returns, to)
             }
             _ => return,
         };
+        let value = &body[value];
         if let Some(width) = target.width() {
-            self.keep(value, width);
+            self.keep(value.hir, width);
         }
-        if hir[value].kind.is_fill() || matches!(self.walked.eval(value), Value::Bits(_)) {
+        if hir[value.hir].kind.is_fill()
+            || matches!(self.walked.eval(value.hir), Value::Bits(_))
+            || !given(&value.own, target)
+        {
             return;
         }
-        if !given(&self.walked.expr_type(value), &target) {
-            return;
-        }
-        self.found.mixed.push(Mixed {
-            at: hir[value].span,
+        self.mixed.push(Mixed {
+            at: hir[value.hir].span,
             kind: MixedKind::Given { target: to },
             path: self.frame.path.clone(),
         });
@@ -572,7 +531,7 @@ impl<'a> Walk<'a> {
             return;
         }
         let hir = &self.elaboration.design()[self.frame.file];
-        self.found.selects.push(Select {
+        self.selects.push(Select {
             at: hir[expr.hir].span,
             base: hir[base.hir].span,
             low,

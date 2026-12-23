@@ -1,0 +1,1 @@
+8:25: [width-trunc] `count_i` is 16 bits wide, and is truncated to the 8 of port `count_i` of `sub`

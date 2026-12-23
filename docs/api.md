@@ -376,8 +376,6 @@ elaboration.expr_type(body, expr);            // Ty, by itself before its contex
 elaboration.eval(body, expr);                 // Value, at the type it has by itself
 elaboration.attribute(body, &attribute);      // Value: an attribute's there, `1'b1` where it writes none
 let walked = elaboration.walk(body);          // Walked: expr_type and eval, each expression once
-elaboration.conversions(frame, &walked, |conversion| …);  // each value a frame gives to a type, or compares
-elaboration.operations(frame, &walked, |operation| …);  // each operator, select, edge and enum member a frame holds
 walked.reaches(index, range);                 // Option<(i64, i64)>: the indices a constant select reaches
 walked.context(rhs, Root::Given(&ty), |context| …);  // each expression rhs evaluates, where it stands
 walked.eval_in(&context);                     // Value: at its context type, or converted to its target
@@ -438,6 +436,8 @@ typed.members();                              // &[Member]: in source order, eac
 typed[expr].ty;                               // Ty: what its value has where it stands
 typed[expr].stands;                           // Stands: in a class, a branch ruled out, or beside what is evaluated
 typed.events();                               // each &Event a statement or an assignment waits for
+typed.conversions(|conversion| …);            // each value given to something of a type, or compared
+typed.place(&walked, &built, expr);           // Option<Place>: where what a name resolves to is declared
 typed.value(&walked, expr);                   // Option<Value>: where it is a constant, folded there when asked
 typed.operands(expr, |operand| …);            // what its kind holds, in order
 typed.dump(&walked, &built);                  // a line per member, statement and expression
@@ -466,15 +466,16 @@ which a lowering to hardware has to tell apart. `value` folds
 a constant at its type there when it is asked, through the `Walked` that
 typed the body; a parameter's and an enum
 member's is `Elaboration::value`'s. A name
-carries a `Place`, the frame and the symbol, so that each iteration of a
-generate loop has its own variables; a package's member is at the
-package's body, whose frame `Built::packages` holds. It is built by one walk of a frame,
+carries the symbol it resolves to, and `place` gives its `Place` when asked,
+the frame and the symbol, so that each iteration of a generate loop has its
+own variables; a package's member is at the package's body, whose frame
+`Built::packages` holds. A call carries the subroutine sema resolves it to. It is built by one walk of a frame,
 from `Walked::context`, `eval_in` and the elaboration's queries, holds no
 state between runs, and is dropped by its reader: `each` builds one frame
-per task, so a thread holds one at a time. `check` reads its operators,
-selects, edges and enums, and the select and signedness rules its selects
-and operators, each expression's `stands` telling both whether the frame
-evaluates it. A body is shared by the
+per task, so a thread holds one at a time. `check` and the built lint rules
+read it: its operators, selects, edges and enums, and through `conversions`
+each value given to something of a type or compared, each expression's
+`stands` telling whether the frame evaluates it. A body is shared by the
 instances given the same values, but its typed body is per frame, as
 each frame's names are its own places. `typed` is a module rather than
 names at the crate's root, as its `Member`, `Expr` and `Stmt` stand

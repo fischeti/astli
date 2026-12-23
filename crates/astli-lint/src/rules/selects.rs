@@ -10,7 +10,7 @@ use crate::rules::widths::quoted;
 /// A constant bit-select, part-select or index outside a vector's or an
 /// array's range.
 pub(crate) fn select_out_of_range(cx: &mut DesignCx) {
-    for select in &cx.operations.selects {
+    for select in &cx.built.selects {
         // A macro's user can change it only in the macro.
         if cx.written_by_macro(select.at) {
             continue;

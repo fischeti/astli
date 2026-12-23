@@ -17,7 +17,6 @@
 use astli_syntax::SyntaxKind;
 use astli_text::Diagnostic;
 
-use crate::bind::Bound;
 use crate::built::Built;
 use crate::conversions::{Conversion, ConversionKind};
 use crate::design::{Design, FileId, SymbolRef};
@@ -25,7 +24,7 @@ use crate::diagnostics;
 use crate::elab::{BodyId, ChildKind, Elaboration, Walked};
 use crate::hir::*;
 use crate::resolve::Resolution;
-use crate::typed::{self, TypedBody};
+use crate::typed::{self, Connected, TypedBody};
 use crate::unknown::Reason;
 
 /// A root `check` tells here, as a [`Reason`] names it.
@@ -220,87 +219,77 @@ impl<'a> Roots<'a> {
         }
     }
 
-    /// The roots of the types `conversion` converts between, which typing
-    /// cannot check where one is unknown: what it checks, and no more.
-    pub(crate) fn conversion(&mut self, conversion: &Conversion) {
-        self.error = self.built && !conversion.in_class;
+    /// The roots of the types `conversion`, of `body`, converts between,
+    /// which typing cannot check where one is unknown: what it checks, and
+    /// no more.
+    pub(crate) fn conversion(&mut self, body: &TypedBody, conversion: &Conversion) {
+        self.error = self.built && !conversion.stands.in_class;
         let here = |symbol| SymbolRef {
             file: self.file,
             symbol,
         };
-        match &conversion.kind {
+        match conversion.kind {
             ConversionKind::Assign { op, lhs, rhs } => {
-                self.typed(*lhs);
+                self.typed(body[lhs].hir);
                 // A compound assignment is checked only into an enum.
-                if matches!(*op, SyntaxKind::EQ | SyntaxKind::LT_EQ) {
-                    self.typed(*rhs);
+                if matches!(op, SyntaxKind::EQ | SyntaxKind::LT_EQ) {
+                    self.typed(body[rhs].hir);
                 }
             }
-            ConversionKind::Init { symbol, value } => {
-                self.declared(self.body, here(*symbol));
-                self.typed(*value);
+            ConversionKind::Init { data, value } => {
+                self.declared(self.body, here(data.symbol));
+                self.typed(body[value].hir);
             }
             ConversionKind::Default { parameter, value } => {
-                self.declared(self.body, here(*parameter));
-                self.typed(*value);
+                self.declared(self.body, here(parameter.symbol));
+                self.typed(body[value].hir);
             }
             ConversionKind::Override {
-                definition,
-                body,
+                instance,
                 parameter,
                 value,
-                ..
             } => {
                 let parameter = SymbolRef {
-                    file: definition.file,
-                    symbol: *parameter,
+                    file: instance.definition.file,
+                    symbol: parameter,
                 };
-                self.declared(*body, parameter);
-                self.typed(*value);
+                self.declared(instance.body, parameter);
+                self.typed(body[value].hir);
             }
             ConversionKind::Connection {
-                definition,
-                body,
-                port,
-                output,
+                instance,
                 connection,
-                ..
+                output,
             } => {
                 let port = SymbolRef {
-                    file: definition.file,
-                    symbol: *port,
+                    file: instance.definition.file,
+                    symbol: connection.port,
                 };
-                let hir = &self.design()[self.file];
-                match connection {
+                match connection.value {
                     // A stream an output unpacks into takes any type.
-                    Bound::Expr(connection)
-                        if *output && matches!(hir[*connection].kind, ExprKind::Stream { .. }) => {}
-                    Bound::Expr(connection) => {
-                        self.declared(*body, port);
-                        self.typed(*connection);
+                    Connected::Expr(value)
+                        if output && matches!(body[value].kind, typed::ExprKind::Stream { .. }) => {
                     }
-                    Bound::Name(Resolution::Declared(found), _) => {
-                        self.declared(*body, port);
-                        self.declared(self.body, *found);
+                    Connected::Expr(value) => {
+                        self.declared(instance.body, port);
+                        self.typed(body[value].hir);
                     }
-                    Bound::Name(..) => self.declared(*body, port),
+                    Connected::Wildcard { place, .. } => {
+                        self.declared(instance.body, port);
+                        if let Some(place) = place {
+                            self.declared(self.body, place.symbol());
+                        }
+                    }
+                    Connected::Nothing => {}
                 }
             }
-            ConversionKind::Argument {
-                subroutine,
-                formal,
-                value,
-            } => {
-                let formal = SymbolRef {
-                    file: subroutine.file,
-                    symbol: *formal,
-                };
+            ConversionKind::Argument { formal, value, .. } => {
                 self.declared(self.body, formal);
-                self.typed(*value);
+                self.typed(body[value].hir);
             }
             ConversionKind::Return { function, value } => {
-                self.declared(self.body, here(*function));
-                self.typed(*value);
+                self.declared(self.body, here(function.symbol));
+                self.typed(body[value].hir);
             }
             // A comparison is no conversion, and typing checks none.
             ConversionKind::Compare { .. } => {}
