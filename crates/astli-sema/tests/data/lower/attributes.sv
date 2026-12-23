@@ -23,7 +23,7 @@ module m #(parameter int W = 4) (
   (* dont_touch *) sub u0 (.a(r[0])), u1 (.a(r[1]));
   (* gate *) and g (w, r[0], r[1]);
 
-  (* seq *) always_ff @(posedge clk) (* block *) begin
+  (* seq *) always_ff @(posedge clk) (* block *) begin : seq
     (* full_case, parallel_case *) case (r)
       0: (* arm *) s <= d;
       default: (* named *) if (d[0]) s <= r;

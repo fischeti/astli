@@ -38,7 +38,7 @@ module m
   always_ff
     @(posedge clk)
       (* block *)
-      begin
+      begin : seq
         (* full_case, parallel_case *)
         case (r)
           0:
