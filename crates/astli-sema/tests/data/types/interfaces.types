@@ -1,0 +1,63 @@
+bus_if
+  4:88: clk: logic
+  5:23: sum_t: logic [4:0]
+  7:5: data: logic [3:0]
+  8:21: wide: logic [7:0]
+  9:9: lanes: array [0:2] of logic
+top
+  21:25: clk: logic
+  25:18: four_v: virtual bus_if #(W = 32'sd4, T = logic [3:0])
+  26:23: eight_v: virtual bus_if #(W = 32'sd8, T = logic [7:0])
+  27:42: host_v: virtual bus_if #(W = 32'sd8, T = logic [7:0]).host
+  28:24: many_v: array [0:1] of virtual bus_if #(W = 32'sd16, T = logic [15:0])
+  29:9: q: logic
+  31:5: eight_v: virtual bus_if #(W = 32'sd8, T = logic [7:0])
+  31:15: eight: bus_if #(W = 32'sd8, T = logic [7:0])
+  32:5: q: logic
+  32:9: eight_v == null: bit
+  33:5: q: logic
+  33:9: eight_v.data[0]: logic
+  34:5: q: logic
+  34:9: eight_v.wide[0] ^ four_v.wide[0]: logic
+  35:5: q: logic
+  35:9: eight_v.sum(): logic [8:0]
+  36:5: q: logic
+  36:9: host_v.low: logic [1:0]
+  37:5: q: logic
+  37:9: eight_v.lanes[0]: logic
+  38:5: q: logic
+  38:9: eight_v.cb.data: logic [7:0]
+  39:5: q: logic
+  39:9: eight_v.cb.renamed: logic [15:0]
+  40:5: q: logic
+  40:9: many_v[1].wide[0]: logic
+  41:5: many_v[1]: virtual bus_if #(W = 32'sd16, T = logic [15:0])
+  41:17: many[1]: bus_if #(W = 32'sd16, T = logic [15:0])
+  42:5: q: logic
+  42:9: reals.data > 1.0: bit
+  43:5: q: logic
+  43:9: eight.host.low: logic [1:0]
+  44:5: q: logic
+  44:9: eight_v.Twice: bit signed [31:0]
+ported
+  52:28: bus: bus_if.host
+  52:40: buses: array [0:1] of bus_if
+  52:61: any: unknown
+  53:9: q: logic
+  55:5: q: logic
+  55:9: bus.data: unknown
+  56:5: q: logic
+  56:9: bus.low: logic [1:0]
+  57:5: q: logic
+  57:9: buses[0].wide: logic [7:0]
+  58:5: q: logic
+  58:9: any.wide: unknown
+drivers
+  65:27: bus: virtual bus_if #(W = unknown, T = unknown)
+  67:5: this.bus: virtual bus_if #(W = unknown, T = unknown)
+  67:16: bus: virtual bus_if #(W = unknown, T = unknown)
+  69:9: q: logic
+  71:5: q: logic
+  71:9: bus.lanes[1]: logic
+  72:5: q: logic
+  72:9: bus.data: unknown

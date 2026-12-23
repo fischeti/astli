@@ -43,6 +43,15 @@ impl Value {
         }
     }
 
+    /// Whether it is unknown, or an element or a member of it is.
+    pub(crate) fn holds_unknown(&self) -> bool {
+        match self {
+            Value::Unknown(_) => true,
+            Value::Array(values) | Value::Struct(values) => values.iter().any(Value::holds_unknown),
+            Value::Bits(_) | Value::Real(_) | Value::String(_) => false,
+        }
+    }
+
     /// Its integral value, if it has one.
     pub fn bits(&self) -> Option<&Bits> {
         match self {

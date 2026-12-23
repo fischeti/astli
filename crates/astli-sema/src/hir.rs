@@ -183,6 +183,19 @@ impl Hir {
         }
         None
     }
+
+    /// The name of the interface in `expr`, a type's name: `bus_if` of
+    /// `bus_if #(8).mp`, without its modport and its parameters.
+    pub(crate) fn interface_name(&self, expr: ExprId) -> ExprId {
+        let expr = match self[expr].kind {
+            ExprKind::Member { base, .. } => base,
+            _ => expr,
+        };
+        match self[expr].kind {
+            ExprKind::Call { callee, .. } => callee,
+            _ => expr,
+        }
+    }
 }
 
 /// A region names are declared in: a file, a design element, a subroutine, a
@@ -1234,9 +1247,8 @@ pub enum Construct {
     /// An associative array's value: a pattern for one, and a constant
     /// function that declares one, which sema does not evaluate.
     AssociativeArray,
-    /// An interface or a virtual interface as a type, which sema gives
-    /// none: what is read through one is found in the instance it is
-    /// connected to.
+    /// A generic interface port, `interface bus`, that nothing is connected
+    /// to, as only its connection says which interface it is.
     Interface,
     /// A union: a pattern for one, which sema does not evaluate, and an
     /// unpacked one, which holds no constant value.

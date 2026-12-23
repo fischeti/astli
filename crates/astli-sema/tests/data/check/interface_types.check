@@ -1,0 +1,20 @@
+69:9: warning[incompatible-type] a `bus_if #(W = 32'sd16, T = logic)` does not convert to `virtual bus_if #(W = 32'sd8, T = logic)`
+70:9: warning[incompatible-type] a `virtual bus_if #(W = 32'sd16, T = logic)` does not convert to `virtual bus_if #(W = 32'sd8, T = logic)`
+71:9: warning[incompatible-type] a `bus_if #(W = 32'sd8, T = bit signed [31:0])` does not convert to `virtual bus_if #(W = 32'sd8, T = logic)`
+72:9: warning[incompatible-type] a `other_if` does not convert to `virtual bus_if #(W = 32'sd8, T = logic)`
+73:9: warning[incompatible-type] a `virtual other_if` does not convert to `virtual bus_if #(W = 32'sd8, T = logic)`
+74:9: warning[incompatible-type] a `virtual bus_if #(W = 32'sd8, T = logic).host` does not convert to `virtual bus_if #(W = 32'sd8, T = logic)`
+75:12: warning[incompatible-type] a `bus_if #(W = 32'sd8, T = logic).dev` does not convert to `virtual bus_if #(W = 32'sd8, T = logic).host`
+76:12: warning[incompatible-type] a `bus_if.dev` does not convert to `virtual bus_if #(W = 32'sd8, T = logic).host`
+77:9: warning[incompatible-type] a `bit signed [31:0]` does not convert to `virtual bus_if #(W = 32'sd8, T = logic)`
+78:9: warning[incompatible-type] a `virtual bus_if #(W = 32'sd8, T = logic)` does not convert to `bit signed [31:0]`
+80:9: warning[invalid-operand] `+` does not take a `virtual bus_if #(W = 32'sd8, T = logic)`
+81:9: warning[invalid-operand] `-` does not take a `virtual bus_if #(W = 32'sd8, T = logic)`
+92:23: warning[incompatible-type] a `other_if` does not convert to `bus_if`
+93:23: warning[incompatible-type] a `logic` does not convert to `bus_if`
+94:32: warning[incompatible-type] a `bus_if.dev` does not convert to `bus_if.host`
+95:25: warning[incompatible-type] a `virtual bus_if #(W = 32'sd8, T = logic).dev` does not convert to `bus_if`
+106:11: error[incompatible-type] a `virtual other_if` does not convert to `virtual bus_if #(W = unknown, T = logic)`
+113:19: warning[incompatible-type] a `other_if` does not convert to `bus_if`
+114:17: warning[incompatible-type] a `other_if` does not convert to `bus_if`
+118:27: warning[unsupported-construct] astli does not type `bus`, an interface type

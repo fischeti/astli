@@ -68,8 +68,9 @@ pub enum Reason {
     /// hides it, an opaque region, a package no file declares or a class
     /// that extends what sema cannot see, is the resolution's to say.
     Unresolved,
-    /// A member of a package two files declare, which depends on which of
-    /// the two a compiler keeps. The package is the one sema keeps.
+    /// A member of a package two files declare, or an interface two do,
+    /// which depends on which of the two a compiler keeps. It is the one
+    /// sema keeps.
     Twice(SymbolRef),
     /// What depends on what is built where sema cannot tell: a member of an
     /// instance or a generate block not built, as under a generate
@@ -78,7 +79,7 @@ pub enum Reason {
     Undecided,
     /// A parameter given no value: declared without a default, and given
     /// none where its body is built, or one only an instance gives, in a
-    /// definition no top builds.
+    /// definition no top builds, or in the interface a port there names.
     Unset,
     /// What runs past a bound that keeps sema from hanging or from holding
     /// too much: the statements and nested calls of a constant function, a

@@ -119,8 +119,8 @@ pub(crate) type Keyed = (Vec<Key>, BodyId);
 
 /// What tells two bodies of one definition apart: each parameter's value
 /// and type, or the type a type parameter names, then the body of the
-/// interface each interface port is connected to, then what `defparam`s and
-/// `bind`s pass down through it.
+/// interface each interface port is connected to, or why none is, then what
+/// `defparam`s and `bind`s pass down through it.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Key {
     /// A parameter declared with neither type nor range takes its value's
@@ -130,7 +130,8 @@ pub(crate) enum Key {
     /// a parameter without a default would need.
     Value(Value, Ty, bool),
     Type(Ty),
-    Interface(Option<BodyId>),
+    /// `None` where no instance connects the port.
+    Interface(Option<Result<BodyId, Reason>>),
     Deferred(Vec<Deferred>),
 }
 
@@ -636,7 +637,7 @@ impl Elaboration {
     /// The body an instance of `definition` gets from the overrides and
     /// interfaces `given`, and what `defparam`s and `bind`s pass down
     /// through it: one already made for the same, or a new one.
-    fn instantiate(
+    pub(super) fn instantiate(
         &self,
         definition: SymbolRef,
         given: FxHashMap<SymbolId, Given>,
@@ -829,26 +830,24 @@ impl Elaboration {
                 },
             );
         }
-        // An interface port sees the interface instance connected to it.
-        for (port, found) in bind::connections(&self.design, symbol) {
-            let port = SymbolRef {
-                file: definition.file,
-                symbol: port,
-            };
-            let Some(wanted) = self.interface_port(port) else {
-                continue;
-            };
-            let interface = match found {
-                Bound::Expr(expr) => self.interface(cx, expr),
-                Bound::Name(Resolution::Declared(at), _) => self.interface_at(cx, at),
-                Bound::Name(..) => None,
-            };
-            // An instance of another interface than the port names is
-            // connected in error, and tells the port nothing.
-            if let Some(interface) = interface
-                && wanted.is_none_or(|wanted| Some(wanted) == self.definition_of(interface))
-            {
-                given.insert(port.symbol, Given::Interface(interface));
+        // An interface port sees the interface instance connected to it, and
+        // one left unconnected none.
+        if let SymbolKind::Definition { ports, .. } = &self.design.symbol(definition).kind {
+            let file = definition.file;
+            let interfaces: Vec<_> = (ports.iter())
+                .filter_map(|&symbol| {
+                    Some((symbol, self.interface_port(SymbolRef { file, symbol })?))
+                })
+                .collect();
+            if !interfaces.is_empty() {
+                let connections = bind::connections(&self.design, symbol);
+                for (port, wanted) in interfaces {
+                    let found = connections.iter().rfind(|(it, _)| *it == port);
+                    let interface = found.map_or(Err(Reason::Invalid), |&(_, found)| {
+                        self.connected(cx, found, wanted)
+                    });
+                    given.insert(port, Given::Interface(interface));
+                }
             }
         }
         // What a path names below the instance passes down to its body, but
@@ -920,7 +919,7 @@ impl Elaboration {
     /// The body of the interface instance `expr`, written in `cx`, names:
     /// an instance of an interface, an element of an array of them, a
     /// modport of one, or an interface port of `cx`'s body.
-    fn interface(&self, cx: Cx, expr: ExprId) -> Option<BodyId> {
+    pub(super) fn interface(&self, cx: Cx, expr: ExprId) -> Option<BodyId> {
         let (head, _) = self.design.head(cx.file, expr);
         match self.resolution(cx, head)? {
             Resolution::Declared(at) => self.interface_at(cx, at),
@@ -931,8 +930,8 @@ impl Elaboration {
     /// The body of the interface instance `at` is, or an interface port of
     /// `cx`'s body is connected to. Unlike [`hierarchy`](Self::hierarchy),
     /// `at` is looked for in the bodies around `cx`, not through the names
-    /// before it, so a port connected to `u.bus` sees no interface.
-    fn interface_at(&self, cx: Cx, at: SymbolRef) -> Option<BodyId> {
+    /// before it: what `u.bus` is, its type says.
+    pub(super) fn interface_at(&self, cx: Cx, at: SymbolRef) -> Option<BodyId> {
         let body = self.scope_in(cx, self.owner(cx, at)?, at, None)?;
         let definition = self.definition_of(body)?;
         matches!(
@@ -1004,7 +1003,7 @@ impl Elaboration {
     ) -> Option<BodyId> {
         match &self.design.symbol(at).kind {
             SymbolKind::Port(_) => match self.given(holder, at.symbol)? {
-                Given::Interface(interface) => Some(interface),
+                Given::Interface(interface) => interface.ok(),
                 _ => None,
             },
             SymbolKind::Instance(_) => Some(self.child(holder, at)?.1),
@@ -1030,7 +1029,7 @@ impl Elaboration {
 
     /// The definition `body` is a body of; `None` for a generate block's or
     /// a file's.
-    fn definition_of(&self, body: BodyId) -> Option<SymbolRef> {
+    pub(super) fn definition_of(&self, body: BodyId) -> Option<SymbolRef> {
         let (file, scope) = self.scope(body);
         let owner = self.design[file][scope].owner?;
         match self.design[file][owner].kind {
@@ -1411,7 +1410,7 @@ impl Elaboration {
     /// ` #(name = value, …)` for each parameter of `definition`'s parameter
     /// port list, a `localparam` there too, or for each `parameter` of its
     /// body when it has none, with its value in `body`.
-    fn parameters(&self, definition: SymbolRef, body: BodyId) -> String {
+    pub(super) fn parameters(&self, definition: SymbolRef, body: BodyId) -> String {
         let SymbolKind::Definition { parameters, .. } = &self.design.symbol(definition).kind else {
             return String::new();
         };

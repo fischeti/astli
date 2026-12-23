@@ -112,7 +112,8 @@ pub use operations::{Operation, OperationKind};
 pub use resolve::{Names, Resolution, Searched};
 pub use sites::{Site, SiteKind, Sites};
 pub use types::{
-    ArrayTy, AssociativeTy, ClassTy, DynamicTy, EnumTy, MemberTy, Packed, Shape, StructTy, Ty,
+    ArrayTy, AssociativeTy, ClassTy, DynamicTy, EnumTy, InterfaceTy, MemberTy, Packed, Shape,
+    StructTy, Ty,
 };
 pub use unknown::{Reason, Unknown};
 pub use value::{Bit, Bits, Literal, Value, literal};

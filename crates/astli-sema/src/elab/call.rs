@@ -61,13 +61,16 @@ impl Elaboration {
                     _ => Ty::unknown(self.unresolved(cx, callee)),
                 },
             },
-            // A method of an object's class, or one of those every array,
-            // string and enum has.
-            ExprKind::Member { base, name } => match self.function(cx, callee) {
-                Some(at) => self.type_in(cx, at),
-                None => match self.iterator_index(cx, *base, &name.text, args) {
-                    Some(index) => index,
-                    None => method_type(&self.self_type(cx, *base), &name.text, None),
+            // A method of an object's class, a function of an interface, or
+            // one of those every array, string and enum has.
+            ExprKind::Member { base, name } => match self.self_type(cx, *base) {
+                Ty::Interface(interface) => self.interface_member(&interface, &name.text),
+                base_ty => match self.function(cx, callee) {
+                    Some(at) => self.type_in(cx, at),
+                    None => match self.iterator_index(cx, *base, &name.text, args) {
+                        Some(index) => index,
+                        None => method_type(&base_ty, &name.text, None),
+                    },
                 },
             },
             _ => Ty::unknown(Reason::Unmodelled(Construct::Method)),
@@ -251,7 +254,7 @@ impl Elaboration {
     fn not_enum(&self, ty: Ty) -> Reason {
         match ty {
             Ty::Unknown(why) => why.reason(),
-            Ty::Class(_) | Ty::Null => Reason::Runtime,
+            Ty::Class(_) | Ty::Interface(_) | Ty::Null => Reason::Runtime,
             _ => Reason::Unmodelled(Construct::Method),
         }
     }

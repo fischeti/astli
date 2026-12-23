@@ -3,11 +3,7 @@
 // region sema leaves unread is one wherever it stands; a construct it does
 // not type, only where a check needs the type, here an assignment's sides
 // or an operator's operand.
-interface bus_if;
-  int unsigned counts [4];
-endinterface
-
-module m (bus_if bus, input logic clk, input logic [7:0] a, output logic [7:0] y);
+module m (interface bus, input logic clk, input logic [7:0] a, output logic [7:0] y);
   int d [$];
   logic [7:0] q;
   always_ff @(posedge clk) begin
@@ -20,7 +16,8 @@ module m (bus_if bus, input logic clk, input logic [7:0] a, output logic [7:0] y
   endspecify
   initial begin
     bus.counts[0] = 1;
-    // A loop over it adds no cause: its variable has the array's.
+    // A loop over it adds no cause: its variable has the array's. Which
+    // interface a generic port is, only what connects it says.
     foreach (bus.counts[i]) if (i != 0) bus.counts[i] = 0;
   end
   // A method is none: it has a type.

@@ -1,5 +1,5 @@
-15:3: opaque nettype ()
+11:3: opaque nettype ()
 loops
-  9:22: bus: not modelled: interface type
-  25:23: i: not modelled: interface type
-  27:22: j: opaque nettype at 15:3
+  5:25: bus: not modelled: interface type
+  21:23: i: not modelled: interface type
+  23:22: j: opaque nettype at 11:3

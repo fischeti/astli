@@ -7,7 +7,8 @@
 46:22: warning[not-in-modport] modport `m` of `bus_if` lists no `other`
 52:15: error[assigned-input] `req` is an input of modport `n`, which nothing writes through it
 52:26: error[not-in-modport] modport `n` of `bus_if` lists no `other`
-55:21: warning[unsupported-construct] astli does not type `b`, an interface type
+55:34: warning[unsupported-construct] astli does not type `g`, an interface type
+55:49: warning[unsupported-construct] astli does not type `gm`, an interface type
 66:7: error[assigned-input] `req` is an input of modport `n`, which nothing writes through it
 66:15: error[not-in-modport] modport `n` of `bus_if` lists no `other`
 68:33: error[not-in-modport] modport `n` of `bus_if` lists no `other`

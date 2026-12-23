@@ -20,7 +20,7 @@ module top;
   logic [3:0] data;
   wire pad;
   bus_if bus ();
-  dev #(.Width(4)) u_dev (‹input logic› .clk_i, ‹output logic [3:0]› .data_o(data), ‹inout logic› .pad_io(pad), ‹input struct {first: logic [7:0…› .wide_i('0), .bus);
+  dev #(.Width(4)) u_dev (‹input logic› .clk_i, ‹output logic [3:0]› .data_o(data), ‹inout logic› .pad_io(pad), ‹input struct {first: logic [7:0…› .wide_i('0), ‹bus_if.host› .bus);
 endmodule
 
 tooltips:

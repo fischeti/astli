@@ -1,4 +1,3 @@
-8:18: warning[unsupported-construct] astli does not type `b`, an interface type
 19:5: error[port-not-connected] interface port `b` of `s` is not connected
 19:5: error[port-not-connected] `ref` port `r` of `s` is not connected
 20:5: error[port-not-connected] interface port `b` of `s` is not connected

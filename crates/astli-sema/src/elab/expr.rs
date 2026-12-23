@@ -133,10 +133,13 @@ impl Elaboration {
                 },
             },
             ExprKind::Member { base, name } => {
+                let base_ty = self.self_type(cx, *base);
+                if let Ty::Interface(interface) = &base_ty {
+                    return self.interface_member(interface, &name.text);
+                }
                 if let Some((cx, at)) = self.through(cx, expr, *base, &name.text) {
                     return self.type_in(cx, at);
                 }
-                let base_ty = self.self_type(cx, *base);
                 if let Some(member) = member(&base_ty, &name.text) {
                     return member.ty;
                 }
@@ -950,9 +953,10 @@ pub(crate) fn merge(a: &Ty, b: &Ty) -> Ty {
         {
             a.clone()
         }
+        (Ty::Interface(_), Ty::Interface(_)) if a.equivalent(b) => a.clone(),
         // `null` takes the handle's type.
-        (Ty::Class(_), Ty::Null) => a.clone(),
-        (Ty::Null, Ty::Class(_)) => b.clone(),
+        (Ty::Class(_) | Ty::Interface(_), Ty::Null) => a.clone(),
+        (Ty::Null, Ty::Class(_) | Ty::Interface(_)) => b.clone(),
         _ => types::derived([a, b], Reason::Invalid),
     }
 }
@@ -1086,7 +1090,7 @@ pub(crate) fn initial(ty: &Ty) -> Value {
                 .collect(),
         ),
         // A handle holds `null`, which is no constant.
-        Ty::Class(_) | Ty::Null => Value::unknown(Reason::Runtime),
+        Ty::Class(_) | Ty::Interface(_) | Ty::Null => Value::unknown(Reason::Runtime),
         Ty::Unknown(why) => Value::Unknown(*why),
     }
 }
@@ -1284,9 +1288,12 @@ fn streamed(ty: &Ty) -> Result<u64, Reason> {
         }),
         // A string's length, the size of an array that is not fixed and the
         // object a handle refers to are known only once the design runs.
-        Ty::String | Ty::Dynamic(_) | Ty::Associative(_) | Ty::Class(_) | Ty::Null => {
-            Err(Reason::Runtime)
-        }
+        Ty::String
+        | Ty::Dynamic(_)
+        | Ty::Associative(_)
+        | Ty::Class(_)
+        | Ty::Interface(_)
+        | Ty::Null => Err(Reason::Runtime),
         Ty::Real { .. } => Err(Reason::Invalid),
         Ty::Unknown(why) => Err(why.reason()),
     }

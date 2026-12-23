@@ -2,11 +2,7 @@
 // unknown only where the array's type is, and for the same reason: the
 // array is the root, not the loop. One over an array sema knows leaves
 // nothing unknown.
-interface bus_if;
-  logic [7:0] data[4];
-endinterface
-
-module loops (bus_if bus);
+module loops (interface bus);
   int fixed[4];
   logic [3:0][7:0] packed_rows[2];
   int queue[$];
@@ -20,7 +16,7 @@ module loops (bus_if bus);
     foreach (queue[i]) queue[i] = i;
     foreach (text[i]) text[i] = "a";
     foreach (by_name[key]) by_name[key] = 0;
-    // What is read through an interface is found in the instance it is
+    // What is read through a generic port is found in the instance it is
     // connected to.
     foreach (bus.data[i]) bus.data[i] = '0;
     // An array of a type left opaque leads to the region.
