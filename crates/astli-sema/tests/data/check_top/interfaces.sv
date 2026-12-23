@@ -35,6 +35,22 @@ module ready_writer (bus_if bus);
   always_comb bus.ready = 1'b0;
 endmodule
 
+// Its own writes to one signal overlap in a bit, and those to two do not.
+// The port follows an output, whose direction it does not take.
+module overlapping_writer (output logic done, bus_if.host bus);
+  assign done = 1'b1;
+  assign bus.data[4:0] = 5'h0;
+  assign bus.data[7:4] = 4'h0;
+  assign bus.valid = 1'b0;
+endmodule
+
+// Nor in a definition no top builds.
+module unbuilt_writer (output logic done, bus_if.host bus);
+  assign done = 1'b1;
+  assign bus.data = 8'h0;
+  assign bus.valid = 1'b0;
+endmodule
+
 module pass (bus_if bus);
   writer u_writer (.bus);
 endmodule
@@ -45,6 +61,7 @@ module top;
   bus_if bus_b ();
   bus_if bus_c ();
   bus_if bus_d ();
+  bus_if bus_e ();
   bus_if buses [2] ();
 
   // Twice through ports.
@@ -66,6 +83,8 @@ module top;
   valid_writer u_valid (.bus(bus_d));
   writer u_d (.bus(bus_d.host));
   ready_writer u_ready (.bus(bus_d));
+
+  overlapping_writer u_overlapping (.done(), .bus(bus_e));
 
   // Each element of an array once.
   for (genvar i = 0; i < 2; i++) begin : g_elem

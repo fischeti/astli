@@ -1017,9 +1017,12 @@ fn in_interface(design: &Design, at: SymbolRef) -> bool {
 fn variable(design: &Design, symbol: SymbolRef) -> bool {
     match &design.symbol(symbol).kind {
         SymbolKind::Variable(_) => true,
-        // An output with a data type and no net type is a variable.
+        // An output with a data type and no net type is a variable. An
+        // interface port after one is read as an output too, its type being
+        // a name alone, but holds nothing itself.
         SymbolKind::Port(port) => {
             port.direction == Some(OUTPUT_KW)
+                && design.interface_port(symbol).is_none()
                 && matches!(port.keyword, None | Some(VAR_KW))
                 && !matches!(port.ty.kind, TypeKind::Implicit { .. })
         }
