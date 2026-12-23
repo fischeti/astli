@@ -397,6 +397,18 @@ the rule, or a project wants the wide comparison denied as a mistake.
 
 ## Semantics
 
+### Lowering drops some details without a trace
+
+A region sema does not read is told where it stands, and
+[`constructs.md`](constructs.md) lists every kind of one. A detail of a
+construct it does read has no such mark when the HIR has no field for it: a
+UDP's table, a drive or charge strength, `static` and `automatic`, `rand` and
+`randc`, a union's `tagged` and `soft`, a class's and a member's qualifiers,
+a constraint's `soft`, a bin's `wildcard`. Nothing astli reports depends on
+one, but a tool built on sema cannot tell a design that writes one from a
+design that does not. **Revisit when** such a tool needs one, with a field on
+the kind that carries it. **Where** `astli-sema/src/lower.rs`
+
 ### Nothing in a class is evaluated
 
 A class's names resolve and its expressions are typed

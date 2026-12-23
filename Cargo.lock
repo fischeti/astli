@@ -307,10 +307,14 @@ dependencies = [
  "astli-syntax",
  "astli-testing",
  "astli-text",
+ "expect-test",
  "parking_lot",
+ "proc-macro2",
+ "quote",
  "rayon",
  "rowan",
  "rustc-hash 2.1.4",
+ "syn 3.0.10",
  "toml",
 ]
 

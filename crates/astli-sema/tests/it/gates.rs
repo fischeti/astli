@@ -29,6 +29,8 @@ use astli_sema::{
     ScopeId, StmtKind, SymbolId, SymbolKind, SymbolRef, Value, lower,
 };
 
+use crate::constructs::regions_are_listed;
+
 /// Repositories every other one builds with, as a simulator supplies them:
 /// each its directory, the one of its headers that holds, and its package.
 /// They are counted once, in their own repository.
@@ -116,7 +118,9 @@ fn corpus_lowers_and_resolves() {
             if !path.starts_with(corpus.join(repo)) {
                 theirs.insert(hirs.len());
             }
-            hirs.push(lower(&parsed));
+            let hir = lower(&parsed);
+            regions_are_listed(&hir, &path.display().to_string());
+            hirs.push(hir);
             summaries.push(Summary::new(session.origins(), file, &parsed));
             sessions.push(session);
         }

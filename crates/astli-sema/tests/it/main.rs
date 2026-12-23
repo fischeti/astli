@@ -2,6 +2,7 @@
 //! the whole dependency graph, so the crate has one.
 
 mod attributes;
+mod constructs;
 mod gates;
 mod identity;
 mod snapshots;
