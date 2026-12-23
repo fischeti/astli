@@ -3,8 +3,11 @@
 // region sema leaves unread is one wherever it stands; a construct it does
 // not type, only where a check needs the type, here an assignment's sides
 // or an operator's operand.
-module m (input logic clk, input logic [7:0] a, output logic [7:0] y);
-  int unsigned counts [string];
+interface bus_if;
+  int unsigned counts [4];
+endinterface
+
+module m (bus_if bus, input logic clk, input logic [7:0] a, output logic [7:0] y);
   int d [$];
   logic [7:0] q;
   always_ff @(posedge clk) begin
@@ -16,9 +19,9 @@ module m (input logic clk, input logic [7:0] a, output logic [7:0] y);
     (a => y) = 1;
   endspecify
   initial begin
-    counts["a"] = 1;
+    bus.counts[0] = 1;
     // A loop over it adds no cause: its variable has the array's.
-    foreach (counts[key]) if (key != "a") counts[key] = 0;
+    foreach (bus.counts[i]) if (i != 0) bus.counts[i] = 0;
   end
   // The method is one cause, however many checks it leaves undone.
   always_comb y = (d.sum() with (item * 2)) + 8'd1;

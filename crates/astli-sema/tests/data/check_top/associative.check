@@ -1,0 +1,17 @@
+42:15: error[incompatible-type] a `associative array [bit signed [31:0]] of bit signed [31:0]` does not convert to `associative array [string] of bit signed [31:0]`
+43:15: error[incompatible-type] a `associative array [*] of bit signed [31:0]` does not convert to `associative array [string] of bit signed [31:0]`
+44:15: error[incompatible-type] a `associative array [string] of logic [7:0]` does not convert to `associative array [string] of bit signed [31:0]`
+45:15: error[incompatible-type] a `array [0:3] of bit signed [31:0]` does not convert to `associative array [string] of bit signed [31:0]`
+46:15: error[incompatible-type] a `queue of bit signed [31:0]` does not convert to `associative array [string] of bit signed [31:0]`
+47:15: error[incompatible-type] a `bit signed [31:0]` does not convert to `associative array [string] of bit signed [31:0]`
+48:15: error[incompatible-type] a `bit [63:0]` does not convert to `associative array [string] of bit signed [31:0]`
+49:13: error[incompatible-type] a `associative array [string] of bit signed [31:0]` does not convert to `array [0:3] of bit signed [31:0]`
+50:15: error[incompatible-type] a `associative array [string] of bit signed [31:0]` does not convert to `dynamic array of bit signed [31:0]`
+51:13: error[incompatible-type] a `associative array [string] of bit signed [31:0]` does not convert to `queue of bit signed [31:0]`
+52:13: error[incompatible-type] a `associative array [string] of bit signed [31:0]` does not convert to `bit signed [31:0]`
+53:12: error[incompatible-type] a `associative array [string] of bit signed [31:0]` does not convert to `string`
+54:19: error[incompatible-type] a `associative array [bit signed [31:0]] of bit signed [31:0]` does not convert to `associative array [string] of bit signed [31:0]`
+55:19: error[incompatible-type] a `bit [1:0]` does not convert to `state_e`
+56:17: error[incompatible-type] a `bit signed [31:0]` does not convert to `array [0:3] of bit signed [31:0]`
+57:36: error[incompatible-type] a `string` does not convert to `bit signed [31:0]`
+58:41: error[incompatible-type] a `bit signed [31:0]` does not convert to `state_e`

@@ -2,7 +2,8 @@
 // type and by default, which fills slots of different types and so stands
 // at each; a fill such as `'0`, as wide as what it is given to; a pattern
 // chosen between, and a concatenation given to an unpacked array, whose
-// parts are its elements.
+// parts are its elements. A pattern for an associative array gives an entry
+// for each key, and its default is one too.
 module top;
   typedef logic [3:0] nibble_t;
   typedef struct packed {
@@ -27,6 +28,8 @@ module top;
 
   pair_t p;
   logic [31:0] q;
+  logic [15:0] table_of [string];
+  initial table_of = '{"a": 8'h1, "b": q[7:0], default: '1};
   assign p = '{hi: '1, lo: q[7:0]};
   assign q = '0;
 endmodule

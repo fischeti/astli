@@ -2,9 +2,8 @@
 // typing rejects there is a warning, as other parameters may build it
 // otherwise; a generate arm its defaults do not build is not checked. A
 // package, and the classes and functions it declares, has one body, and
-// what typing rejects there is an error. An associative array, and a
-// foreach's variable over one, which has the type of its index, have none
-// sema knows, so nothing is said of them.
+// what typing rejects there is an error. A foreach's variable over an
+// associative array has the type of its key.
 package p;
   typedef enum logic [1:0] {Idle, Busy} state_e;
 
@@ -18,6 +17,7 @@ package p;
       count = names;
       foreach (names[key]) begin
         string copy = key;
+        state = key;
       end
     endfunction
   endclass

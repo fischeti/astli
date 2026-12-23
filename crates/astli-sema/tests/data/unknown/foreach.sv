@@ -19,8 +19,6 @@ module loops (bus_if bus);
     foreach (packed_rows[i, j, k]) packed_rows[i][j][k] = 1'b0;
     foreach (queue[i]) queue[i] = i;
     foreach (text[i]) text[i] = "a";
-    // Not modelled: an associative array has no type, so neither has the
-    // variable that walks its keys.
     foreach (by_name[key]) by_name[key] = 0;
     // What is read through an interface is found in the instance it is
     // connected to.

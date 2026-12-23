@@ -1,0 +1,68 @@
+p
+  8:41: state_e: state_e
+  12:5: tag_t: tag_t
+m
+  25:15: by_int: associative array [bit signed [31:0]] of logic [7:0]
+  26:15: by_vector: associative array [bit [15:0]] of logic [7:0]
+  27:15: by_byte: associative array [bit [7:0]] of logic [7:0]
+  28:15: by_string: associative array [string] of logic [7:0]
+  29:15: by_enum: associative array [state_e] of logic [7:0]
+  30:15: by_struct: associative array [tag_t] of logic [7:0]
+  31:15: by_class: associative array [item] of logic [7:0]
+  32:15: by_special: associative array [boxed] of logic [7:0]
+  33:15: by_param: associative array [logic [47:0]] of logic [7:0]
+  34:15: by_any: associative array [*] of logic [7:0]
+  36:15: sized: array [0:3] of logic [7:0]
+  38:7: rows: associative array [string] of array [0:3] of bit signed [31:0]
+  39:7: columns: array [0:3] of associative array [string] of bit signed [31:0]
+  40:7: lists: associative array [string] of queue of bit signed [31:0]
+  41:7: nested: associative array [string] of associative array [bit signed [31:0]] of bit signed [31:0]
+  42:8: items: associative array [string] of item
+  43:7: bounded: queue of bit signed [31:0]
+  45:15: a: logic [7:0]
+  45:18: b: logic [7:0]
+  46:7: c: bit signed [31:0]
+  46:10: d: bit signed [31:0]
+  46:13: e: bit signed [31:0]
+  46:16: n: bit signed [31:0]
+  46:19: x: bit signed [31:0]
+  46:22: y: bit signed [31:0]
+  47:10: s: string
+  48:10: keys: queue of string
+  49:9: f: logic
+  51:10: a: logic [7:0]
+  51:14: by_string["a"]: logic [7:0]
+  52:10: b: logic [7:0]
+  52:14: by_any[8'd3]: logic [7:0]
+  53:10: f: logic
+  53:14: by_int[1][0]: logic
+  54:10: c: bit signed [31:0]
+  54:14: rows["a"][2]: bit signed [31:0]
+  55:10: d: bit signed [31:0]
+  55:14: columns[2]["a"]: bit signed [31:0]
+  56:10: e: bit signed [31:0]
+  56:14: nested["a"][1]: bit signed [31:0]
+  57:10: n: bit signed [31:0]
+  57:14: by_string.num(): bit signed [31:0]
+  58:10: n: bit signed [31:0]
+  58:14: by_string.num: bit signed [31:0]
+  59:10: n: bit signed [31:0]
+  59:14: by_string.size(): bit signed [31:0]
+  60:10: n: bit signed [31:0]
+  60:14: by_string.exists("a"): bit signed [31:0]
+  61:10: n: bit signed [31:0]
+  61:14: by_string.first(s): bit signed [31:0]
+  62:10: n: bit signed [31:0]
+  62:14: by_string.last(s): bit signed [31:0]
+  63:10: n: bit signed [31:0]
+  63:14: by_string.next(s): bit signed [31:0]
+  64:10: n: bit signed [31:0]
+  64:14: by_string.prev(s): bit signed [31:0]
+  65:10: n: bit signed [31:0]
+  65:14: lists["a"].size(): bit signed [31:0]
+  66:10: x: bit signed [31:0]
+  66:14: nested["a"].num(): bit signed [31:0]
+  67:10: keys: queue of string
+  67:17: by_string.find_first_index(): queue of string
+  68:10: y: bit signed [31:0]
+  68:14: bounded.pop_front(): bit signed [31:0]

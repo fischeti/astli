@@ -503,8 +503,8 @@ member has a type, which `Elaboration::expr_type` gives, and no symbol.
 
 `&&` or `||` on a handle, which other tools accept, is not reported, nor
 a handle given the handle of another class, which would need what each
-class extends. A `ref` or `output` argument, and
-what an associative array holds or is indexed by are not compared either
+class extends. A `ref` or `output` argument, and the key an associative
+array is indexed by, or a pattern for one gives, are not compared either
 ([S50](sema.md#decisions)). **Revisit when** a design's mistake hides in
 one. **Where** `astli-sema/src/typing.rs`
 
@@ -628,25 +628,23 @@ what that misses is an index written two ways that agree at every
 value, as `N-1` and `N-2+1` do. **Revisit when** a design's bug hides
 in one. **Where** `astli-lint/src/widths.rs`
 
-### Associative arrays, bounded queues and unpacked unions have no value
+### Associative arrays and unpacked unions have no value
 
-Their type is unknown, and so is a constant computed from one
-([S21](sema.md#decisions)); a dynamic array or an unbounded queue is
-known, but a constant function does not write one of its elements, and
-its methods but `size()` are unknown. **Revisit when** a design's constant needs one.
+A constant computed from one is unknown, and so is what a constant function
+that declares an associative array returns ([S21](sema.md#decisions),
+[S85](sema.md#decisions)); a dynamic array or a queue is known, but a
+constant function does not write one of its elements, and its methods but
+`size()` are unknown. **Revisit when** a design's constant needs one.
 **Where** `astli-sema/src/elab.rs`
 
-### A `foreach` over an associative array types none of its variables
+### A constant function does not walk every `foreach`
 
-A `foreach`'s variable has the type of its array's index, an `int` or an
-associative array's key, and an associative array has no type sema knows,
-so the variable that walks its keys has none either, for the array's reason
-([S84](sema.md#decisions)); nor has a variable over a dimension inside one.
-A constant function's `foreach` over one is unknown, as is one whose
-position left empty holds a dynamic array, a queue or a string walked
-inside it, which has no one size. **Revisit when** associative arrays are
-typed: the key type is the declaration's `[T]`. **Where**
-`astli-sema/src/types.rs`, `astli-sema/src/elab/call.rs`
+One over an associative array is unknown, as its keys are values sema does
+not hold, and so is one whose position left empty holds a dynamic array, a
+queue or a string walked inside it, which has no one size
+([S84](sema.md#decisions)). A `foreach` over a `[*]`, which the standard
+does not allow, is not reported: its variable has no type. **Revisit when**
+a design's constant needs one. **Where** `astli-sema/src/elab/call.rs`
 
 ### A select outside its range is looked for only where expressions are typed
 
