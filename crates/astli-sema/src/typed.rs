@@ -28,13 +28,12 @@ use std::ops::Index;
 use astli_syntax::SyntaxKind::{self, *};
 use astli_text::Span;
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
 
 use crate::bind::{Bound, bind};
 use crate::built::Built;
 use crate::design::{FileId, SymbolRef};
-use crate::elab::{BodyId, ChildKind, Context, Elaboration, Operator, Root, Walked};
-use crate::hir::{self, Hir, Node, OpaqueId, ScopeId, SymbolId, SymbolKind};
+use crate::elab::{BodyId, ChildKind, Context, Elaboration, Operator, Root, Step, Walked};
+use crate::hir::{self, Hir, OpaqueId, ScopeId, SymbolId, SymbolKind};
 use crate::resolve::Resolution;
 use crate::types::Ty;
 use crate::unknown::Reason;
@@ -601,10 +600,10 @@ impl TypedBody {
             body: at.body,
             file: at.file,
             hir,
-            walked: elaboration.walk(at.body),
+            walked: &elaboration.walk(at.body),
             function: None,
             stmts: Vec::new(),
-            exprs: Vec::new(),
+            exprs: Vec::with_capacity(64),
         };
         let mut members = builder.frame_members(at.scope);
         builder.added(at.scope, &mut members);
@@ -752,6 +751,16 @@ enum Fold {
     Always,
 }
 
+/// What a constant is folded to.
+struct Folded {
+    /// At the type its node has.
+    node: Box<Value>,
+    /// At the type it stands at, where it is converted to it.
+    operand: Option<Box<Value>>,
+    /// Given to its target, where it is.
+    given: Option<Box<Value>>,
+}
+
 struct Builder<'a> {
     elaboration: &'a Elaboration,
     built: &'a Built,
@@ -759,7 +768,7 @@ struct Builder<'a> {
     body: BodyId,
     file: FileId,
     hir: &'a Hir,
-    walked: Walked<'a>,
+    walked: &'a Walked<'a>,
     /// The function whose body is typed, if it returns a value.
     function: Option<SymbolId>,
     stmts: Vec<Stmt>,
@@ -1319,39 +1328,25 @@ impl Builder<'_> {
     // --------------------------------------------------------- expressions
 
     /// `root`, standing as `stands` says, and what it is made of, each where
-    /// it stands. The walk gives each context before those of what it is
-    /// made of, so each expression's operands are the contexts after it
-    /// that lie inside it in the HIR, as its preorder numbering tells.
+    /// it stands.
     fn root(&mut self, root: hir::ExprId, stands: Root) -> ExprId {
-        let mut contexts = Vec::new();
-        self.walked
-            .context(root, stands, |context| contexts.push(context));
-        let mut order = FxHashMap::default();
-        number(self.hir, root, &mut order);
-        let mut at = 0;
-        self.tree(&contexts, &order, &mut at)
-    }
-
-    fn tree(
-        &mut self,
-        contexts: &[Context],
-        order: &FxHashMap<hir::ExprId, (u32, u32)>,
-        at: &mut usize,
-    ) -> ExprId {
-        let context = &contexts[*at];
-        *at += 1;
-        let (first, last) = order[&context.expr];
-        let start = self.exprs.len();
-        let mut operands = Vec::new();
-        while let Some(next) = contexts.get(*at)
-            && order
-                .get(&next.expr)
-                .is_some_and(|&(it, _)| it > first && it <= last)
-        {
-            let hir = next.expr;
-            operands.push((hir, self.tree(contexts, order, at)));
-        }
-        self.node(context, operands, start)
+        let walked = self.walked;
+        // What the walk is inside of: each expression, and where its
+        // operands start in `done`, and what they are made of in `exprs`.
+        let mut around: Vec<(Context, usize, usize)> = Vec::new();
+        let mut done = Vec::new();
+        walked.nested(root, stands, |step| match step {
+            Step::Into(context) => around.push((context, done.len(), self.exprs.len())),
+            Step::Out => {
+                let (context, from, start) = around.pop().expect("left once entered");
+                let expr = context.expr;
+                let id = self.node(context, &done[from..], start);
+                done.truncate(from);
+                done.push((expr, id));
+            }
+        });
+        let (_, root) = done.pop().expect("a root is walked");
+        root
     }
 
     /// The expression `context` gives, from its `operands`, each with the
@@ -1360,97 +1355,117 @@ impl Builder<'_> {
     /// on.
     fn node(
         &mut self,
-        context: &Context,
-        operands: Vec<(hir::ExprId, ExprId)>,
+        context: Context,
+        operands: &[(hir::ExprId, ExprId)],
         start: usize,
     ) -> ExprId {
         let hir = self.hir;
         let expr = context.expr;
-        let (kind, fold) = self.kind(expr, &operands);
+        let (kind, fold) = self.kind(expr, operands);
         // A hierarchical name's base names a scope, not a value of the
         // name's.
         let operands = match kind {
             ExprKind::Name(_) if !operands.is_empty() => {
                 self.exprs.truncate(start);
-                Vec::new()
+                &[]
             }
             _ => operands,
         };
         let transparent = transparent(hir, expr, &context.ty);
-        let ty = match transparent {
-            true => context.ty.clone(),
-            false => context.own.clone(),
+        let folded = self.values(&context, &kind, fold, operands, transparent);
+        let (value, operand, given) = match folded {
+            Some(folded) => (Some(folded.node), folded.operand, folded.given),
+            None => (None, None, None),
         };
-        // A call's callee is no operand to fold.
-        let operands_constant = match &kind {
-            ExprKind::Call { args, .. } => args.iter().all(|arg| self.is_constant(arg.value)),
-            _ => operands.iter().all(|(_, it)| self.is_constant(*it)),
-        };
-        let folded = match fold {
-            Fold::Never => false,
-            Fold::Always => true,
-            Fold::Operands | Fold::Known => operands_constant,
-        };
-        let value = |builder: &Self, ty: &Ty, target: Option<&Ty>| {
-            builder.walked.eval_in(&Context {
-                expr,
-                own: context.own.clone(),
-                ty: ty.clone(),
-                target: target.cloned(),
-            })
-        };
-        let mut constant = None;
-        if folded || fold == Fold::Known {
-            let found = value(self, &ty, None);
-            // Of what may ask only a type, a value known whatever the
-            // operands are.
-            if folded || found.reason().is_none() {
-                constant = Some(Box::new(found));
-            }
-        }
-        let folded = constant.is_some();
+        let Context {
+            own, ty, target, ..
+        } = context;
+        let converted = (!transparent && ty != own).then(|| ty.clone());
         let mut id = self.push(Expr {
             hir: expr,
-            own: context.own.clone(),
-            ty,
-            value: constant,
+            ty: if transparent { ty } else { own.clone() },
+            own,
+            value,
             kind,
         });
-        if !transparent && context.ty != context.own {
-            let value = folded.then(|| Box::new(value(self, &context.ty, None)));
-            id = self.convert(id, &context.ty, How::Operand, value);
+        if let Some(ty) = converted {
+            id = self.convert(id, ty, How::Operand, operand);
         }
-        if let Some(target) = &context.target {
-            let value = folded.then(|| Box::new(self.walked.eval_in(context)));
-            match *target != self[id].ty {
-                true => {
-                    let how = match hir[expr].kind {
-                        hir::ExprKind::Stream { .. } => How::Stream,
-                        _ => How::Given,
-                    };
-                    id = self.convert(id, target, how, value)
-                }
+        if let Some(target) = target {
+            if target != self[id].ty {
+                let how = match hir[expr].kind {
+                    hir::ExprKind::Stream { .. } => How::Stream,
+                    _ => How::Given,
+                };
+                id = self.convert(id, target, how, given);
+            } else if given.is_some() {
                 // Given to what it is already, it is evaluated as given: a
                 // concatenation's parts as an unpacked array's elements.
-                false if folded => self.exprs[id.index()].value = value,
-                false => {}
+                self.exprs[id.index()].value = given;
             }
         }
         id
     }
 
-    fn convert(&mut self, operand: ExprId, to: &Ty, how: How, value: Option<Box<Value>>) -> ExprId {
+    /// What the expression `context` gives, of `kind`, is folded to, where
+    /// it is a constant.
+    fn values(
+        &self,
+        context: &Context,
+        kind: &ExprKind,
+        fold: Fold,
+        operands: &[(hir::ExprId, ExprId)],
+        transparent: bool,
+    ) -> Option<Folded> {
+        let folded = match fold {
+            Fold::Never => return None,
+            Fold::Always => true,
+            // A call's callee is no operand to fold.
+            Fold::Operands | Fold::Known => match kind {
+                ExprKind::Call { args, .. } => args.iter().all(|arg| self.is_constant(arg.value)),
+                _ => operands.iter().all(|(_, it)| self.is_constant(*it)),
+            },
+        };
+        if !folded && fold != Fold::Known {
+            return None;
+        }
+        let at = |ty: &Ty| {
+            self.walked.eval_in(&Context {
+                expr: context.expr,
+                own: context.own.clone(),
+                ty: ty.clone(),
+                target: None,
+            })
+        };
+        let node = at(match transparent {
+            true => &context.ty,
+            false => &context.own,
+        });
+        // Of what may ask only a type, a value known whatever the operands
+        // are.
+        if !folded && node.reason().is_some() {
+            return None;
+        }
+        let converted = !transparent && context.ty != context.own;
+        Some(Folded {
+            node: node.into(),
+            operand: converted.then(|| at(&context.ty).into()),
+            given: (context.target.is_some()).then(|| self.walked.eval_in(context).into()),
+        })
+    }
+
+    fn convert(&mut self, operand: ExprId, to: Ty, how: How, value: Option<Box<Value>>) -> ExprId {
         let from = &self[operand];
         let expr = Expr {
             hir: from.hir,
             own: from.own.clone(),
-            ty: to.clone(),
             value,
             kind: ExprKind::Convert {
                 operand,
-                change: Change::between(&from.ty, to),
+                change: Change::between(&from.ty, &to),
                 how,
             },
+            ty: to,
         };
         self.push(expr)
     }
@@ -1730,18 +1745,4 @@ impl Index<ExprId> for Builder<'_> {
     fn index(&self, id: ExprId) -> &Expr {
         &self.exprs[id.index()]
     }
-}
-
-/// Numbers `expr` and what it is made of in preorder, each with the first
-/// and last number of what lies inside it.
-fn number(hir: &Hir, expr: hir::ExprId, order: &mut FxHashMap<hir::ExprId, (u32, u32)>) {
-    let first = order.len() as u32;
-    order.insert(expr, (first, first));
-    hir.expr_children(expr, |child| {
-        if let Node::Expr(child) = child {
-            number(hir, child, order);
-        }
-    });
-    let last = order.len() as u32 - 1;
-    order.insert(expr, (first, last));
 }

@@ -459,16 +459,15 @@ fn check_frames(elaboration: &Elaboration, built: &Built) -> Vec<Checked> {
             let mut walk = Vec::new();
             walked.context(expr.hir, stands, |context| walk.push(context));
             // A hierarchical name's base names a scope, and is dropped.
-            let mut dropped = FxHashMap::default();
+            let mut dropped = Vec::new();
             for read in &read_back {
                 if let hir::ExprKind::Member { .. } = hir[read.context.expr].kind
                     && let ExprKind::Name(_) = typed[read.node].kind
                 {
-                    super::number(hir, read.context.expr, &mut dropped);
-                    dropped.remove(&read.context.expr);
+                    inside(hir, read.context.expr, &mut dropped);
                 }
             }
-            walk.retain(|context| !dropped.contains_key(&context.expr));
+            walk.retain(|context| !dropped.contains(&context.expr));
             let key = |context: &Context| {
                 let target = context.target.clone().unwrap_or_else(|| context.ty.clone());
                 (
@@ -834,4 +833,14 @@ fn corpus_typed_bodies_are_the_same_on_one_thread_and_on_many() {
             }
         }
     }
+}
+
+/// Adds each expression inside `expr` to `found`.
+fn inside(hir: &Hir, expr: hir::ExprId, found: &mut Vec<hir::ExprId>) {
+    hir.expr_children(expr, |child| {
+        if let hir::Node::Expr(child) = child {
+            found.push(child);
+            inside(hir, child, found);
+        }
+    });
 }

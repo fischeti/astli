@@ -52,6 +52,14 @@ pub struct Context {
     pub target: Option<Ty>,
 }
 
+/// A step of the walk [`Walked::nested`] makes.
+pub(crate) enum Step {
+    /// Into an expression, before what it is made of.
+    Into(Context),
+    /// Out of the last one entered that is not left yet.
+    Out,
+}
+
 impl Walked<'_> {
     /// Gives `f` the context of `root`, standing as `stands` says, and of
     /// each expression it is made of that it evaluates, each before what it
@@ -60,10 +68,19 @@ impl Walked<'_> {
     /// constraints hold, what `::` follows and a pattern's keys are no
     /// values, and are left out.
     pub fn context(&self, root: ExprId, stands: Root, mut f: impl FnMut(Context)) {
+        self.nested(root, stands, |step| {
+            if let Step::Into(context) = step {
+                f(context)
+            }
+        });
+    }
+
+    /// [`context`](Self::context), telling too where each expression ends.
+    pub(crate) fn nested(&self, root: ExprId, stands: Root, mut f: impl FnMut(Step)) {
         let elaboration = self.elaboration;
         let cx = self.cx();
         match stands {
-            Root::Own => elaboration.sized_at(cx, root, &elaboration.self_type(cx, root), &mut f),
+            Root::Own => elaboration.by_itself(cx, root, &mut f),
             Root::At(ty) => elaboration.sized_at(cx, root, ty, &mut f),
             Root::Given(target) => elaboration.given_to(cx, root, target, &mut f),
         }
@@ -89,16 +106,16 @@ impl Walked<'_> {
 impl Elaboration {
     /// `expr` given to something of type `target`, as `eval_assign` takes
     /// it.
-    fn given_to(&self, cx: Cx, expr: ExprId, target: &Ty, f: &mut dyn FnMut(Context)) {
+    fn given_to(&self, cx: Cx, expr: ExprId, target: &Ty, f: &mut dyn FnMut(Step)) {
         let hir = &self.design[cx.file];
         let own = self.self_type(cx, expr);
-        let give = |f: &mut dyn FnMut(Context), ty: Ty| {
-            f(Context {
+        let give = |f: &mut dyn FnMut(Step), ty: Ty| {
+            f(Step::Into(Context {
                 expr,
                 own: own.clone(),
                 ty,
                 target: Some(target.clone()),
-            })
+            }))
         };
         match (&hir[expr].kind, target) {
             (ExprKind::Pattern { ty, items }, _) => {
@@ -124,7 +141,7 @@ impl Elaboration {
                 .any(|&&arm| matches!(hir[arm].kind, ExprKind::Pattern { ty: None, .. })) =>
             {
                 give(f, target.clone());
-                self.sized_at(cx, *condition, &self.self_type(cx, *condition), f);
+                self.by_itself(cx, *condition, f);
                 self.given_to(cx, *then_value, target, f);
                 self.given_to(cx, *else_value, target, f);
             }
@@ -159,25 +176,36 @@ impl Elaboration {
                 self.operands(cx, expr, &ty, f);
             }
         }
+        f(Step::Out);
+    }
+
+    /// `expr` evaluated at its own type.
+    fn by_itself(&self, cx: Cx, expr: ExprId, f: &mut dyn FnMut(Step)) {
+        let own = self.self_type(cx, expr);
+        self.sized(cx, expr, own.clone(), &own, f);
     }
 
     /// `expr` evaluated at `ty`, as `eval_at` takes it.
-    fn sized_at(&self, cx: Cx, expr: ExprId, ty: &Ty, f: &mut dyn FnMut(Context)) {
-        f(Context {
+    fn sized_at(&self, cx: Cx, expr: ExprId, ty: &Ty, f: &mut dyn FnMut(Step)) {
+        self.sized(cx, expr, self.self_type(cx, expr), ty, f);
+    }
+
+    /// `expr`, of type `own` by itself, evaluated at `ty`.
+    fn sized(&self, cx: Cx, expr: ExprId, own: Ty, ty: &Ty, f: &mut dyn FnMut(Step)) {
+        f(Step::Into(Context {
             expr,
-            own: self.self_type(cx, expr),
+            own,
             ty: ty.clone(),
             target: None,
-        });
+        }));
         self.operands(cx, expr, ty, f);
+        f(Step::Out);
     }
 
     /// What `expr`, evaluated at `ty`, is made of, each as it is evaluated.
-    fn operands(&self, cx: Cx, expr: ExprId, ty: &Ty, f: &mut dyn FnMut(Context)) {
+    fn operands(&self, cx: Cx, expr: ExprId, ty: &Ty, f: &mut dyn FnMut(Step)) {
         let hir = &self.design[cx.file];
-        let own = |expr: ExprId, f: &mut dyn FnMut(Context)| {
-            self.sized_at(cx, expr, &self.self_type(cx, expr), f)
-        };
+        let own = |expr: ExprId, f: &mut dyn FnMut(Step)| self.by_itself(cx, expr, f);
         match &hir[expr].kind {
             ExprKind::Unary {
                 op: PLUS | MINUS | TILDE,
@@ -250,18 +278,20 @@ impl Elaboration {
                     match &hir[item].kind {
                         // A range is no value, its bounds are.
                         ExprKind::Range { op: COLON, lo, hi } => {
-                            f(Context {
+                            let own_ty = self.self_type(cx, item);
+                            f(Step::Into(Context {
                                 expr: item,
-                                own: self.self_type(cx, item),
-                                ty: self.self_type(cx, item),
+                                own: own_ty.clone(),
+                                ty: own_ty,
                                 target: None,
-                            });
+                            }));
                             for bound in [*lo, *hi] {
                                 match hir[bound].kind {
                                     ExprKind::Keyword(DOLLAR) => own(bound, f),
                                     _ => self.sized_at(cx, bound, &common, f),
                                 }
                             }
+                            f(Step::Out);
                         }
                         // An array's elements are compared, each at the type.
                         _ => match self.self_type(cx, item) {
@@ -302,7 +332,7 @@ impl Elaboration {
 
     /// The arguments of a call: each given to its input where the callee is
     /// a subroutine the design declares, and by itself otherwise.
-    fn arguments(&self, cx: Cx, callee: ExprId, args: &[Arg], f: &mut dyn FnMut(Context)) {
+    fn arguments(&self, cx: Cx, callee: ExprId, args: &[Arg], f: &mut dyn FnMut(Step)) {
         let mut given = Vec::new();
         if let Some(Resolution::Declared(at)) = self.resolution(cx, callee)
             && let SymbolKind::Subroutine { ports, .. } = &self.design.symbol(at).kind
@@ -364,7 +394,7 @@ impl Elaboration {
             } else if let Some((_, ty)) = at.as_ref().filter(|(it, _)| *it == value) {
                 self.sized_at(cx, value, ty, f);
             } else {
-                self.sized_at(cx, value, &self.self_type(cx, value), f);
+                self.by_itself(cx, value, f);
             }
         }
     }

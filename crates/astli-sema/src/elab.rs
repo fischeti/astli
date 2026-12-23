@@ -49,6 +49,7 @@ use crate::types::{
 use crate::unknown::Reason;
 use crate::value::{self, Bits, Literal, Value};
 use call::system_reason;
+pub(crate) use context::Step;
 pub use context::{Context, Root};
 pub use coverage::{CaseValue, Coverage, Matched};
 pub use expr::Operator;
