@@ -80,7 +80,7 @@ struct Body {
     /// a file's, which see nothing of where they are instantiated.
     parent: Option<BodyId>,
     /// What is decided outside the body: an instance's overrides, a loop
-    /// iteration's genvar.
+    /// iteration's genvar, what a `let` is used with.
     given: FxHashMap<SymbolId, Given>,
     /// The `defparam`s and chosen `bind`s a body above passes down through
     /// this one; with those written in it, they are its `deferred`.
@@ -105,6 +105,8 @@ enum Given {
     /// The body of the interface instance an interface port is connected
     /// to.
     Interface(BodyId),
+    /// The type of what a use of a `let` gives a formal with none.
+    Type(Ty),
 }
 
 /// What is known of one file, worked out when first needed.
@@ -142,6 +144,9 @@ pub struct Elaboration {
     /// values of its parameters and the interfaces its ports are connected
     /// to.
     instances: Shards<SymbolRef, Vec<Keyed>>,
+    /// The bodies uses of each `let` have been given, by the body declaring
+    /// it: one for each list of types its formals take.
+    lets: Shards<(BodyId, SymbolId), Vec<BodyId>>,
     /// The definition and body of each instance a port's connection or a
     /// hierarchical name reaches, by the body it is built in; `None` for an
     /// instance of a gate or of a definition no file declares.
@@ -368,6 +373,7 @@ impl Elaboration {
             values: Memo::default(),
             types: Memo::default(),
             instances: Shards::default(),
+            lets: Shards::default(),
             held: Memo::default(),
             children: Memo::default(),
             blocks: Memo::default(),
@@ -703,6 +709,13 @@ impl Elaboration {
                 }
             }
             SymbolKind::Other(opaque) => Value::unknown(Reason::Opaque(cx.file, *opaque)),
+            // A `let`, which is typed but not evaluated.
+            SymbolKind::Let { .. } => {
+                Value::unknown(Reason::Unmodelled(Construct::Syntax(LET_DECL)))
+            }
+            SymbolKind::Port(_) if hir.is_let_formal(symbol) => {
+                Value::unknown(Reason::Unmodelled(Construct::Syntax(LET_DECL)))
+            }
             // A scope of the hierarchy, whose members a hierarchical name
             // reads where it is built.
             SymbolKind::Instance(_) | SymbolKind::Block(_) => Value::unknown(Reason::Undecided),
@@ -785,6 +798,13 @@ impl Elaboration {
                 Some(typedef) => self.type_of(cx.body, typedef),
                 None => self.enum_type(cx, *owner),
             },
+            SymbolKind::Port(port) if port.ty.is_untyped() && hir.is_let_formal(symbol) => {
+                match self.given(cx.body, symbol) {
+                    Some(Given::Type(ty)) => ty,
+                    _ => Ty::unknown(Reason::Invalid),
+                }
+            }
+            SymbolKind::Let { expr, .. } => self.self_type(cx, *expr),
             SymbolKind::Port(Port { ty, .. })
             | SymbolKind::Net(Data { ty, .. })
             | SymbolKind::Variable(Data { ty, .. }) => self.resolve_type(cx, ty),

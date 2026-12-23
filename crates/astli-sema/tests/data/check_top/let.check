@@ -1,0 +1,13 @@
+12:23: error[unsupported-construct] astli does not type `$get_coverage`
+19:10: error[unsupported-construct] astli does not evaluate a let
+30:9: error[missing-argument] `max` is called with no value for `b`, which has no default
+31:9: error[too-many-arguments] 3 arguments given by position, and `max` has 2
+32:17: error[unknown-argument] `max` has no argument `c`
+33:24: error[connected-twice] argument `b` is given twice
+34:13: error[incompatible-type] a `logic [1:0]` does not convert to `state_e`
+35:9: error[incompatible-type] a `string` does not convert to `bit signed [31:0]`
+36:9: error[incompatible-type] a `entry_t` does not convert to `bit signed [31:0]`
+37:13: error[invalid-operand] `&` does not take a `string`
+39:9: error[unsupported-construct] astli does not type a let
+54:15: error[incompatible-type] a `state_e` does not convert to `string`
+61:33: error[evaluation-limit] astli stops evaluating this at a limit

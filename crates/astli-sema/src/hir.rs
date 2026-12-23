@@ -133,6 +133,12 @@ impl Hir {
         types
     }
 
+    /// Whether `symbol` is a formal of a `let`.
+    pub(crate) fn is_let_formal(&self, symbol: SymbolId) -> bool {
+        let owner = self[self[symbol].scope].owner;
+        owner.is_some_and(|owner| matches!(self[owner].kind, SymbolKind::Let { .. }))
+    }
+
     /// The array and the method `expr`, what a `with` follows, names:
     /// `a.sum()`, or `a.sum` without parentheses.
     pub(crate) fn method(&self, expr: ExprId) -> Option<(ExprId, &str)> {

@@ -1,0 +1,51 @@
+p
+  5:41: state_e: state_e
+m
+  13:15: a: logic [7:0]
+  14:16: b: logic [11:0]
+  15:7: i: bit signed [31:0]
+  16:8: r: real
+  17:11: state: state_e
+  18:10: words: queue of string
+  30:10: a: logic [7:0]
+  30:14: max(a, b): logic [11:0]
+  31:10: r: real
+  31:14: max(i, r): real
+  32:10: state: state_e
+  32:18: max(state, state): state_e
+  33:10: a: logic [7:0]
+  33:14: max(.b(a), .a(8'd3)): logic [7:0]
+  34:10: a[0]: logic
+  34:17: same(i): logic
+  35:10: a[0]: logic
+  35:17: same(a, i): logic
+  36:10: i: bit signed [31:0]
+  36:14: sum: logic [11:0]
+  37:10: i: bit signed [31:0]
+  37:14: sum(): logic [11:0]
+  38:10: i: bit signed [31:0]
+  38:14: cast(a, r): bit signed [7:0]
+  39:10: i: bit signed [31:0]
+  39:14: mixed(a, b): logic [11:0]
+  40:10: i: bit signed [31:0]
+  40:14: ranged(r): logic [5:0]
+  41:10: i: bit signed [31:0]
+  41:14: product(a, b): logic [19:0]
+  42:10: r: real
+  42:14: twice(r): real
+  43:10: i: bit signed [31:0]
+  43:14: twice(a): logic [11:0]
+  44:10: words: queue of string
+  44:18: longest(words): queue of string
+  45:10: i: bit signed [31:0]
+  45:14: max(max(a, b), max(i, a)): logic [31:0]
+  46:10: b: logic [11:0]
+  46:14: p::either(a, state): logic [7:0]
+  47:10: b: logic [11:0]
+  47:14: width: bit signed [31:0]
+  52:10: i: bit signed [31:0]
+  52:14: endless(a): unknown
+  53:10: i: bit signed [31:0]
+  53:14: growing(a): unknown
+  54:10: i: bit signed [31:0]
+  54:14: max(a): unknown
