@@ -374,6 +374,9 @@ pub struct Process {
     pub body: StmtId,
     /// The keyword's span.
     pub span: Span,
+    /// From the keyword to the end of the body; the keyword alone when a
+    /// macro placed the two apart.
+    pub extent: Span,
 }
 
 /// One arm of a generate `if` or `case`.
@@ -720,6 +723,10 @@ pub struct Instance {
     /// An instance array's dimensions.
     pub dims: Vec<Dim>,
     pub connections: Vec<Arg>,
+    /// From the definition's name to the `)` closing the connections, over
+    /// the instances before it in the same instantiation; the name alone
+    /// when a macro placed the two apart.
+    pub extent: Span,
 }
 
 /// An argument of a call, a parameter override or a port connection.

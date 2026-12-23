@@ -230,6 +230,12 @@ impl Lower<'_> {
         let Some(first) = first_significant(node).and_then(|it| self.parsed.span(&it)) else {
             return self.fallback;
         };
+        self.span_from(first, node)
+    }
+
+    /// From `first`, a token of `node` or before it, to `node`'s last, or
+    /// `first` alone when a macro placed them apart.
+    fn span_from(&self, first: Span, node: &SyntaxNode) -> Span {
         let last = last_significant(node).and_then(|it| self.parsed.span(&it));
         first.cover(last.unwrap_or(first)).unwrap_or(first)
     }
@@ -426,6 +432,7 @@ impl Lower<'_> {
                     delay,
                     dims: Vec::new(),
                     connections: Vec::new(),
+                    extent: self.token_span(&keyword),
                 };
                 for instance in self.instances(scope, instance, gate.instances()) {
                     self.push(scope, Member::Declare(instance));
@@ -448,6 +455,7 @@ impl Lower<'_> {
                     kind: keyword.kind(),
                     body,
                     span,
+                    extent: self.span_from(span, block.syntax()),
                 };
                 self.push(scope, Member::Process(process));
             }
@@ -556,10 +564,12 @@ impl Lower<'_> {
         let span = self.span(assertion.syntax());
         let body = self.stmt(kind, span);
         self.asserted(scope, body, assertion.syntax());
+        let span = self.token_span(&keyword);
         let process = Process {
             kind: keyword.kind(),
             body,
-            span: self.token_span(&keyword),
+            span,
+            extent: self.span_from(span, assertion.syntax()),
         };
         self.push(scope, Member::Process(process));
         Some(body)
@@ -582,6 +592,7 @@ impl Lower<'_> {
             kind: keyword,
             body,
             span,
+            extent: self.span_from(span, assertion.syntax()),
         };
         self.push(scope, Member::Process(process));
         body
@@ -1809,6 +1820,7 @@ impl Lower<'_> {
                 .find(|token| matches!(token.kind(), IDENT | ESCAPED_IDENT))
         })?;
         let definition = self.name(&definition);
+        let extent = definition.span;
         let parameters = match instantiation.arg_list() {
             Some(list) => self.args(scope, &list),
             None => Vec::new(),
@@ -1821,12 +1833,13 @@ impl Lower<'_> {
             delay,
             dims: Vec::new(),
             connections: Vec::new(),
+            extent,
         };
         Some(self.instances(scope, instance, instantiation.instances()))
     }
 
-    /// Each of `instances` as `shared` is, with its own name, dimensions and
-    /// connections, declared in no scope yet.
+    /// Each of `instances` as `shared` is, with its own name, dimensions,
+    /// connections and extent, declared in no scope yet.
     fn instances(
         &mut self,
         scope: ScopeId,
@@ -1853,6 +1866,7 @@ impl Lower<'_> {
             let instance = Instance {
                 dims,
                 connections,
+                extent: self.span_from(shared.definition.span, instance.syntax()),
                 ..shared.clone()
             };
             symbols.push(self.symbol(scope, name, SymbolKind::Instance(instance)));

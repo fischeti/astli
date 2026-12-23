@@ -259,7 +259,9 @@ parameter was declared, which of a definition's parameters an instance may
 override, the enum declaring each member and the typedef naming it. What
 each statement and expression is made of is listed once, by
 `stmt_children` and `expr_children`, so that a walk matches only the kinds it
-treats apart and recurses into the rest. A type
+treats apart and recurses into the rest. A `Process` and an `Instance` have,
+beside the keyword or the name a diagnostic points at, the `extent` of the
+whole construct, its attributes left out. A type
 is a value, copied into each declarator it is written for, which adds its
 unpacked dimensions; an enum is the one written, whatever the copies, so
 that its members know it. `hir.types()` lists every type, wherever it is
@@ -451,8 +453,8 @@ frame lists the nets its names declare by their use, marked as such, and
 the genvar of the iteration it is, with its value. Its statements and
 expressions are arenas of its own, addressed by `typed::StmtId` and
 `typed::ExprId`, each node keeping the HIR id it stands for, so a span or
-a message is the HIR's. So are attributes: a member's `symbol`, a
-process's `body` and a statement's `hir` are what `Hir::attributes` is
+a message is the HIR's; a process carries its own `span` and `extent`. So
+are attributes: a member's `symbol`, a process's `body` and a statement's `hir` are what `Hir::attributes` is
 asked by, and `typed.body()` is where their values are evaluated. An expression carries its own type and the type
 its value has, and a conversion is a node, `ExprKind::Convert`, saying
 what it changes, width, signing, states or the kind of type, and `How`
