@@ -224,23 +224,28 @@ impl Built {
     pub(crate) fn at_defaults(elaboration: &Elaboration, definitions: &[SymbolRef]) -> Built {
         let mut built = Built::default();
         for &definition in definitions {
-            let Some(body) = elaboration.body(definition) else {
-                continue;
-            };
-            let name = &elaboration.design().symbol(definition).name.text;
-            let instances = &mut Vec::new();
-            built.frame(
-                elaboration,
-                body,
-                name.clone(),
-                name.clone(),
-                None,
-                true,
-                instances,
-                0,
-            );
+            if let Some(body) = elaboration.body(definition) {
+                let name = &elaboration.design().symbol(definition).name.text;
+                built.alone(elaboration, body, name);
+            }
         }
         built
+    }
+
+    /// What `file` declares at its top level, outside any definition or
+    /// package: like a package's, one body whatever reaches it.
+    pub(crate) fn top_level(elaboration: &Elaboration, file: FileId) -> Built {
+        let mut built = Built::default();
+        let root = elaboration.design()[file].root();
+        built.alone(elaboration, elaboration.default_body(file, root), "$unit");
+        built
+    }
+
+    /// Adds `body`'s frames, and not what its instances build.
+    fn alone(&mut self, elaboration: &Elaboration, body: BodyId, name: &str) {
+        let (name, path) = (name.into(), name.into());
+        let instances = &mut Vec::new();
+        self.frame(elaboration, body, name, path, None, true, instances, 0);
     }
 
     /// Each package the design declares, built once. A package has no

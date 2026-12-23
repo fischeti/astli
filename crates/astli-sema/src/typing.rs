@@ -6,8 +6,8 @@
 //! port has the type its instance gives it. A definition no top reaches is
 //! checked as its parameters' defaults build it, each generate block in its
 //! own body; since it may be built with other parameters, what it finds is
-//! a warning. A package, and each class and function it declares, has one
-//! body, and is checked in it.
+//! a warning. A package and a file's top level, and each class and function
+//! they declare, have one body, and are checked in it.
 //!
 //! What sema cannot type is silent, and so is what takes its type from
 //! where it stands: an untyped pattern, a concatenation assigned to an
@@ -84,10 +84,10 @@ pub(crate) fn built(
     found
 }
 
-/// What is mistyped in `file` outside what the tops build: each package,
-/// and, as warnings, each definition no top reaches, at its defaults. With
-/// it, the roots of what leaves a check undone there, errors in a package
-/// only where there are `tops`.
+/// What is mistyped in `file` outside what the tops build: its top level,
+/// each package, and, as warnings, each definition no top reaches, at its defaults. With
+/// it, the roots of what leaves a check undone there, errors in the
+/// top level or a package only where there are `tops`.
 pub(crate) fn at_defaults(
     elaboration: &Elaboration,
     file: FileId,
@@ -114,6 +114,12 @@ pub(crate) fn at_defaults(
             unreached.push(definition);
         }
     }
+    let top_level = built(
+        &Built::top_level(elaboration, file),
+        elaboration,
+        false,
+        tops,
+    );
     let packages = built(
         &Built::at_defaults(elaboration, &packages),
         elaboration,
@@ -126,7 +132,7 @@ pub(crate) fn at_defaults(
         true,
         tops,
     );
-    (packages.into_iter().chain(unreached))
+    (top_level.into_iter().chain(packages).chain(unreached))
         .filter(|(at, _)| *at == file)
         .map(|(_, diagnostic)| diagnostic)
         .collect()
