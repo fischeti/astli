@@ -161,7 +161,7 @@ ignores that too, and assertions are off, as random inputs break them.
 
 `tests/data/ir` holds the graph of each case and its Verilog, or why there is
 none. The `verilator_` tests simulate each case that prints, graphs made by
-hand with every operation, register and latch, and each module of seven of the
+hand with every operation, register and latch, and each module of nine of the
 benchmark designs that prints. The `corpus_benchmarks` tests
 count the opaque nodes of each benchmark variant in the `ir.txt` beside its
 `check.txt`, a count that only falls: a change that raises one says why.
