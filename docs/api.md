@@ -367,7 +367,7 @@ elaboration.type_of(body, parameter);         // Ty
 elaboration.expr_type(body, expr);            // Ty, by itself before its context sizes it
 elaboration.eval(body, expr);                 // Value, at the type it has by itself
 let walked = elaboration.walk(body);          // Walked: expr_type and eval, each expression once
-elaboration.conversions(frame, |conversion| …);  // each value a frame gives to a type, or compares
+elaboration.conversions(frame, &walked, |conversion| …);  // each value a frame gives to a type, or compares
 elaboration.operations(frame, &walked, |operation| …);  // each operator, select, edge and enum member a frame holds
 walked.reaches(index, range);                 // Option<(i64, i64)>: the indices a constant select reaches
 walked.context(rhs, Root::Given(&ty), |context| …);  // each expression rhs evaluates, where it stands
