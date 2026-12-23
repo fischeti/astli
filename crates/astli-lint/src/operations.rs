@@ -2,10 +2,11 @@
 //! constant select outside the range of what it selects from, and operands
 //! of differing signedness.
 
+use astli_sema::typed::{self, TypedBody};
 use astli_sema::{
-    Arg, Bound, Conversion, ConversionKind, Elaboration, ExprId, ExprKind, FileId, Frame,
-    Operation, OperationKind, Operator, Packed, Parameter, Resolution, ScopeKind, Shape, StmtKind,
-    SymbolKind, SymbolRef, Ty, Value, Walked,
+    Arg, Bound, Conversion, ConversionKind, Elaboration, ExprId, ExprKind, FileId, Frame, Operator,
+    Packed, Parameter, Resolution, ScopeKind, Shape, StmtKind, SymbolKind, SymbolRef, Ty, Value,
+    Walked,
 };
 use astli_syntax::SyntaxKind::{self, *};
 use astli_text::Span;
@@ -177,25 +178,24 @@ impl<'a> Walk<'a> {
         (self.frame.file, self.found)
     }
 
-    /// What a class holds is not evaluated, nor what a branch a constant
-    /// condition rules out holds, as one parameter's value or another's
-    /// guards it.
-    pub(crate) fn operation(&mut self, operation: Operation) {
-        if operation.in_class || operation.unevaluated {
-            return;
+    /// The operations the frame evaluates, each before its operands, as how
+    /// much of it is kept says how much of them is.
+    pub(crate) fn operations(&mut self, body: &TypedBody) {
+        for (_, expr) in body.exprs().rev().filter(|(_, it)| it.stands.evaluated()) {
+            self.operation(body, expr);
         }
-        // The walk gives an operation before its operands.
-        let kept = operation_expr(&operation.kind).and_then(|expr| self.kept.get(&expr).copied());
-        match operation.kind {
-            OperationKind::Select {
-                expr,
-                base,
-                index,
-                range,
-            } => self.select(expr, base, index, range),
+    }
+
+    fn operation(&mut self, body: &TypedBody, expr: &typed::Expr) {
+        let kept = self.kept.get(&expr.hir).copied();
+        match expr.kind {
+            typed::ExprKind::Select { base, index, range } => {
+                let range = range.map(|(op, end)| (op, body[end].hir));
+                self.select(expr, &body[base], body[index].hir, range)
+            }
             // The operands of an arithmetic or bitwise operator, or of a
             // comparison, are taken at one type, signed only if both are.
-            OperationKind::Binary { expr, op, lhs, rhs }
+            typed::ExprKind::Binary { op, lhs, rhs }
                 if matches!(
                     Operator::of(op),
                     Some(Operator::Context | Operator::Compare)
@@ -207,39 +207,35 @@ impl<'a> Walk<'a> {
                     _ if Operator::of(op) == Some(Operator::Compare) => Reads::Bits,
                     _ => Reads::Low(kept),
                 };
+                let (lhs, rhs) = (&body[lhs], &body[rhs]);
                 if let Reads::Low(Some(kept)) = reads {
-                    self.keep(lhs, kept);
-                    self.keep(rhs, kept);
+                    self.keep(lhs.hir, kept);
+                    self.keep(rhs.hir, kept);
                 }
                 self.operands(expr, spelled, reads, lhs, rhs);
             }
-            OperationKind::Binary {
+            typed::ExprKind::Binary {
                 op: LT_LT | LT_LT_LT,
-                lhs,
+                lhs: operand,
                 ..
-            } => {
-                if let Some(kept) = kept {
-                    self.keep(lhs, kept);
-                }
             }
-            OperationKind::Unary {
+            | typed::ExprKind::Unary {
                 op: PLUS | MINUS | TILDE,
                 operand,
-                ..
             } => {
                 if let Some(kept) = kept {
-                    self.keep(operand, kept);
+                    self.keep(body[operand].hir, kept);
                 }
             }
-            OperationKind::Conditional {
-                expr,
+            typed::ExprKind::Conditional {
                 then_value,
                 else_value,
                 ..
             } => {
+                let (then_value, else_value) = (&body[then_value], &body[else_value]);
                 if let Some(kept) = kept {
-                    self.keep(then_value, kept);
-                    self.keep(else_value, kept);
+                    self.keep(then_value.hir, kept);
+                    self.keep(else_value.hir, kept);
                 }
                 self.operands(expr, "?:", Reads::Low(kept), then_value, else_value);
             }
@@ -267,20 +263,28 @@ impl<'a> Walk<'a> {
     /// one is signed and the other not, so that the signed one is read as
     /// unsigned. A fill takes the other's signedness, and a signed constant
     /// that is not negative reads the same either way.
-    fn operands(&mut self, expr: ExprId, op: &'static str, reads: Reads, a: ExprId, b: ExprId) {
-        let (Ty::Packed(of_a), Ty::Packed(of_b)) =
-            (self.walked.expr_type(a), self.walked.expr_type(b))
-        else {
+    fn operands(
+        &mut self,
+        expr: &typed::Expr,
+        op: &'static str,
+        reads: Reads,
+        a: &typed::Expr,
+        b: &typed::Expr,
+    ) {
+        let (Ty::Packed(of_a), Ty::Packed(of_b)) = (&a.own, &b.own) else {
             return;
         };
         if of_a.signed == of_b.signed {
             return;
         }
         let hir = &self.elaboration.design()[self.frame.file];
-        if hir[a].kind.is_fill() || hir[b].kind.is_fill() {
+        if hir[a.hir].kind.is_fill() || hir[b.hir].kind.is_fill() {
             return;
         }
-        let (signed, unsigned) = if of_a.signed { (a, b) } else { (b, a) };
+        let (signed, unsigned) = match of_a.signed {
+            true => (a.hir, b.hir),
+            false => (b.hir, a.hir),
+        };
         let (narrow, wide) = match of_a.signed {
             true => (of_a.width, of_b.width),
             false => (of_b.width, of_a.width),
@@ -302,7 +306,7 @@ impl<'a> Walk<'a> {
             return;
         }
         self.found.mixed.push(Mixed {
-            at: hir[expr].span,
+            at: hir[expr.hir].span,
             kind: MixedKind::Operands {
                 op,
                 signed: hir[signed].span,
@@ -537,17 +541,17 @@ impl<'a> Walk<'a> {
     /// and what sema cannot evaluate is silent.
     fn select(
         &mut self,
-        expr: ExprId,
-        base: ExprId,
+        expr: &typed::Expr,
+        base: &typed::Expr,
         index: ExprId,
         range: Option<(SyntaxKind, ExprId)>,
     ) {
-        let (left, right, bits) = match self.walked.expr_type(base) {
-            Ty::Packed(packed) => match bounds(&packed) {
+        let (left, right, bits) = match &base.own {
+            Ty::Packed(packed) => match bounds(packed) {
                 Some(bounds) => bounds,
                 None => return,
             },
-            Ty::Array(array) if !matches!(self.walked.eval(base), Value::Array(_)) => {
+            Ty::Array(array) if !matches!(self.walked.eval(base.hir), Value::Array(_)) => {
                 (array.left, array.right, false)
             }
             _ => return,
@@ -569,8 +573,8 @@ impl<'a> Walk<'a> {
         }
         let hir = &self.elaboration.design()[self.frame.file];
         self.found.selects.push(Select {
-            at: hir[expr].span,
-            base: hir[base].span,
+            at: hir[expr.hir].span,
+            base: hir[base.hir].span,
             low,
             high,
             part: range.is_some(),
@@ -592,18 +596,6 @@ enum Reads {
     /// As many low bits of each as are kept of the operation, where that is
     /// known: an arithmetic or bitwise operator, `?:`.
     Low(Option<u32>),
-}
-
-/// The expression `kind` is the operation of; an enum member's none.
-fn operation_expr(kind: &OperationKind) -> Option<ExprId> {
-    match *kind {
-        OperationKind::Binary { expr, .. }
-        | OperationKind::Unary { expr, .. }
-        | OperationKind::Conditional { expr, .. }
-        | OperationKind::Select { expr, .. }
-        | OperationKind::Edge { expr, .. } => Some(expr),
-        OperationKind::EnumMember(_) => None,
-    }
 }
 
 /// Whether `source` is unsigned and `target` signed and as wide as it.

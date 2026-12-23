@@ -422,7 +422,31 @@ pub struct Expr {
     /// The type its value has: its own, or one the expression around it
     /// evaluates it at, or for a conversion the type it converts to.
     pub ty: Ty,
+    pub stands: Stands,
     pub kind: ExprKind,
+}
+
+/// What keeps the frame from evaluating an expression where it stands, if
+/// anything does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Stands {
+    /// In a class, which is typed but not elaborated.
+    pub in_class: bool,
+    /// In a branch a constant condition rules out, as one parameter's value
+    /// or another's decides.
+    pub unevaluated: bool,
+    /// Beside what the frame evaluates as it runs, where the checks of
+    /// operands do not look: an override, a default an instance or a call
+    /// replaces, a net's delay, an assertion's clock and `disable iff`, an
+    /// `alias`, an elaboration task.
+    pub beside: bool,
+}
+
+impl Stands {
+    /// Whether the frame evaluates what stands so.
+    pub fn evaluated(self) -> bool {
+        self == Stands::default()
+    }
 }
 
 /// What an expression is, its operands typed where they stand.
@@ -430,10 +454,10 @@ pub struct Expr {
 pub enum ExprKind {
     /// A number, a string or a time.
     Literal,
-    /// A name, a package's member or a hierarchical name, at the place it
-    /// resolves to; `None` where sema sees no declaration, or no frame
-    /// built for it.
-    Name(Option<Place>),
+    /// A name, a package's member or a hierarchical name, and what it
+    /// resolves to, at [`TypedBody::place`]; `None` where sema sees no
+    /// declaration.
+    Name(Option<SymbolRef>),
     /// A system function or task, named alone or called.
     System(Box<str>),
     Unary {
@@ -603,6 +627,8 @@ impl TypedBody {
             function: None,
             stmts: Vec::new(),
             exprs: Vec::with_capacity(64),
+            around: Vec::new(),
+            done: Vec::new(),
         };
         let mut members = builder.frame_members(at.scope);
         builder.added(at.scope, &mut members);
@@ -660,13 +686,29 @@ impl TypedBody {
     }
 
     /// Every expression, each after its operands.
-    pub fn exprs(&self) -> impl Iterator<Item = (ExprId, &Expr)> {
+    pub fn exprs(&self) -> impl DoubleEndedIterator<Item = (ExprId, &Expr)> {
         (self.exprs.iter().enumerate()).map(|(i, expr)| (ExprId(i as u32), expr))
     }
 
     /// Every statement, each after what it holds.
     pub fn stmts(&self) -> impl Iterator<Item = (StmtId, &Stmt)> {
         (self.stmts.iter().enumerate()).map(|(i, stmt)| (StmtId(i as u32), stmt))
+    }
+
+    /// Each event a statement or an assignment waits for.
+    pub fn events(&self) -> impl Iterator<Item = &Event> {
+        let stmts = self.stmts.iter().filter_map(|stmt| match &stmt.kind {
+            StmtKind::Timed { timing, .. } => Some(timing),
+            _ => None,
+        });
+        let assigned = self.exprs.iter().filter_map(|expr| match &expr.kind {
+            ExprKind::Assign { timing, .. } => timing.as_ref(),
+            _ => None,
+        });
+        stmts.chain(assigned).flat_map(|timing| match timing {
+            Timing::Events(events) | Timing::Repeat(_, events) => events.as_slice(),
+            Timing::Delay(..) | Timing::Star => &[],
+        })
     }
 
     /// The value of `expr` at its type where it stands, where it is a
@@ -699,10 +741,9 @@ impl TypedBody {
         let mut operands = true;
         let mut all = |operand| operands &= self.is_constant(walked, operand);
         let by_type = match &self[expr].kind {
-            ExprKind::Name(place) => {
-                let (Place::Frame { symbol, .. } | Place::Shared { symbol, .. }) = match place {
-                    Some(place) => place,
-                    None => return false,
+            ExprKind::Name(symbol) => {
+                let Some(symbol) = symbol else {
+                    return false;
                 };
                 return matches!(
                     walked.elaboration().design().symbol(*symbol).kind,
@@ -738,6 +779,25 @@ impl TypedBody {
             }
         };
         operands || by_type && self.folded(walked, expr).reason().is_none()
+    }
+
+    /// Where what `expr`, a name, resolves to is declared, in the `built` and
+    /// by a walk of the frame's body this was made with: `None` where sema
+    /// sees no declaration, or no frame built for it. Found when asked, as
+    /// half of what a frame holds are names, and few readers ask it of them.
+    pub fn place(&self, walked: &Walked, built: &Built, expr: ExprId) -> Option<Place> {
+        let ExprKind::Name(Some(symbol)) = self[expr].kind else {
+            return None;
+        };
+        let elaboration = walked.elaboration();
+        let hir = &elaboration.design()[self.file];
+        if let hir::ExprKind::Member { base, .. } = hir[self[expr].hir].kind
+            && let Some(body) = elaboration.hierarchy(elaboration.cx(self.body), base)
+        {
+            let frame = built.frame_of(body)?;
+            return Some(Place::Frame { frame, symbol });
+        }
+        declaration(elaboration, built, self.frame, symbol)
     }
 
     /// The operands of `expr`, as its kind holds them, in order.
@@ -826,6 +886,9 @@ struct Builder<'a> {
     function: Option<SymbolId>,
     stmts: Vec<Stmt>,
     exprs: Vec<Expr>,
+    /// Empty between roots, kept for their room: [`Self::root`]'s.
+    around: Vec<(Context, usize, usize)>,
+    done: Vec<(hir::ExprId, ExprId)>,
 }
 
 impl Builder<'_> {
@@ -835,6 +898,27 @@ impl Builder<'_> {
             symbol,
         };
         self.elaboration.symbol_type(self.body, at)
+    }
+
+    /// What `build` types, each expression of it marked by `mark`.
+    fn marked<T>(&mut self, mark: fn(&mut Stands), build: impl FnOnce(&mut Self) -> T) -> T {
+        let from = self.exprs.len();
+        let built = build(self);
+        (self.exprs[from..].iter_mut()).for_each(|expr| mark(&mut expr.stands));
+        built
+    }
+
+    /// What `build` types beside what the frame evaluates.
+    fn beside<T>(&mut self, build: impl FnOnce(&mut Self) -> T) -> T {
+        self.marked(|stands| stands.beside = true, build)
+    }
+
+    /// Marks the operands typed after `before`, up to `last`, as a branch
+    /// that is not evaluated.
+    fn rule_out(&mut self, before: ExprId, last: ExprId) {
+        for expr in &mut self.exprs[before.index() + 1..=last.index()] {
+            expr.stands.unevaluated = true;
+        }
     }
 
     // ------------------------------------------------------------- members
@@ -939,12 +1023,17 @@ impl Builder<'_> {
                     extent: process.extent,
                 }));
             }
-            hir::Member::Alias(nets) => members.push(Member::Alias(own(self, nets))),
+            hir::Member::Alias(nets) => {
+                let nets = self.beside(|builder| own(builder, nets));
+                members.push(Member::Alias(nets))
+            }
             hir::Member::DefaultDisable(expr) => {
-                members.push(Member::DefaultDisable(self.root(*expr, Root::Own)))
+                let expr = self.beside(|builder| builder.root(*expr, Root::Own));
+                members.push(Member::DefaultDisable(expr))
             }
             hir::Member::ElaborationTask(expr) => {
-                members.push(Member::ElaborationTask(self.root(*expr, Root::Own)))
+                let expr = self.beside(|builder| builder.root(*expr, Root::Own));
+                members.push(Member::ElaborationTask(expr))
             }
             hir::Member::Opaque(opaque) => members.push(Member::Opaque(*opaque)),
             // What elaboration has applied already, or names alone.
@@ -969,7 +1058,12 @@ impl Builder<'_> {
                 let ty = self.symbol_type(symbol);
                 let default = (parameter.value)
                     .filter(|_| !parameter.is_type)
-                    .map(|value| self.root(value, Root::Given(&ty)));
+                    .map(
+                        |value| match self.built.frames()[self.frame].defaults(symbol) {
+                            true => self.root(value, Root::Given(&ty)),
+                            false => self.beside(|builder| builder.root(value, Root::Given(&ty))),
+                        },
+                    );
                 Member::Parameter(Parameter {
                     symbol,
                     ty,
@@ -1007,7 +1101,10 @@ impl Builder<'_> {
             }
             SymbolKind::Class(class) => Member::Class {
                 symbol,
-                members: self.members(class.scope),
+                members: self.marked(
+                    |stands| stands.in_class = true,
+                    |builder| builder.members(class.scope),
+                ),
             },
             // Reached through the statement or the construct holding it.
             SymbolKind::Block(_) | SymbolKind::Label(_) => return None,
@@ -1022,7 +1119,7 @@ impl Builder<'_> {
     fn data(&mut self, symbol: SymbolId, data: &hir::Data) -> Data {
         let ty = self.symbol_type(symbol);
         let init = data.init.map(|init| self.root(init, Root::Given(&ty)));
-        let delay = data.delay.as_ref().map(|delay| self.timing(delay));
+        let delay = (data.delay.as_ref()).map(|delay| self.beside(|builder| builder.timing(delay)));
         let at = SymbolRef {
             file: self.file,
             symbol,
@@ -1051,7 +1148,8 @@ impl Builder<'_> {
                 INPUT_KW => Root::Given(&ty),
                 _ => Root::Own,
             };
-            let default = port.default.map(|default| self.root(default, stands));
+            let default =
+                (port.default).map(|default| self.beside(|builder| builder.root(default, stands)));
             formals.push(Formal {
                 symbol,
                 direction,
@@ -1112,7 +1210,8 @@ impl Builder<'_> {
                 theirs[parameter].kind
             {
                 let ty = elaboration.type_of(body, parameter);
-                overrides.push((parameter, self.root(value, Root::Given(&ty))));
+                let value = self.beside(|builder| builder.root(value, Root::Given(&ty)));
+                overrides.push((parameter, value));
             }
         }
         let array = !instance.dims.is_empty();
@@ -1156,7 +1255,9 @@ impl Builder<'_> {
                             Some(value) => Connected::Expr(self.root(value, stands)),
                             None => Connected::Wildcard {
                                 place: match found {
-                                    Resolution::Declared(at) => self.declaration(*at),
+                                    Resolution::Declared(at) => {
+                                        declaration(elaboration, self.built, self.frame, *at)
+                                    }
                                     _ => None,
                                 },
                                 span: *span,
@@ -1234,13 +1335,23 @@ impl Builder<'_> {
                 condition,
                 then_branch,
                 else_branch,
-            } => StmtKind::If {
-                qualifier: *qualifier,
-                locals: self.matched(*matched),
-                condition: own(self, *condition),
-                then_branch: branch(self, then_branch),
-                else_branch: branch(self, else_branch),
-            },
+            } => {
+                let taken = self.walked.taken(*condition);
+                let way = |builder: &mut Self, stmt, way: bool| match taken == Some(!way) {
+                    true => builder.marked(
+                        |stands| stands.unevaluated = true,
+                        |builder| branch(builder, stmt),
+                    ),
+                    false => branch(builder, stmt),
+                };
+                StmtKind::If {
+                    qualifier: *qualifier,
+                    locals: self.matched(*matched),
+                    condition: own(self, *condition),
+                    then_branch: way(self, then_branch, true),
+                    else_branch: way(self, else_branch, false),
+                }
+            }
             hir::StmtKind::Case {
                 qualifier,
                 keyword,
@@ -1343,8 +1454,11 @@ impl Builder<'_> {
                 fail,
             } => StmtKind::ConcurrentAssertion {
                 keyword: *keyword,
-                clock: spec.clock.as_ref().map(|clock| self.timing(clock)),
-                disable: spec.disable.map(|it| own(self, it)),
+                clock: (spec.clock.as_ref())
+                    .map(|clock| self.beside(|builder| builder.timing(clock))),
+                disable: spec
+                    .disable
+                    .map(|it| self.beside(|builder| own(builder, it))),
                 property: spec.property,
                 pass: branch(self, pass),
                 fail: branch(self, fail),
@@ -1387,8 +1501,8 @@ impl Builder<'_> {
         let walked = self.walked;
         // What the walk is inside of: each expression, and where its
         // operands start in `done`, and what they are made of in `exprs`.
-        let mut around: Vec<(Context, usize, usize)> = Vec::new();
-        let mut done = Vec::new();
+        let mut around = std::mem::take(&mut self.around);
+        let mut done = std::mem::take(&mut self.done);
         walked.nested(root, stands, |step| match step {
             Step::Into(context) => around.push((context, done.len(), self.exprs.len())),
             Step::Out => {
@@ -1400,6 +1514,7 @@ impl Builder<'_> {
             }
         });
         let (_, root) = done.pop().expect("a root is walked");
+        (self.around, self.done) = (around, done);
         root
     }
 
@@ -1429,6 +1544,7 @@ impl Builder<'_> {
             hir: expr,
             ty: if transparent { ty } else { own.clone() },
             own,
+            stands: Stands::default(),
             kind,
         });
         if let Some(ty) = converted {
@@ -1451,6 +1567,7 @@ impl Builder<'_> {
         let expr = Expr {
             hir: from.hir,
             own: from.own.clone(),
+            stands: Stands::default(),
             kind: ExprKind::Convert {
                 operand,
                 change: Change::between(&from.ty, &to),
@@ -1485,7 +1602,7 @@ impl Builder<'_> {
         Some(match &hir[expr].kind {
             hir::ExprKind::Literal { .. } | hir::ExprKind::Time { .. } => ExprKind::Literal,
             hir::ExprKind::Name(_) | hir::ExprKind::Scoped { .. } => {
-                ExprKind::Name(self.place(expr))
+                ExprKind::Name(self.resolved(expr))
             }
             hir::ExprKind::System(name) => ExprKind::System(name.clone()),
             hir::ExprKind::Unary { op, operand } => ExprKind::Unary {
@@ -1496,22 +1613,37 @@ impl Builder<'_> {
                 op: *op,
                 operand: find(*operand)?,
             },
-            hir::ExprKind::Binary { op, lhs, rhs } => ExprKind::Binary {
-                op: *op,
-                lhs: find(*lhs)?,
-                rhs: find(*rhs)?,
-            },
+            hir::ExprKind::Binary { op, lhs: left, rhs } => {
+                let (op, lhs, rhs) = (*op, find(*left)?, find(*rhs)?);
+                // The right of `&&`, `&&&`, `||` or `->` is not evaluated
+                // where the left decides.
+                if matches!(op, AMP_AMP | AMP_AMP_AMP | PIPE_PIPE | MINUS_GT)
+                    && self.walked.taken(*left) == Some(op == PIPE_PIPE)
+                {
+                    self.rule_out(lhs, rhs);
+                }
+                ExprKind::Binary { op, lhs, rhs }
+            }
             hir::ExprKind::Conditional {
                 matched,
-                condition,
+                condition: chosen,
                 then_value,
                 else_value,
-            } => ExprKind::Conditional {
-                locals: self.matched(*matched),
-                condition: find(*condition)?,
-                then_value: find(*then_value)?,
-                else_value: find(*else_value)?,
-            },
+            } => {
+                let condition = find(*chosen)?;
+                let (then_value, else_value) = (find(*then_value)?, find(*else_value)?);
+                match self.walked.taken(*chosen) {
+                    Some(true) => self.rule_out(then_value, else_value),
+                    Some(false) => self.rule_out(condition, then_value),
+                    None => {}
+                }
+                ExprKind::Conditional {
+                    locals: self.matched(*matched),
+                    condition,
+                    then_value,
+                    else_value,
+                }
+            }
             hir::ExprKind::Select { base, index, range } => {
                 let range = match range {
                     Some((op, end)) => Some((*op, find(*end)?)),
@@ -1524,7 +1656,7 @@ impl Builder<'_> {
                 let cx = self.elaboration.cx(self.body);
                 match self.elaboration.hierarchy(cx, *base) {
                     // A name through an instance, a generate block or an
-                    // interface: a place of the body it names.
+                    // interface: what the body it names declares.
                     Some(body) => {
                         let (file, scope) = self.elaboration.scope(body);
                         let design = self.elaboration.design();
@@ -1532,11 +1664,7 @@ impl Builder<'_> {
                             let symbol = design.declared(file, scope, &name.text)?;
                             Some(SymbolRef { file, symbol })
                         });
-                        let place = at.and_then(|symbol| {
-                            let frame = self.built.frame_of(body)?;
-                            Some(Place::Frame { frame, symbol })
-                        });
-                        ExprKind::Name(place)
+                        ExprKind::Name(at)
                     }
                     None => {
                         let base = find(*base)?;
@@ -1657,35 +1785,31 @@ impl Builder<'_> {
             _ => None,
         }
     }
+}
 
-    /// The place `expr`, a name, resolves to.
-    fn place(&self, expr: hir::ExprId) -> Option<Place> {
-        self.declaration(self.resolved(expr)?)
-    }
-
-    /// The place of the declaration `at`, seen from the frame: of the
-    /// innermost frame around it whose body holds it, or of the block an
-    /// iteration builds for a loop's genvar; or of a package or a file's
-    /// top level. `None` for what another definition declares, which only
-    /// a hierarchical name reaches.
-    fn declaration(&self, at: SymbolRef) -> Option<Place> {
-        let elaboration = self.elaboration;
-        let owner = elaboration.owner(elaboration.cx(self.body), at)?;
-        let frames = self.built.frames();
-        let chain = || std::iter::successors(Some(self.frame), |&frame| frames[frame].parent);
-        if let Some(frame) = chain().find(|&frame| frames[frame].body == owner) {
-            return Some(Place::Frame { frame, symbol: at });
-        }
-        if let Some(frame) =
-            chain().find(|&frame| elaboration.parent(frames[frame].body) == Some(owner))
-        {
-            return Some(Place::Frame { frame, symbol: at });
-        }
-        Some(Place::Shared {
+/// The place of the declaration `at`, seen from `built`'s frame at `from`: of
+/// the innermost frame around it whose body holds it, or of the block an
+/// iteration builds for a loop's genvar; or of a package or a file's top
+/// level. `None` for what another definition declares, which only a
+/// hierarchical name reaches.
+fn declaration(
+    elaboration: &Elaboration,
+    built: &Built,
+    from: usize,
+    at: SymbolRef,
+) -> Option<Place> {
+    let frames = built.frames();
+    let owner = elaboration.owner(elaboration.cx(frames[from].body), at)?;
+    let chain = || std::iter::successors(Some(from), |&frame| frames[frame].parent);
+    let frame = (chain().find(|&frame| frames[frame].body == owner))
+        .or_else(|| chain().find(|&it| elaboration.parent(frames[it].body) == Some(owner)));
+    Some(match frame {
+        Some(frame) => Place::Frame { frame, symbol: at },
+        None => Place::Shared {
             body: owner,
             symbol: at,
-        })
-    }
+        },
+    })
 }
 
 impl Index<ExprId> for Builder<'_> {

@@ -73,7 +73,6 @@ mod hierarchy;
 mod hir;
 mod latch;
 mod lower;
-mod operations;
 mod resolve;
 mod sites;
 pub mod typed;
@@ -108,7 +107,6 @@ pub use hir::{
 };
 pub use latch::{Branch, Unassigned};
 pub use lower::lower;
-pub use operations::{Operation, OperationKind};
 pub use resolve::{Names, Resolution, Searched};
 pub use sites::{Site, SiteKind, Sites};
 pub use types::{

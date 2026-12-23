@@ -82,8 +82,9 @@ pub use rule::{Group, Layer, RULES, Rule};
 pub use waiver::{INVALID_WAIVER, Waivers};
 
 use astli_parse::SyntaxTree;
+use astli_sema::typed::TypedBody;
 use astli_sema::{
-    Access, BodyId, Built, Elaboration, FileId, Frame, Resolution, ScopeId, SymbolRef, accesses,
+    Access, BodyId, Built, Elaboration, FileId, Resolution, ScopeId, SymbolRef, accesses,
 };
 use astli_text::{Diagnostic, Edit, Origins, Severity, apply};
 use rayon::prelude::*;
@@ -112,10 +113,14 @@ fn walk(
     // A package has one value whatever reaches it, so what it declares is
     // walked whether or not a top uses it.
     let packages = Built::packages(elaboration);
-    let frames: Vec<&Frame> = built.frames().iter().chain(packages.frames()).collect();
+    let frames: Vec<(&Built, usize)> = [built, &packages]
+        .into_iter()
+        .flat_map(|built| (0..built.frames().len()).map(move |at| (built, at)))
+        .collect();
     // Each frame is walked on its own, so they are walked apart.
     let (found, operated): (Vec<_>, Vec<_>) = (frames.par_iter())
-        .map(|frame| {
+        .map(|&(built, at)| {
+            let frame = &built.frames()[at];
             let walked = elaboration.walk(frame.body);
             let mut widths = widths.then(|| widths::Walk::new(elaboration, &walked));
             let mut operations = (counters.as_ref())
@@ -129,7 +134,7 @@ fn walk(
                 }
             });
             if let Some(walk) = &mut operations {
-                elaboration.operations(frame, &walked, |operation| walk.operation(operation));
+                walk.operations(&TypedBody::new(&walked, built, at));
             }
             (
                 widths.map(widths::Walk::finish),
