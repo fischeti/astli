@@ -64,7 +64,6 @@ impl Elaboration {
     /// condition rules out is read through `walked`, the frame body's.
     pub fn operations(&self, frame: &Frame, walked: &Walked, f: impl FnMut(Operation)) {
         let mut walk = Walk {
-            elaboration: self,
             frame,
             walked,
             hir: &self.design()[frame.file],
@@ -77,7 +76,6 @@ impl Elaboration {
 }
 
 struct Walk<'a, F> {
-    elaboration: &'a Elaboration,
     frame: &'a Frame,
     walked: &'a Walked<'a>,
     hir: &'a Hir,
@@ -135,7 +133,7 @@ impl<F: FnMut(Operation)> Walk<'_, F> {
                 ..
             }) => {
                 // An overridden default is never evaluated.
-                if !self.elaboration.is_given(self.frame.body, symbol) {
+                if self.frame.defaults(symbol) {
                     self.expr(*value);
                 }
             }

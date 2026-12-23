@@ -563,6 +563,7 @@ impl Through<'_> {
                     body: inner_body,
                     dims,
                     certain: true,
+                    ..
                 } => {
                     let defined = design.symbol(*definition);
                     let mut ports = FxHashMap::default();

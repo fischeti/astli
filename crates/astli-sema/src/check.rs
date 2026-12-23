@@ -10,7 +10,7 @@ use crate::access::{Access, Driver, Write, accesses_and_writes};
 use crate::bind::Bound;
 use crate::built::{Built, Fate};
 use crate::design::{BindTarget, Design, FileId, SymbolRef};
-use crate::elab::{BodyId, ChildKind, Elaboration};
+use crate::elab::{ChildKind, Elaboration};
 use crate::hir::*;
 use crate::resolve::{Resolution, Searched};
 use crate::types::{Packed, Shape, StructTy, Ty};
@@ -652,7 +652,12 @@ fn unset_parameters(elaboration: &Elaboration, built: &Built) -> Vec<(FileId, Di
             symbol: owner,
         };
         let name = &design.symbol(definition).name.text;
-        for parameter in unset(elaboration, top, definition, &defparams) {
+        for parameter in unset(
+            elaboration,
+            &elaboration.given_top(top),
+            definition,
+            &defparams,
+        ) {
             let parameter = &design[file][parameter].name;
             let diagnostic =
                 diagnostics::unset_top_parameter(name, &parameter.text, parameter.span);
@@ -667,7 +672,7 @@ fn unset_parameters(elaboration: &Elaboration, built: &Built) -> Vec<(FileId, Di
             let ChildKind::Instance {
                 symbol,
                 definition,
-                body,
+                ref given,
                 certain: true,
                 ..
             } = child.kind
@@ -675,7 +680,7 @@ fn unset_parameters(elaboration: &Elaboration, built: &Built) -> Vec<(FileId, Di
                 continue;
             };
             let instance = &design.symbol(symbol).name;
-            for parameter in unset(elaboration, body, definition, &defparams) {
+            for parameter in unset(elaboration, given, definition, &defparams) {
                 if !told.insert((symbol, parameter)) {
                     continue;
                 }
@@ -1700,12 +1705,12 @@ fn names_instance(design: &Design, file: FileId, bind: &Bind) -> bool {
     }
 }
 
-/// The parameters of `definition` without a default that `body`, built of
-/// it, is given no value for. A prototype's are its definition's, which
+/// The parameters of `definition` without a default that are not among those
+/// `given` a value, by an instance or to a top. A prototype's are its definition's, which
 /// another file declares.
 fn unset(
     elaboration: &Elaboration,
-    body: BodyId,
+    given: &[SymbolId],
     definition: SymbolRef,
     defparams: &FxHashSet<Box<str>>,
 ) -> Vec<SymbolId> {
@@ -1728,7 +1733,7 @@ fn unset(
             )
         })
         .filter(|&id| !defparams.contains(&hir[id].name.text))
-        .filter(|&id| !elaboration.is_given(body, id))
+        .filter(|&id| !given.contains(&id))
         .collect()
 }
 

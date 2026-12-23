@@ -9,6 +9,10 @@
 //
 // A type parameter takes its place in the ordered list, so `u_ordered`
 // gives `1` to `E`, which an enum does not take.
+//
+// Two instances share one body where one is given what the other leaves at
+// its default, as `u_given` and `u_unset` do: the default is checked, as
+// `u_unset` uses it, and so is the override.
 typedef enum logic [1:0] {A, B, C} first_e;
 typedef enum logic [1:0] {X, Y} second_e;
 
@@ -26,6 +30,9 @@ endmodule
 module ordered #(parameter type T = logic, parameter first_e E = A) ();
 endmodule
 
+module shared #(parameter type T = logic, parameter T Init = 0) ();
+endmodule
+
 module top (output logic o, output logic [1:0] q1, output logic [1:0] q2);
   child #(.N(2), .VALS('{4, 5})) u_both (.o());
   child #(.N(2)) u_size (.o());
@@ -33,4 +40,6 @@ module top (output logic o, output logic [1:0] q1, output logic [1:0] q2);
   holder #(.RESET(B)) u_first (.q(q1));
   holder #(.RESET(Y)) u_second (.q(q2));
   ordered #(logic, 1) u_ordered ();
+  shared #(.T(string), .Init(0)) u_given ();
+  shared #(.T(string)) u_unset ();
 endmodule
