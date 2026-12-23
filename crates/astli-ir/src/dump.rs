@@ -64,17 +64,13 @@ impl Module {
                 },
                 NodeKind::Simulation => "simulation".to_string(),
             };
-            let what = match node.what {
-                What::Process(keyword) => keyword.keyword_text().unwrap_or("process"),
-                What::Assign => "assign",
-                What::Initial => "initial value",
-                What::Gate => "gate",
-                What::Connection => "connection",
-                What::Alias => "alias",
-                What::Generate => "generate",
-                What::Region => "region",
-            };
-            writeln!(out, "  {kind}: {what} at {}", place(&node.source)).unwrap();
+            writeln!(
+                out,
+                "  {kind}: {} at {}",
+                node.what.name(),
+                place(&node.source)
+            )
+            .unwrap();
             self.uses(&node.uses, "    ", &mut out);
         }
         for instance in &self.instances {
@@ -162,6 +158,22 @@ impl Module {
             Op::Put { of, at, with } => {
                 format!("put {} at {} {}", id(*of), id(*at), id(*with))
             }
+        }
+    }
+}
+
+impl What {
+    /// What a dump, or a message, calls it.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            What::Process(keyword) => keyword.keyword_text().unwrap_or("process"),
+            What::Assign => "assign",
+            What::Initial => "initial value",
+            What::Gate => "gate",
+            What::Connection => "connection",
+            What::Alias => "alias",
+            What::Generate => "generate",
+            What::Region => "region",
         }
     }
 }

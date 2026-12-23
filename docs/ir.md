@@ -78,17 +78,37 @@ its data; the paths on which it is not written are the enable's:
 
 ## Checked by simulation
 
-The graph is printed as plain Verilog, and Verilator simulates it beside the
-original on the same random inputs; a difference is a bug in the lowering.
-Printing is lossless but for `undef`, printed as `x` and left out of the
-comparison:
+`Printer` writes a module as plain Verilog, and Verilator simulates it
+beside the original on the same random inputs; a difference is a bug in the
+lowering. Printing is lossless but for `undef`, printed as `x`:
 
-- One Verilog module per module, a name made unique from its definition's.
-- Each signal is one vector of its bits, whatever its type (I9), so the
-  comparison packs the original's ports.
-- An opaque node cannot be printed, and is an error that names it. A
-  simulation node is left out, with a warning where it writes a signal, as
-  `$readmemh` in an `initial` does.
+- One Verilog module per module. A definition built twice is `lane` and
+  `lane_1`.
+- Each signal is one vector of its bits, whatever its type (I9), under its
+  own name, `\bus.valid `. Two names that differ only in how they are
+  escaped are told apart by a number.
+- Each value is a wire of its own width, so Verilog has no operand to extend
+  and no sign to infer. Constants and reads are written where they are used.
+- An index past its word is compared with the word's size and selects an
+  `x`. The language gives one without that, but Verilator drops the upper
+  bits of an index instead.
+- A register or a latch is a `reg` of its own that is assigned to its part,
+  as other bits of the signal may have another driver.
+- What is opaque cannot be printed, nor an instance of an unknown module, nor
+  a signal with no fixed size: each is an error that names it, and the module
+  is not written. A simulation node is left out, and listed where it writes
+  something, as `$readmemh` in an `initial` does.
+
+The comparison builds each module that prints, with everything below it, with
+the parameters it has in the design. Its ports are packed as I9 says and an
+interface port gets an interface. Each one-bit input changes on its own, since
+any may be a clock or a reset. Verilator has no `x`, so the model runs with
+24 choices of what each `x` and each register's first value is, and an output
+bit that is not the same in all of them is not compared.
+
+It leaves out a module with a port that goes both ways or is an unpacked
+struct, and it can report a difference that is none where a variable's
+initial value, which the graph ignores, matters only in a rare state.
 
 ## What reads it
 
@@ -103,6 +123,8 @@ comparison:
 
 ## How it is held
 
-`tests/data/ir` holds the graph of each case. The `corpus_benchmarks` tests
+`tests/data/ir` holds the graph of each case and its Verilog, or why there is
+none. The `verilator_` tests simulate each case that prints, and graphs made
+by hand with every operation, register and latch. The `corpus_benchmarks` tests
 count the opaque nodes of each benchmark variant in the `ir.txt` beside its
 `check.txt`, a count that only falls: a change that raises one says why.

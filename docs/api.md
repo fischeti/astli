@@ -573,6 +573,15 @@ together are larger than its source, and most readers want each once. Ids are
 a module's own, `ModuleId` alone being the design's. What the graph means is
 in [`ir.md`](ir.md).
 
+```rust
+let printer = Printer::new(&modules);  // names each module once, for all it prints
+let verilog = printer.print(&module)?;  // Verilog, or every Refusal
+verilog.text; verilog.left_out;  // the nodes only simulation runs that write something
+```
+
+A `Refusal` is a span and a message, one for each thing in the module that
+is not lowered, so a module is printed whole or not at all.
+
 ## Formatting
 
 ```rust

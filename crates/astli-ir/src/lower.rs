@@ -131,6 +131,12 @@ impl<'a> Modules<'a> {
         })
     }
 
+    /// The name of each port of the module `id`, in order, as its signals
+    /// are named.
+    pub(crate) fn port_names(&self, id: ModuleId) -> impl Iterator<Item = &str> {
+        self.ports(id).iter().map(|port| &*port.name)
+    }
+
     pub fn lower(&self, id: ModuleId) -> Module {
         let frame = self.frames[id.index()];
         let definition = self.definition(id);
