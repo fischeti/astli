@@ -30,3 +30,4 @@ p
   44:18: ZB: array [0:1] of bit signed [31:0] = '{32'sd3, 32'sd4}
   57:14: AA: logic signed [31:0] = 32'sd6
   58:14: AB: pair_t = 8'd90
+  67:23: ZZ: tagged_t = 5'd21

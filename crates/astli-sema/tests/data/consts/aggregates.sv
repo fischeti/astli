@@ -56,4 +56,13 @@ package p;
 
   localparam AA = sum(A);
   localparam AB = swap(G);
+  // A default is given to a packed union whole, not to its members.
+  typedef struct packed {
+    logic valid;
+    union packed {
+      logic [3:0] raw;
+      struct packed {logic [1:0] high, low;} halves;
+    } u;
+  } tagged_t;
+  localparam tagged_t ZZ = '{valid: 1'b1, default: 5};
 endpackage

@@ -203,10 +203,15 @@ impl Elaboration {
     }
 
     /// Whether `default: value` given to a slot of type `ty` is given to
-    /// each of its members or elements rather than to it.
+    /// each of its members or elements rather than to it, as a packed
+    /// union, whose members share their bits, is.
     fn spreads(&self, cx: Cx, value: ExprId, ty: &Ty) -> bool {
         let aggregate = match ty {
-            Ty::Packed(packed) => matches!(packed.shape, Shape::Array { .. } | Shape::Struct(_)),
+            Ty::Packed(packed) => match &packed.shape {
+                Shape::Array { .. } => true,
+                Shape::Struct(ty) => !ty.union,
+                _ => false,
+            },
             Ty::Array(_) | Ty::Struct(_) => true,
             _ => false,
         };
