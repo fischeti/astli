@@ -5,7 +5,8 @@
 //! and the values of its parameter port list, each generate block built,
 //! and what sema cannot decide or find. With `--json` it writes the design
 //! instead: each body the tops build once, with its parameters and ports,
-//! and the tree as instances pointing at bodies.
+//! and the tree as instances pointing at bodies. With `--ir` it writes the
+//! word IR of each module the tops build.
 //!
 //! With no file named, the design is the package the current directory is
 //! in and its dependencies, as `check` reads it, and the tops are those
@@ -17,9 +18,10 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::sync::Arc;
 
+use astli_ir::{Modules, Source};
 use astli_sema::{
-    BodyEntry, ChildEntry, Connected, Connection, EntryKind, FileId, Hierarchy, ParameterEntry,
-    ParameterValue, PortEntry, Value,
+    BodyEntry, Built, ChildEntry, Connected, Connection, EntryKind, FileId, Hierarchy,
+    ParameterEntry, ParameterValue, PortEntry, Value,
 };
 use astli_text::{Origins, Span};
 use usage_rs::{Args, RunWith};
@@ -40,7 +42,7 @@ const PREVIEW: &str = "`astli elab` is a preview: what it writes may change in a
 /// Inspect the elaborated instance hierarchy for a top-level module (preview)
 #[derive(Args)]
 #[usage(
-    after_help = "A preview: what it writes, the tree and the JSON alike, may change in any release."
+    after_help = "A preview: what it writes, the tree, the JSON and the IR alike, may change in any release."
 )]
 pub struct Elab {
     #[usage(flatten)]
@@ -58,6 +60,9 @@ pub struct Elab {
     /// Write the elaborated design as JSON: each body built, with its parameters and ports, and the instance tree
     #[usage(long)]
     pub json: bool,
+    /// Write the hardware each module built describes: its signals, what drives them, and its instances
+    #[usage(long, conflicts("--json"))]
+    pub ir: bool,
     #[usage(flatten)]
     pub build: BuildArgs,
 }
@@ -87,9 +92,10 @@ impl RunWith<Ctx<'_>> for Elab {
             .collect();
         let rendered = render::reports(reported, |(origins, found)| Report::of(origins, &found))?;
         let reported = analysis::write(out, rendered)?;
-        let written = match self.json {
-            true => design(&analysis).to_string(),
-            false => (analysis.tops.iter())
+        let written = match (self.json, self.ir) {
+            (true, _) => design(&analysis).to_string(),
+            (_, true) => ir(&analysis),
+            _ => (analysis.tops.iter())
                 .map(|top| analysis.elaboration.dump(top.body))
                 .collect(),
         };
@@ -104,6 +110,28 @@ impl RunWith<Ctx<'_>> for Elab {
         analysis.leak();
         finished
     }
+}
+
+/// The word IR of each module the tops build.
+fn ir(analysis: &Analysis) -> String {
+    let bodies: Vec<_> = analysis.tops.iter().map(|top| top.body).collect();
+    let built = Built::new(&analysis.elaboration, &bodies);
+    let modules = Modules::new(&analysis.elaboration, &built);
+    let origins: HashMap<FileId, &Origins> = (analysis.files.iter().copied())
+        .zip(analysis.origins.iter().map(|it| &**it))
+        .collect();
+    let place = |source: &Source| {
+        let origins = origins[&source.file];
+        let at = origins.reported_at(source.span);
+        let line = origins.line_col(at.src_id, at.start);
+        match origins.path(at.src_id) {
+            Some(path) => format!("{}:{line}", path.display()),
+            None => line.to_string(),
+        }
+    };
+    modules
+        .each(|module| module.dump(&modules, &place))
+        .concat()
 }
 
 /// The design the tops build, as `--json` writes it:

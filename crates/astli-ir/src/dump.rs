@@ -1,0 +1,194 @@
+//! A module as text, to read and to compare.
+
+use std::fmt::Write;
+
+use crate::{
+    Bits, Direction, Edge, Link, Module, Modules, NodeKind, Of, Op, Part, Source, Uses, ValueId,
+    What, Why,
+};
+
+impl Module {
+    /// The module as text: its ports and other signals, each value, each
+    /// node with what it reads and writes, and each instance with what its
+    /// ports are connected to. `place` says where a source is.
+    ///
+    /// Bits after a name are those used, `[?]` some of them, and a `?`
+    /// after it all says the use is assumed rather than known.
+    pub fn dump(&self, modules: &Modules, place: &dyn Fn(&Source) -> String) -> String {
+        let mut out = String::new();
+        let design = modules.elaboration.design();
+        let name = &design.symbol(self.definition).name.text;
+        let prototype = if self.prototype { "extern " } else { "" };
+        writeln!(out, "{prototype}module {name} at {}", modules.path(self.id)).unwrap();
+        for port in &self.ports {
+            let signal = &self[port.signal];
+            let direction = direction(port.direction);
+            writeln!(out, "  {direction} {}: {}", signal.name, signal.ty).unwrap();
+        }
+        for signal in &self.signals[self.ports.len()..] {
+            let kind = if signal.net { "net" } else { "var" };
+            writeln!(out, "  {kind} {}: {}", signal.name, signal.ty).unwrap();
+        }
+        for (id, value) in self.values.iter().enumerate() {
+            let op = self.op(&value.op, value.width);
+            writeln!(out, "  %{id}: {} = {op}", value.width).unwrap();
+        }
+        for node in &self.nodes {
+            let kind = match &node.kind {
+                NodeKind::Assign(value) => format!("assign {}", id(*value)),
+                NodeKind::Reg {
+                    clock,
+                    edge: at,
+                    enable,
+                    data,
+                    reset,
+                } => {
+                    let mut text = format!("reg {} {}", edge(*at), id(*clock));
+                    if let Some(enable) = enable {
+                        write!(text, " if {}", id(*enable)).unwrap();
+                    }
+                    write!(text, " {}", id(*data)).unwrap();
+                    if let Some(reset) = reset {
+                        let (at, signal) = (edge(reset.edge), id(reset.signal));
+                        write!(text, ", reset {at} {signal} {}", id(reset.value)).unwrap();
+                    }
+                    text
+                }
+                NodeKind::Latch { enable, data } => {
+                    format!("latch if {} {}", id(*enable), id(*data))
+                }
+                NodeKind::Opaque(why) => match why {
+                    Why::Unlowered => "opaque".to_string(),
+                    Why::Undecided => "opaque, undecided".to_string(),
+                    Why::Unread(construct) => format!("opaque, unread {construct}"),
+                },
+                NodeKind::Simulation => "simulation".to_string(),
+            };
+            let what = match node.what {
+                What::Process(keyword) => keyword.keyword_text().unwrap_or("process"),
+                What::Assign => "assign",
+                What::Initial => "initial value",
+                What::Gate => "gate",
+                What::Connection => "connection",
+                What::Alias => "alias",
+                What::Generate => "generate",
+                What::Region => "region",
+            };
+            writeln!(out, "  {kind}: {what} at {}", place(&node.source)).unwrap();
+            self.uses(&node.uses, "    ", &mut out);
+        }
+        for instance in &self.instances {
+            let dims = match &instance.dims {
+                None => " [?]".to_string(),
+                Some(dims) => (dims.iter())
+                    .map(|(left, right)| format!(" [{left}:{right}]"))
+                    .collect(),
+            };
+            let of = match &instance.of {
+                Of::Module(id) => {
+                    let name = &design.symbol(modules.definition(*id)).name.text;
+                    format!("{name} at {}", modules.path(*id))
+                }
+                Of::Unknown(name) => format!("{name}, unknown"),
+            };
+            writeln!(out, "  instance {}{dims}: {of}", instance.name).unwrap();
+            for connection in &instance.connections {
+                let direction = connection.direction.map_or("unknown", direction);
+                write!(out, "    {direction} {}", connection.port).unwrap();
+                match &connection.link {
+                    Link::Opaque => {}
+                    Link::In(value) => write!(out, " = {}", id(*value)).unwrap(),
+                    Link::Out(parts) => write!(out, " to {}", self.parts(parts)).unwrap(),
+                }
+                out.push('\n');
+                self.uses(&connection.uses, "      ", &mut out);
+            }
+        }
+        out
+    }
+
+    fn uses(&self, uses: &Uses, indent: &str, out: &mut String) {
+        for (what, parts) in [("reads", &uses.reads), ("writes", &uses.writes)] {
+            if !parts.is_empty() {
+                writeln!(out, "{indent}{what} {}", self.parts(parts)).unwrap();
+            }
+        }
+        if uses.beyond {
+            writeln!(out, "{indent}reaches beyond the module").unwrap();
+        }
+    }
+
+    fn parts(&self, parts: &[Part]) -> String {
+        let parts: Vec<String> = (parts.iter())
+            .map(|part| {
+                let bits = match &part.bits {
+                    Bits::All => String::new(),
+                    Bits::Range(range) => bits(range.start, range.end - range.start),
+                    Bits::Some => "[?]".to_string(),
+                };
+                let sure = if part.certain { "" } else { "?" };
+                format!("{}{bits}{sure}", self[part.signal].name)
+            })
+            .collect();
+        parts.join(", ")
+    }
+
+    fn op(&self, op: &Op, width: u64) -> String {
+        match op {
+            Op::Constant(value) => value.to_string(),
+            Op::Undef => "undef".to_string(),
+            Op::Read { signal, low } => {
+                let signal = &self[*signal];
+                let part = match *low == 0 && signal.width() == Some(width) {
+                    true => String::new(),
+                    false => bits(*low, width),
+                };
+                format!("{}{part}", signal.name)
+            }
+            Op::Not(of) => format!("not {}", id(*of)),
+            Op::Parity(of) => format!("parity {}", id(*of)),
+            Op::Binary { op, lhs, rhs } => format!("{} {} {}", op.name(), id(*lhs), id(*rhs)),
+            Op::Mux {
+                select,
+                then,
+                other,
+            } => format!("mux {} {} {}", id(*select), id(*then), id(*other)),
+            Op::Extract { of, low } => format!("extract {}{}", id(*of), bits(*low, width)),
+            Op::Concat(parts) => {
+                let parts: Vec<String> = parts.iter().copied().map(id).collect();
+                format!("concat {}", parts.join(" "))
+            }
+            Op::Pick { of, at } => format!("pick {} at {}", id(*of), id(*at)),
+            Op::Put { of, at, with } => {
+                format!("put {} at {} {}", id(*of), id(*at), id(*with))
+            }
+        }
+    }
+}
+
+fn id(value: ValueId) -> String {
+    format!("%{}", value.index())
+}
+
+fn bits(low: u64, width: u64) -> String {
+    match width {
+        1 => format!("[{low}]"),
+        _ => format!("[{}:{low}]", (low + width).saturating_sub(1)),
+    }
+}
+
+fn edge(edge: Edge) -> &'static str {
+    match edge {
+        Edge::Pos => "posedge",
+        Edge::Neg => "negedge",
+    }
+}
+
+fn direction(direction: Direction) -> &'static str {
+    match direction {
+        Direction::Input => "input",
+        Direction::Output => "output",
+        Direction::Inout => "inout",
+        Direction::Ref => "ref",
+    }
+}

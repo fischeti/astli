@@ -1,0 +1,108 @@
+# The word IR
+
+The hardware each module of an elaborated design describes, as a graph:
+its ports and signals, what drives them, and its instances. It is the lowest
+of the levels [D23](plan.md#4-decisions) gives a design, in `astli-ir`,
+lowered from the typed bodies of `astli-sema` ([`sema.md`](sema.md)). The
+crate's docs say what each type is; this says what the graph promises, how
+the language maps to it, and why.
+
+```text
+HIR ──▶ typed body ──▶ word IR ──▶ check, structural lint, clocks and resets,
+        behavioural     hardware    plain Verilog, tools outside astli
+```
+
+## What it promises
+
+- **It is whole.** Every driver of a signal is a node that writes it or an
+  instance, and every process, assignment, gate and instance built is there
+  once. What is not lowered is an opaque node that lists the bits it reads
+  and writes.
+- **What is lowered is exact.** A value computes what the RTL computes under
+  synthesis semantics. Where a node is not sure, it is opaque; nothing in
+  between is marked or guessed.
+- **It has one form per construct.** Nothing is optimised, but that an
+  operation on constants is folded and a variable equal on both sides of a
+  branch gets no mux.
+- **It names what it comes from.** Signals and instances keep their names
+  through the blocks and interfaces they stand in, `gen_lane[0].bus.valid`,
+  spelled as escaped identifiers where they must be, so no two are alike.
+  Each node and value has a `Source`: its frame, its file and its span.
+
+`Modules` gives a design's modules, each made when it is asked for and in
+parallel by `each`, so memory is bounded by the largest per thread. A
+module depends on its own body and on its children's ports alone.
+
+## Decisions
+
+| # | Decision | Why |
+| --- | --- | --- |
+| I1 | One graph per module, for each distinct body, its generate blocks flattened into it. Hierarchy is kept | Instances whose parameters are equal share a body (S22), so OpenTitan's chip is 1,707 graphs. Flattening the design would give each instance its own. A generate block has no ports, so a node in one would reach out of it by name. |
+| I2 | An interface is flattened: a port into one port per signal its modport lists, or per signal of the interface where it names none, `bus.valid`; an instance into the module holding it, its processes with it | A reader then knows one kind of connection. Of the modules the EDA benchmarks build, fewer than one in a hundred have an interface port. |
+| I3 | A word is two-state, with `undef` for a value the source does not define: an `x` it writes, a select out of range, a division by zero, a `case` that says nothing of a value its enum has no member for. A reader may take `undef` for any value, and not the same one twice. A signal never holds an `x`, so `a === 'x` is 0. A `z` is not lowered | This is what synthesis makes of the source. What `x` does in simulation is the source's behaviour, not its hardware's. |
+| I4 | Registers and latches are inferred from what a process does, never from its keyword | A process is lowered once, and whether an `always_comb` holds state is what a rule asks of the result. |
+| I5 | An asynchronous reset is a field of a register, a synchronous one is not | `if (!rst_ni) q <= '0; else q <= d;` on a clock alone is one circuit whether `rst_ni` is a reset or an enable that loads zero. The mux is kept, and what knows which signals are resets decides. |
+| I6 | A `case` that covers every value of its selector makes no latch without a `default`, as `coverage` has it (S75) | `inferred-latch` and the graph then agree, and so do they with synthesis. |
+| I7 | A process that does not lower is one opaque node, whole, with why. What synthesis ignores, an `initial` or `final` procedure, an assertion, a variable's initial value, is a simulation node, which is not opaque | A half-lowered process would be wrong without saying so. Of the benchmarks' processes only simulation is ignored, and a tool refuses the opaque alone. |
+| I8 | Operations have no sign, and operands have the width they are used at | Every extension is a value of its own, so a reader needs no typing rules. It also means widths, signs and implicit conversions are gone: `x = sum` and `x = sum[7:0]` are one graph, and the rules that tell them apart read the typed body. |
+| I9 | The bits of a signal are numbered as `Elaboration::reach` numbers them: a packed value's from its least significant, an unpacked array's from its left bound's element, an unpacked struct's from its first member | One word per signal, whatever its type, and one numbering for what a node writes and what `check` compares. |
+| I10 | A crate of its own, over `astli-sema`'s public API | A reader of the hardware needs none of its internals, and a tool that builds on astli reads the same types astli does. |
+| I11 | The graph is no simulator's input. One would lower the typed body to an IR of its own, sharing how an expression lowers | It would need `x`, delays and an event schedule, and to run what is opaque here. So lowering an expression is kept apart from lowering a process, and depends on no node. |
+
+## How the language lowers
+
+An expression is a value for each operation, bottom up, its conversions
+written out in the typed body already. `&&`, `||` and `!` are on one-bit
+`Ne`-zero values; a reduction `&` is `Eq` to all ones, `|` is `Ne` to zero, `^` is
+`Parity`; a select at a constant is `Extract`, at a value `Pick`. A name reads
+the signal's bits, `Read`.
+
+A continuous assignment is an `Assign` node for each part its left side
+names: a concatenation gives one per operand. A net's initialiser is one
+too. A port connection is a `Link`: a value for an input, parts for an
+output. Where an output is wider or narrower than what it drives, lowering
+adds a signal between them.
+
+A process is run symbolically: each variable it writes holds a value, and a
+branch runs both arms from one state and joins each variable they differ in
+with a `Mux`. A loop unrolls, a call inlines, and after a `break` each later
+iteration depends on not having left. What a variable holds at the end is
+its data; the paths on which it is not written are the enable's:
+
+| The process | Gives |
+| --- | --- |
+| waits for an edge | a `Reg` for each variable, with an enable where a path leaves it alone |
+| waits for a second edge, whose level the outermost `if` tests | the same with a `reset`, its value that arm's |
+| waits for no edge, and writes on every path | an `Assign` |
+| waits for no edge, and leaves a path without a write | a `Latch` |
+
+## Checked by simulation
+
+The graph is printed as plain Verilog, and Verilator simulates it beside the
+original on the same random inputs; a difference is a bug in the lowering.
+Printing is lossless but for `undef`, printed as `x` and left out of the
+comparison:
+
+- One Verilog module per module, a name made unique from its definition's.
+- Each signal is one vector of its bits, whatever its type (I9), so the
+  comparison packs the original's ports.
+- An opaque node cannot be printed, and is an error that names it. A
+  simulation node is left out, with a warning where it writes a signal, as
+  `$readmemh` in an `initial` does.
+
+## What reads it
+
+- `check --top` lowers every design it builds and compares drivers on the
+  graph. Of a top marked `synthesis = true` each opaque node is an error;
+  of any other it is silent ([D25](plan.md#4-decisions)).
+- Rules that ask what the code builds: a latch, an asynchronous reset, a
+  register's keyword. Rules on widths, signs, selects and `case` read the
+  typed body, and the rest the source.
+- Clocks and resets followed through the hierarchy from a summary of each
+  module.
+
+## How it is held
+
+`tests/data/ir` holds the graph of each case. The `corpus_benchmarks` tests
+count the opaque nodes of each benchmark variant in the `ir.txt` beside its
+`check.txt`, a count that only falls: a change that raises one says why.

@@ -1,0 +1,48 @@
+module top at top
+  input clk_i: logic
+  input rst_ni: logic
+  input a_i: logic [7:0]
+  input sel_i: logic [2:0]
+  inout pad_io: logic
+  output y_o: logic [7:0]
+  output q_o: logic
+  var w: word_t
+  var mem: logic [3:0] [7:0]
+  var unused: logic
+  var start: logic
+  net sum: logic
+  simulation: initial value at 17:16
+    writes q_o
+  simulation: initial value at 26:9
+    reads a_i[0]
+    writes start
+  opaque: assign at 27:8
+    reads a_i[2:1]
+    writes sum
+  opaque: always_comb at 38:3
+    reads a_i[7:4]
+    writes w
+  opaque: always_ff at 45:3
+    reads clk_i, rst_ni, w[7], sum
+    writes q_o
+  opaque: always_ff at 48:3
+    reads clk_i, a_i, sel_i[1:0]
+    writes mem[?]
+  opaque: always_latch at 49:3
+    reads sel_i[2], mem[11:8]
+    writes y_o[3:0]
+  opaque: assign at 50:10
+    reads a_i[?], sel_i
+    writes y_o[4]
+  opaque: assign at 50:31
+    writes y_o[7:5]
+  opaque: assign at 51:10
+    reads q_o, sum
+    writes pad_io
+  opaque: always at 52:3
+    reads clk_i
+    reaches beyond the module
+  simulation: initial at 53:3
+    reads unused
+  simulation: assert at 54:3
+    reads clk_i, q_o, sum

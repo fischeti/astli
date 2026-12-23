@@ -53,6 +53,7 @@
 //! | [`fmt`] | The formatter. |
 //! | [`index`] | The modules, packages and classes files declare and use, and which files a design needs. |
 //! | [`sema`] | What a tree means: its declarations, statements and expressions lowered to a HIR, names resolved across files, and a design elaborated from its tops. |
+//! | [`ir`] | The hardware each module of an elaborated design describes, as a graph of words: its ports, signals, instances and what drives each. |
 //! | [`lint`] | Lint rules over one file's tree, a file of an elaborated design, and what its tops build. |
 //!
 //! Most tools start at [`parse::SyntaxTree`]. One that needs a file expanded,
@@ -77,6 +78,8 @@ pub use astli_diag as diag;
 pub use astli_fmt as fmt;
 #[doc(inline)]
 pub use astli_index as index;
+#[doc(inline)]
+pub use astli_ir as ir;
 #[doc(inline)]
 pub use astli_lint as lint;
 #[doc(inline)]

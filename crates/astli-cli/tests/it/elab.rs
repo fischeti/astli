@@ -109,6 +109,18 @@ fn elab_writes_the_design_as_json() {
          endmodule\n",
     );
 
+    // The same design as a graph: each body once, its blocks and the
+    // interface it holds flattened into it.
+    let graph = driver(&fixture).args(["elab", "d.sv", "--top", "top", "--ir"]);
+    let graph = stdout(&graph);
+    assert_eq!(graph.matches("module leaf at ").count(), 2, "{graph}");
+    assert!(
+        graph.contains("instance g_lane[0].u_lane: leaf at "),
+        "{graph}"
+    );
+    assert!(graph.contains("opaque: gate at d.sv:"), "{graph}");
+    assert!(!graph.contains("module bus_if"), "{graph}");
+
     let output = driver(&fixture).args(["elab", "d.sv", "--top", "top", "--json"]);
 
     // The design is written whatever the files hold, and that it may

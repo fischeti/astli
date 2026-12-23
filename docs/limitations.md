@@ -999,6 +999,31 @@ renames such a local name along with the declaration it shares a name with.
 anyway. **Revisit when** one compilation unit over all files is built.
 **Where** `astli-index/src/index.rs`
 
+## The word IR
+
+### Every process and assignment is opaque
+
+A node says which bits it reads and writes, not what it computes
+([`ir.md`](ir.md)). What it lists errs towards too much: a write in a
+branch whose condition is a constant 0 counts, and so do all the reads and
+writes of a function, whatever it is called with. **Revisit when** the
+construct lowers. **Where** `astli-ir/src/uses.rs`
+
+### An interface port of a top has no signals
+
+Nothing is connected to it, so no body of the interface is built, and what
+the module reads and writes through it is `beyond` the module. So it is with
+an array of interfaces of more than one dimension. **Revisit when** a top
+to be lowered has one. **Where** `astli-ir/src/scopes.rs`
+
+### A name into another module is not followed
+
+`u_core.state_q`, read or written from the module holding `u_core`, makes the
+node `beyond` its module, and nothing in `u_core` says so. A method called
+through an interface port does too. **Revisit when** what `check` compares
+moves to the graph, or a design meant for synthesis has one.
+**Where** `astli-ir/src/uses.rs`
+
 ## Packages
 
 ### HTTPS needs a CPU from about 2013, unless built with `aws-lc-rs`

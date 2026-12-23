@@ -116,6 +116,7 @@ dependencies = [
  "astli-diag",
  "astli-fmt",
  "astli-index",
+ "astli-ir",
  "astli-lint",
  "astli-parse",
  "astli-preproc",
@@ -133,6 +134,7 @@ dependencies = [
  "astli-diag",
  "astli-fmt",
  "astli-index",
+ "astli-ir",
  "astli-lint",
  "astli-lsp",
  "astli-package",
@@ -193,6 +195,20 @@ dependencies = [
  "astli-syntax",
  "astli-text",
  "rowan",
+ "rustc-hash 2.1.4",
+]
+
+[[package]]
+name = "astli-ir"
+version = "0.10.1"
+dependencies = [
+ "astli-parse",
+ "astli-preproc",
+ "astli-sema",
+ "astli-syntax",
+ "astli-testing",
+ "astli-text",
+ "rayon",
  "rustc-hash 2.1.4",
 ]
 

@@ -262,6 +262,7 @@ cargo run -- parse top.sv --quiet
 | `crates/astli-fmt` | Code formatter conforming to the lowRISC style guide |
 | `crates/astli-index` | Fast indexing of symbols declared and referenced across files |
 | `crates/astli-sema` | High-level Intermediate Representation (HIR), typing, and elaboration |
+| `crates/astli-ir` | The hardware each module of an elaborated design describes, as a graph |
 | `crates/astli-lint` | Syntactic and semantic lint rules |
 | `crates/astli-package` | Package discovery and `astli.toml` manifest parser |
 | `crates/astli-resolve` | Dependency resolution, version solver, and lockfile generation |

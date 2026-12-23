@@ -1,0 +1,71 @@
+module top at top
+  input a: logic
+  input b: logic [3:0]
+  output y: logic [3:0]
+  inout p: logic
+  net implicit_net: logic
+  var hi: logic [3:0]
+  var lo: logic [3:0]
+  var idx: logic [3:0]
+  var many: logic [7:0]
+  opaque: assign at 20:10
+    reads a
+    writes implicit_net
+  opaque: gate at 19:3
+    reads a, b[0]
+    writes y[0]
+  instance u_position: child at top.u_position
+    input a
+      reads a
+    input b
+      reads b
+    output y
+      writes hi[1:0], lo[3:2]
+    inout p
+      reads p
+      writes p
+  instance u_name: child at top.u_position
+    input a
+      reads a
+    input b
+      reads a, b
+    output y
+      writes hi
+  instance u_star: child at top.u_position
+    input a
+      reads a
+    input b
+      reads b
+    output y
+      reads idx[2:0]
+      writes many[?]
+    inout p
+      reads p
+      writes p
+  instance u_array [1:0]: child at top.u_position
+    input a
+      reads a
+    input b
+      reads b
+    output y
+      writes many
+    inout p
+      reads p
+      writes p
+  instance u_missing: missing, unknown
+    unknown x
+      reads a?
+      writes a?
+    unknown y
+      reads lo[0]?
+      writes lo[0]?
+  instance u_bound: bound at top.u_bound
+    input a
+      reads b[1]
+module child at top.u_position
+  input a: logic
+  input b: logic [3:0]
+  output y: logic [3:0]
+  inout p: logic
+module bound at top.u_bound
+  input a: logic
