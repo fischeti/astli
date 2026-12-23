@@ -287,12 +287,11 @@ fn disagreements(
 }
 
 fn check_frames(elaboration: &Elaboration, built: &Built) -> Vec<Checked> {
-    TypedBody::each(elaboration, built, |typed| {
+    TypedBody::each(elaboration, built, |typed, walked| {
         let mut found = Vec::new();
         let frame = &built.frames()[typed.frame()];
         let file = frame.file;
         let hir = &elaboration.design()[file];
-        let walked = elaboration.walk(frame.body);
         let mut say = |expr: hir::ExprId, what: String| {
             found.push((file, expr, format!("in {}: {what}", frame.path)))
         };
@@ -310,13 +309,13 @@ fn check_frames(elaboration: &Elaboration, built: &Built) -> Vec<Checked> {
                 }
             }
             // A constant inside what it is folded from, at its own type.
-            if let Some(value) = &expr.value
-                && !matches!(expr.kind, ExprKind::Convert { .. })
+            if !matches!(expr.kind, ExprKind::Convert { .. })
                 && expr.ty == expr.own
                 && parent[id.index()].is_some_and(|it| typed[it].hir != expr.hir)
+                && let Some(value) = typed.value(walked, id)
             {
                 let evaluated = walked.eval(expr.hir);
-                if **value != evaluated {
+                if value != evaluated {
                     say(
                         expr.hir,
                         format!("folded to {value}, eval gives {evaluated}"),
@@ -384,11 +383,11 @@ fn check_frames(elaboration: &Elaboration, built: &Built) -> Vec<Checked> {
         // Each conversion's value, and the type it is given to.
         let mut given: FxHashMap<hir::ExprId, Ty> = FxHashMap::default();
         let mut conversions = Vec::new();
-        elaboration.conversions(frame, &walked, |conversion| {
+        elaboration.conversions(frame, walked, |conversion| {
             conversions.push(conversion.kind)
         });
         for kind in &conversions {
-            if let Some((value, ty)) = target(elaboration, &walked, frame, kind) {
+            if let Some((value, ty)) = target(elaboration, walked, frame, kind) {
                 given.insert(value, ty);
             }
         }
@@ -503,11 +502,11 @@ fn check_frames(elaboration: &Elaboration, built: &Built) -> Vec<Checked> {
             contexts += walk.len();
             for (read, context) in read_back.iter().zip(&walk) {
                 outermost.entry(context.expr).or_default().push(read.outer);
-                let Some(value) = &typed[read.outer].value else {
+                let Some(value) = typed.value(walked, read.outer) else {
                     continue;
                 };
                 let evaluated = walked.eval_in(context);
-                if **value != evaluated {
+                if value != evaluated {
                     say(
                         context.expr,
                         format!("value {value}, eval_in gives {evaluated}"),
@@ -523,7 +522,7 @@ fn check_frames(elaboration: &Elaboration, built: &Built) -> Vec<Checked> {
 
         // Each conversion stands at the type it is given to.
         for kind in &conversions {
-            if let Some((value, ty)) = target(elaboration, &walked, frame, kind) {
+            if let Some((value, ty)) = target(elaboration, walked, frame, kind) {
                 let found = final_ty(value);
                 if !found.contains(&ty) {
                     let found: Vec<String> = found.iter().map(Ty::to_string).collect();
@@ -806,7 +805,9 @@ fn corpus_typed_bodies_are_the_same_on_one_thread_and_on_many() {
             let (_sessions, elaboration, built) = variant.elaborate();
             (built.iter())
                 .flat_map(|built| {
-                    TypedBody::each(&elaboration, built, |typed| typed.dump(&elaboration, built))
+                    TypedBody::each(&elaboration, built, |typed, walked| {
+                        typed.dump(walked, built)
+                    })
                 })
                 .collect::<Vec<String>>()
         })

@@ -134,7 +134,9 @@ fn snapshots_typed() {
         ];
         (built.iter())
             .flat_map(|built| {
-                TypedBody::each(&elaboration, built, |typed| typed.dump(&elaboration, built))
+                TypedBody::each(&elaboration, built, |typed, walked| {
+                    typed.dump(walked, built)
+                })
             })
             .collect()
     });

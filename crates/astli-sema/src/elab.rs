@@ -263,6 +263,10 @@ impl Walked<'_> {
         }
     }
 
+    pub(crate) fn elaboration(&self) -> &Elaboration {
+        self.elaboration
+    }
+
     /// [`Elaboration::expr_type`] in this body.
     pub fn expr_type(&self, expr: ExprId) -> Ty {
         self.elaboration.self_type(self.cx(), expr)

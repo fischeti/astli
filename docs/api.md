@@ -421,14 +421,15 @@ in why a parameter is unknown still share, and no memo splits on a reason;
 
 ```rust
 use astli_sema::typed::{TypedBody, ExprKind, Place};
-let typed = TypedBody::new(&elaboration, &built, frame);  // one frame of a Built, typed
-let all = TypedBody::each(&elaboration, &built, |typed| …);  // Vec<R>: f of each frame's, in parallel
+let walked = elaboration.walk(built.frames()[frame].body);
+let typed = TypedBody::new(&walked, &built, frame);  // one frame of a Built, typed
+let all = TypedBody::each(&elaboration, &built, |typed, walked| …);  // Vec<R>: f of each frame's, in parallel
 let packages = Built::packages(&elaboration);  // the packages, a frame each, typed the same way
 typed.members();                              // &[Member]: in source order, each generate construct its blocks
 typed[expr].ty;                               // Ty: what its value has where it stands
-typed[expr].value;                            // Option<Box<Value>>: where it is a constant, folded there
+typed.value(&walked, expr);                   // Option<Value>: where it is a constant, folded there when asked
 typed.operands(expr, |operand| …);            // what its kind holds, in order
-typed.dump(&elaboration, &built);             // a line per member, statement and expression
+typed.dump(&walked, &built);                  // a line per member, statement and expression
 ```
 
 The typed body is what a reader below the HIR walks, a synthesis frontend
@@ -448,8 +449,10 @@ its value has, and a conversion is a node, `ExprKind::Convert`, saying
 what it changes, width, signing, states or the kind of type, and `How`
 its bits move: an operand extended on the left, a value given to a
 target, a stream left-aligned in one, or a value unpacked into a stream,
-which a lowering to hardware has to tell apart. A constant
-carries its value at its type there, and keeps its operands. A name
+which a lowering to hardware has to tell apart. `value` folds
+a constant at its type there when it is asked, through the `Walked` that
+typed the body; a parameter's and an enum
+member's is `Elaboration::value`'s. A name
 carries a `Place`, the frame and the symbol, so that each iteration of a
 generate loop has its own variables; a package's member is at the
 package's body, whose frame `Built::packages` holds. It is built by one walk of a frame,
