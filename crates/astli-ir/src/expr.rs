@@ -4,13 +4,15 @@
 //! outside a process, nothing but the signals.
 //!
 //! What has no lowering gives `None`, and the values made on the way are
-//! the caller's to drop.
+//! the caller's to drop. What stopped it is recorded where it is met, the
+//! innermost first, so that what gives up for it need say nothing.
 
 use std::ops::Range;
 
 use astli_sema::typed::{ExprId, ExprKind, How, TypedBody};
 use astli_sema::{
-    self as sema, Bit, Bits, Driver, Hir, Packed, Shape, StructTy, SymbolRef, Ty, Walked,
+    self as sema, Bit, Bits, Construct, Driver, Hir, Holds, Packed, Reason, Shape, StructTy,
+    SymbolRef, Ty, Walked,
 };
 use astli_syntax::SyntaxKind::{self, *};
 use astli_text::Span;
@@ -21,7 +23,7 @@ use crate::frames::{Body, Frames};
 use crate::held::{Held, Seen, Variable};
 use crate::scopes::{At, Scopes};
 use crate::uses::Gathered;
-use crate::{Binary, SignalId, Source, ValueId};
+use crate::{Binary, SignalId, Source, Stopped, ValueId, Why};
 
 /// Code as it is run symbolically: an expression by itself, or the
 /// statements of a process and of what it calls.
@@ -34,6 +36,8 @@ pub(crate) struct Run<'b, 'a> {
     pub typed: &'b TypedBody,
     pub walked: &'b Walked<'b>,
     pub values: &'b mut Values,
+    /// The first thing that has no lowering, once something has none.
+    pub stopped: &'b mut Option<Stopped>,
     pub held: Held,
     /// What only simulation runs of it, and what that reads.
     pub left_out: Vec<(Source, Gathered)>,
@@ -91,7 +95,13 @@ impl Position {
 
 impl<'b, 'a> Run<'b, 'a> {
     /// What runs in `body`.
-    pub fn new(scopes: &'b Scopes<'b>, body: &Body<'b, 'a>, values: &'b mut Values) -> Run<'b, 'a> {
+    pub fn new(
+        scopes: &'b Scopes<'b>,
+        body: &Body<'b, 'a>,
+        values: &'b mut Values,
+        stopped: &'b mut Option<Stopped>,
+    ) -> Run<'b, 'a> {
+        *stopped = None;
         Run {
             scopes,
             frames: body.frames,
@@ -99,6 +109,7 @@ impl<'b, 'a> Run<'b, 'a> {
             typed: body.typed,
             walked: body.walked,
             values,
+            stopped,
             held: Held::default(),
             left_out: Vec::new(),
             picked: FxHashSet::default(),
@@ -127,9 +138,29 @@ impl<'b, 'a> Run<'b, 'a> {
         }
     }
 
+    /// Gives up for `why`, unless something within gave up before.
+    pub fn stop<T>(&mut self, why: Why, source: Source) -> Option<T> {
+        self.stopped.get_or_insert(Stopped { why, source });
+        None
+    }
+
+    /// Gives up for `what`, which astli does not lower.
+    pub fn unlowered<T>(&mut self, what: &'static str, source: Source) -> Option<T> {
+        self.stop(Why::Unlowered(what), source)
+    }
+
+    /// How many bits `expr` has, where it is made of bits.
+    pub fn width(&mut self, expr: ExprId) -> Option<u64> {
+        let ty = &self.typed[expr].ty;
+        match fixed(ty) {
+            Some(width) => Some(width),
+            None => self.stop(unfixed(self.scopes, ty), self.source(expr)),
+        }
+    }
+
     /// What `expr` computes, as wide as its type.
     pub fn value(&mut self, expr: ExprId) -> Option<ValueId> {
-        let width = fixed(&self.typed[expr].ty)?;
+        let width = self.width(expr)?;
         // What may be a constant however it is written is asked first, and
         // the rest only where it does not lower, as a call or a real does
         // not: constants lowered fold by themselves.
@@ -144,8 +175,16 @@ impl<'b, 'a> Run<'b, 'a> {
         );
         let value = match constant {
             true => self.constant(expr).or_else(|| self.computed(expr)),
-            false => self.computed(expr).or_else(|| self.constant(expr)),
-        }?;
+            false => self.computed(expr).or_else(|| {
+                let constant = self.constant(expr)?;
+                // Nor does what stopped it within matter then.
+                *self.stopped = None;
+                Some(constant)
+            }),
+        };
+        let Some(value) = value else {
+            return self.unlowered("this expression", self.source(expr));
+        };
         debug_assert_eq!(self.values.width(value), width, "{:?}", self.typed[expr]);
         (self.values.width(value) == width).then_some(value)
     }
@@ -165,6 +204,14 @@ impl<'b, 'a> Run<'b, 'a> {
         self.typed.value(self.walked, expr)
     }
 
+    /// The text `expr` is, a constant `string`.
+    pub fn text(&self, expr: ExprId) -> Option<Box<[u8]>> {
+        match self.known(expr)? {
+            sema::Value::String(text) => Some(text),
+            _ => None,
+        }
+    }
+
     fn integer(&self, expr: ExprId) -> Option<i64> {
         self.known(expr)?.bits()?.to_i64()
     }
@@ -172,20 +219,39 @@ impl<'b, 'a> Run<'b, 'a> {
     fn constant(&mut self, expr: ExprId) -> Option<ValueId> {
         let value = self.known(expr)?;
         let source = self.source(expr);
-        flat(self.values, &value, &self.typed[expr].ty, source)
+        let ty = &self.typed[expr].ty;
+        let constant = flat(self.values, &value, ty, source);
+        if constant.is_none() && value.bits().is_some_and(floats) {
+            return self.unlowered("a `z`", source);
+        }
+        constant
+    }
+
+    /// Gives up for calling what `callee` names, no subroutine of the
+    /// module or of a package: a method of an object, or a system task.
+    pub fn uncalled<T>(&mut self, callee: ExprId, source: Source) -> Option<T> {
+        match &self.typed[callee].kind {
+            ExprKind::System(name) if simulated(name) => {
+                self.stop(Why::NotHardware("a call only simulation runs"), source)
+            }
+            ExprKind::System(_) => self.unlowered("this system call", source),
+            ExprKind::Member { base, .. } => {
+                self.width(*base)?;
+                self.unlowered("this method", source)
+            }
+            _ => self.unlowered("this call", source),
+        }
     }
 
     fn computed(&mut self, expr: ExprId) -> Option<ValueId> {
         let typed = self.typed;
         let at = &typed[expr];
         let source = self.source(expr);
-        let width = fixed(&at.ty)?;
+        let width = self.width(expr)?;
         Some(match &at.kind {
             ExprKind::Name(_) | ExprKind::Select { .. } | ExprKind::Member { .. } => {
                 match self.read(expr, Seen::Now)? {
-                    Read::Bits(variable, bits) => {
-                        (self.held).read(self.values, variable, Seen::Now, bits, source)?
-                    }
+                    Read::Bits(variable, bits) => self.hold(variable, Seen::Now, bits, source)?,
                     Read::Value(value) => value,
                 }
             }
@@ -201,7 +267,7 @@ impl<'b, 'a> Run<'b, 'a> {
                 else_value,
             } => {
                 if !locals.is_empty() {
-                    return None;
+                    return self.unlowered("a pattern's variable", source);
                 }
                 let select = self.truth(*condition)?;
                 // The arm a constant rules out may not lower, as one that
@@ -222,13 +288,14 @@ impl<'b, 'a> Run<'b, 'a> {
                 ..
             } => self.call(*function, args, false, source)??,
             ExprKind::Call { callee, args, .. } => {
-                let ExprKind::System(name) = &typed[*callee].kind else {
-                    return None;
+                let (ExprKind::System(name), [arg]) = (&typed[*callee].kind, args.as_slice())
+                else {
+                    return self.uncalled(*callee, source);
                 };
-                let [arg] = args.as_slice() else {
-                    return None;
-                };
-                self.system(name, arg.value, width, source)?
+                match self.system(name, arg.value, width, source) {
+                    Some(value) => value,
+                    None => return self.uncalled(*callee, source),
+                }
             }
             ExprKind::Concat(parts) => match &at.ty {
                 Ty::Packed(_) => {
@@ -291,8 +358,8 @@ impl<'b, 'a> Run<'b, 'a> {
                 let of = self.value(*operand)?;
                 self.convert(of, &typed[*operand].ty, &at.ty, *how, source)?
             }
+            ExprKind::System(_) => return self.uncalled(expr, source),
             ExprKind::Literal
-            | ExprKind::System(_)
             | ExprKind::Postfix { .. }
             | ExprKind::Range { .. }
             | ExprKind::Assign { .. }
@@ -314,10 +381,18 @@ impl<'b, 'a> Run<'b, 'a> {
         let typed = self.typed;
         let (ExprKind::Select { base, .. } | ExprKind::Member { base, .. }) = &typed[expr].kind
         else {
-            return Some(Read::Value(match typed[expr].kind {
-                ExprKind::Name(_) => self.constant(expr)?,
-                _ => self.value(expr)?,
-            }));
+            return match (self.constant(expr), &typed[expr].kind) {
+                (Some(value), _) => Some(Read::Value(value)),
+                (None, ExprKind::Name(symbol)) => {
+                    let why = match symbol {
+                        Some(_) => Why::Unlowered("a name from outside its module"),
+                        // Sema finds nothing by that name.
+                        None => Why::Unknown,
+                    };
+                    self.stop(why, self.source(expr))
+                }
+                (None, _) => self.value(expr).map(Read::Value),
+            };
         };
         let source = self.source(expr);
         let width = fixed(&typed[expr].ty)?;
@@ -331,9 +406,7 @@ impl<'b, 'a> Run<'b, 'a> {
             return Some(Read::Bits(*variable, low..low + width));
         }
         let of = match base {
-            Read::Bits(variable, bits) => {
-                (self.held).read(self.values, variable, seen, bits, source)?
-            }
+            Read::Bits(variable, bits) => self.hold(variable, seen, bits, source)?,
             Read::Value(of) => of,
         };
         Some(Read::Value(match start {
@@ -375,9 +448,28 @@ impl<'b, 'a> Run<'b, 'a> {
         ))
     }
 
+    /// What the `bits` of `variable` hold, of what is `seen` there.
+    pub fn hold(
+        &mut self,
+        variable: Variable,
+        seen: Seen,
+        bits: Range<u64>,
+        source: Source,
+    ) -> Option<ValueId> {
+        let value = (self.held).read(self.values, variable, seen, bits, source);
+        if value.is_none() {
+            let why = match variable {
+                Variable::Signal(_) => CLOCK_READ,
+                _ => Why::Unlowered("a block's variable that is read before it is written"),
+            };
+            return self.stop(why, source);
+        }
+        value
+    }
+
     /// All the bits of `variable`, which `expr` names.
-    fn whole(&self, variable: Variable, expr: ExprId) -> Option<Range<u64>> {
-        let width = fixed(&self.typed[expr].ty)?;
+    fn whole(&mut self, variable: Variable, expr: ExprId) -> Option<Range<u64>> {
+        let width = self.width(expr)?;
         // An `extern` module's interface port may be of another body.
         if let Variable::Signal(signal) = variable
             && self.scopes.signals[signal.index()].width() != Some(width)
@@ -1032,9 +1124,13 @@ impl<'b, 'a> Run<'b, 'a> {
     pub fn target(&mut self, expr: ExprId) -> Option<Vec<(SignalId, Range<u64>)>> {
         let mut target = Vec::new();
         for part in self.parts(expr)? {
+            self.width(part)?;
             match self.read(part, Seen::Now)? {
                 Read::Bits(Variable::Signal(signal), bits) => target.push((signal, bits)),
-                _ => return None,
+                _ => {
+                    let what = "a target that an index picks outside a process";
+                    return self.unlowered(what, self.source(part));
+                }
             }
         }
         Some(target)
@@ -1066,7 +1162,7 @@ impl<'b, 'a> Run<'b, 'a> {
         source: Source,
     ) -> Option<()> {
         let parts = (self.parts(target)?.into_iter())
-            .map(|part| Some((part, fixed(&self.typed[part].ty)?)))
+            .map(|part| Some((part, self.width(part)?)))
             .collect::<Option<Vec<_>>>()?;
         let mut low = self.values.width(value);
         if parts.iter().map(|(_, width)| width).sum::<u64>() != low {
@@ -1110,7 +1206,14 @@ impl<'b, 'a> Run<'b, 'a> {
         }
         let of = match within {
             Read::Bits(variable, bits) => {
-                (self.held).around(self.values, variable, seen, bits, source)?
+                match (self.held).around(self.values, variable, seen, bits, source) {
+                    Some(value) => value,
+                    None => {
+                        let what =
+                            "a write to bits that an index picks where no clock holds the rest";
+                        return self.unlowered(what, source);
+                    }
+                }
             }
             Read::Value(of) => of,
         };
@@ -1141,7 +1244,11 @@ impl<'b, 'a> Run<'b, 'a> {
             _ => !self.within,
         };
         if !allowed {
-            return None;
+            let what = match variable {
+                Variable::Local(_) => "a nonblocking assignment to a block's variable",
+                _ => "a function that writes a signal within an expression",
+            };
+            return self.unlowered(what, source);
         }
         (self.held).write(self.values, variable, seen, bits, value, source);
         Some(())
@@ -1160,6 +1267,65 @@ pub(crate) fn fixed(ty: &Ty) -> Option<u64> {
         }
     }
     ty.bits().filter(|&bits| bits > 0 && integral(ty))
+}
+
+/// Why the process does not lower as run for one of two edges as its clock:
+/// it reads that signal, so it may be the other.
+pub(crate) const CLOCK_READ: Why = Why::Unlowered("a clock that its process reads");
+
+/// Why what is of type `ty`, which is not [`fixed`], is not lowered.
+fn unfixed(scopes: &Scopes, ty: &Ty) -> Why {
+    match ty {
+        Ty::Real { .. } => Why::NotHardware("a real number"),
+        Ty::String => Why::NotHardware("a string"),
+        Ty::Dynamic(ty) if ty.queue => Why::NotHardware("a queue"),
+        Ty::Dynamic(_) => Why::NotHardware("a dynamic array"),
+        Ty::Associative(_) => Why::NotHardware("an associative array"),
+        Ty::Class(_) | Ty::Null => Why::NotHardware("a handle to an object"),
+        Ty::Array(array) if fixed(&array.element).is_none() => unfixed(scopes, &array.element),
+        Ty::Struct(of) => (of.members.iter().find(|member| fixed(&member.ty).is_none()))
+            .map_or(UNSIZED, |member| unfixed(scopes, &member.ty)),
+        Ty::Unknown(unknown) => match unknown.reason() {
+            Reason::Opaque(file, region)
+                if scopes.elaboration.design()[file][region].holds == Holds::Code =>
+            {
+                Why::Unknown
+            }
+            Reason::Unresolved | Reason::Twice(_) | Reason::Unset => Why::Unknown,
+            Reason::Unmodelled(Construct::Syntax(EVENT_KW)) => Why::NotHardware("a named event"),
+            _ => Why::Unlowered("what astli gives no type"),
+        },
+        Ty::Packed(_) | Ty::Array(_) | Ty::Interface(_) => UNSIZED,
+    }
+}
+
+const UNSIZED: Why = Why::Unlowered("what has no size in bits");
+
+/// Whether the system function `name` gives what only a simulation has: its
+/// time, a file, a random number or a flag it is run with.
+fn simulated(name: &str) -> bool {
+    matches!(
+        name,
+        "$time"
+            | "$stime"
+            | "$realtime"
+            | "$random"
+            | "$urandom"
+            | "$urandom_range"
+            | "$fopen"
+            | "$fgetc"
+            | "$fgets"
+            | "$fscanf"
+            | "$fread"
+            | "$ftell"
+            | "$feof"
+            | "$test$plusargs"
+            | "$value$plusargs"
+    )
+}
+
+fn floats(bits: &Bits) -> bool {
+    (0..bits.width()).any(|bit| bits.bit(bit) == Bit::Z)
 }
 
 /// The first bit and the width of the member `name` of a struct or union of

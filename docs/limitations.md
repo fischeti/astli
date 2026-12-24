@@ -37,8 +37,9 @@ tools skip it, and so does a `slang` behind Yosys by default, but the
 standard gives a comment no meaning, and simulators and Verilator read the
 code: hiding it would hide a testbench's code from the tool checking it.
 So `check` reports what such a region lacks, as cva6's `instr_tracer` in
-the EDA benchmarks. **Revisit when** a synthesis-only build needs these
-regions gone and an `` `ifdef `` cannot stand in.
+the EDA benchmarks, and below a synthesized top what in it is no hardware, as
+the strings iDMA traces with in MemPool. **Revisit when** a synthesis-only
+build needs these regions gone and an `` `ifndef SYNTHESIS `` cannot stand in.
 **Where** `astli-preproc`
 
 ## Preprocessor
@@ -1022,20 +1023,22 @@ One that
   without having written them all, or shares them with another process, as
   each port of a memory with two does,
 - resets a register asynchronously to what is no constant,
-- waits for more than two edges, for an `edge` or with an `iff`,
+- waits for more than two edges, for an `edge` or with an `iff`, or for an
+  edge within its body,
 - reads a variable of a block before writing it, or gives one its initial
   value, unless it is written `automatic`: a module that is `automatic` as a
   whole is not told from any other,
-- calls a system task synthesis has no meaning for, forks, or waits for
-  anything within its body.
+- calls a system task that this crate does not know to be ignored, as
+  `$timeformat`.
 
-A gate is opaque too. Such a node says which bits it reads and writes, not
-what it computes ([`ir.md`](ir.md)), and errs towards too much: a write in a
-branch whose condition is a constant 0 counts, and so do all the reads and
-writes of a function, whatever it is called with. **Revisit when** a design
-to be lowered has one of them. The benchmarks have three such loops and two
-such memories, and what else is opaque in them writes a `z` or is for
-simulation.
+A gate is opaque too, and so is the table of a primitive a design declares.
+Below a synthesized top `check` reports each as `unsupported-construct`, and so
+it does the next section's. Such a node says which bits it reads and writes,
+not what it computes ([`ir.md`](ir.md)), and errs towards too much: a write in
+a branch whose condition is a constant 0 counts, and so do all the reads and
+writes of a function, whatever it is called with. **Revisit when** a design to
+be lowered has one of them. The benchmarks have three such loops and two such
+memories, and what else is opaque in them writes a `z` or is for simulation.
 **Where** `astli-ir/src/process.rs`, `astli-ir/src/uses.rs`
 
 ### Some assignments and connections are opaque

@@ -1,0 +1,16 @@
+hardware:
+14:3: error[unsupported-construct] astli does not lower a gate to hardware
+16:3: error[unsupported-construct] astli does not lower a gate to hardware
+18:3: error[unsupported-construct] astli does not lower a gate to hardware
+19:24: error[unsupported-construct] astli does not lower a `z` to hardware, in 19:10
+20:19: error[unsupported-construct] astli does not lower a name from outside its module to hardware, in 20:10
+24:5: error[unsupported-construct] astli does not lower a loop that no constant ends within 65,536 turns to hardware, in 22:3
+26:15: error[unsupported-construct] astli does not lower a write to bits that an index picks where no clock holds the rest to hardware, in 26:3
+27:3: error[unsupported-construct] astli does not lower a memory that another process writes too to hardware
+28:3: error[unsupported-construct] astli does not lower a memory that another process writes too to hardware
+29:3: error[unsupported-construct] astli does not lower an asynchronous reset to a value that is no constant to hardware
+33:5: error[unsupported-construct] astli does not lower a wait within a process to hardware, in 32:3
+36:3: error[unsupported-construct] astli does not lower a register of both edges of its clock to hardware
+37:3: error[unsupported-construct] astli does not lower an event with an `iff` to hardware
+43:11: error[unsupported-construct] astli does not lower a primitive's table to hardware
+54:12: error[unsupported-construct] astli does not lower a block's variable that is read before it is written to hardware, in 51:3

@@ -57,8 +57,8 @@ impl Module {
                 NodeKind::Latch { enable, data } => {
                     format!("latch if {} {}", id(*enable), id(*data))
                 }
-                NodeKind::Opaque(why) => match why {
-                    Why::Unlowered => "opaque".to_string(),
+                NodeKind::Opaque(stopped) => match stopped.why {
+                    Why::NotHardware(_) | Why::Unlowered(_) | Why::Unknown => "opaque".to_string(),
                     Why::Undecided => "opaque, undecided".to_string(),
                     Why::Unread(construct) => format!("opaque, unread {construct}"),
                 },
@@ -92,7 +92,7 @@ impl Module {
                 let direction = connection.direction.map_or("unknown", direction);
                 write!(out, "    {direction} {}", connection.port).unwrap();
                 match &connection.link {
-                    Link::Opaque => out.push_str(", opaque"),
+                    Link::Opaque(_) => out.push_str(", opaque"),
                     Link::In(value) => write!(out, " = {}", id(*value)).unwrap(),
                     Link::Out(parts) => write!(out, " to {}", self.parts(parts)).unwrap(),
                 }

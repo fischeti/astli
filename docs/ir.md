@@ -50,6 +50,7 @@ module depends on its own body and on its children's ports alone.
 | I9 | The bits of a signal are numbered as `Elaboration::reach` numbers them: a packed value's from its least significant, an unpacked array's from its left bound's element, an unpacked struct's from its first member | One word per signal, whatever its type, and one numbering for what a node writes and what `check` compares. |
 | I10 | A crate of its own, over `astli-sema`'s public API | A reader of the hardware needs none of its internals, and a tool that builds on astli reads the same types astli does. |
 | I11 | The graph is no simulator's input. One would lower the typed body to an IR of its own, sharing how an expression lowers | It would need `x`, delays and an event schedule, and to run what is opaque here. So lowering an expression is kept apart from lowering a process, and depends on no node. |
+| I12 | An opaque node or connection says what stopped it, the innermost construct that did and where: one no tool makes hardware of, a queue or a `fork`; one that this crate alone does not lower, a gate; or something that sema does not read or know, which it reports itself | The two are not one fault: the first is the design's to fix, and the second no judgement of it. Told apart where lowering stops, so `check` needs no list of its own of what is synthesizable, which could differ from what lowers. |
 
 ## How the language lowers
 
@@ -215,9 +216,10 @@ signal that resets another register asynchronously.
 
 ## What reads it
 
-- `check --top` lowers every design it builds and compares drivers on the
-  graph. Of a top marked `synthesis = true` each opaque node is an error;
-  of any other it is silent ([D25](plan.md#4-decisions)).
+- `check --top` lowers every module it builds. Below a top marked
+  `synthesis = true` each opaque node or connection is an error, one for each
+  place in the source that stopped it (I12); below any other it is silent
+  ([D25](plan.md#4-decisions)).
 - Rules that ask what the code builds: a latch, an asynchronous reset, a
   register's keyword. Rules on widths, signs, selects and `case` read the
   typed body, and the rest the source.

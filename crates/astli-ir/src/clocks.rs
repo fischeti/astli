@@ -656,7 +656,7 @@ impl Walk<'_> {
             moved(bits.clone(), 0, (count - 1 - of.1) * width)
         };
         match &connection.link {
-            Link::Opaque => self.unknown(at, signal, bits.clone(), how),
+            Link::Opaque(_) => self.unknown(at, signal, bits.clone(), how),
             Link::In(value) => self.value(parent, *value, among_all(), how),
             Link::Out(parts) => {
                 let bits = among_all();

@@ -15,10 +15,10 @@ use astli_syntax::SyntaxKind::{self, *};
 use astli_text::Span;
 use rustc_hash::FxHashSet;
 
-use crate::expr::{Run, fixed};
+use crate::expr::{CLOCK_READ, Run, fixed};
 use crate::held::{Branch, Held, Pin, Region, Seen, Start, Track, Variable, When, cut, split};
 use crate::uses::{Gathered, names_within};
-use crate::{Binary, Edge, NodeKind, Op, Reset, SignalId, Source, ValueId};
+use crate::{Binary, Edge, NodeKind, Op, Reset, SignalId, Source, ValueId, Why};
 
 /// What drives each part a process writes.
 type Drives = Vec<(NodeKind, SignalId, Range<u64>)>;
@@ -30,6 +30,13 @@ type Returned = (Option<ValueId>, Vec<(ExprId, ValueId, Ty)>);
 /// How many iterations and calls a process, or an expression, may take
 /// before it is given up as endless.
 const MAX_STEPS: u32 = 1 << 16;
+
+const VARYING_RESET: &str = "an asynchronous reset to a value that is no constant";
+
+/// Why a process that waits for two edges is no register: it is one of
+/// neither, or of both.
+const UNTESTED: Why =
+    Why::NotHardware("a process that waits for an edge of two signals and tests neither");
 
 impl<'b> Run<'b, '_> {
     /// What `process` is as hardware.
@@ -45,12 +52,15 @@ impl<'b> Run<'b, '_> {
                     body: Some(body),
                 } = &self.typed[body].kind
                 else {
-                    return None;
+                    return self.unlowered("an `always` that waits within its body", source);
                 };
                 match timing {
                     Timing::Star => self.combinational(*body, source),
                     Timing::Events(events) => self.waiting(events, *body, source),
-                    Timing::Delay(..) | Timing::Repeat(..) => None,
+                    Timing::Delay(..) => {
+                        self.stop(Why::NotHardware("a process that a delay runs"), source)
+                    }
+                    Timing::Repeat(..) => self.unlowered("a repeated event", source),
                 }
             }
         }
@@ -71,16 +81,23 @@ impl<'b> Run<'b, '_> {
         self.stuck = false;
         self.held = Held::new(clocked, pin, barred.to_vec());
         self.stmt(body)?;
-        // A level tested must be one the process does not change itself.
-        if pin.is_some() && !self.held.tested() {
-            return None;
-        }
+        let tested = self.held.tested();
         self.picked.extend(self.held.picked());
-        let written = std::mem::take(&mut self.held).finish(self.values, source)?;
+        let Some(written) = std::mem::take(&mut self.held).finish(self.values, source) else {
+            let what = "a variable written both blocking and not, at an index";
+            return self.unlowered(what, source);
+        };
+        if pin.is_some() && !tested && !written.is_empty() {
+            return self.stop(UNTESTED, source);
+        }
+        // A level tested must be one the process does not change itself.
         let kept = |signal: SignalId| {
             barred.contains(&signal) || pin.is_some_and(|pin| pin.signal == signal)
         };
-        (!written.iter().any(|&(signal, _)| kept(signal))).then_some(written)
+        if written.iter().any(|&(signal, _)| kept(signal)) {
+            return self.unlowered("a process that writes a signal it waits for", source);
+        }
+        Some(written)
     }
 
     /// One that waits for no edge: what it leaves alone on some path is a
@@ -107,23 +124,28 @@ impl<'b> Run<'b, '_> {
     /// of a clock, and of an asynchronous reset.
     fn waiting(&mut self, events: &[Event], body: StmtId, source: Source) -> Option<Drives> {
         if events.iter().any(|event| event.iff.is_some()) {
-            return None;
+            return self.unlowered("an event with an `iff`", source);
         }
         if events.iter().all(|event| event.edge.is_none()) {
             // What a list leaves out is read all the same, as synthesis has
             // it. A named event is no value.
-            let mut each = events.iter().map(|it| fixed(&self.typed[it.expr].ty));
-            return match each.all(|width| width.is_some()) {
-                true => self.combinational(body, source),
-                false => None,
-            };
+            for event in events {
+                self.width(event.expr)?;
+            }
+            return self.combinational(body, source);
         }
         let edges = (events.iter())
             .map(|event| {
-                let edge = match event.edge? {
-                    POSEDGE_KW => Edge::Pos,
-                    NEGEDGE_KW => Edge::Neg,
-                    _ => return None,
+                let edge = match event.edge {
+                    Some(POSEDGE_KW) => Edge::Pos,
+                    Some(NEGEDGE_KW) => Edge::Neg,
+                    Some(_) => {
+                        return self.unlowered("a register of both edges of its clock", source);
+                    }
+                    None => {
+                        let what = "a process that waits for an edge and for any change";
+                        return self.unlowered(what, source);
+                    }
                 };
                 // An edge is one of the lowest bit.
                 let value = self.value(event.expr)?;
@@ -137,13 +159,25 @@ impl<'b> Run<'b, '_> {
             }
             // The clock is the one the process does not read.
             [one, other] => {
-                let first = self.resettable(one, other, body, source);
-                first.or_else(|| {
-                    self.left_out.clear();
-                    self.resettable(other, one, body, source)
-                })
+                if let Some(drives) = self.resettable(one, other, body, source) {
+                    return Some(drives);
+                }
+                self.left_out.clear();
+                let first = self.stopped.take();
+                if let Some(drives) = self.resettable(other, one, body, source) {
+                    return Some(drives);
+                }
+                // Told is what stops it with the right one as its clock.
+                let wrong = |why| why == CLOCK_READ || why == UNTESTED;
+                if let Some(first) = first
+                    && (!wrong(first.why)
+                        || self.stopped.is_some_and(|other| other.why == UNTESTED))
+                {
+                    *self.stopped = Some(first);
+                }
+                None
             }
-            _ => None,
+            _ => self.unlowered("a process that waits for more than two edges", source),
         }
     }
 
@@ -158,7 +192,7 @@ impl<'b> Run<'b, '_> {
         source: Source,
     ) -> Option<Drives> {
         let &Op::Read { signal, low: bit } = &self.values.0[reset.index()].op else {
-            return None;
+            return self.unlowered("an edge of what is no signal", source);
         };
         let mut barred = Vec::new();
         self.values.reads(clock, |signal, _| barred.push(signal));
@@ -191,13 +225,15 @@ impl<'b> Run<'b, '_> {
                 let width = bits.end - bits.start;
                 let value = match given {
                     None => None,
-                    Some(piece) if piece.when != When::Always => return None,
+                    Some(piece) if piece.when != When::Always => {
+                        return self.unlowered(VARYING_RESET, source);
+                    }
                     Some(piece) => {
                         let value = cut(self.values, piece, &bits, source);
                         let mut constant = true;
                         self.values.reads(value, |_, _| constant = false);
                         if !constant {
-                            return None;
+                            return self.unlowered(VARYING_RESET, source);
                         }
                         Some(value)
                     }
@@ -254,8 +290,15 @@ impl<'b> Run<'b, '_> {
     // -------------------------------------------------------------- statements
 
     fn stmt(&mut self, stmt: StmtId) -> Option<()> {
+        let source = self.at_span(self.hir()[self.typed[stmt].hir].span);
+        match self.lowered(stmt, source) {
+            Some(()) => Some(()),
+            None => self.unlowered("this statement", source),
+        }
+    }
+
+    fn lowered(&mut self, stmt: StmtId, source: Source) -> Option<()> {
         let typed = self.typed;
-        let source = self.at_span(self.hir()[typed[stmt].hir].span);
         match &typed[stmt].kind {
             StmtKind::Empty => {}
             StmtKind::Expr(expr) => self.expr(stmt, *expr, source)?,
@@ -278,7 +321,7 @@ impl<'b> Run<'b, '_> {
                 else_branch,
             } => {
                 if !locals.is_empty() {
-                    return None;
+                    return self.unlowered("a pattern's variable", source);
                 }
                 let complete = matches!(qualifier, Some(UNIQUE_KW | PRIORITY_KW));
                 let mut arms = vec![(self.truth(*condition)?, *then_branch)];
@@ -307,7 +350,7 @@ impl<'b> Run<'b, '_> {
             StmtKind::Assertion { .. } | StmtKind::ConcurrentAssertion { .. } => {
                 let node = sema::Node::Stmt(typed[stmt].hir);
                 if assigns(self.hir(), node) {
-                    return None;
+                    return self.unlowered("an assertion that writes a variable", source);
                 }
                 self.leave_out(source.span, &[node])?;
             }
@@ -384,13 +427,26 @@ impl<'b> Run<'b, '_> {
             StmtKind::Continue => {
                 (self.held).leave(self.values, Region::Iteration, When::Always, source)?;
             }
-            StmtKind::Block { .. }
-            | StmtKind::Timed { .. }
-            | StmtKind::Wait { .. }
-            | StmtKind::Disable(_)
-            | StmtKind::Trigger(_)
-            | StmtKind::ProceduralAssign { .. }
-            | StmtKind::Opaque(_) => return None,
+            StmtKind::Block { .. } => return self.stop(Why::NotHardware("a `fork`"), source),
+            StmtKind::Timed { .. } => {
+                return self.unlowered("a wait within a process", source);
+            }
+            StmtKind::Wait { .. } => return self.stop(Why::NotHardware("a `wait`"), source),
+            StmtKind::Disable(_) => return self.unlowered("a `disable`", source),
+            StmtKind::Trigger(_) => {
+                return self.stop(Why::NotHardware("a named event"), source);
+            }
+            StmtKind::ProceduralAssign { keyword, .. } => {
+                return match keyword {
+                    FORCE_KW => self.stop(Why::NotHardware("a `force`"), source),
+                    RELEASE_KW => self.stop(Why::NotHardware("a `release`"), source),
+                    _ => self.unlowered("an `assign` within a process", source),
+                };
+            }
+            StmtKind::Opaque(region) => {
+                let construct = self.hir()[*region].construct;
+                return self.stop(Why::Unread(construct), source);
+            }
         }
         Some(())
     }
@@ -408,9 +464,12 @@ impl<'b> Run<'b, '_> {
     }
 
     /// Counts what is run again and again; `None` once it is too much.
-    fn count(&mut self) -> Option<()> {
+    fn count(&mut self, source: Source) -> Option<()> {
         self.steps += 1;
-        (self.steps < MAX_STEPS).then_some(())
+        match self.steps < MAX_STEPS {
+            true => Some(()),
+            false => self.unlowered("a loop that no constant ends within 65,536 turns", source),
+        }
     }
 
     /// Runs the turns of a loop, each numbered, until one says that no path
@@ -423,7 +482,7 @@ impl<'b> Run<'b, '_> {
         self.held.begin(Region::Loop);
         let mut round = 0;
         while turn(self, round)? {
-            self.count()?;
+            self.count(source)?;
             round += 1;
         }
         self.held.end(self.values, source);
@@ -511,9 +570,9 @@ impl<'b> Run<'b, '_> {
     ) -> Option<Option<ValueId>> {
         // One that calls itself may never end.
         if self.calls.contains(&function) {
-            return None;
+            return self.unlowered("a function that calls itself", source);
         }
-        self.count()?;
+        self.count(source)?;
         let outer = (self.at, self.typed, self.walked, self.driver, self.within);
         let depth = self.calls.len();
         self.within |= !statement;
@@ -524,7 +583,8 @@ impl<'b> Run<'b, '_> {
         let (result, given_back) = result?;
         // An expression may be evaluated on some paths alone.
         if !statement && !given_back.is_empty() {
-            return None;
+            let what = "a function that writes an argument within an expression";
+            return self.unlowered(what, source);
         }
         for (target, value, ty) in given_back {
             let to = &self.typed[target].ty;
@@ -550,7 +610,13 @@ impl<'b> Run<'b, '_> {
             return None;
         }
         let (at, walked, typed, called) =
-            (self.frames).subroutine(self.scopes, self.at, function)?;
+            match (self.frames).subroutine(self.scopes, self.at, function) {
+                Some(found) => found,
+                None => {
+                    let what = "a subroutine of a class or of another module";
+                    return self.unlowered(what, source);
+                }
+            };
         let mut given = Vec::new();
         for formal in &called.formals {
             let symbol = SymbolRef {
@@ -596,7 +662,7 @@ impl<'b> Run<'b, '_> {
         self.held.end(self.values, source);
         let mut left = |symbol, ty| {
             let (bits, variable) = (0..fixed(ty)?, Variable::Local(symbol));
-            (self.held).read(self.values, variable, Seen::Now, bits, source)
+            self.hold(variable, Seen::Now, bits, source)
         };
         let result = match called.returns.as_ref().filter(|ty| fixed(ty).is_some()) {
             Some(returns) => Some(left(function, returns)?),
@@ -678,7 +744,7 @@ impl<'b> Run<'b, '_> {
         };
         // A static one is given it once, before anything runs.
         if !automatic {
-            return None;
+            return self.unlowered("a static variable's initial value", source);
         }
         let value = self.value(init)?;
         let bits = 0..self.values.width(value);
@@ -705,7 +771,9 @@ impl<'b> Run<'b, '_> {
                         let span = self.hir()[typed[*delays.first()?].hir].span;
                         self.leave_out(span, &nodes)?;
                     }
-                    Some(_) => return None,
+                    Some(_) => {
+                        return self.unlowered("a wait within an assignment", source);
+                    }
                 }
                 let seen = match op {
                     LT_EQ => Seen::Later,
@@ -734,7 +802,7 @@ impl<'b> Run<'b, '_> {
                 ExprKind::System(name) if ignored(name) => {
                     self.leave_out(source.span, &[sema::Node::Stmt(typed[stmt].hir)])
                 }
-                _ => None,
+                _ => self.uncalled(*callee, source),
             },
             ExprKind::System(name) if ignored(name) => self.leave_out(source.span, &[]),
             _ => None,
@@ -752,12 +820,23 @@ impl<'b> Run<'b, '_> {
             items,
         } = &typed[stmt].kind
         else {
-            return None;
+            return match typed[stmt].kind {
+                StmtKind::Case {
+                    keyword: RANDCASE_KW,
+                    ..
+                } => self.stop(Why::NotHardware("a `randcase`"), source),
+                _ => self.unlowered("a `case` that matches patterns", source),
+            };
         };
         if items.iter().any(|item| !item.locals.is_empty()) {
-            return None;
+            return self.unlowered("a pattern's variable", source);
         }
-        let tested = self.value(*selector)?;
+        // A string has no bits to compare, so the constant ones are here.
+        let text = self.text(*selector);
+        let tested = match text {
+            Some(_) => None,
+            None => Some(self.value(*selector)?),
+        };
         let (mut arms, mut default) = (Vec::new(), None);
         for item in items {
             if item.labels.is_empty() {
@@ -766,7 +845,16 @@ impl<'b> Run<'b, '_> {
             }
             let mut matched: Option<ValueId> = None;
             for &label in &item.labels {
-                let holds = self.label(*keyword, *inside, *selector, tested, label)?;
+                let holds = match tested {
+                    Some(tested) => self.label(*keyword, *inside, *selector, tested, label)?,
+                    None => {
+                        let label = self.text(label).or_else(|| {
+                            self.width(label)?;
+                            None
+                        })?;
+                        self.values.filled(text.as_ref() == Some(&label), 1, source)
+                    }
+                };
                 matched = Some(match matched {
                     None => holds,
                     Some(matched) => self.values.binary(Binary::Or, matched, holds, source),

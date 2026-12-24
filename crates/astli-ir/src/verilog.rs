@@ -508,10 +508,12 @@ impl<'p> Print<'p> {
     fn node(&mut self, id: usize) {
         let node = &self.module.nodes[id];
         match &node.kind {
-            NodeKind::Opaque(why) => {
+            NodeKind::Opaque(stopped) => {
                 let what = node.what.name();
-                let message = match why {
-                    Why::Unlowered => format!("this `{what}` is not lowered"),
+                let message = match stopped.why {
+                    Why::NotHardware(_) | Why::Unlowered(_) | Why::Unknown => {
+                        format!("this `{what}` is not lowered")
+                    }
                     Why::Undecided => "which arm of this is built is not known".to_string(),
                     Why::Unread(construct) => format!("this {construct} is not lowered"),
                 };
@@ -610,7 +612,7 @@ impl<'p> Print<'p> {
                 .position(|name| *name == *connection.port)
                 .expect("a connection is of a port");
             let text = match &connection.link {
-                Link::Opaque => {
+                Link::Opaque(_) => {
                     let message = format!(
                         "what `{}` of `{}` is connected to is not lowered",
                         connection.port, instance.name

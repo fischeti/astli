@@ -57,7 +57,8 @@
 //! writes, where it stands and [`Why`], not what it computes. The graph is
 //! whole all the same: whatever drives a signal is a node that writes it,
 //! or an instance. What a node may do to anything that is no signal of its
-//! module, [`Uses::beyond`] says.
+//! module, [`Uses::beyond`] says. [`check`] reports each such node, and each
+//! such connection, below a top that is synthesized.
 //!
 //! # Clocks and resets
 //!
@@ -71,6 +72,7 @@
 //! Verilog, for tools that read no more, and refuses any other.
 
 mod build;
+mod check;
 mod clocks;
 mod dump;
 mod expr;
@@ -90,6 +92,7 @@ use astli_sema::{Construct, FileId, SymbolRef, Ty};
 use astli_syntax::SyntaxKind;
 use astli_text::Span;
 
+pub use check::{NOT_SYNTHESIZABLE, check};
 pub use clocks::{Clocks, InstanceId, Made, Nets, Origin, Reach, Register};
 pub use lower::Modules;
 pub use value::{Binary, Op, Value, ValueId};
@@ -236,7 +239,7 @@ pub enum NodeKind {
     /// Gives its part `data` while `enable` holds.
     Latch { enable: ValueId, data: ValueId },
     /// What is not lowered: it may compute anything from what it reads.
-    Opaque(Why),
+    Opaque(Stopped),
     /// What synthesis ignores: an `initial` or `final` procedure, an
     /// assertion, a variable's initial value, a `$display` in a process
     /// whose other statements are lowered.
@@ -288,11 +291,25 @@ pub struct Reset {
     pub value: ValueId,
 }
 
-/// Why a node is opaque.
+/// What keeps a node or a connection from being lowered, and where that
+/// stands: the node itself, or something within it or in what it calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stopped {
+    pub why: Why,
+    pub source: Source,
+}
+
+/// Why something is opaque.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {
-    /// astli does not lower it yet.
-    Unlowered,
+    /// It is no hardware, and no synthesis tool builds it: what it is, as a
+    /// message names it, `a queue`.
+    NotHardware(&'static str),
+    /// astli does not lower it, though a synthesis tool may: what it is, as
+    /// a message names it, `a gate`.
+    Unlowered(&'static str),
+    /// Sema does not know what it means, for a cause that `check` reports.
+    Unknown,
     /// Sema cannot decide which arms of a generate construct are built.
     Undecided,
     /// It is, or stands in, a construct sema does not read.
@@ -308,7 +325,8 @@ pub enum What {
     Assign,
     /// A variable's initialiser.
     Initial,
-    /// A gate or a switch.
+    /// A gate or a switch, or a primitive that a design declares: its table,
+    /// or an instance of it without a name.
     Gate,
     /// What connects a port of an interface instance, which is flattened
     /// into the module.
@@ -406,7 +424,7 @@ pub struct Connection {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Link {
     /// Not lowered: only what it uses is known.
-    Opaque,
+    Opaque(Stopped),
     /// An input, given a value of the port's width.
     In(ValueId),
     /// An output, driving these parts, the most significant first and
