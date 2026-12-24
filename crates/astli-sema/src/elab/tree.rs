@@ -10,7 +10,7 @@ use astli_syntax::SyntaxKind::*;
 use astli_syntax::spelled_name;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::expr::{merge, truth};
+use super::expr::truth;
 use super::{Blocks, Body, BodyId, Cx, Elaboration, Given, Run};
 use crate::bind::{self, Bound};
 use crate::design::{BindTarget, Design, FileId, SymbolRef};
@@ -1065,10 +1065,8 @@ impl Elaboration {
     /// Which arm of a generate `case` is built: the first with a label equal
     /// to the selector, `x` and `z` included, or the `default`.
     fn decide_case(&self, cx: Cx, selector: ExprId, arms: &[GenerateArm]) -> Decision {
-        let labels = arms.iter().flat_map(|arm| &arm.conditions);
-        let ty = labels.fold(self.self_type(cx, selector), |ty, &label| {
-            merge(&ty, &self.self_type(cx, label))
-        });
+        let labels: Vec<_> = (arms.iter().flat_map(|arm| &arm.conditions).copied()).collect();
+        let ty = self.set_type(cx, selector, &labels);
         let value = self.eval_at(cx, selector, &ty);
         let mut default = None;
         for arm in arms {

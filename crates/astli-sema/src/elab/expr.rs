@@ -108,19 +108,10 @@ impl Elaboration {
                 let untyped =
                     |arm: ExprId| matches!(hir[arm].kind, ExprKind::Pattern { ty: None, .. });
                 let fill = |arm: ExprId| hir[arm].kind.is_fill();
-                // A string literal against a `string` is one too.
-                let text = |arm: ExprId| hir[arm].kind.is_string();
                 match (untyped(*then_value), untyped(*else_value)) {
                     (false, true) if !fill(*then_value) => self.self_type(cx, *then_value),
                     (true, false) if !fill(*else_value) => self.self_type(cx, *else_value),
-                    _ => match (
-                        self.self_type(cx, *then_value),
-                        self.self_type(cx, *else_value),
-                    ) {
-                        (Ty::String, _) if text(*else_value) => Ty::String,
-                        (_, Ty::String) if text(*then_value) => Ty::String,
-                        (a, b) => merge(&a, &b),
-                    },
+                    _ => self.common(cx, *then_value, *else_value),
                 }
             }
             ExprKind::Select { base, index, range } => match self.self_type(cx, *base) {
@@ -490,6 +481,17 @@ impl Elaboration {
         operand(value, ty)
     }
 
+    /// The type two operands are compared at, or two arms of `?:` give.
+    pub(super) fn common(&self, cx: Cx, lhs: ExprId, rhs: ExprId) -> Ty {
+        let text = |expr: ExprId| self.design[cx.file][expr].kind.is_string();
+        // A string literal against a `string` is one too.
+        match (self.self_type(cx, lhs), self.self_type(cx, rhs)) {
+            (Ty::String, _) if text(rhs) => Ty::String,
+            (_, Ty::String) if text(lhs) => Ty::String,
+            (lhs, rhs) => merge(&lhs, &rhs),
+        }
+    }
+
     /// The type `tested` and the members of `set` are compared at: the
     /// widest of them, as a case's selector and labels are. An unpacked
     /// array counts by its elements, a range by its bounds but `$`, and a
@@ -505,7 +507,10 @@ impl Elaboration {
             };
             for bound in bounds.into_iter().flatten() {
                 if !matches!(hir[bound].kind, ExprKind::Keyword(DOLLAR)) {
-                    ty = merge(&ty, singular(&self.self_type(cx, bound)));
+                    // A string literal against a `string` is one too.
+                    if ty != Ty::String || !hir[bound].kind.is_string() {
+                        ty = merge(&ty, singular(&self.self_type(cx, bound)));
+                    }
                 }
             }
         }
@@ -557,7 +562,7 @@ impl Elaboration {
                 apply(op, lhs, self.eval_self(cx, rhs))
             }
             Some(Operator::Compare) => {
-                let common = merge(&self.self_type(cx, lhs), &self.self_type(cx, rhs));
+                let common = self.common(cx, lhs, rhs);
                 let lhs = self.eval_at(cx, lhs, &common);
                 let rhs = self.eval_at(cx, rhs, &common);
                 match compare(op, &lhs, &rhs) {
