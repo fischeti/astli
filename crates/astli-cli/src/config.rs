@@ -439,7 +439,7 @@ fn named(
         // A pattern no name matches is a mistake rather than a style, and
         // where the package's name stands decides whether it is one:
         // `3d_link` cannot begin a name, but may follow `blk_`.
-        if written != *value && !identifiable(value) {
+        if written != *value && !value.split('.').all(identifiable) {
             return Err(format!(
                 "{}: {} is {} in the package {}, which no SystemVerilog identifier matches",
                 mark::code(key),

@@ -1,0 +1,6 @@
+27:3: [clock-crossing] `top.one_q` on clock `top.clk_b_i` reads `top.direct_q` from clock `top.clk_a_i` without a synchronizer (take it through two flops, with nothing else reading the first)
+49:3: [clock-crossing] `top.early_first_q` on clock `top.clk_b_i` reads `top.early_q` from clock `top.clk_a_i` without a synchronizer (take it through two flops, with nothing else reading the first)
+56:3: [clock-crossing] `top.i_sync_both.first_q` on clock `top.clk_b_i` reads `top.left_q` from clock `top.clk_a_i` without a synchronizer (bits that change together may arrive apart: use a handshake or a FIFO)
+62:3: [clock-crossing] `top.bus_first_q` on clock `top.clk_b_i` reads `top.bus_q` from clock `top.clk_a_i` without a synchronizer (bits that change together may arrive apart: use a handshake or a FIFO)
+68:3: [clock-crossing] `top.loaded_q` on clock `top.clk_b_i` reads `top.held_q` from clock `top.clk_a_i` without a synchronizer (bits that change together may arrive apart: use a handshake or a FIFO)
+71:3: [clock-crossing] `top.enabled_q` on clock `top.clk_b_i` reads `top.enable_q` from clock `top.clk_a_i` without a synchronizer (synchronize it before it enables a register)

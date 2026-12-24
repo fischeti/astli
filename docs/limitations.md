@@ -332,6 +332,24 @@ takes it, but not down into an instance where none does, so what logic makes
 of it there is not reported. **Revisit when** a design passes its resets in
 a struct. **Where** `astli-ir/src/clocks.rs` (`Clocks::reset_nets`)
 
+### Bits synchronized apart are not known to meet again
+
+`clock-crossing` accepts one bit through two flops, and does not ask
+whether another bit of the same source goes through two flops of its own and
+the two are used together, as a binary counter sent through one synchronizer
+a bit is. Two resets of one clock are not compared either: a register that
+one clears, feeding one that it does not, is common and harmless unless the
+first can fire alone, which only the project knows. **Revisit when** a
+project asks, with what it would then have to name.
+**Where** `astli-ir/src/crossings.rs`
+
+### A clock is named by a whole signal
+
+`[top.NAME.clocks]` takes a signal's path, not a bit of it, so the clocks of
+a `logic [3:0] clk` get one name or none. **Revisit when** a design keeps
+several clocks in one vector and needs them named.
+**Where** `astli-lint/src/hardware.rs` (`know`)
+
 ### `signal-name-style` allows a name ending in `_` and a number
 
 lowRISC's guide forbids `foo_1`, since synthesis names a bus's nets that way;

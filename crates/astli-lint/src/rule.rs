@@ -483,6 +483,13 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "clock-crossing",
+        group: Group::Restriction,
+        summary: "a register whose data one on another clock takes without two flops in a row",
+        check: Check::Hardware(clocks::clock_crossing),
+        options: &[CROSSING_SAFE],
+    },
+    Rule {
         name: "comparison-parentheses",
         group: Group::Restriction,
         summary: "a comparison inside `&&` or `||` without parentheses, as `a == b && c`",
@@ -765,6 +772,15 @@ const FORBIDDEN_ALLOW: RuleOption = RuleOption {
     kind: OptionKind::Names,
     default: &[],
     summary: "the names, each spelled out or with a `*` for the rest, that it never reports, though `names` matches them",
+};
+
+/// What `clock-crossing` trusts. A handshake or a FIFO is right by how its
+/// parts work together, which no path between two registers shows.
+const CROSSING_SAFE: RuleOption = RuleOption {
+    key: "safe",
+    kind: OptionKind::Names,
+    default: &[],
+    summary: "the modules, or signals of a module, as `otp_ctrl.fuses_o`, each spelled out or with a `*` for the rest, whose crossings are safe",
 };
 
 /// What `missing-doc-comment` asks a doc comment of: a module, and each

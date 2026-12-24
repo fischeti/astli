@@ -10,6 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use astli_index::{Index, Summary};
+use astli_lint::NamedClocks;
 use astli_parse::parse_expanded;
 use astli_preproc::Build;
 use astli_sema::{BodyId, Design, Elaboration, FileId, Hir, TopValue, lower};
@@ -198,6 +199,11 @@ impl Analysis {
     pub(crate) fn synthesized(&self) -> Vec<BodyId> {
         let tops = self.tops.iter().filter(|top| top.top.synthesis);
         tops.map(|top| top.body).collect()
+    }
+
+    /// The clocks each top's table names, by its body.
+    pub(crate) fn clocks(&self) -> Vec<(BodyId, NamedClocks)> {
+        (self.tops.iter().map(|it| (it.body, it.top.clocks.clone()))).collect()
     }
 
     /// Leaves the design to the operating system: dropping every HIR and

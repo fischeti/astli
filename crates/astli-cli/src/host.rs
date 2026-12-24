@@ -345,6 +345,7 @@ fn leveled(root: &Path, run: &Run, plan: &Plan) -> Leveled {
 fn analysed(run: &Run, plan: &Plan, analysis: Analysis, levels: &Leveled) -> Result<Analysed> {
     let names = analysis.top_names();
     let (tops, synthesized) = (analysis.bodies(), analysis.synthesized());
+    let clocks = analysis.clocks();
     let Analysis {
         elaboration,
         files,
@@ -403,7 +404,9 @@ fn analysed(run: &Run, plan: &Plan, analysis: Analysis, levels: &Leveled) -> Res
         memo: Memo::default(),
     })
     .collect();
-    Ok(Analysed::new(elaboration, index, units, tops, synthesized))
+    let mut analysed = Analysed::new(elaboration, index, units, tops, synthesized);
+    analysed.clocks = clocks;
+    Ok(analysed)
 }
 
 /// `problem` as plain text, without the marks a terminal styles.

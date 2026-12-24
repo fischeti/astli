@@ -613,6 +613,13 @@ for (module, nets) in clocks.modules().iter().zip(clocks.reset_nets()) {  // or 
 }
 ```
 
+```rust
+clocks.known = known;  // the clocks a project names, and what it says is safe
+for crossing in clocks.crossings() {  // data one clock's register gives another's unsafely
+    crossing.from; crossing.to; crossing.clocks; crossing.hazard;
+}
+```
+
 `Clocks` borrows nothing and keeps no answer, so a reader that needs one
 again keeps it.
 
@@ -659,7 +666,7 @@ writes them, a flag's `true` or `false` too, so a driver reading
 reports through `SyntaxTree::span`, which gives a node's range in the file.
 
 ```rust
-let linter = Linter::new(&elaboration, Some(&built), [&config]);  // once: what every file spells, and what `built` builds
+let linter = Linter::new(&elaboration, Some(&built), &clocks, [&config]);  // once: what every file spells, and what `built` builds
 linter.lint(file, &origins, &waivers, &config)  // design and built rules
 config.needs(Layer::Design)          // whether to build a design at all
 config.needs(Layer::Built)           // whether `--top` gives a rule more
