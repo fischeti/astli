@@ -81,8 +81,8 @@ impl Reach {
         self.how.has(How::STATE)
     }
 
-    /// Whether something not lowered stands between, so that it may not begin
-    /// here at all.
+    /// Whether something not lowered drives the origin, so that it may follow
+    /// any other.
     pub fn opaque(&self) -> bool {
         self.how.has(How::OPAQUE)
     }
@@ -116,9 +116,9 @@ enum Driver {
 /// The tree the tops build, in which each register's clock and reset are
 /// followed back to where they begin.
 ///
-/// Whatever is not lowered is taken to depend on all it reads, and to be an
-/// origin besides, so two clocks are never taken for one because something
-/// between them was not understood.
+/// What something not lowered drives is an origin, whatever that reads, so
+/// two clocks are never taken for one because something between them was not
+/// understood.
 pub struct Clocks {
     modules: Vec<Module>,
     /// What may drive each signal of each module.
@@ -277,7 +277,8 @@ impl Clocks {
     fn drives(&self, at: InstanceId, signal: SignalId) -> bool {
         !self.given(at, signal)
             || self.drivers(at, signal).iter().any(|driver| match *driver {
-                Driver::Node(_) => true,
+                Driver::Node(node) => (self.module(at).nodes[node].uses.writes.iter())
+                    .any(|part| part.signal == signal && part.certain),
                 Driver::Instance(place, port) => {
                     let connection = &self.module(at).instances[place].connections[port];
                     self.placed[at.index()].children[place].is_some_and(|child| {
@@ -434,15 +435,6 @@ impl Walk<'_> {
         }
     }
 
-    /// Goes on to all that something not lowered reads.
-    fn unknown(&mut self, at: InstanceId, reads: &[Part], how: How) {
-        for part in reads {
-            let bits = range(self.clocks.module(at), part);
-            let how = how.then(How::ANY.and(How::OPAQUE));
-            self.signal(at, part.signal, bits, how);
-        }
-    }
-
     /// Goes on from bits of a signal to what drives them.
     fn step(&mut self, (at, signal, low, high): Step, how: How) {
         let clocks = self.clocks;
@@ -453,7 +445,8 @@ impl Walk<'_> {
             self.outward(at, signal, &bits, how);
         }
         let mut driven = Vec::new();
-        let mut unknown = Vec::new();
+        // What may drive it, which counts only where nothing is sure to.
+        let mut unsure = module.prototype;
         for &driver in clocks.drivers(at, signal) {
             let node = match driver {
                 Driver::Node(node) => node,
@@ -463,7 +456,7 @@ impl Walk<'_> {
                             let to = (signal, &bits);
                             driven.extend(self.inward(at, (place, port), first, to, how));
                         }
-                        None => unknown.push(place),
+                        None => unsure = true,
                     }
                     continue;
                 }
@@ -474,15 +467,16 @@ impl Walk<'_> {
                 let Some(met) = overlap(&own, &bits) else {
                     continue;
                 };
+                if !part.certain {
+                    unsure = true;
+                    continue;
+                }
                 driven.push(met.clone());
                 match *kind {
                     NodeKind::Assign(value) => {
                         self.value(at, value, moved(met, own.start, 0), how);
                     }
-                    NodeKind::Opaque(_) => {
-                        self.origin(at, signal, met, how.then(How::COPY.and(How::OPAQUE)));
-                        self.unknown(at, &uses.reads, how);
-                    }
+                    NodeKind::Opaque(_) => self.unknown(at, signal, met, how),
                     _ => self.register(at, node, moved(met, own.start, 0), how),
                 }
             }
@@ -490,31 +484,22 @@ impl Walk<'_> {
         if given {
             return;
         }
-        // Every connection of an unknown instance may drive what it names, so
-        // it counts only where nothing else does.
-        let through = match unknown.is_empty() && !module.prototype {
-            true => How::COPY,
-            false => How::COPY.and(How::OPAQUE),
-        };
         for gap in gaps(driven, bits) {
-            self.origin(at, signal, gap, how.then(through));
-            if module.prototype {
-                let ports = module.ports.iter().map(|port| port.signal);
-                for port in ports.filter(|&port| clocks.given(at, port)) {
-                    let how = how.then(How::ANY.and(How::OPAQUE));
-                    self.signal(at, port, 0..width(module, port), how);
-                }
-            }
-            for &place in &unknown {
-                for connection in &module.instances[place].connections {
-                    self.unknown(at, &connection.uses.reads, how);
-                }
+            match unsure {
+                true => self.unknown(at, signal, gap, how),
+                false => self.origin(at, signal, gap, how),
             }
         }
     }
 
     fn origin(&mut self, at: InstanceId, signal: SignalId, bits: Range<u64>, how: How) {
         self.end(at, End::Signal(signal, bits.start, bits.end), how);
+    }
+
+    /// Ends at bits that something not lowered drives. What that reads is
+    /// most of a chip where it is the model of an analog block.
+    fn unknown(&mut self, at: InstanceId, signal: SignalId, bits: Range<u64>, how: How) {
+        self.origin(at, signal, bits, how.then(How::COPY.and(How::OPAQUE)));
     }
 
     /// Goes on from a port to what the instance `at` is given there.
@@ -532,16 +517,16 @@ impl Walk<'_> {
         let Some(connection) = connection else {
             return;
         };
-        let bits = || {
+        let among_all = || {
             let count = count(instance).expect("it is placed");
             let width = port.width().expect("what is lowered has a width");
             moved(bits.clone(), 0, (count - 1 - of.1) * width)
         };
         match &connection.link {
-            Link::Opaque => self.unknown(parent, &connection.uses.reads, how),
-            Link::In(value) => self.value(parent, *value, bits(), how),
+            Link::Opaque => self.unknown(at, signal, bits.clone(), how),
+            Link::In(value) => self.value(parent, *value, among_all(), how),
             Link::Out(parts) => {
-                let bits = bits();
+                let bits = among_all();
                 for (signal, among, own) in side_by_side(module, parts) {
                     if let Some(met) = overlap(&among, &bits) {
                         self.signal(parent, signal, moved(met, among.start, own.start), how);
@@ -581,10 +566,8 @@ impl Walk<'_> {
             {
                 driven.extend(overlap(&range(module, part), bits));
             }
-            if !driven.is_empty() {
-                let how = how.then(How::ANY.and(How::OPAQUE));
-                (0..count)
-                    .for_each(|at| self.signal(element(at), port, 0..width(inner, port), how));
+            for met in &driven {
+                self.unknown(at, signal, met.clone(), how);
             }
             return driven;
         };

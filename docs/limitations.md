@@ -1047,14 +1047,17 @@ through an interface port does too. **Revisit when** what `check` compares
 moves to the graph, or a design meant for synthesis has one.
 **Where** `astli-ir/src/uses.rs`
 
-### An instance of an unknown module drives only what nothing else does
+### What only may drive a signal counts only where nothing else drives it
 
-Its ports have no direction, so each signal connected to it may be driven by
-it. Where something else drives the signal, clocks and resets are followed
+The ports of an instance of an unknown module have no direction, so each
+signal connected to it may be driven by it. So may one named in an undecided
+generate block, or in a region sema did not read, as a call of an undefined
+macro. Where something else drives the signal, clocks and resets are followed
 to that alone; otherwise one missing definition would make the clock it is
 given a clock of its own everywhere. **Revisit when** a clock is found with
-a second driver in a module no file declares. An `extern` declaration says
-the directions. **Where** `astli-ir/src/clocks.rs` (`Walk::step`)
+a second driver that only may be one. An `extern` declaration says the
+directions of a module's ports. **Where** `astli-ir/src/clocks.rs`
+(`Walk::step`)
 
 ## Packages
 

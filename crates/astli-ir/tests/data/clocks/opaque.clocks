@@ -1,8 +1,10 @@
-reg u_fast.q_o at 6:3
-  clock edge ref_i (logic, opaque), posedge u_pll.fast_o (opaque)
-reg u_slow.q_o at 6:3
-  clock edge ref_i (logic, opaque), posedge u_pll.slow_o (opaque)
-reg u_made.q_o at 6:3
-  clock edge ref_i (logic, opaque), edge made (logic, opaque), edge u_pll.fast_o (logic, opaque)
-reg u_bench.q_o at 6:3
+reg u_fast.q_o at 7:3
+  clock posedge u_pll.fast_o (opaque)
+reg u_slow.q_o at 7:3
+  clock posedge u_pll.slow_o (opaque)
+reg u_made.q_o at 7:3
+  clock posedge made (opaque)
+reg u_bench.q_o at 7:3
   clock posedge bench
+reg u_passed.q_o at 7:3
+  clock posedge ref_i
