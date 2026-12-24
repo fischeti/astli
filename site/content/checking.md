@@ -34,6 +34,27 @@ The [check diagnostics reference](reference/check.md) lists every diagnostic.
 - After a missing include or a construct that doesn't parse, a name the missing code might have declared isn't reported.
 - A hierarchical name such as `u_sub.reg_field` is checked as far as `check` can follow it.
 
+## Tops that are synthesized
+
+Queues, delays and classes are legal SystemVerilog, and a testbench is made of them, so `check` says nothing about them until you say that a top is synthesized:
+
+```toml
+[top.soc_top]
+synthesis = true
+```
+
+Then `check` works out the hardware every module below `soc_top` describes, and reports what describes none as [`not-synthesizable`](reference/check.md):
+
+```text
+rtl/fifo.sv:8:30: error[not-synthesizable]: a queue is not synthesizable
+```
+
+- `SYNTHESIS` is defined for such a top, as synthesis tools do, unless its `defines` set it. Simulation code between `` `ifndef SYNTHESIS `` and `` `endif `` is then left out, and `astli files` writes the define too.
+- What synthesis ignores is no error: an `initial` or `final` block, an assertion, a `$display`, a delay on an assignment.
+- Code a synthesis tool may accept, but `astli` doesn't lower to hardware yet, such as a gate or a memory with two write ports, is an [`unsupported-construct`](reference/check.md) instead. It's no mistake in your design, and `--warn-unsupported` makes it a warning.
+- A `// synthesis translate_off` comment has no effect, since the standard gives comments no meaning. Use `` `ifndef SYNTHESIS `` instead.
+- When you check files or a filelist instead of a package, `--synthesis` says it of the tops `--top` names: `astli check -f src.f --top soc_top --synthesis`.
+
 ## What astli does not read
 
 Where `astli` meets code it does not read, or a construct whose type or value it does not work out, it checks nothing that depends on it, and says so once, where the construct stands, as [`unsupported-construct`](reference/check.md) or [`evaluation-limit`](reference/check.md). One construct is one finding, however many checks it leaves undone.

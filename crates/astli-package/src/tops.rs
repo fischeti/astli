@@ -8,6 +8,9 @@ use std::fmt;
 use serde::Deserialize;
 use serde::de::{self, Deserializer, Visitor};
 
+/// The macro every synthesis tool defines.
+pub const SYNTHESIS: &str = "SYNTHESIS";
+
 /// A `[top.NAME]` table, selected by `--top NAME`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -28,12 +31,24 @@ pub struct Top {
     /// and `dev-features`; `None` when not written, which builds it with
     /// both.
     pub features: Option<Vec<String>>,
+    /// Whether it is synthesized, so that what it builds must be hardware.
+    pub synthesis: bool,
 }
 
 impl Top {
     /// What the table named `name` elaborates from.
     pub fn module<'a>(&'a self, name: &'a str) -> &'a str {
         self.top.as_deref().unwrap_or(name)
+    }
+
+    /// What it is built with defined: its `defines`, and [`SYNTHESIS`]
+    /// where it is synthesized and they do not have it.
+    pub fn defined(&self) -> BTreeMap<String, Option<String>> {
+        let mut defines = self.defines.clone();
+        if self.synthesis {
+            defines.entry(SYNTHESIS.to_string()).or_default();
+        }
+        defines
     }
 }
 

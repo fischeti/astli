@@ -687,6 +687,61 @@ fn tops_defining_a_macro_two_ways_are_refused() {
 }
 
 #[test]
+fn a_synthesized_top_builds_only_hardware() {
+    let fixture = Fixture::new("top-synthesis");
+    let table = |toml: &str| fixture.file("astli.toml", toml);
+    let fifo = "module fifo (input logic clk_i, input logic d_i, output logic q_o);\n\
+                `ifndef SYNTHESIS\n\
+                \x20 initial $display(\"fifo\");\n\
+                \x20 string name;\n\
+                \x20 always_ff @(posedge clk_i) name = \"fifo\";\n\
+                `endif\n\
+                \x20 logic held[$];\n\
+                \x20 always_ff @(posedge clk_i) held.push_back(d_i);\n\
+                \x20 and u_and (q_o, d_i, clk_i);\n\
+                endmodule\n";
+    let file = fixture.file("rtl/fifo.sv", fifo);
+    fixture.file(
+        "tb/tb.sv",
+        "module tb;\n  logic c, q;\n  always #5 c = ~c;\n\
+         \x20 fifo u_fifo (.clk_i(c), .d_i(c), .q_o(q));\nendmodule\n",
+    );
+    let run = |args: &[&str]| driver(&fixture).args(args);
+    let check = ["check", "--diag", "short"];
+    let queue = "fifo.sv:8:30: error[not-synthesizable]: a queue is not synthesizable";
+    let gate = "fifo.sv:9:3: error[unsupported-construct]: \
+                astli does not lower a gate to hardware";
+
+    // What a simulation runs is for a synthesized top alone to refuse.
+    table("[top.fifo]\nsynthesis = true\n\n[top.tb]\n");
+    let output = run(&check);
+    let said = stderr(&output);
+    assert!(!output.status.success());
+    assert_eq!(said.matches("error[").count(), 2, "{said}");
+    assert!(said.contains(queue) && said.contains(gate), "{said}");
+    let tb = run(&["check", "--top", "tb"]);
+    assert!(tb.status.success(), "{}", stderr(&tb));
+
+    // A tool given the list builds what `check` checked.
+    let files = stdout(&run(&["files", "--top", "fifo"]));
+    assert!(files.starts_with("+define+SYNTHESIS\n"), "{files}");
+    table("[top.fifo]\nsynthesis = true\ndefines = { SYNTHESIS = 1 }\n");
+    let files = stdout(&run(&["files", "--top", "fifo"]));
+    assert!(files.starts_with("+define+SYNTHESIS=1\n"), "{files}");
+    assert_eq!(files.matches("SYNTHESIS").count(), 1, "{files}");
+
+    // A flag says it of a run that reads no table.
+    let file = file.to_str().expect("a UTF-8 path");
+    let output = run(&[&check[..], &["--top", "fifo", "--synthesis", file]].concat());
+    let said = stderr(&output);
+    assert_eq!(said.matches("error[").count(), 2, "{said}");
+    assert!(said.contains(queue) && said.contains(gate), "{said}");
+    let output = run(&["check", "--synthesis", file]);
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("--top"), "{}", stderr(&output));
+}
+
+#[test]
 fn a_dependency_keeps_its_tops_to_itself() {
     let fixture = Fixture::new("top-table-dependency");
     fixture.file(

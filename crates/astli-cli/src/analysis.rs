@@ -194,6 +194,12 @@ impl Analysis {
         self.tops.iter().map(|top| top.body).collect()
     }
 
+    /// The body of each top that is synthesized.
+    pub(crate) fn synthesized(&self) -> Vec<BodyId> {
+        let tops = self.tops.iter().filter(|top| top.top.synthesis);
+        tops.map(|top| top.body).collect()
+    }
+
     /// Leaves the design to the operating system: dropping every HIR and
     /// every origin takes the main thread tens of milliseconds on a large
     /// design, just before the process exits and frees it all at once.

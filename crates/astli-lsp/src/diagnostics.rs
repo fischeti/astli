@@ -225,7 +225,12 @@ fn of_design(
         if overtaken() {
             return None;
         }
-        for (file, found) in check_built(elaboration, built) {
+        let mut found = check_built(elaboration, built);
+        if overtaken() {
+            return None;
+        }
+        found.extend(astli_ir::check(elaboration, built, &analysed.synthesized));
+        for (file, found) in found {
             of_built.entry(file.index()).or_default().push(found);
         }
     }

@@ -279,6 +279,7 @@ fn designed(root: &Path, texts: &[(String, String)], reader: &dyn Reader) -> Sna
             Index::new(summaries),
             units,
             tops,
+            Vec::new(),
         )],
         problems,
         lacks_dependencies: holds("unfetched"),

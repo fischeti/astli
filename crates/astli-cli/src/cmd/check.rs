@@ -23,6 +23,10 @@
 //! for every one of them, a fetched dependency's too, since which
 //! declaration the build means is a guess whoever's files hold them.
 //!
+//! With tops, each module they build is lowered to the hardware it
+//! describes. Below one that is synthesized, as its table's `synthesis` or
+//! `--synthesis` says, whatever does not lower is an error.
+//!
 //! What astli does not read, sema reports at its root, an error where the
 //! tops build it; `--warn-unsupported` makes it a warning, and a build,
 //! which checks its tops here first, takes it as one and goes on, since the
@@ -39,6 +43,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use astli_index::Index;
+use astli_package::{SYNTHESIS, mark};
 use astli_sema::{Built, UNSUPPORTED, check, check_built};
 use astli_text::{Diagnostic, Severity};
 use rayon::prelude::*;
@@ -53,6 +58,7 @@ use crate::listing::{self, Listing};
 use crate::points;
 use crate::render::{self, Out, Report};
 use crate::run::Run;
+use crate::term;
 
 /// Verify design semantics, port connections, parameter overrides, and undeclared identifiers
 #[derive(Args)]
@@ -69,6 +75,9 @@ pub struct Check {
     /// Also elaborate every point of every test the package marks
     #[usage(long)]
     pub tests: bool,
+    /// Report whatever the tops named build that is not hardware as an error, and define SYNTHESIS, as `synthesis = true` in a [top.NAME] table does
+    #[usage(long, conflicts("--tests"))]
+    pub synthesis: bool,
     /// Set a parameter as NAME=VALUE in each top that declares it, over what its [top.NAME] table sets (can be repeated)
     #[usage(short = 'G', long = "param")]
     pub param: Vec<String>,
@@ -82,9 +91,23 @@ pub struct Check {
 impl RunWith<Ctx<'_>> for Check {
     type Output = Result;
 
-    fn run_with(self, ctx: Ctx<'_>) -> Result {
+    fn run_with(mut self, ctx: Ctx<'_>) -> Result {
         let Ctx { out, run } = ctx;
         points::asked(self.tests, self.sources.named())?;
+        if self.synthesis {
+            if self.top.is_empty() {
+                return Err(term::error(format!(
+                    "{} says what the tops named are, so it needs {}",
+                    mark::code("--synthesis"),
+                    mark::code("--top")
+                ))
+                .into());
+            }
+            let define = |it: &String| it.split('=').next() == Some(SYNTHESIS);
+            if !self.build.defines().any(|it| define(&it)) {
+                self.build.define.push(SYNTHESIS.to_string());
+            }
+        }
         cmd::members(
             run,
             &self.members,
@@ -93,6 +116,9 @@ impl RunWith<Ctx<'_>> for Check {
             |out, target| {
                 let plan = Plan::new(target, &self.sources, &self.features, &self.build, run)?;
                 let mut designs = Designs::of(out, &plan, &self.top, self.tests, &self.param, run)?;
+                for top in designs.chosen.iter_mut().flat_map(|it| &mut it.tops) {
+                    top.synthesis |= self.synthesis;
+                }
                 let unsupported = match self.warn_unsupported {
                     true => Unsupported::Warning,
                     false => Unsupported::Error,
@@ -327,7 +353,12 @@ pub(crate) fn found(
         true => (None, Vec::new()),
         false => {
             let built = Built::new(elaboration, &analysis.bodies());
-            let of_built = check_built(elaboration, &built);
+            let mut of_built = check_built(elaboration, &built);
+            of_built.extend(astli_ir::check(
+                elaboration,
+                &built,
+                &analysis.synthesized(),
+            ));
             (Some(built), of_built)
         }
     };

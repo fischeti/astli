@@ -344,7 +344,7 @@ fn leveled(root: &Path, run: &Run, plan: &Plan) -> Leveled {
 /// what it names; that it fails `check` is the command's to say.
 fn analysed(run: &Run, plan: &Plan, analysis: Analysis, levels: &Leveled) -> Result<Analysed> {
     let names = analysis.top_names();
-    let tops = analysis.bodies();
+    let (tops, synthesized) = (analysis.bodies(), analysis.synthesized());
     let Analysis {
         elaboration,
         files,
@@ -403,7 +403,7 @@ fn analysed(run: &Run, plan: &Plan, analysis: Analysis, levels: &Leveled) -> Res
         memo: Memo::default(),
     })
     .collect();
-    Ok(Analysed::new(elaboration, index, units, tops))
+    Ok(Analysed::new(elaboration, index, units, tops, synthesized))
 }
 
 /// `problem` as plain text, without the marks a terminal styles.

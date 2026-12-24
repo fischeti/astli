@@ -55,7 +55,13 @@ fn snapshots() {
             build: Arc::new(build),
             memo: Memo::default(),
         };
-        let analysed = Analysed::new(elaboration, Index::new(vec![summary]), vec![unit], tops);
+        let analysed = Analysed::new(
+            elaboration,
+            Index::new(vec![summary]),
+            vec![unit],
+            tops,
+            Vec::new(),
+        );
         hovered(&analysed)
     });
 }
