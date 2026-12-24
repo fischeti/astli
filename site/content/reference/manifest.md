@@ -279,7 +279,7 @@ inout  = ["io_*"]
 | `allow` | `conditional-macro` | Macros an `` `ifdef ``, `` `ifndef `` or `` `elsif `` may test, each spelled out or a pattern with a `*`, matched exactly. Empty by default, so that every macro the file does not define is reported. |
 | `allow` | `forbid-attribute`, `forbid-macro` | Attribute or macro names never reported, though `names` matches them, each spelled out or a pattern with a `*`, matched exactly. Empty by default. |
 | `items` | `missing-doc-comment` | What needs a doc comment: `module`, `parameter`, or both, as by default. |
-| `kind` | `reset-kind` | A string, how a register is to reset: `"async"` or `"sync"`. Unset by default, so that nothing is reported. |
+| `kind` | `reset-kind` | A string, how a register is to reset: `"async"`, `"all-async"`, which also reports a register without a reset, or `"sync"`. Unset by default, so that nothing is reported. |
 | `marker` | `missing-doc-comment` | A string, what a line comment starts with to be a doc comment. `"///"` by default. |
 | `names` | `forbid-attribute`, `forbid-macro` | Attribute or macro names reported, each spelled out or a pattern with a `*`, matched exactly. Empty by default, so that nothing is reported. `forbid-attribute` never reports `astli_allow`. |
 

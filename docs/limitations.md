@@ -318,8 +318,10 @@ A flop's asynchronous reset is the signal of its event control that its
 own: `if (!rst) q <= '0;` under the clock alone is an enable loading a
 constant as well. So `reset-in-logic`, and `reset-kind` asked for `async`,
 judge a signal only if it resets another flop asynchronously, and find nothing
-in a design whose flops all reset synchronously. **Revisit when** such a project asks: its
-tops' reset ports would be named in `astli.toml`.
+in a design whose flops all reset synchronously. `reset-kind` asked for
+`all-async` reports each of those, but a flop without a reset no less.
+**Revisit when** such a project asks: its tops' reset ports would be named in
+`astli.toml`.
 **Where** `astli-lint/src/hardware.rs`
 
 ### A reset inside a struct is not followed into an instance

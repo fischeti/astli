@@ -1,0 +1,4 @@
+20:3: [reset-kind] synchronous reset by `rst_ni` (reset asynchronously: wait for the reset's edge too)
+24:3: [reset-kind] register without an asynchronous reset (wait for a reset's edge too, and reset it)
+28:3: [reset-kind] register without an asynchronous reset (wait for a reset's edge too, and reset it)
+33:3: [reset-kind] `partial_q` has no asynchronous reset (reset it too, by the reset its process waits for)

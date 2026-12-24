@@ -132,10 +132,10 @@ assign ready_o = ready_i && rst_ni;  // reset-in-logic: reset `rst_ni` read by l
 warn = ["reset-in-logic", "reset-kind", "forbid-derived-clock"]
 
 [lint.rules.reset-kind]
-kind = "async"  # or "sync"
+kind = "async"  # or "sync", or "all-async"
 ```
 
-No name says what is a reset. It is a signal that at least one register takes as its asynchronous reset, so a synchronous reset is known only where the same signal resets another register asynchronously. Code `astli` can't work out yet, such as a process with a loop, is not reported.
+No name says what is a reset. It is a signal that at least one register takes as its asynchronous reset, so a synchronous reset is known only where the same signal resets another register asynchronously. `kind = "all-async"` closes that gap for a project that resets every register: it reports each register without an asynchronous reset, whether it resets synchronously or not at all. It also reports the data registers of a pipeline or a FIFO that go without a reset on purpose, so waive those. Code `astli` can't work out yet, such as a process with a loop or one that writes a memory, is not reported.
 
 ## Width checks
 

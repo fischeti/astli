@@ -19,7 +19,7 @@ pub(crate) struct Hardware {
     pub clocks: Vec<MadeClock>,
 }
 
-/// A use of a reset.
+/// A use of a reset, or a register that has none.
 #[derive(Debug, Clone)]
 pub(crate) struct ResetUse {
     pub at: Span,
@@ -40,6 +40,10 @@ pub(crate) enum ResetKind {
     Synchronous { reset: Box<str> },
     /// The signal resets a register asynchronously, as every reset does one.
     Asynchronous { reset: Box<str> },
+    /// Nothing resets the register asynchronously, nor is a signal known to
+    /// at its clock's edge. It is named where a reset enables it, as what
+    /// its process leaves out.
+    Missing { register: Option<Box<str>> },
 }
 
 /// A clock that is not another one carried on.
@@ -74,9 +78,17 @@ pub(crate) fn read(elaboration: &Elaboration, built: &Built) -> Vec<Hardware> {
         }
     };
     let mut found = vec![Hardware::default(); elaboration.design().files().count()];
+    let mut first = vec![None; clocks.modules().len()];
+    for at in clocks.instances() {
+        first[clocks.module(at).id.index()].get_or_insert(at);
+    }
     let mut seen = FxHashSet::default();
-    for (module, nets) in clocks.modules().iter().zip(clocks.reset_nets()) {
-        for (source, at, kind) in Resets::new(module, &nets).uses() {
+    let modules = clocks.modules().iter().zip(first);
+    for ((module, first), nets) in modules.zip(clocks.reset_nets()) {
+        let Some(first) = first else {
+            continue;
+        };
+        for (source, at, kind) in Resets::new(module, first, &nets).uses() {
             if seen.insert((source.file, source.span, kind.clone())) {
                 let (at, path) = (source.span, path(at));
                 found[source.file.index()]
@@ -163,6 +175,8 @@ type Use = (Source, InstanceId, ResetKind);
 /// The resets of a module, and what its values make of them.
 struct Resets<'m> {
     module: &'m Module,
+    /// The first instance of it.
+    first: InstanceId,
     nets: &'m Nets,
     /// The read of a reset that each value has among its bits, unchanged or
     /// inverted.
@@ -170,10 +184,11 @@ struct Resets<'m> {
 }
 
 impl<'m> Resets<'m> {
-    fn new(module: &'m Module, nets: &'m Nets) -> Resets<'m> {
+    fn new(module: &'m Module, first: InstanceId, nets: &'m Nets) -> Resets<'m> {
         let carried = Vec::with_capacity(module.values.len());
         let mut resets = Resets {
             module,
+            first,
             nets,
             carried,
         };
@@ -232,8 +247,8 @@ impl<'m> Resets<'m> {
         (self.module[signal].name.clone(), at)
     }
 
-    /// Each use of a reset but as the reset of a latch, and each made by
-    /// logic.
+    /// Each use of a reset but as the reset of a latch, each made by logic,
+    /// and each register without one.
     fn uses(&self) -> Vec<Use> {
         let mut judged = self.unread();
         let mut found = self.registers(&mut judged);
@@ -241,7 +256,8 @@ impl<'m> Resets<'m> {
         found
     }
 
-    /// Each register that a reset resets, or enables. What makes it do so is judged, and is no other use of it.
+    /// Each register that a reset resets or enables, or that has none. What
+    /// makes it do so is judged, and is no other use of it.
     fn registers(&self, judged: &mut [bool]) -> Vec<Use> {
         let module = self.module;
         let mut found = Vec::new();
@@ -271,14 +287,18 @@ impl<'m> Resets<'m> {
                     let (reset, at) = self.reset(read);
                     found.push((node.source, at, ResetKind::Synchronous { reset }));
                 }
-            } else if let Some(enable) = enable.filter(|_| register) {
-                let by = match module[enable].op {
+            } else if register {
+                let by = enable.and_then(|enable| match module[enable].op {
                     Op::Binary {
                         op: Binary::And, ..
                     } => self.among(enable),
                     _ => self.carried[enable.index()],
-                };
-                if let Some(read) = by {
+                });
+                if matches!(node.kind, NodeKind::Reg { reset: None, .. }) {
+                    let register = by.map(|_| held(module, node));
+                    found.push((node.source, self.first, ResetKind::Missing { register }));
+                }
+                if let (Some(enable), Some(read)) = (enable, by) {
                     judged[enable.index()] = true;
                     let register = held(module, node);
                     let (reset, at) = self.reset(read);

@@ -671,7 +671,7 @@ fn an_astli_toml_a_command_cannot_read_is_refused_with_its_path() {
         (
             lint,
             "[lint.rules.reset-kind]\nkind = \"both\"\n",
-            "`both` is not one of `async` or `sync`",
+            "`both` is not one of `async`, `all-async` or `sync`",
         ),
         (
             lint,
