@@ -534,6 +534,8 @@ pub(crate) enum Following {
     Net,
     /// Data, back to the registers it comes from.
     Data,
+    /// Data, back to a register it is an unchanged or inverted copy of.
+    Copy,
 }
 
 /// Bits of a signal of an instance.
@@ -588,7 +590,8 @@ impl<'c> Walk<'c> {
 
     pub fn signal(&mut self, at: InstanceId, signal: SignalId, bits: Range<u64>, how: How) {
         let marked = (self.within).is_none_or(|(marks, but)| marks.other(at, signal, but));
-        if !marked || self.what == Following::Net && !how.carries() {
+        let copies = matches!(self.what, Following::Net | Following::Copy);
+        if !marked || copies && !how.carries() {
             return;
         }
         let step = (at, signal, bits.start, bits.end);
@@ -776,7 +779,7 @@ impl<'c> Walk<'c> {
             Following::Clock => {}
             Following::Reset => self.end(at, End::Register(node), how),
             Following::Net => self.made.push((at, Made::Register(node))),
-            Following::Data => {
+            Following::Data | Following::Copy => {
                 let read = ((at, node), bits.start, bits.end);
                 let held = self.read.entry(read).or_insert(how);
                 *held = held.and(how);

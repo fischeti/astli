@@ -216,13 +216,14 @@ signal that resets another register asynchronously.
 ## Crossings
 
 `Clocks::crossings` gives the registers whose data a register of another
-clock takes without two flops in a row. The cone of a register's data may be
-most of a design and few registers cross, so it is asked in two steps. One
-pass forward marks each signal, as a whole, with the clocks whose registers
-reach it through logic alone. Only a register that another clock's mark
-reaches is then walked back from, bit by bit, and only along signals so
-marked. The marks take in every way the walk may go, so nothing is missed:
-walking back from every register finds the same on the benchmarks.
+clock takes without two flops in a row, and those that reset one there. The
+cone of a register's data may be most of a design and few registers cross,
+so it is asked in two steps. One pass forward marks each signal, as a whole,
+with the clocks whose registers reach it through logic alone. Only a
+register that another clock's mark reaches is then walked back from, bit by
+bit, and only along signals so marked. The marks take in every way the walk
+may go, so nothing is missed: walking back from every register finds the
+same on the benchmarks.
 
 | # | Decision | Why |
 | --- | --- | --- |
@@ -230,6 +231,7 @@ walking back from every register finds the same on the benchmarks.
 | C10 | A register is a synchronizer's first flop if it takes one bit of another clock's, in one bit of its own, and one register of its clock takes that, unchanged or gated, and nothing else reads it. Every other crossing is unsafe, unless the project names the module or the signal | A gate is what a synchronous reset is. Whether a handshake or a Gray code is right, no path between two registers shows, and taking an enable from the right clock as proof of one would hide the mistakes. |
 | C11 | A crossing is one register and one clock that takes its data, with the first register that does and how many do. A register that takes data from several is counted once, for the first | On OpenTitan, its clocks and cells named, that is 40 where 264 registers take them. What is wrong is how the data leaves, and it is fixed or named there. |
 | C12 | Data from an input of a top, or through what is not lowered, is of no known clock and crosses nothing. A latch that an `always_comb` infers has no clock | Neither says a clock, and to assume one would report every input. |
+| C13 | A register that resets one of another clock asynchronously is a crossing of its own, but for a synchronizer's: a flop that copies one of its own clock and reset, or whose one other bit a next flop takes as C10 has it | The release of a reset is timed by the clock it comes from. In a synchronizer the first flop settles before the second takes it, whatever it is given, so that it takes a constant need not be known. |
 
 ## What reads it
 

@@ -1,4 +1,4 @@
-//! Data that a register takes from one on another clock.
+//! Data and resets that a register takes from one on another clock.
 //!
 //! A design holds far more registers than cross. One pass forward over whole
 //! signals marks each with the clocks whose registers reach it through logic
@@ -48,12 +48,13 @@ impl Known {
 /// A register or a latch: its instance, and its place in [`Module::nodes`].
 pub type RegisterId = (InstanceId, usize);
 
-/// Data of a register that registers of another clock take unsafely.
+/// A register that gives those of another clock data, or an asynchronous
+/// reset, unsafely.
 #[derive(Debug, Clone)]
 pub struct Crossing {
     pub from: RegisterId,
-    /// The first of the registers that take it. One that takes data from
-    /// several is only a crossing of the first.
+    /// The first of the registers that take it. One that takes data, or a
+    /// reset, from several is only a crossing of the first.
     pub to: RegisterId,
     /// How many take it.
     pub registers: usize,
@@ -74,11 +75,15 @@ pub enum Hazard {
     Several,
     /// Something other than one next flop reads it, or nothing does.
     Alone,
+    /// It is reset asynchronously, and so released at no edge of its clock.
+    Resets,
 }
 
 impl Clocks {
     /// The registers whose data one of another clock takes without two flops
-    /// in a row, each once for each such clock.
+    /// in a row, each once for each such clock, and once more for each whose
+    /// registers it resets asynchronously, but for a synchronizer's of that
+    /// reset.
     ///
     /// Clocks that begin at different signals are taken as asynchronous, but
     /// for what [`Clocks::known`] says. Data that comes from an input of a
@@ -102,16 +107,23 @@ impl Clocks {
             .collect();
         let synchronized = search.synchronized(&first);
 
-        let mut found: BTreeMap<(RegisterId, u32), Crossing> = BTreeMap::new();
-        for (to, taken) in taken {
+        let data = taken.into_iter().filter_map(|(to, taken)| {
             let hazard = match taken.bit {
-                Ok(_) if synchronized.contains(&to) => continue,
+                Ok(_) if synchronized.contains(&to) => return None,
                 Ok(_) => Hazard::Alone,
                 Err(hazard) => hazard,
             };
-            let clocks = [taken.from, to].map(|it| search.clock[&it]);
-            let crossing = (found.entry((taken.from, clocks[1]))).or_insert_with(|| Crossing {
-                from: taken.from,
+            Some((taken.from, to, hazard))
+        });
+        let resets = search.resets(&registers).into_iter();
+        let resets = resets.map(|(from, to)| (from, to, Hazard::Resets));
+
+        let mut found: BTreeMap<(RegisterId, u32, bool), Crossing> = BTreeMap::new();
+        for (from, to, hazard) in data.chain(resets) {
+            let clocks = [from, to].map(|it| search.clock[&it]);
+            let key = (from, clocks[1], hazard == Hazard::Resets);
+            let crossing = found.entry(key).or_insert_with(|| Crossing {
+                from,
                 to,
                 registers: 0,
                 clocks: clocks.map(|clock| search.all[clock as usize].clone()),
@@ -325,6 +337,84 @@ impl<'c> Search<'c> {
         (next.into_iter())
             .filter_map(|(it, by)| (by == [true]).then_some(it))
             .collect()
+    }
+
+    /// Each of `registers` that one of another clock resets, after the first
+    /// that does.
+    fn resets(&self, registers: &[(InstanceId, Register)]) -> Vec<(RegisterId, RegisterId)> {
+        // Most share one reset, each read anew.
+        let mut by: FxHashMap<*const Reach, Vec<RegisterId>> = FxHashMap::default();
+        let mut found = Vec::new();
+        for (at, it) in registers {
+            let NodeKind::Reg {
+                reset: Some(reset), ..
+            } = self.clocks.module(*at).nodes[it.node].kind
+            else {
+                continue;
+            };
+            let (to, Some(origins)) = ((*at, it.node), &it.reset) else {
+                continue;
+            };
+            let judged = !origins.is_empty() && !self.trusted[at.index()];
+            let Some(own) = self.clock.get(&to).filter(|_| judged) else {
+                continue;
+            };
+            let from = by.entry(origins.as_ptr()).or_insert_with(|| {
+                let mut walk = Walk::new(self.clocks, Following::Data);
+                walk.value(*at, reset.signal, 0..1, How::COPY);
+                walk.run();
+                walk.read.into_keys().map(|(it, ..)| it).collect()
+            });
+            let crosses = |it: &&RegisterId| self.clock.get(it).is_some_and(|it| it != own);
+            if let Some(&from) = from.iter().find(crosses) {
+                found.push((from, to));
+            }
+        }
+        let resets: FxHashMap<RegisterId, &Register> = match found.is_empty() {
+            true => return found,
+            false => (registers.iter().map(|(at, it)| ((*at, it.node), it))).collect(),
+        };
+        let first: FxHashMap<RegisterId, Option<u64>> = (found.par_iter())
+            .filter_map(|&(_, to)| Some((to, self.released(to, &resets)?)))
+            .collect();
+        let settled = self.synchronized(
+            &(first.iter())
+                .filter_map(|(&it, &bit)| Some((it, bit?)))
+                .collect(),
+        );
+        found.retain(|(_, to)| match first.get(to) {
+            Some(Some(_)) => !settled.contains(to),
+            Some(None) => false,
+            None => true,
+        });
+        found
+    }
+
+    /// The one bit of the register `it` that may change once its reset is
+    /// released, `Some(None)` if none does, or `None` if more do. One that
+    /// copies a register of the same clock and reset does not at the first
+    /// edge, which is too soon for the other to have changed.
+    fn released(
+        &self,
+        it: RegisterId,
+        registers: &FxHashMap<RegisterId, &Register>,
+    ) -> Option<Option<u64>> {
+        let module = self.clocks.module(it.0);
+        let data = Given::of(&module.nodes[it.1])?.data;
+        let mut loose = (0..module[data].width).filter(|&bit| {
+            let mut walk = Walk::new(self.clocks, Following::Copy);
+            walk.value(it.0, data, bit..bit + 1, How::COPY);
+            walk.run();
+            let of = walk.read.first_key_value().map(|((of, ..), _)| of);
+            of.is_none_or(|of| {
+                self.clock.get(of) != self.clock.get(&it)
+                    || registers[of].reset != registers[&it].reset
+            })
+        });
+        match (loose.next(), loose.next()) {
+            (bit, None) => Some(bit),
+            _ => None,
+        }
     }
 
     /// The bits of registers read in `at` along the signals marked, each with

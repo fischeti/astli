@@ -118,7 +118,7 @@ These rules follow each clock and reset through the instances a top builds, so t
 - `reset-in-logic`: a reset gated with another signal, driven by logic, read as data in an expression, or enabling a register its process does not reset. Choosing between two resets with a mux, as for a scan test, is fine.
 - `reset-kind`: a register that resets the other way than the project's, which `kind` names. It reports nothing until you set it.
 - `forbid-derived-clock`: a clock that a gate, a mux or a divider makes. An inverted clock is fine.
-- `clock-crossing`: a register whose data a register on another clock takes without a synchronizer. See [Clock crossings](#clock-crossings).
+- `clock-crossing`: a register whose data a register on another clock takes without a synchronizer, or that resets one there. See [Clock crossings](#clock-crossings).
 
 ```sv
 always_ff @(posedge clk_i or negedge rst_ni) begin
@@ -168,6 +168,8 @@ spi  = ["u_spi.u_clk_mux.clk_o"]
 - **`clocks`** of a top gives a name to the signals that carry one clock, by their paths below the top. Signals under one name are synchronous to each other. Any clock you don't list is a clock of its own, and two clocks are always taken as asynchronous.
 
 You need to name fewer clocks than you may expect. A divided or gated clock already belongs to the clock it comes from. A clock behind a mux, as for a scan test, begins at both inputs of the mux, so name the output of the mux.
+
+An asynchronous reset crosses too: a register that resets registers of another clock releases them at a time their clock doesn't know. That is reported unless the registers it resets are the flops of a reset synchronizer, two in a row on the receiving clock, whose output then resets the rest. A reset that comes straight from an input of the top is not reported.
 
 There is one finding for each register that sends data and each clock that receives it, however many registers receive it: a configuration register that a hundred others read needs one fix or one waiver, not a hundred. So the finding marks the register that sends the data, and a waiver goes there. The message names the first register that receives it, whose line is marked too if it is in the same file. A register that receives data from several others counts only for the first, so fixing one crossing may show another. The clock of an input of the top isn't known, so data from an input is never reported.
 
