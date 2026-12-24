@@ -5,7 +5,8 @@
 //! what an opaque node does with one is not known, so nothing is said of it.
 
 use astli_ir::{
-    Binary, Clocks, InstanceId, Made, Module, Modules, Nets, Node, NodeKind, Op, Source, ValueId,
+    Binary, Clocks, InstanceId, Link, Made, Module, Modules, Nets, Node, NodeKind, Op, SignalId,
+    Source, ValueId,
 };
 use astli_sema::{Built, Elaboration};
 use astli_text::Span;
@@ -41,8 +42,8 @@ pub(crate) enum ResetKind {
     /// The signal resets a register asynchronously, as every reset does one.
     Asynchronous { reset: Box<str> },
     /// Nothing resets the register asynchronously, nor is a signal known to
-    /// at its clock's edge. It is named where a reset enables it, as what
-    /// its process leaves out.
+    /// at its clock's edge, and it is no memory. It is named where a reset
+    /// enables it, as what its process leaves out.
     Missing { register: Option<Box<str>> },
 }
 
@@ -181,16 +182,25 @@ struct Resets<'m> {
     /// The read of a reset that each value has among its bits, unchanged or
     /// inverted.
     carried: Vec<Option<ValueId>>,
+    /// The signals that something in the module reads, or its ports are.
+    read: FxHashSet<SignalId>,
 }
 
 impl<'m> Resets<'m> {
     fn new(module: &'m Module, first: InstanceId, nets: &'m Nets) -> Resets<'m> {
-        let carried = Vec::with_capacity(module.values.len());
+        let connections = module.instances.iter().flat_map(|it| &it.connections);
+        let read = (module.nodes.iter().map(|it| &it.uses))
+            .chain(connections.map(|it| &it.uses))
+            .flat_map(|uses| &uses.reads)
+            .map(|part| part.signal)
+            .chain(module.ports.iter().map(|port| port.signal))
+            .collect();
         let mut resets = Resets {
             module,
             first,
             nets,
-            carried,
+            carried: Vec::with_capacity(module.values.len()),
+            read,
         };
         // Each value stands after those it is made of.
         for value in (0..module.values.len()).map(ValueId::new) {
@@ -219,6 +229,18 @@ impl<'m> Resets<'m> {
             },
             _ => None,
         }
+    }
+
+    /// Whether `node` is no hardware: it writes what nothing reads, by an
+    /// `assign`, or a constant at a clock's edge, as a loop leaves its
+    /// counter.
+    fn idle(&self, node: &Node) -> bool {
+        let given = match node.kind {
+            NodeKind::Assign(_) => true,
+            NodeKind::Reg { data, .. } => constant(self.module, data),
+            _ => false,
+        };
+        given && !(node.uses.writes.iter()).any(|part| self.read.contains(&part.signal))
     }
 
     /// The first reset among the operands of `value`.
@@ -261,7 +283,7 @@ impl<'m> Resets<'m> {
     fn registers(&self, judged: &mut [bool]) -> Vec<Use> {
         let module = self.module;
         let mut found = Vec::new();
-        for node in &module.nodes {
+        for node in module.nodes.iter().filter(|node| !self.idle(node)) {
             if let NodeKind::Reg {
                 reset: Some(reset), ..
             } = node.kind
@@ -294,7 +316,9 @@ impl<'m> Resets<'m> {
                     } => self.among(enable),
                     _ => self.carried[enable.index()],
                 });
-                if matches!(node.kind, NodeKind::Reg { reset: None, .. }) {
+                if matches!(node.kind, NodeKind::Reg { reset: None, .. })
+                    && !self.memory(node, data)
+                {
                     let register = by.map(|_| held(module, node));
                     found.push((node.source, self.first, ResetKind::Missing { register }));
                 }
@@ -307,6 +331,31 @@ impl<'m> Resets<'m> {
             }
         }
         found
+    }
+
+    /// Whether `node` is a memory, which has no reset to take: it is given
+    /// `data`, what it holds but where an index picks.
+    fn memory(&self, node: &Node, data: ValueId) -> bool {
+        let module = self.module;
+        let held = node.uses.writes[0].signal;
+        let mut seen = FxHashSet::default();
+        let mut open = vec![data];
+        while let Some(value) = open.pop() {
+            if !seen.insert(value) {
+                continue;
+            }
+            match module[value].op {
+                Op::Put { of, .. } => match module[of].op {
+                    Op::Read { signal, .. } if signal == held => return true,
+                    _ => open.push(of),
+                },
+                Op::Mux { then, other, .. } => open.extend([then, other]),
+                Op::Extract { of, .. } => open.push(of),
+                Op::Concat(ref parts) => open.extend(parts),
+                _ => {}
+            }
+        }
+        false
     }
 
     /// Each operation not `judged` that reads a reset or makes one.
@@ -335,30 +384,37 @@ impl<'m> Resets<'m> {
         }
     }
 
-    /// Which values only a signal that nothing reads is computed from, as
+    /// Which values only what is idle is computed from, as
     /// `assign unused = ^{cfg_i, rst_ni};` marks its operands used.
     fn unread(&self) -> Vec<bool> {
         let module = self.module;
+        let mut open = Vec::new();
+        for node in module.nodes.iter().filter(|node| !self.idle(node)) {
+            match node.kind {
+                NodeKind::Assign(value) => open.push(value),
+                NodeKind::Reg {
+                    clock,
+                    enable,
+                    data,
+                    reset,
+                    ..
+                } => {
+                    open.extend([clock, data]);
+                    open.extend(enable);
+                    open.extend(reset.iter().flat_map(|it| [it.signal, it.value]));
+                }
+                NodeKind::Latch { enable, data } => open.extend([enable, data]),
+                NodeKind::Opaque(_) | NodeKind::Simulation => {}
+            }
+        }
         let connections = module.instances.iter().flat_map(|it| &it.connections);
-        let read: FxHashSet<_> = (module.nodes.iter().map(|it| &it.uses))
-            .chain(connections.map(|it| &it.uses))
-            .flat_map(|uses| &uses.reads)
-            .map(|part| part.signal)
-            .chain(module.ports.iter().map(|port| port.signal))
-            .map(Some)
-            .collect();
-        // A value is shared by the nodes of one process at most, which are
-        // left alone together.
-        let mut open: Vec<ValueId> = (module.nodes.iter())
-            .filter(|node| !read.contains(&node.uses.writes.first().map(|part| part.signal)))
-            .filter_map(|node| match node.kind {
-                NodeKind::Assign(value) => Some(value),
-                _ => None,
-            })
-            .collect();
-        let mut unread = vec![false; module.values.len()];
+        open.extend(connections.filter_map(|it| match it.link {
+            Link::In(value) => Some(value),
+            _ => None,
+        }));
+        let mut unread = vec![true; module.values.len()];
         while let Some(value) = open.pop() {
-            if !std::mem::replace(&mut unread[value.index()], true) {
+            if std::mem::replace(&mut unread[value.index()], false) {
                 open.extend(operands(&module[value].op));
             }
         }

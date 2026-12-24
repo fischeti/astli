@@ -3,20 +3,20 @@
 use std::ops::Range;
 use std::sync::OnceLock;
 
-use astli_sema::typed::{self, Connected, TypedBody};
+use astli_sema::typed::{self, Connected};
 use astli_sema::{
     Arg, Bound, Built, ChildKind, Context, Driver, Elaboration, ExprId, FileId, Hir, Holds, Member,
-    Resolution, ScopeId, SymbolId, SymbolKind, SymbolRef, Ty, Walked,
+    Resolution, ScopeId, StmtId, SymbolId, SymbolKind, SymbolRef, Ty,
 };
 use astli_syntax::SyntaxKind::*;
 use astli_syntax::spelled_name;
 use astli_text::Span;
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use crate::build::Values;
-use crate::expr::{Exprs, fixed, flat};
-use crate::process::Process;
+use crate::expr::{Run, fixed, flat};
+use crate::frames::{Body, Frames, Packages};
 use crate::scopes::{At, Named, PortOf, Scopes, direction};
 use crate::uses::{Accesses, Gathered, names_below};
 use crate::{
@@ -38,6 +38,7 @@ pub struct Modules<'a> {
     pub(crate) blocks: Vec<Vec<usize>>,
     accesses: Vec<OnceLock<Accesses>>,
     ports: Vec<OnceLock<Vec<PortEntry>>>,
+    packages: OnceLock<Packages>,
 }
 
 /// A port of a module, as its instances see it.
@@ -78,6 +79,7 @@ impl<'a> Modules<'a> {
             built,
             accesses: design.files().map(|_| OnceLock::new()).collect(),
             ports: frames.iter().map(|_| OnceLock::new()).collect(),
+            packages: OnceLock::new(),
             frames,
             of_frame,
             blocks,
@@ -130,6 +132,10 @@ impl<'a> Modules<'a> {
         self.accesses[file.index()].get_or_init(|| Accesses::new(self.elaboration, file))
     }
 
+    pub(crate) fn packages(&self) -> &Packages {
+        (self.packages).get_or_init(|| Packages::new(self.elaboration))
+    }
+
     fn ports(&self, id: ModuleId) -> &[PortEntry] {
         self.ports[id.index()].get_or_init(|| {
             let scopes = Scopes::new(self, self.frames[id.index()], true);
@@ -169,15 +175,16 @@ impl<'a> Modules<'a> {
             values: Values::default(),
             nodes: Vec::new(),
             instances: Vec::new(),
+            picks: Vec::new(),
         };
+        let frames = Frames::new(self, &lower.scopes);
         for at in lower.scopes.inside().collect::<Vec<_>>() {
-            let frame = lower.scopes.all[at].frame;
-            let walked = self.elaboration.walk(self.built.frames()[frame].body);
-            let typed = TypedBody::new(&walked, self.built, frame);
-            let body = Body::new(at, &typed, &walked);
+            let typed = frames.typed(&lower.scopes, at);
+            let body = Body::new(at, &typed, &frames);
             lower.items(&body);
             lower.children(&body);
         }
+        lower.contested();
         lower.sweep();
         Module {
             id,
@@ -199,39 +206,18 @@ struct Lower<'a> {
     values: Values,
     nodes: Vec<Node>,
     instances: Vec<Instance>,
+    picks: Vec<Pick>,
 }
 
-/// A scope of the module and the typed body of its frame.
-struct Body<'b> {
+/// A process that writes bits an index picks of some signals and holds the
+/// rest, which is what they do only if nothing else drives them.
+struct Pick {
+    signals: FxHashSet<SignalId>,
+    /// The nodes it gave.
+    nodes: Range<usize>,
     at: At,
-    typed: &'b TypedBody,
-    walked: &'b Walked<'b>,
-    /// The instances written in it, by their names.
-    instances: FxHashMap<SymbolId, &'b typed::Instance>,
-}
-
-impl<'b> Body<'b> {
-    fn new(at: At, typed: &'b TypedBody, walked: &'b Walked<'b>) -> Body<'b> {
-        let instances = typed.members().iter().filter_map(|member| match member {
-            typed::Member::Instance(instance) => Some((instance.symbol, instance)),
-            _ => None,
-        });
-        Body {
-            at,
-            typed,
-            walked,
-            instances: instances.collect(),
-        }
-    }
-
-    /// What `symbol` connects to `port` of its definition, where it is an
-    /// instance written in the body: one a `bind` adds is not.
-    fn connected(&self, symbol: SymbolRef, port: SymbolId) -> Option<&'b typed::Connection> {
-        let instance = (symbol.file == self.typed.file())
-            .then(|| self.instances.get(&symbol.symbol))
-            .flatten()?;
-        instance.connections.iter().find(|it| it.port == port)
-    }
+    file: FileId,
+    body: StmtId,
 }
 
 /// Bits of a signal that something drives, each [`Part`] of a target.
@@ -280,14 +266,28 @@ impl<'a> Lower<'a> {
         found
     }
 
-    fn exprs<'b>(&'b mut self, body: &'b Body) -> Exprs<'b> {
-        Exprs {
-            scopes: &self.scopes,
-            at: body.at,
-            typed: body.typed,
-            walked: body.walked,
-            values: &mut self.values,
-            held: None,
+    fn run<'b>(&'b mut self, body: &Body<'b, 'a>) -> Run<'b, 'a> {
+        Run::new(&self.scopes, body, &mut self.values)
+    }
+
+    /// What `expr` computes. What only simulation runs of it is a node beside
+    /// the one that uses it.
+    fn value(&mut self, body: &Body<'_, 'a>, expr: typed::ExprId, what: What) -> Option<ValueId> {
+        let mut run = self.run(body);
+        let value = run.value(expr)?;
+        let left_out = run.left_out;
+        self.left_out(left_out, what);
+        Some(value)
+    }
+
+    fn left_out(&mut self, left_out: Vec<(Source, Gathered)>, what: What) {
+        for (source, found) in left_out {
+            self.nodes.push(Node {
+                kind: NodeKind::Simulation,
+                what,
+                source,
+                uses: found.finish(&self.scopes),
+            });
         }
     }
 
@@ -318,91 +318,132 @@ impl<'a> Lower<'a> {
     }
 
     /// Lowers the continuous assignment `assign`; whether it does.
-    fn assign(&mut self, body: &Body, assign: typed::ExprId, source: Source) -> bool {
+    fn assign(&mut self, body: &Body<'_, 'a>, assign: typed::ExprId, source: Source) -> bool {
         let typed::ExprKind::Assign {
             op: EQ, lhs, rhs, ..
         } = body.typed[assign].kind
         else {
             return false;
         };
-        let mut exprs = self.exprs(body);
-        let Some(target) = exprs.target(lhs) else {
+        let Some(target) = self.run(body).target(lhs) else {
             return false;
         };
-        let Some(value) = exprs.value(rhs) else {
-            return false;
-        };
-        if self.values.width(value) != width(&target) {
+        if fixed(&body.typed[rhs].ty) != Some(width(&target)) {
             return false;
         }
+        let Some(value) = self.value(body, rhs, What::Assign) else {
+            return false;
+        };
         self.drive(target, value, What::Assign, source);
         true
     }
 
     /// Drives the net `symbol` with its initialiser; whether that lowers.
-    fn net(&mut self, body: &Body, symbol: SymbolId, init: typed::ExprId, source: Source) -> bool {
+    fn net(
+        &mut self,
+        body: &Body<'_, 'a>,
+        symbol: SymbolId,
+        init: typed::ExprId,
+        source: Source,
+    ) -> bool {
         let file = body.typed.file();
         let net = self.scopes.signal_of(body.at, SymbolRef { file, symbol });
-        let (Some(net), Some(value)) = (net, self.exprs(body).value(init)) else {
+        let (Some(net), Some(width)) = (net, fixed(&body.typed[init].ty)) else {
             return false;
         };
-        let width = self.values.width(value);
         if self.scopes.signals[net.index()].width() != Some(width) {
             return false;
         }
+        let Some(value) = self.value(body, init, What::Assign) else {
+            return false;
+        };
         self.drive(vec![(net, 0..width)], value, What::Assign, source);
         true
     }
 
     /// Lowers `process`; whether it does.
-    fn process(&mut self, body: &Body, process: &typed::Process) -> bool {
+    fn process(&mut self, body: &Body<'_, 'a>, process: &typed::Process) -> bool {
         if !matches!(
             process.kind,
             ALWAYS_KW | ALWAYS_COMB_KW | ALWAYS_FF_KW | ALWAYS_LATCH_KW
         ) {
             return false;
         }
-        let (scopes, values) = (&self.scopes, &mut self.values);
-        let lowered = Process::new(scopes, body.at, body.typed, body.walked, values, process);
-        let Some(lowered) = lowered.lower() else {
+        let mut run = self.run(body);
+        let Some(drives) = run.process(process) else {
             return false;
         };
+        let (mut left_out, signals) = (run.left_out, run.picked);
+        let first = self.nodes.len();
         let what = What::Process(process.kind);
-        let source = |span| Source {
+        let source = Source {
             frame: body.typed.frame(),
             file: body.typed.file(),
-            span,
+            span: process.extent,
         };
-        let idle = lowered.drives.is_empty();
-        for (mut kind, signal, bits) in lowered.drives {
+        // One that builds nothing is there all the same.
+        if drives.is_empty() && left_out.is_empty() {
+            left_out.push((source, Gathered::default()));
+        }
+        for (mut kind, signal, bits) in drives {
             let mut found = Gathered::default();
             kind.values(|value| self.reads(*value, &mut found));
             found.write(signal, Bits::Range(bits), true);
             self.nodes.push(Node {
                 kind,
                 what,
-                source: source(process.extent),
+                source,
                 uses: found.finish(&self.scopes),
             });
         }
-        let mut left_out = lowered.left_out;
-        // One that builds nothing is there all the same.
-        if idle && left_out.is_empty() {
-            left_out.push((process.extent, Gathered::default()));
-        }
-        for (span, found) in left_out {
-            self.nodes.push(Node {
-                kind: NodeKind::Simulation,
-                what,
-                source: source(span),
-                uses: found.finish(&self.scopes),
+        self.left_out(left_out, what);
+        if !signals.is_empty() {
+            self.picks.push(Pick {
+                signals,
+                nodes: first..self.nodes.len(),
+                at: body.at,
+                file: body.typed.file(),
+                body: body.typed[process.body].hir,
             });
         }
         true
     }
 
+    /// Makes each process opaque that holds what something else drives, as
+    /// each of two that write a memory do.
+    fn contested(&mut self) {
+        let picks = std::mem::take(&mut self.picks);
+        let contested: Vec<Pick> = (picks.into_iter())
+            .filter(|pick| {
+                let own = |node: &usize| pick.nodes.contains(node);
+                let held: Vec<&Part> = (self.nodes[pick.nodes.clone()].iter())
+                    .flat_map(|node| &node.uses.writes)
+                    .filter(|part| pick.signals.contains(&part.signal))
+                    .collect();
+                let nodes = (self.nodes.iter().enumerate())
+                    .filter(|(place, node)| !own(place) && node.kind != NodeKind::Simulation)
+                    .map(|(_, node)| &node.uses);
+                let connections = self.instances.iter().flat_map(|it| &it.connections);
+                (nodes.chain(connections.map(|it| &it.uses)))
+                    .flat_map(|uses| &uses.writes)
+                    .any(|part| held.iter().any(|held| held.overlaps(part)))
+            })
+            .collect();
+        for pick in contested.into_iter().rev() {
+            let Node { what, source, .. } = self.nodes[pick.nodes.start];
+            let found = self.driven(pick.at, pick.file, Driver::Process(pick.body));
+            let opaque = Node {
+                kind: UNLOWERED,
+                what,
+                source,
+                uses: found.finish(&self.scopes),
+            };
+            self.nodes.splice(pick.nodes, [opaque]);
+        }
+    }
+
     /// The processes, assignments and initialisers `body` holds.
-    fn items(&mut self, body: &Body) {
+    fn items(&mut self, body: &Body<'_, 'a>) {
         let (at, typed) = (body.at, body.typed);
         let file = typed.file();
         let hir = &self.modules.elaboration.design()[file];
@@ -483,7 +524,7 @@ impl<'a> Lower<'a> {
 
     /// The instances `body` builds, and what stands for a generate construct
     /// that is not decided.
-    fn children(&mut self, body: &Body) {
+    fn children(&mut self, body: &Body<'_, 'a>) {
         let elaboration = self.modules.elaboration;
         let design = elaboration.design();
         let at = body.at;
@@ -589,7 +630,7 @@ impl<'a> Lower<'a> {
     /// `id`, connects: an array of them if `dims` has any.
     fn connections(
         &mut self,
-        body: &Body,
+        body: &Body<'_, 'a>,
         symbol: SymbolRef,
         name: &str,
         dims: Option<&[(i64, i64)]>,
@@ -753,7 +794,7 @@ impl<'a> Lower<'a> {
     /// `dims` makes, is joined to what it is `connected` to.
     fn link(
         &mut self,
-        body: &Body,
+        body: &Body<'_, 'a>,
         connected: &typed::Connection,
         name: &str,
         dims: &[(i64, i64)],
@@ -800,7 +841,7 @@ impl<'a> Lower<'a> {
     /// instances `dims` makes.
     fn input(
         &mut self,
-        body: &Body,
+        body: &Body<'_, 'a>,
         connected: &typed::Connection,
         dims: &[(i64, i64)],
     ) -> Option<ValueId> {
@@ -808,16 +849,16 @@ impl<'a> Lower<'a> {
         let (value, ty, source) = match connected.value {
             Connected::Nothing => return None,
             Connected::Expr(expr) => {
-                let mut exprs = self.exprs(body);
-                let source = exprs.source(expr);
-                (exprs.value(expr)?, body.typed[expr].ty.clone(), source)
+                let source = self.run(body).source(expr);
+                let value = self.value(body, expr, What::Connection)?;
+                (value, body.typed[expr].ty.clone(), source)
             }
             Connected::Wildcard { .. } => {
                 let (signal, ty, source) = self.wildcard(body, connected)?;
                 let value = self.values.read(signal, 0..fixed(&ty)?, source);
                 if dims.is_empty() {
                     let how = typed::How::Given;
-                    let value = self.exprs(body).convert(value, &ty, port, how, source)?;
+                    let value = (self.run(body)).convert(value, &ty, port, how, source)?;
                     (value, port.clone(), source)
                 } else {
                     (value, ty, source)
@@ -852,15 +893,15 @@ impl<'a> Lower<'a> {
     /// What `connected` has a port drive.
     fn output(
         &mut self,
-        body: &Body,
+        body: &Body<'_, 'a>,
         connected: &typed::Connection,
     ) -> Option<(Target, Ty, Source)> {
         match connected.value {
             Connected::Nothing => None,
             Connected::Expr(expr) => {
-                let exprs = self.exprs(body);
+                let mut run = self.run(body);
                 let ty = body.typed[expr].ty.clone();
-                Some((exprs.target(expr)?, ty, exprs.source(expr)))
+                Some((run.target(expr)?, ty, run.source(expr)))
             }
             Connected::Wildcard { .. } => {
                 let (signal, ty, source) = self.wildcard(body, connected)?;
@@ -872,7 +913,7 @@ impl<'a> Lower<'a> {
     /// The signal a `.*` connects.
     fn wildcard(
         &self,
-        body: &Body,
+        body: &Body<'_, 'a>,
         connected: &typed::Connection,
     ) -> Option<(SignalId, Ty, Source)> {
         let Connected::Wildcard { place, span } = connected.value else {
@@ -958,7 +999,13 @@ impl<'a> Lower<'a> {
 
     /// The connections of an interface instance, whose ports are signals of
     /// the module: each a node between the two.
-    fn interface(&mut self, body: &Body, symbol: SymbolRef, definition: SymbolRef, named: Named) {
+    fn interface(
+        &mut self,
+        body: &Body<'_, 'a>,
+        symbol: SymbolRef,
+        definition: SymbolRef,
+        named: Named,
+    ) {
         let at = body.at;
         let elaboration = self.modules.elaboration;
         let (inner, array) = match named {
@@ -1019,7 +1066,7 @@ impl<'a> Lower<'a> {
     /// it does.
     fn joined(
         &mut self,
-        body: &Body,
+        body: &Body<'_, 'a>,
         symbol: SymbolRef,
         port: SymbolRef,
         direction: Direction,

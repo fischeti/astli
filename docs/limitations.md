@@ -1012,10 +1012,15 @@ anyway. **Revisit when** one compilation unit over all files is built.
 
 ### Some processes are opaque
 
-One that has a loop, that calls a function on what is no constant, or that
-writes to an index that is computed: nearly all there are in the benchmarks.
-So is one that
+One that
 
+- has a loop only a value ends, `i <= height`, though the value's range
+  bounds it,
+- calls a function that calls itself, that a class declares, or that writes
+  an argument from within an expression,
+- writes one bit or word of many, by a computed index, and waits for no edge
+  without having written them all, or shares them with another process, as
+  each port of a memory with two does,
 - resets a register asynchronously to what is no constant,
 - waits for more than two edges, for an `edge` or with an `iff`,
 - reads a variable of a block before writing it, or gives one its initial
@@ -1027,18 +1032,19 @@ So is one that
 A gate is opaque too. Such a node says which bits it reads and writes, not
 what it computes ([`ir.md`](ir.md)), and errs towards too much: a write in a
 branch whose condition is a constant 0 counts, and so do all the reads and
-writes of a function, whatever it is called with. **Revisit when** loops
-unroll and calls inline, or a design to be lowered has another of them.
+writes of a function, whatever it is called with. **Revisit when** a design
+to be lowered has one of them. The benchmarks have three such loops and two
+such memories, and what else is opaque in them writes a `z` or is for
+simulation.
 **Where** `astli-ir/src/process.rs`, `astli-ir/src/uses.rs`
 
 ### Some assignments and connections are opaque
 
-Those that call a function on what is no constant, nearly all there are in
-the benchmarks; that write a `z`; that write to an index that is computed, or
-to a `<<` stream; an `alias`; and what a `bind` connects. So is a connection
-to a module no file declares. A drive strength and a delay are ignored, as
-synthesis ignores them. **Revisit when** functions inline, which
-processes need too, or a design to be lowered has another of them.
+Those that write a `z`, to an index that is computed, or to a `<<` stream;
+that call a function whose call in a process would be opaque; an `alias`; and
+what a `bind` connects. So is a connection to a module no file declares. A
+drive strength and a delay are ignored, as synthesis ignores them. **Revisit
+when** a design to be lowered has one of them.
 **Where** `astli-ir/src/expr.rs`
 
 ### An interface port of a top has no signals

@@ -42,7 +42,7 @@ impl FileId {
 }
 
 /// A symbol of some file of a design.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SymbolRef {
     pub file: FileId,
     pub symbol: SymbolId,

@@ -75,6 +75,7 @@ mod clocks;
 mod dump;
 mod expr;
 mod follow;
+mod frames;
 mod held;
 mod lower;
 mod process;
@@ -340,6 +341,17 @@ pub struct Part {
     /// Whether it is known to be used so, rather than assumed to be for
     /// want of knowing.
     pub certain: bool,
+}
+
+impl Part {
+    /// Whether the two may share a bit.
+    fn overlaps(&self, other: &Part) -> bool {
+        self.signal == other.signal
+            && match (&self.bits, &other.bits) {
+                (Bits::Range(a), Bits::Range(b)) => a.start < b.end && b.start < a.end,
+                _ => true,
+            }
+    }
 }
 
 /// Which bits of a signal: counted from 0, a packed value's least

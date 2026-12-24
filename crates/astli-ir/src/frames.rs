@@ -1,0 +1,133 @@
+//! The typed bodies that what a module runs stands in: those of its own
+//! scopes, and those of the packages whose functions it calls.
+
+use std::cell::OnceCell;
+use std::sync::OnceLock;
+
+use astli_sema::typed::{self, Subroutine, TypedBody};
+use astli_sema::{Built, Elaboration, FileId, ScopeId, SymbolId, SymbolRef, Walked};
+use rustc_hash::FxHashMap;
+
+use crate::lower::Modules;
+use crate::scopes::{At, Scopes};
+
+/// A design's packages, each typed once for all modules that call into it.
+pub(crate) struct Packages {
+    built: Built,
+    of_scope: FxHashMap<(FileId, ScopeId), usize>,
+    typed: Vec<OnceLock<TypedBody>>,
+}
+
+impl Packages {
+    pub fn new(elaboration: &Elaboration) -> Packages {
+        let built = Built::packages(elaboration);
+        let frames = built.frames().iter().enumerate();
+        Packages {
+            of_scope: frames
+                .map(|(place, frame)| ((frame.file, frame.scope), place))
+                .collect(),
+            typed: built.frames().iter().map(|_| OnceLock::new()).collect(),
+            built,
+        }
+    }
+}
+
+/// A frame's typed body, and the walk that typed it.
+type Typed<'a> = (Walked<'a>, TypedBody);
+
+/// The typed bodies one module calls into, each made when it is asked for
+/// and kept: that of a scope that declares no subroutine is dropped once it
+/// is lowered, as a module may have thousands.
+pub(crate) struct Frames<'a> {
+    modules: &'a Modules<'a>,
+    /// By the scope each is of.
+    own: Vec<OnceCell<Typed<'a>>>,
+    /// A walk of each package, which is a thread's own.
+    packages: Vec<OnceCell<Walked<'a>>>,
+}
+
+impl<'a> Frames<'a> {
+    pub fn new(modules: &'a Modules<'a>, scopes: &Scopes) -> Frames<'a> {
+        let packages = modules.packages().typed.iter();
+        Frames {
+            modules,
+            own: scopes.all.iter().map(|_| OnceCell::new()).collect(),
+            packages: packages.map(|_| OnceCell::new()).collect(),
+        }
+    }
+
+    /// The typed body of the scope `at`.
+    pub fn typed(&self, scopes: &Scopes, at: At) -> Typed<'a> {
+        let (frame, built) = (scopes.all[at].frame, self.modules.built);
+        let walked = (self.modules.elaboration).walk(built.frames()[frame].body);
+        let typed = TypedBody::new(&walked, built, frame);
+        (walked, typed)
+    }
+
+    /// The function or task `symbol` as `at` sees it, and what it stands in:
+    /// `None` for one of a class, of another module or outside any.
+    pub fn subroutine(
+        &self,
+        scopes: &Scopes,
+        at: At,
+        symbol: SymbolRef,
+    ) -> Option<(At, &Walked<'a>, &TypedBody, &Subroutine)> {
+        let (at, walked, typed) = match scopes.declaring(at, symbol) {
+            Some(at) => {
+                let (walked, typed) = self.own[at].get_or_init(|| self.typed(scopes, at));
+                (at, walked, typed)
+            }
+            // A package names no signal, so it is seen from anywhere.
+            None => {
+                let (elaboration, packages) = (self.modules.elaboration, self.modules.packages());
+                let scope = elaboration.design().symbol(symbol).scope;
+                let place = *packages.of_scope.get(&(symbol.file, scope))?;
+                let body = packages.built.frames()[place].body;
+                let walked = self.packages[place].get_or_init(|| elaboration.walk(body));
+                let typed = packages.typed[place]
+                    .get_or_init(|| TypedBody::new(walked, &packages.built, place));
+                (at, walked, typed)
+            }
+        };
+        let found = typed.members().iter().find_map(|member| match member {
+            typed::Member::Subroutine(it) if it.symbol == symbol.symbol => Some(it),
+            _ => None,
+        })?;
+        Some((at, walked, typed, found))
+    }
+}
+
+/// A scope of the module and the typed body of its frame.
+pub(crate) struct Body<'b, 'a> {
+    pub at: At,
+    pub typed: &'b TypedBody,
+    pub walked: &'b Walked<'a>,
+    pub frames: &'b Frames<'a>,
+    /// The instances written in it, by their names.
+    instances: FxHashMap<SymbolId, &'b typed::Instance>,
+}
+
+impl<'b, 'a> Body<'b, 'a> {
+    pub fn new(at: At, (walked, typed): &'b Typed<'a>, frames: &'b Frames<'a>) -> Body<'b, 'a> {
+        let instances = typed.members().iter().filter_map(|member| match member {
+            typed::Member::Instance(instance) => Some((instance.symbol, instance)),
+            _ => None,
+        });
+        Body {
+            at,
+            typed,
+            walked,
+            frames,
+            instances: instances.collect(),
+        }
+    }
+
+    /// What `symbol` connects to `port` of its definition, where it is an
+    /// instance written in the body: one a `bind` adds is not.
+    pub fn connected(&self, symbol: SymbolRef, port: SymbolId) -> Option<&'b typed::Connection> {
+        let instance = (symbol.file == self.typed.file())
+            .then(|| self.instances.get(&symbol.symbol))
+            .flatten()?;
+        instance.connections.iter().find(|it| it.port == port)
+    }
+}

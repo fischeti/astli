@@ -1,0 +1,414 @@
+module top at top
+  input clk: logic
+  input rst_n: logic
+  input en: logic
+  input n: logic [2:0]
+  input row: logic [1:0]
+  input col: logic [1:0]
+  input x: logic [7:0]
+  input y: logic [7:0]
+  input strobe: logic [3:0]
+  output onehot: logic [7:0]
+  output sliced: logic [7:0]
+  output down: logic [7:0]
+  output shifted: logic [7:0]
+  output wide: logic [7:0]
+  output past: logic [5:0]
+  output stored: logic [7:0]
+  output cleared: logic [7:0]
+  output blocked: logic [7:0]
+  output twice: logic [7:0]
+  output mixed: logic [7:0]
+  output word_o: logic [31:0]
+  output bit_o: logic [3:0]
+  output member_o: logic [3:0]
+  var memory: array [0:3] of logic [31:0]
+  var rows: array [0:2] of logic [7:0]
+  var cells: logic [2:0] [3:0]
+  var entries: array [0:2] of word_t
+  %0: 8 = 8'd0
+  %1: 1 = 1'd1
+  %2: 3 = n
+  %3: 8 = put %0 at %2 %1
+  %4: 8 = x
+  %5: 2 = y[1:0]
+  %6: 2 = n[1:0]
+  %7: 30 = 30'd0
+  %8: 32 = concat %7 %6
+  %9: 32 = 32'd2
+  %10: 32 = mul %8 %9
+  %11: 8 = put %4 at %10 %5
+  %12: 8 = x
+  %13: 3 = y[2:0]
+  %14: 3 = n
+  %15: 3 = 3'd2
+  %16: 3 = or %14 %15
+  %17: 2 = undef
+  %18: 10 = concat %12 %17
+  %19: 10 = put %18 at %16 %13
+  %20: 8 = extract %19[9:2]
+  %21: 6 = 6'd63
+  %22: 1 = x[0]
+  %23: 3 = n
+  %24: 6 = put %21 at %23 %22
+  %25: 8 = 8'd0
+  %26: 1 = x[0]
+  %27: 3 = n
+  %28: 3 = 3'd0
+  %29: 3 = add %27 %28
+  %30: 8 = put %25 at %29 %26
+  %31: 1 = x[1]
+  %32: 3 = n
+  %33: 3 = 3'd1
+  %34: 3 = add %32 %33
+  %35: 8 = put %30 at %34 %31
+  %36: 1 = x[2]
+  %37: 3 = n
+  %38: 3 = 3'd2
+  %39: 3 = add %37 %38
+  %40: 8 = put %35 at %39 %36
+  %41: 1 = x[3]
+  %42: 3 = n
+  %43: 3 = 3'd3
+  %44: 3 = add %42 %43
+  %45: 8 = put %40 at %44 %41
+  %46: 8 = x
+  %47: 8 = x
+  %48: 8 = x
+  %49: 24 = concat %46 %47 %48
+  %50: 1 = y[0]
+  %51: 2 = row
+  %52: 3 = 3'd0
+  %53: 5 = concat %52 %51
+  %54: 5 = 5'd8
+  %55: 5 = mul %53 %54
+  %56: 8 = pick %49 at %55
+  %57: 3 = n
+  %58: 8 = put %56 at %57 %50
+  %59: 2 = row
+  %60: 3 = 3'd0
+  %61: 5 = concat %60 %59
+  %62: 5 = 5'd8
+  %63: 5 = mul %61 %62
+  %64: 24 = put %49 at %63 %58
+  %65: 4 = y[3:0]
+  %66: 2 = col
+  %67: 3 = 3'd0
+  %68: 5 = concat %67 %66
+  %69: 5 = 5'd8
+  %70: 5 = mul %68 %69
+  %71: 8 = pick %64 at %70
+  %72: 4 = extract %71[7:4]
+  %73: 8 = concat %72 %65
+  %74: 2 = col
+  %75: 3 = 3'd0
+  %76: 5 = concat %75 %74
+  %77: 5 = 5'd8
+  %78: 5 = mul %76 %77
+  %79: 24 = put %64 at %78 %73
+  %80: 8 = extract %79[7:0]
+  %81: 8 = extract %79[15:8]
+  %82: 8 = xor %80 %81
+  %83: 8 = extract %79[23:16]
+  %84: 8 = xor %82 %83
+  %85: 4 = y[3:0]
+  %86: 8 = x
+  %87: 12 = concat %85 %86
+  %88: 2 = row
+  %89: 2 = 2'd0
+  %90: 4 = concat %89 %88
+  %91: 4 = 4'd4
+  %92: 4 = mul %90 %91
+  %93: 4 = pick %87 at %92
+  %94: 2 = col
+  %95: 1 = pick %93 at %94
+  %96: 1 = not %95
+  %97: 2 = row
+  %98: 2 = 2'd0
+  %99: 4 = concat %98 %97
+  %100: 4 = 4'd4
+  %101: 4 = mul %99 %100
+  %102: 4 = pick %87 at %101
+  %103: 2 = col
+  %104: 4 = put %102 at %103 %96
+  %105: 2 = row
+  %106: 2 = 2'd0
+  %107: 4 = concat %106 %105
+  %108: 4 = 4'd4
+  %109: 4 = mul %107 %108
+  %110: 12 = put %87 at %109 %104
+  %111: 4 = extract %110[3:0]
+  %112: 4 = extract %110[7:4]
+  %113: 4 = xor %111 %112
+  %114: 4 = extract %110[11:8]
+  %115: 4 = xor %113 %114
+  %116: 24 = 24'd0
+  %117: 1 = 1'd1
+  %118: 2 = row
+  %119: 3 = 3'd0
+  %120: 5 = concat %119 %118
+  %121: 5 = 5'd8
+  %122: 5 = mul %120 %121
+  %123: 8 = pick %116 at %122
+  %124: 3 = extract %123[6:4]
+  %125: 1 = col[0]
+  %126: 3 = put %124 at %125 %117
+  %127: 2 = row
+  %128: 3 = 3'd0
+  %129: 5 = concat %128 %127
+  %130: 5 = 5'd8
+  %131: 5 = mul %129 %130
+  %132: 8 = pick %116 at %131
+  %133: 1 = extract %132[7]
+  %134: 4 = extract %132[3:0]
+  %135: 8 = concat %133 %126 %134
+  %136: 2 = row
+  %137: 3 = 3'd0
+  %138: 5 = concat %137 %136
+  %139: 5 = 5'd8
+  %140: 5 = mul %138 %139
+  %141: 24 = put %116 at %140 %135
+  %142: 4 = x[3:0]
+  %143: 2 = col
+  %144: 3 = 3'd0
+  %145: 5 = concat %144 %143
+  %146: 5 = 5'd8
+  %147: 5 = mul %145 %146
+  %148: 8 = pick %141 at %147
+  %149: 4 = extract %148[7:4]
+  %150: 8 = concat %149 %142
+  %151: 2 = col
+  %152: 3 = 3'd0
+  %153: 5 = concat %152 %151
+  %154: 5 = 5'd8
+  %155: 5 = mul %153 %154
+  %156: 24 = put %141 at %155 %150
+  %157: 3 = extract %156[6:4]
+  %158: 1 = extract %156[15]
+  %159: 4 = concat %157 %158
+  %160: 4 = extract %156[19:16]
+  %161: 4 = xor %159 %160
+  %162: 4 = extract %156[3:0]
+  %163: 4 = xor %161 %162
+  %164: 1 = clk
+  %165: 1 = en
+  %166: 1 = strobe[0]
+  %167: 8 = x
+  %168: 8 = 8'd0
+  %169: 8 = xor %167 %168
+  %170: 2 = row
+  %171: 128 = memory
+  %172: 5 = 5'd0
+  %173: 7 = concat %172 %170
+  %174: 7 = 7'd32
+  %175: 7 = mul %173 %174
+  %176: 32 = pick %171 at %175
+  %177: 24 = extract %176[31:8]
+  %178: 32 = concat %177 %169
+  %179: 2 = row
+  %180: 128 = memory
+  %181: 5 = 5'd0
+  %182: 7 = concat %181 %179
+  %183: 7 = 7'd32
+  %184: 7 = mul %182 %183
+  %185: 128 = put %180 at %184 %178
+  %186: 1 = strobe[1]
+  %187: 8 = x
+  %188: 8 = 8'd17
+  %189: 8 = xor %187 %188
+  %190: 2 = row
+  %191: 128 = memory
+  %192: 128 = mux %166 %185 %191
+  %193: 5 = 5'd0
+  %194: 7 = concat %193 %190
+  %195: 7 = 7'd32
+  %196: 7 = mul %194 %195
+  %197: 32 = pick %192 at %196
+  %198: 16 = extract %197[31:16]
+  %199: 8 = extract %197[7:0]
+  %200: 32 = concat %198 %189 %199
+  %201: 2 = row
+  %202: 128 = memory
+  %203: 128 = mux %166 %185 %202
+  %204: 5 = 5'd0
+  %205: 7 = concat %204 %201
+  %206: 7 = 7'd32
+  %207: 7 = mul %205 %206
+  %208: 128 = put %203 at %207 %200
+  %209: 128 = mux %186 %208 %185
+  %210: 1 = or %186 %166
+  %211: 1 = strobe[2]
+  %212: 8 = x
+  %213: 8 = 8'd34
+  %214: 8 = xor %212 %213
+  %215: 2 = row
+  %216: 128 = memory
+  %217: 128 = mux %210 %209 %216
+  %218: 5 = 5'd0
+  %219: 7 = concat %218 %215
+  %220: 7 = 7'd32
+  %221: 7 = mul %219 %220
+  %222: 32 = pick %217 at %221
+  %223: 8 = extract %222[31:24]
+  %224: 16 = extract %222[15:0]
+  %225: 32 = concat %223 %214 %224
+  %226: 2 = row
+  %227: 128 = memory
+  %228: 128 = mux %210 %209 %227
+  %229: 5 = 5'd0
+  %230: 7 = concat %229 %226
+  %231: 7 = 7'd32
+  %232: 7 = mul %230 %231
+  %233: 128 = put %228 at %232 %225
+  %234: 128 = mux %211 %233 %209
+  %235: 1 = or %211 %210
+  %236: 1 = strobe[3]
+  %237: 8 = x
+  %238: 8 = 8'd51
+  %239: 8 = xor %237 %238
+  %240: 2 = row
+  %241: 128 = memory
+  %242: 128 = mux %235 %234 %241
+  %243: 5 = 5'd0
+  %244: 7 = concat %243 %240
+  %245: 7 = 7'd32
+  %246: 7 = mul %244 %245
+  %247: 32 = pick %242 at %246
+  %248: 24 = extract %247[23:0]
+  %249: 32 = concat %239 %248
+  %250: 2 = row
+  %251: 128 = memory
+  %252: 128 = mux %235 %234 %251
+  %253: 5 = 5'd0
+  %254: 7 = concat %253 %250
+  %255: 7 = 7'd32
+  %256: 7 = mul %254 %255
+  %257: 128 = put %252 at %256 %249
+  %258: 128 = mux %236 %257 %234
+  %259: 1 = or %236 %235
+  %260: 1 = and %165 %259
+  %261: 2 = col
+  %262: 128 = memory
+  %263: 5 = 5'd0
+  %264: 7 = concat %263 %261
+  %265: 7 = 7'd32
+  %266: 7 = mul %264 %265
+  %267: 32 = pick %262 at %266
+  %268: 1 = clk
+  %269: 1 = rst_n
+  %270: 8 = 8'd0
+  %271: 1 = en
+  %272: 1 = x[0]
+  %273: 3 = n
+  %274: 8 = stored
+  %275: 8 = put %274 at %273 %272
+  %276: 1 = strobe[0]
+  %277: 8 = x
+  %278: 8 = mux %271 %275 %277
+  %279: 1 = or %271 %276
+  %280: 1 = clk
+  %281: 1 = rst_n
+  %282: 8 = 8'd255
+  %283: 1 = 1'd0
+  %284: 3 = n
+  %285: 8 = cleared
+  %286: 8 = put %285 at %284 %283
+  %287: 1 = en
+  %288: 4 = x[7:4]
+  %289: 4 = extract %286[3:0]
+  %290: 4 = extract %286[7:4]
+  %291: 4 = mux %287 %288 %290
+  %292: 1 = 1'd1
+  %293: 2 = row
+  %294: 8 = concat %291 %289
+  %295: 8 = put %294 at %293 %292
+  %296: 1 = clk
+  %297: 1 = x[0]
+  %298: 3 = n
+  %299: 8 = blocked
+  %300: 8 = put %299 at %298 %297
+  %301: 1 = y[0]
+  %302: 2 = col
+  %303: 8 = put %300 at %302 %301
+  %304: 1 = clk
+  %305: 1 = en
+  %306: 4 = x[3:0]
+  %307: 1 = strobe[1]
+  %308: 1 = y[0]
+  %309: 1 = 1'd1
+  %310: 2 = row
+  %311: 3 = concat %309 %310
+  %312: 4 = mixed[3:0]
+  %313: 4 = mux %305 %306 %312
+  %314: 4 = mixed[7:4]
+  %315: 8 = concat %314 %313
+  %316: 8 = put %315 at %311 %308
+  %317: 4 = extract %316[3:0]
+  %318: 4 = mux %307 %317 %306
+  %319: 1 = or %307 %305
+  %320: 1 = strobe[2]
+  %321: 1 = y[1]
+  %322: 3 = extract %316[6:4]
+  %323: 1 = extract %316[7]
+  %324: 1 = mux %320 %321 %323
+  %325: 1 = or %320 %307
+  assign %3: always_comb at 26:3
+    reads n
+    writes onehot
+  assign %11: always_comb at 26:3
+    reads n[1:0], x, y[1:0]
+    writes sliced
+  assign %20: always_comb at 26:3
+    reads n, x, y[2:0]
+    writes down
+  assign %45: always_comb at 26:3
+    reads n, x[3:0]
+    writes shifted
+  assign %24: always_comb at 26:3
+    reads n, x[0]
+    writes past
+  assign %84: always_comb at 39:3
+    reads n, row, col, x, y[3:0]
+    writes wide
+  assign %115: always_comb at 39:3
+    reads row, col, x, y[3:0]
+    writes bit_o
+  assign %163: always_comb at 39:3
+    reads row, col, x[3:0]
+    writes member_o
+  assign %79: always_comb at 39:3
+    reads n, row, col, x, y[3:0]
+    writes rows
+  assign %110: always_comb at 39:3
+    reads row, col, x, y[3:0]
+    writes cells
+  assign %156: always_comb at 39:3
+    reads row, col, x[3:0]
+    writes entries
+  reg posedge %164 if %260 %258: always_ff at 53:3
+    reads clk, en, row, x, strobe, memory
+    writes memory
+  assign %267: assign at 58:10
+    reads col, memory
+    writes word_o
+  reg posedge %268 if %279 %278, reset negedge %269 %270: always_ff at 59:3
+    reads clk, rst_n, en, n, x, strobe[0], stored
+    writes stored
+  reg posedge %280 %295, reset negedge %281 %282: always_ff at 63:3
+    reads clk, rst_n, en, n, row, x[7:4], cleared
+    writes cleared
+  reg posedge %296 %300: always_ff at 70:3
+    reads clk, n, x[0], blocked
+    writes blocked
+  reg posedge %296 %303: always_ff at 70:3
+    reads clk, n, col, x[0], y[0], blocked
+    writes twice
+  reg posedge %304 if %319 %318: always_ff at 76:3
+    reads clk, en, row, x[3:0], y[0], strobe[1], mixed
+    writes mixed[3:0]
+  reg posedge %304 if %307 %322: always_ff at 76:3
+    reads clk, en, row, x[3:0], y[0], strobe[1], mixed
+    writes mixed[6:4]
+  reg posedge %304 if %325 %324: always_ff at 76:3
+    reads clk, en, row, x[3:0], y[1:0], strobe[2:1], mixed
+    writes mixed[7]

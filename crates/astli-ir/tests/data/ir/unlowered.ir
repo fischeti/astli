@@ -5,6 +5,9 @@ module top at top
   input g: array [0:1] of logic [5:0]
   output called: logic [7:0]
   output given: logic [7:0]
+  output sliced: logic [7:0]
+  output shifted: logic [7:0]
+  output unset: logic [7:0]
   output floating: logic
   output target: logic [7:0]
   output past_end: logic [3:0]
@@ -15,55 +18,81 @@ module top at top
   output through: logic [4:0]
   var o: open_t
   var from_pattern: open_t
-  %0: 2 = undef
-  %1: 2 = a[7:6]
-  %2: 4 = concat %0 %1
-  %3: 2 = a[1:0]
-  %4: 2 = undef
-  %5: 4 = concat %3 %4
-  %6: 8 = a
-  %7: 4 = i
-  %8: 3 = undef
-  %9: 11 = concat %6 %8
-  %10: 4 = 4'd3
-  %11: 4 = add %7 %10
-  %12: 4 = pick %9 at %11
-  %13: 8 = a
-  %14: 6 = g[5:0]
-  %15: 2 = 2'd0
-  %16: 8 = concat %15 %14
-  %17: 1 = eq %13 %16
-  %18: 6 = g[11:6]
-  %19: 2 = 2'd0
-  %20: 8 = concat %19 %18
-  %21: 1 = eq %13 %20
-  %22: 1 = or %17 %21
-  %23: 4 = i
-  %24: 1 = i[3]
-  %25: 32 = concat 28*%24 %23
-  %26: 32 = 32'd4294967294
-  %27: 1 = les %25 %26
-  %28: 5 = a[7:3]
-  %29: 5 = a[4:0]
-  %30: 10 = concat %28 %29
-  %31: 3 = a[2:0]
-  %32: 13 = concat %30 %31
-  %33: 3 = from_pattern[2:0]
-  %34: 10 = from_pattern[12:3]
-  %35: 5 = o[12:8]
-  %36: 10 = o[12:3]
-  %37: 1 = n[0]
-  %38: 2 = 2'd0
-  %39: 3 = concat %38 %37
-  %40: 3 = 3'd5
-  %41: 3 = mul %39 %40
-  %42: 5 = pick %36 at %41
-  %43: 5 = xor %35 %42
-  %44: 3 = o[2:0]
-  %45: 2 = 2'd0
-  %46: 5 = concat %45 %44
-  %47: 5 = xor %43 %46
-  opaque: assign at 27:10
+  %0: 8 = a
+  %1: 8 = not %0
+  %2: 2 = undef
+  %3: 2 = a[7:6]
+  %4: 4 = concat %2 %3
+  %5: 2 = a[1:0]
+  %6: 2 = undef
+  %7: 4 = concat %5 %6
+  %8: 4 = i
+  %9: 8 = a
+  %10: 3 = undef
+  %11: 11 = concat %9 %10
+  %12: 4 = 4'd3
+  %13: 4 = add %8 %12
+  %14: 4 = pick %11 at %13
+  %15: 8 = a
+  %16: 6 = g[5:0]
+  %17: 2 = 2'd0
+  %18: 8 = concat %17 %16
+  %19: 1 = eq %15 %18
+  %20: 6 = g[11:6]
+  %21: 2 = 2'd0
+  %22: 8 = concat %21 %20
+  %23: 1 = eq %15 %22
+  %24: 1 = or %19 %23
+  %25: 4 = i
+  %26: 1 = i[3]
+  %27: 32 = concat 28*%26 %25
+  %28: 32 = 32'd4294967294
+  %29: 1 = les %27 %28
+  %30: 5 = a[7:3]
+  %31: 5 = a[4:0]
+  %32: 10 = concat %30 %31
+  %33: 3 = a[2:0]
+  %34: 13 = concat %32 %33
+  %35: 3 = from_pattern[2:0]
+  %36: 10 = from_pattern[12:3]
+  %37: 5 = o[12:8]
+  %38: 1 = n[0]
+  %39: 10 = o[12:3]
+  %40: 2 = 2'd0
+  %41: 3 = concat %40 %38
+  %42: 3 = 3'd5
+  %43: 3 = mul %41 %42
+  %44: 5 = pick %39 at %43
+  %45: 5 = xor %37 %44
+  %46: 3 = o[2:0]
+  %47: 2 = 2'd0
+  %48: 5 = concat %47 %46
+  %49: 5 = xor %45 %48
+  %50: 8 = a
+  %51: 1 = n[0]
+  %52: 4 = concat 4*%51
+  %53: 4 = i
+  %54: 3 = undef
+  %55: 11 = concat %50 %54
+  %56: 4 = 4'd3
+  %57: 4 = add %53 %56
+  %58: 11 = put %55 at %57 %52
+  %59: 8 = extract %58[10:3]
+  %60: 1 = n[1]
+  %61: 2 = n[1:0]
+  %62: 2 = n[1:0]
+  %63: 2 = n[1:0]
+  %64: 1 = n[0]
+  %65: 8 = concat %64 %63 %62 %61 %60
+  %66: 1 = n[0]
+  %67: 4 = a[3:0]
+  %68: 4 = 4'd0
+  %69: 4 = mux %66 %67 %68
+  %70: 4 = 4'd0
+  %71: 8 = concat %70 %69
+  %72: 8 = a
+  %73: 8 = not %72
+  assign %1: assign at 27:10
     reads a
     writes called
   opaque: assign at 28:10
@@ -72,35 +101,44 @@ module top at top
   opaque: assign at 29:10
     reads a[0], n
     writes target[?]
-  assign %2: assign at 30:10
+  assign %4: assign at 30:10
     reads a[7:6]
     writes past_end
-  assign %5: assign at 31:10
+  assign %7: assign at 31:10
     reads a[1:0]
     writes below_start
-  assign %12: assign at 32:10
+  assign %14: assign at 32:10
     reads a, i
     writes across
-  assign %22: assign at 33:10
+  assign %24: assign at 33:10
     reads a, g
     writes anywhere
-  assign %27: assign at 34:10
+  assign %29: assign at 34:10
     reads i
     writes open
-  assign %32: assign at 35:10
+  assign %34: assign at 35:10
     reads a
     writes from_pattern
-  assign %33: assign at 36:10
+  assign %35: assign at 36:10
     reads from_pattern[2:0]
     writes o[2:0]
-  assign %34: assign at 36:34
+  assign %36: assign at 36:34
     reads from_pattern[12:3]
     writes o[12:3]
-  assign %47: assign at 37:10
+  assign %49: assign at 37:10
     reads n[0], o
     writes through
+  assign %59: always_comb at 39:3
+    reads a, n[0], i
+    writes sliced
+  assign %65: always_comb at 39:3
+    reads n[1:0]
+    writes shifted
+  assign %71: assign at 51:10
+    reads a[3:0], n[0]
+    writes unset
   instance u_leaf: leaf at top.u_leaf
-    input a, opaque
+    input a = %73
       reads a
     output y to given
       writes given
@@ -108,6 +146,6 @@ module leaf at top.u_leaf
   input a: logic [7:0]
   output y: logic [7:0]
   %0: 8 = a
-  assign %0: assign at 42:10
+  assign %0: assign at 55:10
     reads a
     writes y

@@ -475,10 +475,13 @@ impl<'p> Print<'p> {
                         format!("{{{width}{{1'b1}}}}"),
                     ),
                     Some(0) => (with, format!("{{{width}{{1'b1}}}}")),
-                    Some(above) => (
-                        format!("{{{above}'b0, {with}}}"),
-                        format!("{{{above}'b0, {{{given}{{1'b1}}}}}}"),
-                    ),
+                    Some(above) => {
+                        let above = zeros(above);
+                        (
+                            format!("{{{above}, {with}}}"),
+                            format!("{{{above}, {{{given}{{1'b1}}}}}}"),
+                        )
+                    }
                 };
                 format!("({of} & ~({mask} << {at})) | ({with} << {at})")
             }
@@ -659,6 +662,20 @@ fn index_width(size: u64) -> u64 {
     u64::from((size - 1).ilog2()) + 1
 }
 
+/// `width` of them. Verilator reads no number of more than 65536 bits.
+fn zeros(width: u64) -> String {
+    const MOST: u64 = 1 << 16;
+    if width <= MOST {
+        return format!("{width}'h0");
+    }
+    let rest = match width % MOST {
+        0 => MOST,
+        rest => rest,
+    };
+    let most = format!(", {MOST}'h0").repeat(((width - rest) / MOST) as usize);
+    format!("{{{rest}'h0{most}}}")
+}
+
 /// In hexadecimal, without a sign.
 fn constant(value: &astli_sema::Bits) -> String {
     let width = value.width();
@@ -676,7 +693,10 @@ fn constant(value: &astli_sema::Bits) -> String {
         })
         .collect();
     let digits = digits.trim_start_matches('0');
-    format!("{width}'h{}", if digits.is_empty() { "0" } else { digits })
+    match digits {
+        "" => zeros(width.into()),
+        _ => format!("{width}'h{digits}"),
+    }
 }
 
 /// The operator, whether it reads its operands signed, and whether it

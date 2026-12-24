@@ -1,7 +1,7 @@
 //! Lowers expressions of a typed body to values: what each computes, bottom
 //! up, and which bits of which signals a target names. Nothing here knows of
-//! nodes, so whatever holds statements may lower its expressions so: what
-//! the variables hold where the expression stands, it gives as [`Held`].
+//! nodes. What the variables hold where an expression stands is [`Held`]:
+//! outside a process, nothing but the signals.
 //!
 //! What has no lowering gives `None`, and the values made on the way are
 //! the caller's to drop.
@@ -9,24 +9,64 @@
 use std::ops::Range;
 
 use astli_sema::typed::{ExprId, ExprKind, How, TypedBody};
-use astli_sema::{self as sema, Bit, Bits, Packed, Shape, StructTy, Ty, Walked};
+use astli_sema::{
+    self as sema, Bit, Bits, Driver, Hir, Packed, Shape, StructTy, SymbolRef, Ty, Walked,
+};
 use astli_syntax::SyntaxKind::{self, *};
+use astli_text::Span;
+use rustc_hash::FxHashSet;
 
 use crate::build::Values;
-use crate::held::{Held, Variable};
+use crate::frames::{Body, Frames};
+use crate::held::{Held, Seen, Variable};
 use crate::scopes::{At, Scopes};
+use crate::uses::Gathered;
 use crate::{Binary, SignalId, Source, ValueId};
 
-/// The expressions of one typed body, as seen from the scope `at`.
-pub(crate) struct Exprs<'b> {
+/// Code as it is run symbolically: an expression by itself, or the
+/// statements of a process and of what it calls.
+pub(crate) struct Run<'b, 'a> {
     pub scopes: &'b Scopes<'b>,
+    pub frames: &'b Frames<'a>,
+    /// The scope what runs is seen from.
     pub at: At,
+    /// The typed body it stands in: a called function's while that runs.
     pub typed: &'b TypedBody,
     pub walked: &'b Walked<'b>,
     pub values: &'b mut Values,
-    /// What the statements before the expression gave the variables it
-    /// reads; `None` outside a process.
-    pub held: Option<&'b Held>,
+    pub held: Held,
+    /// What only simulation runs of it, and what that reads.
+    pub left_out: Vec<(Source, Gathered)>,
+    /// Signals it wrote bits of that an index picks, holding the rest.
+    pub picked: FxHashSet<SignalId>,
+    /// The frame it is run for, whose values are its own wherever the
+    /// function that computes them stands.
+    pub frame: usize,
+    /// The process or the function whose statements it runs.
+    pub driver: Driver,
+    /// The functions being run, outermost first.
+    pub calls: Vec<SymbolRef>,
+    /// Whether what runs is part of an expression, and so may write only
+    /// what it declares.
+    pub within: bool,
+    /// How many iterations and calls it has run.
+    pub steps: u32,
+    /// Whether a call was given up halfway, and so the whole run.
+    pub stuck: bool,
+}
+
+/// What an expression that names or selects something reads.
+enum Read {
+    /// Bits of a variable, which are known before anything runs.
+    Bits(Variable, Range<u64>),
+    Value(ValueId),
+}
+
+/// Where in what it is of a select or a member starts.
+enum Start {
+    Bit(i128),
+    /// At the element an index, and whether that is signed, names.
+    Element(ValueId, bool, Position),
 }
 
 /// Where a select's first element is, counted in elements from the base's
@@ -49,22 +89,47 @@ impl Position {
     }
 }
 
-impl Exprs<'_> {
+impl<'b, 'a> Run<'b, 'a> {
+    /// What runs in `body`.
+    pub fn new(scopes: &'b Scopes<'b>, body: &Body<'b, 'a>, values: &'b mut Values) -> Run<'b, 'a> {
+        Run {
+            scopes,
+            frames: body.frames,
+            at: body.at,
+            typed: body.typed,
+            walked: body.walked,
+            values,
+            held: Held::default(),
+            left_out: Vec::new(),
+            picked: FxHashSet::default(),
+            frame: body.typed.frame(),
+            driver: Driver::Other,
+            calls: Vec::new(),
+            within: false,
+            steps: 0,
+            stuck: false,
+        }
+    }
+
+    pub fn hir(&self) -> &'b Hir {
+        &self.scopes.elaboration.design()[self.typed.file()]
+    }
+
     pub fn source(&self, expr: ExprId) -> Source {
-        let hir = &self.scopes.elaboration.design()[self.typed.file()];
+        self.at_span(self.hir()[self.typed[expr].hir].span)
+    }
+
+    pub fn at_span(&self, span: Span) -> Source {
         Source {
-            frame: self.typed.frame(),
+            frame: self.frame,
             file: self.typed.file(),
-            span: hir[self.typed[expr].hir].span,
+            span,
         }
     }
 
     /// What `expr` computes, as wide as its type.
     pub fn value(&mut self, expr: ExprId) -> Option<ValueId> {
         let width = fixed(&self.typed[expr].ty)?;
-        if let Some(value) = self.part(expr, width) {
-            return value;
-        }
         // What may be a constant however it is written is asked first, and
         // the rest only where it does not lower, as a call or a real does
         // not: constants lowered fold by themselves.
@@ -94,6 +159,9 @@ impl Exprs<'_> {
 
     /// The value sema gives `expr`, if it is a constant.
     fn known(&self, expr: ExprId) -> Option<sema::Value> {
+        if self.stuck {
+            return None;
+        }
         self.typed.value(self.walked, expr)
     }
 
@@ -113,7 +181,14 @@ impl Exprs<'_> {
         let source = self.source(expr);
         let width = fixed(&at.ty)?;
         Some(match &at.kind {
-            ExprKind::Name(_) => self.read(expr, width)?,
+            ExprKind::Name(_) | ExprKind::Select { .. } | ExprKind::Member { .. } => {
+                match self.read(expr, Seen::Now)? {
+                    Read::Bits(variable, bits) => {
+                        (self.held).read(self.values, variable, Seen::Now, bits, source)?
+                    }
+                    Read::Value(value) => value,
+                }
+            }
             ExprKind::Unary { op, operand } => {
                 let of = self.value(*operand)?;
                 self.unary(*op, of, source)?
@@ -141,15 +216,11 @@ impl Exprs<'_> {
                     }
                 }
             }
-            ExprKind::Select { base, index, range } => self.select(expr, *base, *index, *range)?,
-            ExprKind::Member { base, name } => match &typed[*base].ty {
-                Ty::Interface(_) => self.read(expr, width)?,
-                ty => {
-                    let (low, width) = member(ty, name)?;
-                    let of = self.value(*base)?;
-                    self.values.extract(of, low, width, source)
-                }
-            },
+            ExprKind::Call {
+                subroutine: Some(function),
+                args,
+                ..
+            } => self.call(*function, args, false, source)??,
             ExprKind::Call { callee, args, .. } => {
                 let ExprKind::System(name) = &typed[*callee].kind else {
                     return None;
@@ -234,75 +305,99 @@ impl Exprs<'_> {
         (!parts.is_empty()).then(|| self.values.concat(parts, source))
     }
 
-    /// All of the variable `expr` names, `width` bits.
-    fn read(&mut self, expr: ExprId, width: u64) -> Option<ValueId> {
-        let variable = self.variable(expr)?;
+    /// What `expr`, a name, a select or a member, reads, of what is `seen`
+    /// where it stands. What it is selected by is always read as it is now.
+    fn read(&mut self, expr: ExprId, seen: Seen) -> Option<Read> {
+        if let Some(variable) = self.variable(expr) {
+            return Some(Read::Bits(variable, self.whole(variable, expr)?));
+        }
+        let typed = self.typed;
+        let (ExprKind::Select { base, .. } | ExprKind::Member { base, .. }) = &typed[expr].kind
+        else {
+            return Some(Read::Value(match typed[expr].kind {
+                ExprKind::Name(_) => self.constant(expr)?,
+                _ => self.value(expr)?,
+            }));
+        };
+        let source = self.source(expr);
+        let width = fixed(&typed[expr].ty)?;
+        let base = self.read(*base, seen)?;
+        let start = self.start(expr)?;
+        if let (Read::Bits(variable, bits), Start::Bit(low)) = (&base, &start)
+            && let Some(low) = u64::try_from(*low).ok()
+            && low + width <= bits.end - bits.start
+        {
+            let low = bits.start + low;
+            return Some(Read::Bits(*variable, low..low + width));
+        }
+        let of = match base {
+            Read::Bits(variable, bits) => {
+                (self.held).read(self.values, variable, seen, bits, source)?
+            }
+            Read::Value(of) => of,
+        };
+        Some(Read::Value(match start {
+            Start::Bit(low) => self.values.window(of, low, width, source),
+            Start::Element(index, signed, position) => {
+                let (of, index, _) = self.aim(of, index, signed, position, source)?;
+                self.values.pick(of, index, width, source)
+            }
+        }))
+    }
+
+    /// Where `expr`, a select or a member, starts in what it is of.
+    fn start(&mut self, expr: ExprId) -> Option<Start> {
+        let typed = self.typed;
+        let (base, index, range) = match &typed[expr].kind {
+            ExprKind::Member { base, name } => {
+                return Some(Start::Bit(member(&typed[*base].ty, name)?.0.into()));
+            }
+            ExprKind::Select { base, index, range } => (*base, *index, *range),
+            _ => return None,
+        };
+        let position = self.position(&typed[base].ty, &typed[expr].ty, range)?;
+        let element = i128::from(position.element);
+        if let Some((COLON, end)) = range {
+            let first = self.integer(index)?.min(self.integer(end)?);
+            return Some(Start::Bit(position.at(first) * element));
+        }
+        let signed = typed[index].ty.packed()?.signed;
+        let at = self.value(index)?;
+        let Some(known) = self.values.known(at) else {
+            return Some(Start::Element(at, signed, position));
+        };
+        Some(Start::Bit(
+            match known.clone().with_signed(signed).to_i64() {
+                Some(index) => position.at(index) * element,
+                // Too large for an index is past every bound.
+                None => i64::MAX.into(),
+            },
+        ))
+    }
+
+    /// All the bits of `variable`, which `expr` names.
+    fn whole(&self, variable: Variable, expr: ExprId) -> Option<Range<u64>> {
+        let width = fixed(&self.typed[expr].ty)?;
         // An `extern` module's interface port may be of another body.
         if let Variable::Signal(signal) = variable
             && self.scopes.signals[signal.index()].width() != Some(width)
         {
             return None;
         }
-        let source = self.source(expr);
-        self.hold(variable, 0..width, source)
-    }
-
-    fn hold(&mut self, variable: Variable, bits: Range<u64>, source: Source) -> Option<ValueId> {
-        match (self.held, variable) {
-            (Some(held), _) => held.read(self.values, variable, bits, source),
-            (None, Variable::Signal(signal)) => Some(self.values.read(signal, bits, source)),
-            (None, Variable::Local(_)) => None,
-        }
-    }
-
-    /// What `expr` reads, where it is a part of a variable the process has
-    /// written that is known before it runs: that part alone, as the rest
-    /// may hold what is not known. `None` for any other expression.
-    fn part(&mut self, expr: ExprId, width: u64) -> Option<Option<ValueId>> {
-        let held = self.held?;
-        if !matches!(
-            self.typed[expr].kind,
-            ExprKind::Select { .. } | ExprKind::Member { .. }
-        ) {
-            return None;
-        }
-        let variable = self.root(expr).filter(|&it| held.has(it))?;
-        let bits = self.reach(expr).filter(|it| it.end - it.start == width)?;
-        let source = self.source(expr);
-        Some(self.hold(variable, bits, source))
+        Some(0..width)
     }
 
     /// The variable `expr`, a name or an interface's member, is.
     fn variable(&self, expr: ExprId) -> Option<Variable> {
-        if let (Some(held), ExprKind::Name(Some(symbol))) = (self.held, &self.typed[expr].kind)
-            && symbol.file == self.typed.file()
-            && held.declares(symbol.symbol)
-        {
-            return Some(Variable::Local(symbol.symbol));
+        match &self.typed[expr].kind {
+            ExprKind::Name(Some(symbol)) if self.held.declares(*symbol) => {
+                return Some(Variable::Local(*symbol));
+            }
+            ExprKind::Name(_) => {}
+            ExprKind::Member { base, .. } if matches!(self.typed[*base].ty, Ty::Interface(_)) => {}
+            _ => return None,
         }
         self.signal(expr).map(Variable::Signal)
-    }
-
-    /// The variable `expr`, a name or a select or a member of one, is of.
-    fn root(&self, mut expr: ExprId) -> Option<Variable> {
-        loop {
-            match &self.typed[expr].kind {
-                ExprKind::Name(_) => return self.variable(expr),
-                ExprKind::Member { base, .. } => match self.typed[*base].ty {
-                    Ty::Interface(_) => return self.variable(expr),
-                    _ => expr = *base,
-                },
-                ExprKind::Select { base, .. } => expr = *base,
-                _ => return None,
-            }
-        }
-    }
-
-    /// The bits of its variable that `expr` is, where they are known before
-    /// anything runs.
-    fn reach(&self, expr: ExprId) -> Option<Range<u64>> {
-        let (body, hir) = (self.typed.body(), self.typed[expr].hir);
-        self.scopes.elaboration.reach(body, hir)
     }
 
     fn signal(&self, expr: ExprId) -> Option<SignalId> {
@@ -355,6 +450,11 @@ impl Exprs<'_> {
                 let signed = self.signed(lhs);
                 let (of, amount) = (self.value(lhs)?, self.value(rhs)?);
                 return self.shift(op, of, amount, signed, source);
+            }
+            STAR_STAR => {
+                let signs = (self.signed(lhs), self.signed(rhs));
+                let (of, power) = (self.value(lhs)?, self.value(rhs)?);
+                return self.power(of, power, signs, source);
             }
             EQ_EQ_QUESTION | BANG_EQ_QUESTION => {
                 let tested = self.value(lhs)?;
@@ -470,6 +570,34 @@ impl Exprs<'_> {
             LT_MINUS_GT => values.binary(Binary::Eq, left, right, source),
             _ => values.binary(Binary::And, left, right, source),
         })
+    }
+
+    /// `of` to the power of `to`, each with whether it is signed: of
+    /// constants, as those a loop counts are, or a power of two.
+    fn power(
+        &mut self,
+        of: ValueId,
+        to: ValueId,
+        signed: (bool, bool),
+        source: Source,
+    ) -> Option<ValueId> {
+        let values = &mut *self.values;
+        let base = values.known(of)?.clone().with_signed(signed.0);
+        if let Some(to) = values.known(to) {
+            let raised = base.pow(&to.clone().with_signed(signed.1));
+            return Some(match raised.has_unknown() {
+                true => values.undef(raised.width().into(), source),
+                false => values.constant(raised, source),
+            });
+        }
+        if base.to_i64() != Some(2) {
+            return None;
+        }
+        // A negative power is 0, as a shift by what its bits are is.
+        let width = values.width(of).max(values.width(to));
+        let one = values.constant(Bits::from_u64(base.width(), false, 1), source);
+        let to = values.resize(to, width, signed.1, source);
+        self.shift(LT_LT, one, to, false, source)
     }
 
     /// A shift, its amount brought to the width of what it shifts, `signed`
@@ -628,7 +756,7 @@ impl Exprs<'_> {
 
     /// Whether `bound` is a `$`, which leaves a range open.
     fn open(&self, bound: ExprId) -> bool {
-        let hir = &self.scopes.elaboration.design()[self.typed.file()];
+        let hir = self.hir();
         matches!(
             hir[self.typed[bound].hir].kind,
             sema::ExprKind::Keyword(DOLLAR)
@@ -714,47 +842,19 @@ impl Exprs<'_> {
         })
     }
 
-    fn select(
-        &mut self,
-        expr: ExprId,
-        base: ExprId,
-        index: ExprId,
-        range: Option<(SyntaxKind, ExprId)>,
-    ) -> Option<ValueId> {
-        let typed = self.typed;
-        let source = self.source(expr);
-        let position = self.position(&typed[base].ty, &typed[expr].ty, range)?;
-        let width = position.count * position.element;
-        let of = self.value(base)?;
-        if let Some((COLON, end)) = range {
-            let first = self.integer(index)?.min(self.integer(end)?);
-            let low = position.at(first) * i128::from(position.element);
-            return Some(self.values.window(of, low, width, source));
-        }
-        let signed = typed[index].ty.packed()?.signed;
-        let at = self.value(index)?;
-        if let Some(known) = self.values.known(at) {
-            // Too large for an index is past every bound.
-            let Some(index) = known.clone().with_signed(signed).to_i64() else {
-                return Some(self.values.undef(width, source));
-            };
-            let low = position.at(index) * i128::from(position.element);
-            return Some(self.values.window(of, low, width, source));
-        }
-        self.pick(of, at, signed, position, source)
-    }
-
-    /// The elements of `of` at `position` of the index `at`: the index
-    /// taken to the bit it means at a width where none it can hold wraps
-    /// around to a bit `of` has.
-    fn pick(
+    /// Where the elements at `position` of the index `at` are in `of`: the
+    /// index taken to the bit it means at a width where none it can hold
+    /// wraps around to a bit `of` has, and `of` with as many undefined bits
+    /// below it as is given last.
+    fn aim(
         &mut self,
         mut of: ValueId,
         at: ValueId,
         signed: bool,
         mut position: Position,
         source: Source,
-    ) -> Option<ValueId> {
+    ) -> Option<(ValueId, ValueId, u64)> {
+        let mut under = 0;
         let values = &mut *self.values;
         let has = values.width(at);
         // The index's least and greatest value; one wider than any size is
@@ -772,7 +872,8 @@ impl Exprs<'_> {
         // beside them are not.
         if position.count > 1 && reach(&position).0 < 0 {
             let below = position.count - 1;
-            let undefined = values.undef(below * position.element, source);
+            under = below * position.element;
+            let undefined = values.undef(under, source);
             of = values.concat(vec![of, undefined], source);
             position.offset += i128::from(below);
         }
@@ -801,8 +902,7 @@ impl Exprs<'_> {
             let element = values.constant(element, source);
             index = values.binary(Binary::Mul, index, element, source);
         }
-        let taken = position.count * position.element;
-        Some(values.pick(of, index, taken, source))
+        Some((of, index, under))
     }
 
     // --------------------------------------------------------- conversions
@@ -824,7 +924,7 @@ impl Exprs<'_> {
         if op == GT_GT {
             return Some(stream);
         }
-        let hir = &self.scopes.elaboration.design()[self.typed.file()];
+        let hir = self.hir();
         let written = match (&hir[self.typed[expr].hir].kind, slice) {
             (_, Some(slice)) => Some(self.typed[slice].hir),
             (sema::ExprKind::Stream { slice, .. }, None) => *slice,
@@ -926,45 +1026,125 @@ impl Exprs<'_> {
 
     // ------------------------------------------------------------- targets
 
-    /// The bits `expr`, a target outside a process, names, as
-    /// [`places`](Self::places) gives them.
-    pub fn target(&self, expr: ExprId) -> Option<Vec<(SignalId, Range<u64>)>> {
-        (self.places(expr)?.into_iter())
-            .map(|(variable, bits)| match variable {
-                Variable::Signal(signal) => Some((signal, bits)),
-                Variable::Local(_) => None,
-            })
-            .collect()
+    /// The bits `expr`, a target outside a process, names, the most
+    /// significant first: `None` where an index is no constant or is outside
+    /// its bounds, or it is no signal of the module.
+    pub fn target(&mut self, expr: ExprId) -> Option<Vec<(SignalId, Range<u64>)>> {
+        let mut target = Vec::new();
+        for part in self.parts(expr)? {
+            match self.read(part, Seen::Now)? {
+                Read::Bits(Variable::Signal(signal), bits) => target.push((signal, bits)),
+                _ => return None,
+            }
+        }
+        Some(target)
     }
 
-    /// The bits `expr`, a target, names, the most significant first: `None`
-    /// where an index is no constant or is outside its bounds, or it is
-    /// neither a signal of the module nor a variable of the process.
-    pub fn places(&self, expr: ExprId) -> Option<Vec<(Variable, Range<u64>)>> {
-        let parts = match &self.typed[expr].kind {
-            ExprKind::Concat(parts) => Some(parts),
-            ExprKind::Stream {
-                op: GT_GT, parts, ..
-            } => Some(parts),
-            _ => None,
+    /// What `expr`, a target, is a concatenation of, or itself.
+    fn parts(&self, expr: ExprId) -> Option<Vec<ExprId>> {
+        let (ExprKind::Concat(parts)
+        | ExprKind::Stream {
+            op: GT_GT, parts, ..
+        }) = &self.typed[expr].kind
+        else {
+            return Some(vec![expr]);
         };
-        if let Some(parts) = parts {
-            self.typed[expr].ty.packed()?;
-            let parts = parts.iter().map(|&part| {
-                self.typed[part].ty.packed()?;
-                self.places(part)
-            });
-            return Some(parts.collect::<Option<Vec<_>>>()?.concat());
+        self.typed[expr].ty.packed()?;
+        let parts = parts.iter().map(|&part| {
+            self.typed[part].ty.packed()?;
+            self.parts(part)
+        });
+        Some(parts.collect::<Option<Vec<_>>>()?.concat())
+    }
+
+    /// Gives `target` the value `value`.
+    pub fn assign(
+        &mut self,
+        target: ExprId,
+        seen: Seen,
+        value: ValueId,
+        source: Source,
+    ) -> Option<()> {
+        let parts = (self.parts(target)?.into_iter())
+            .map(|part| Some((part, fixed(&self.typed[part].ty)?)))
+            .collect::<Option<Vec<_>>>()?;
+        let mut low = self.values.width(value);
+        if parts.iter().map(|(_, width)| width).sum::<u64>() != low {
+            return None;
         }
-        let variable = self.root(expr)?;
-        let bits = self.reach(expr)?;
-        let within = match variable {
-            Variable::Signal(signal) => bits.end <= self.scopes.signals[signal.index()].width()?,
-            // As wide as its type, which the bits are counted by.
-            Variable::Local(_) => true,
+        for (part, width) in parts {
+            low -= width;
+            let value = self.values.extract(value, low, width, source);
+            self.give(part, seen, value, source)?;
+        }
+        Some(())
+    }
+
+    /// Gives `target`, no concatenation, the value `value`. Where an index
+    /// picks its bits, what they are part of is given what it holds with
+    /// them replaced.
+    fn give(&mut self, target: ExprId, seen: Seen, value: ValueId, source: Source) -> Option<()> {
+        if let Some(variable) = self.variable(target) {
+            let bits = self.whole(variable, target)?;
+            return self.write(variable, seen, bits, value, source);
+        }
+        let (ExprKind::Select { base, .. } | ExprKind::Member { base, .. }) =
+            self.typed[target].kind
+        else {
+            return None;
         };
-        let whole = fixed(&self.typed[expr].ty) == Some(bits.end - bits.start);
-        (within && whole && !bits.is_empty()).then(|| vec![(variable, bits)])
+        let within = self.read(base, seen)?;
+        let start = self.start(target)?;
+        if let (Read::Bits(variable, bits), Start::Bit(low)) = (&within, &start) {
+            // What is outside its bounds is not written.
+            let (has, width) = (bits.end - bits.start, self.values.width(value));
+            let from = (*low).clamp(0, has.into());
+            let to = (low + i128::from(width)).clamp(0, has.into());
+            if from == to {
+                return Some(());
+            }
+            let value =
+                (self.values).extract(value, (from - low) as u64, (to - from) as u64, source);
+            let bits = bits.start + from as u64..bits.start + to as u64;
+            return self.write(*variable, seen, bits, value, source);
+        }
+        let of = match within {
+            Read::Bits(variable, bits) => {
+                (self.held).around(self.values, variable, seen, bits, source)?
+            }
+            Read::Value(of) => of,
+        };
+        let has = self.values.width(of);
+        let value = match start {
+            Start::Bit(low) => self.values.replace(of, low, value, source),
+            Start::Element(index, signed, position) => {
+                let (of, index, under) = self.aim(of, index, signed, position, source)?;
+                let put = self.values.put(of, index, value, source);
+                self.values.extract(put, under, has, source)
+            }
+        };
+        self.give(base, seen, value, source)
+    }
+
+    pub fn write(
+        &mut self,
+        variable: Variable,
+        seen: Seen,
+        bits: Range<u64>,
+        value: ValueId,
+        source: Source,
+    ) -> Option<()> {
+        let allowed = match variable {
+            // What a block's own variable holds after the process is seen by
+            // its next run alone.
+            Variable::Local(_) => seen == Seen::Now,
+            _ => !self.within,
+        };
+        if !allowed {
+            return None;
+        }
+        (self.held).write(self.values, variable, seen, bits, value, source);
+        Some(())
     }
 }
 

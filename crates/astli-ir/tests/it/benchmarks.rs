@@ -63,7 +63,12 @@ fn agrees(target: &str) {
         .expect("the variant is one of `targets.mk`");
     let (design, name) = target.split_once('.').expect("<design>.<variant>");
     let list = format!("{design}/variants/{name}/filelist.f");
-    let case = variant(target, &root.join(list), top.trim());
+    let mut case = variant(target, &root.join(list), top.trim());
+    if design == "redmule" {
+        // Verilator 5.032 ends in an internal error where it puts a FIFO's
+        // wide words, which an index picks, into the slices taken of them.
+        case.given.push("-fno-gate".to_string());
+    }
     let graph = case.modules();
     let modules = graph.each(|module| module);
     let mut compared = 0;
