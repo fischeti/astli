@@ -789,9 +789,9 @@ const DOC_MARKER: RuleOption = RuleOption {
 /// waits for the project to say.
 const RESET_KIND: RuleOption = RuleOption {
     key: "kind",
-    kind: OptionKind::Choice(&["async", "sync"]),
+    kind: OptionKind::Choice(&["async", "all-async", "sync"]),
     default: &[],
-    summary: "how a register is to reset, `\"async\"` or `\"sync\"`; nothing is reported until it is set",
+    summary: "how a register is to reset, `\"async\"`, `\"sync\"`, or `\"all-async\"`, where one without a reset is reported too; nothing is until it is set",
 };
 
 /// The patterns a naming rule holds a name to.

@@ -65,7 +65,11 @@ pub(crate) fn async_reset_style(cx: &mut DesignCx) {
 pub(crate) fn reset_in_logic(cx: &mut DesignCx) {
     for reset in &cx.hardware.resets {
         let (message, pointing) = match &reset.kind {
-            ResetKind::Synchronous { .. } | ResetKind::Asynchronous { .. } => continue,
+            ResetKind::Synchronous { .. }
+            | ResetKind::Asynchronous { .. }
+            | ResetKind::Missing { .. } => {
+                continue;
+            }
             ResetKind::Read { reset } => (
                 format!("reset `{reset}` read by logic"),
                 "read it only where it resets a register",
@@ -89,16 +93,31 @@ pub(crate) fn reset_in_logic(cx: &mut DesignCx) {
 /// Resets of both kinds in one design release at different times, and a
 /// project picks one. Under the clock alone, `if (!rst_ni) q <= '0;` may as
 /// well be an enable that loads a constant, so a synchronous reset is known
-/// only by a signal that resets another register asynchronously.
+/// only by a signal that resets another register asynchronously. A project
+/// that leaves no register without a reset needs no such sign: with
+/// `all-async`, each that does not reset asynchronously is reported.
 pub(crate) fn reset_kind(cx: &mut DesignCx) {
     let Some(wanted) = cx.options.choice("kind") else {
         return;
     };
     for found in &cx.hardware.resets {
         let (message, pointing) = match (&found.kind, wanted) {
-            (ResetKind::Synchronous { reset }, "async") => (
+            (ResetKind::Synchronous { reset }, "async" | "all-async") => (
                 format!("synchronous reset by `{reset}`"),
                 "reset asynchronously: wait for the reset's edge too",
+            ),
+            (
+                ResetKind::Missing {
+                    register: Some(register),
+                },
+                "all-async",
+            ) => (
+                format!("`{register}` has no asynchronous reset"),
+                "reset it too, by the reset its process waits for",
+            ),
+            (ResetKind::Missing { register: None }, "all-async") => (
+                "register without an asynchronous reset".to_string(),
+                "wait for a reset's edge too, and reset it",
             ),
             (ResetKind::Asynchronous { reset }, "sync") => (
                 format!("asynchronous reset by `{reset}`"),
