@@ -106,6 +106,7 @@ Configures elaboration roots, target-specific preprocessor defines, and paramete
 | `params` | `{}` | Parameters of the top module, by name. An integer is a number and a string is a SystemVerilog string. A parameter a test sweeps is set by each of its points, and naming it here is an error. |
 | `features` | `default` | The package's own [features](../features.md) the top is built with, in place of `default`. A test gets `[test] features` besides. `--features` on the command line adds to them. |
 | `synthesis` | `false` | Whether the top is [synthesized](../checking.md#tops-that-are-synthesized): `check` then reports what it builds that is not hardware, and `SYNTHESIS` is defined unless `defines` sets it. |
+| `clocks` | `{}` | The clocks of the top, each by its name with the list of signals that carry it, by their paths below the top, as `spi = ["u_spi.clk_i"]`. Read by the lint rule [`clock-crossing`](../linting.md#clock-crossings). |
 
 - **Top resolution**: Passing `--top NAME` selects the `[top.NAME]` table if defined, or falls back to resolving a module named `NAME`. `--top 'tb_fifo[Depth=16]'` selects a point of a [test](../testing.md#sweeping-parameters), under the test's table.
 - **Default tops**: If `--top` is omitted, `check` and `lint` elaborate from every table, and with `--tests` from every point of each test too; with `--top` and `--tests`, from the tops named and every point: tops with the same `defines` and `features` together, tests apart from the other tops where `[test] features` names any, and the others apart, each under its own, and a finding several of them meet is reported once. `files`, `build`, `run` and `elab`, which describe one design, use `default-top` if specified in `[package]`, or the table if only one `[top.NAME]` exists, and otherwise ask for `--top`.
@@ -283,8 +284,9 @@ inout  = ["io_*"]
 | `kind` | `reset-kind` | A string, how a register is to reset: `"async"`, `"all-async"`, which also reports a register without a reset, or `"sync"`. Unset by default, so that nothing is reported. |
 | `marker` | `missing-doc-comment` | A string, what a line comment starts with to be a doc comment. `"///"` by default. |
 | `names` | `forbid-attribute`, `forbid-macro` | Attribute or macro names reported, each spelled out or a pattern with a `*`, matched exactly. Empty by default, so that nothing is reported. `forbid-attribute` never reports `astli_allow`. |
+| `safe` | `clock-crossing` | Modules, or signals of a module as `otp_ctrl.fuses_o`, whose [clock crossings](../linting.md#clock-crossings) are never reported, each spelled out or a pattern with a `*`, matched exactly. Empty by default. |
 
-In `patterns`, `input`, `output`, `inout`, `ignore`, `allow` and `names`, `{package}` stands for the name of the package being linted: in a workspace member, the member's, also in a pattern the root sets. It is an error when that package has no `name`, when the pattern, the name in place, matches no SystemVerilog identifier, or when the files linted are in no package.
+In `patterns`, `input`, `output`, `inout`, `ignore`, `allow`, `names` and `safe`, `{package}` stands for the name of the package being linted: in a workspace member, the member's, also in a pattern the root sets. It is an error when that package has no `name`, when the pattern, the name in place, matches no SystemVerilog identifier, or when the files linted are in no package.
 
 See [Naming styles](../linting.md#naming-styles) for each rule's defaults.
 

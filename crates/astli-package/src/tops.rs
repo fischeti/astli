@@ -33,6 +33,9 @@ pub struct Top {
     pub features: Option<Vec<String>>,
     /// Whether it is synthesized, so that what it builds must be hardware.
     pub synthesis: bool,
+    /// The clocks it names, each with the signals that carry it, by their
+    /// paths from below the top, for the lint rule `clock-crossing`.
+    pub clocks: BTreeMap<String, Vec<String>>,
 }
 
 impl Top {

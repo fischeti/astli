@@ -4,13 +4,17 @@
 //! A reset is known by what a register takes as its asynchronous reset, and
 //! what an opaque node does with one is not known, so nothing is said of it.
 
+use std::collections::BTreeMap;
+
 use astli_ir::{
-    Binary, Clocks, InstanceId, Link, Made, Module, Modules, Nets, Node, NodeKind, Op, SignalId,
-    Source, ValueId,
+    Binary, Clocks, Hazard, InstanceId, Known, Link, Made, Module, Modules, Nets, Node, NodeKind,
+    Op, Origin, Reach, RegisterId, SignalId, Source, ValueId,
 };
-use astli_sema::{Built, Elaboration};
+use astli_sema::{BodyId, Built, Elaboration};
 use astli_text::Span;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
+
+use crate::options::{Pattern, either};
 
 /// What the hardware rules read of one file, each finding once however many
 /// modules it is built in.
@@ -18,6 +22,18 @@ use rustc_hash::FxHashSet;
 pub(crate) struct Hardware {
     pub resets: Vec<ResetUse>,
     pub clocks: Vec<MadeClock>,
+    pub crossings: Vec<Crossed>,
+}
+
+/// The clocks a project names in a top: each by its name, with the signals
+/// that carry it, `u_spi.clk_i`, by their paths from below the top.
+pub type NamedClocks = BTreeMap<String, Vec<String>>;
+
+/// What a project says of its clocks, for `clock-crossing`.
+pub(crate) struct Said<'a> {
+    pub clocks: &'a [(BodyId, NamedClocks)],
+    /// The modules, or signals of modules, whose crossings are safe.
+    pub safe: &'a [Pattern],
 }
 
 /// A use of a reset, or a register that has none.
@@ -65,11 +81,39 @@ pub(crate) enum ClockKind {
     Register { register: Box<str> },
 }
 
+/// A register whose data registers of another clock take unsafely.
+#[derive(Debug, Clone)]
+pub(crate) struct Crossed {
+    pub at: Span,
+    /// The path of the register.
+    pub register: String,
+    /// Its clock, and the one it crosses to.
+    pub from: String,
+    pub to: String,
+    /// The path of the first register that takes it.
+    pub into: String,
+    /// Where that register is, if it is another place of the same file.
+    pub read: Option<Span>,
+    /// How many others do.
+    pub others: usize,
+    pub hazard: Hazard,
+}
+
 /// What the hardware rules read of each file, by its index, in what `built`
-/// builds.
-pub(crate) fn read(elaboration: &Elaboration, built: &Built) -> Vec<Hardware> {
-    let clocks = Clocks::new(&Modules::new(elaboration, built));
-    let path = |at: InstanceId| {
+/// builds, and each signal that `said`, if a rule asks for crossings, names
+/// but no top has.
+pub(crate) fn read(
+    elaboration: &Elaboration,
+    built: &Built,
+    said: Option<Said>,
+) -> (Vec<Hardware>, Vec<String>) {
+    let mut clocks = Clocks::new(&Modules::new(elaboration, built));
+    let mut names = Vec::new();
+    let mut unknown = Vec::new();
+    if let Some(said) = &said {
+        (names, unknown) = know(&mut clocks, elaboration, built, said);
+    }
+    let path = &|at: InstanceId| {
         let top = std::iter::successors(Some(at), |&at| clocks.parent(at)).last();
         let top = clocks.module(top.expect("it is its own")).definition;
         let top = &elaboration.design().symbol(top).name.text;
@@ -110,7 +154,125 @@ pub(crate) fn read(elaboration: &Elaboration, built: &Built) -> Vec<Hardware> {
             }
         }
     }
-    found
+    if said.is_some() {
+        let register = |(at, node): RegisterId| {
+            let module = clocks.module(at);
+            format!("{}.{}", path(at), held(module, &module.nodes[node]))
+        };
+        // Each for itself, though of one place in the source: two flops of a
+        // library's cell are nothing to each other.
+        for crossing in clocks.crossings() {
+            let source = |(at, node): RegisterId| clocks.module(at).nodes[node].source;
+            let (source, read) = (source(crossing.from), source(crossing.to));
+            let [from, to] = (crossing.clocks).map(|it| begins(&clocks, &it, &names, path));
+            found[source.file.index()].crossings.push(Crossed {
+                at: source.span,
+                register: register(crossing.from),
+                from,
+                to,
+                into: register(crossing.to),
+                read: (read.file == source.file && read.span != source.span).then_some(read.span),
+                others: crossing.registers - 1,
+                hazard: crossing.hazard,
+            });
+        }
+    }
+    (found, unknown)
+}
+
+/// Tells `clocks` what is `said`, and returns the name of each clock it
+/// numbers, and each signal named that the top does not have.
+fn know(
+    clocks: &mut Clocks,
+    elaboration: &Elaboration,
+    built: &Built,
+    said: &Said,
+) -> (Vec<String>, Vec<String>) {
+    let mut known = Known::default();
+    for module in clocks.modules() {
+        let name = &elaboration.design().symbol(module.definition).name.text;
+        for pattern in said.safe {
+            match pattern.split_once('.') {
+                None if pattern.matches(name) => {
+                    known.modules.insert(module.id);
+                }
+                Some((of, signal)) if of.matches(name) => {
+                    let signals = (0..module.signals.len()).map(SignalId::new);
+                    let safe = signals.filter(|&it| signal.matches(&module[it].name));
+                    known.signals.extend(safe.map(|it| (module.id, it)));
+                }
+                _ => {}
+            }
+        }
+    }
+    let (mut names, mut unknown) = (Vec::new(), Vec::new());
+    for (body, named) in said.clocks.iter().filter(|it| !it.1.is_empty()) {
+        // The tree of each top built from it.
+        let top = |at: InstanceId| std::iter::successors(Some(at), |&at| clocks.parent(at)).last();
+        let within: FxHashMap<String, InstanceId> = (clocks.instances())
+            .filter(|&at| {
+                let top = clocks.module(top(at).expect("it is its own"));
+                built.frame_of(*body) == Some(top.frame)
+            })
+            .map(|at| (clocks.path(at), at))
+            .collect();
+        for (name, paths) in named {
+            for path in paths {
+                // The names of a generate block's signals have a `.` too.
+                let mut splits = std::iter::once(("", path.as_str())).chain(
+                    path.match_indices('.')
+                        .map(|(dot, _)| (&path[..dot], &path[dot + 1..])),
+                );
+                let signal = splits.find_map(|(instance, signal)| {
+                    let at = *within.get(instance)?;
+                    let mut signals = clocks.module(at).signals.iter();
+                    let signal = signals.position(|it| *it.name == *signal)?;
+                    Some((at, SignalId::new(signal)))
+                });
+                match signal {
+                    Some(signal) => _ = known.clocks.insert(signal, names.len()),
+                    None => unknown.push(path.clone()),
+                }
+            }
+            names.push(name.clone());
+        }
+    }
+    clocks.known = known;
+    (names, unknown)
+}
+
+/// The name of a clock: each of `names` it has, or else each signal it
+/// begins at.
+fn begins(
+    clocks: &Clocks,
+    reaches: &[Reach],
+    names: &[String],
+    path: impl Fn(InstanceId) -> String,
+) -> String {
+    let mut all: Vec<String> = (reaches.iter().filter(|it| !it.selects()))
+        .filter_map(|reach| {
+            let Origin::Signal {
+                instance,
+                signal,
+                bits,
+            } = &reach.origin
+            else {
+                return None;
+            };
+            if let Some(clock) = clocks.known.clock(&reach.origin) {
+                return Some(format!("`{}`", names[clock]));
+            }
+            let signal = &clocks.module(*instance)[*signal];
+            let bit = match signal.width() {
+                Some(1) => String::new(),
+                _ => format!("[{}]", bits.start),
+            };
+            Some(format!("`{}.{}{bit}`", path(*instance), signal.name))
+        })
+        .collect();
+    all.sort();
+    all.dedup();
+    either(&all, "or")
 }
 
 fn clock(module: &Module, made: Made) -> (Source, ClockKind) {

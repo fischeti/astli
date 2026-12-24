@@ -1,5 +1,7 @@
 //! Clocks made in the design, on the word IR of what the tops build.
 
+use astli_ir::Hazard;
+
 use crate::hardware::ClockKind;
 use crate::rule::DesignCx;
 
@@ -24,6 +26,39 @@ pub(crate) fn forbid_derived_clock(cx: &mut DesignCx) {
         let diagnostic = (cx.diagnostic(clock.at, message))
             .pointing(pointing)
             .note(format!("as built in `{}`", clock.path));
+        cx.report(diagnostic);
+    }
+}
+
+/// A register that loads while its data changes may settle late, or to
+/// either value, and each bit on its own. One flop more gives a bit the time
+/// to settle; anything wider needs a handshake or a Gray code, which a
+/// project keeps in a few modules and names in `safe`.
+pub(crate) fn clock_crossing(cx: &mut DesignCx) {
+    for crossing in &cx.hardware.crossings {
+        let message = format!(
+            "`{}` on clock {} reads `{}` from clock {} without a synchronizer",
+            crossing.into, crossing.to, crossing.register, crossing.from
+        );
+        let pointing = match crossing.hazard {
+            Hazard::Enables => "synchronize it before it enables a register",
+            Hazard::Several => {
+                "bits that change together may arrive apart: use a handshake or a FIFO"
+            }
+            Hazard::Alone => "take it through two flops, with nothing else reading the first",
+        };
+        let mut diagnostic = cx.diagnostic(crossing.at, message).pointing(pointing);
+        if let Some(read) = crossing.read {
+            diagnostic = diagnostic.label(read, "read here");
+        }
+        let others = match crossing.others {
+            0 => None,
+            1 => Some("1 other register reads".to_string()),
+            others => Some(format!("{others} other registers read")),
+        };
+        if let Some(others) = others {
+            diagnostic = diagnostic.note(format!("{others} it on clock {} too", crossing.to));
+        }
         cx.report(diagnostic);
     }
 }

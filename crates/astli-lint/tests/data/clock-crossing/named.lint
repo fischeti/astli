@@ -1,0 +1,1 @@
+33:3: [clock-crossing] `top.status_q` on clock `top.clk_b_i` reads `top.i_registers.status_o` from clock `main` without a synchronizer (bits that change together may arrive apart: use a handshake or a FIFO)

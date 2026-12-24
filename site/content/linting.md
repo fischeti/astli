@@ -118,6 +118,7 @@ These rules follow each clock and reset through the instances a top builds, so t
 - `reset-in-logic`: a reset gated with another signal, driven by logic, read as data in an expression, or enabling a register its process does not reset. Choosing between two resets with a mux, as for a scan test, is fine.
 - `reset-kind`: a register that resets the other way than the project's, which `kind` names. It reports nothing until you set it.
 - `forbid-derived-clock`: a clock that a gate, a mux or a divider makes. An inverted clock is fine.
+- `clock-crossing`: a register whose data a register on another clock takes without a synchronizer. See [Clock crossings](#clock-crossings).
 
 ```sv
 always_ff @(posedge clk_i or negedge rst_ni) begin
@@ -136,6 +137,39 @@ kind = "async"  # or "sync", or "all-async"
 ```
 
 No name says what is a reset. It is a signal that at least one register takes as its asynchronous reset, so a synchronous reset is known only where the same signal resets another register asynchronously. `kind = "all-async"` closes that gap for a project that resets every register: it reports each register without an asynchronous reset, whether it resets synchronously or not at all. It also reports the data registers of a pipeline or a FIFO that go without a reset on purpose, so waive those. A memory, which an index writes, has no reset to take and is not reported, nor is code `astli` can't work out.
+
+### Clock crossings
+
+`clock-crossing` reports data that goes from one clock to another. Only one case is safe by itself: a single bit that goes through two flops in a row on the receiving clock, where nothing but the second flop reads the first.
+
+```sv
+always_ff @(posedge clk_a_i) req_q <= req_i;     // clock-crossing, marked here where the data comes from
+always_ff @(posedge clk_b_i) busy_q <= req_q;    // the problem: one flop alone reads `req_q`
+
+always_ff @(posedge clk_a_i) ack_q <= ack_i;
+always_ff @(posedge clk_b_i) sync_q <= {sync_q[0], ack_q};  // two flops: fine
+```
+
+A bus, a bit made by logic of several registers, a handshake and an asynchronous FIFO are all reported, since `astli` can't tell a right one from a wrong one. You name the modules that hold them, and the clocks that belong together, in `astli.toml`:
+
+```toml
+[lint]
+warn = ["clock-crossing"]
+
+[lint.rules.clock-crossing]
+safe = ["cdc_*", "prim_flop_2sync", "otp_ctrl.fuses_o"]
+
+[top.chip.clocks]
+main = ["clk_i", "clk_bus_i"]
+spi  = ["u_spi.u_clk_mux.clk_o"]
+```
+
+- **`safe`** lists modules, or a signal of a module, each spelled out or with a `*`. Nothing inside such a module is reported, and any clock may read what comes out of it. Name a single signal for a value that stays constant while it is used, such as a configuration register. `astli` doesn't check that a module you name is right.
+- **`clocks`** of a top gives a name to the signals that carry one clock, by their paths below the top. Signals under one name are synchronous to each other. Any clock you don't list is a clock of its own, and two clocks are always taken as asynchronous.
+
+You need to name fewer clocks than you may expect. A divided or gated clock already belongs to the clock it comes from. A clock behind a mux, as for a scan test, begins at both inputs of the mux, so name the output of the mux.
+
+There is one finding for each register that sends data and each clock that receives it, however many registers receive it: a configuration register that a hundred others read needs one fix or one waiver, not a hundred. So the finding marks the register that sends the data, and a waiver goes there. The message names the first register that receives it, whose line is marked too if it is in the same file. A register that receives data from several others counts only for the first, so fixing one crossing may show another. The clock of an input of the top isn't known, so data from an input is never reported.
 
 ## Width checks
 

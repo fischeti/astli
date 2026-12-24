@@ -225,6 +225,13 @@ impl Pattern {
         }
     }
 
+    /// The patterns before and after the first `at`, which stands in neither.
+    pub(crate) fn split_once(&self, at: char) -> Option<(Pattern, Pattern)> {
+        let text = self.to_string();
+        let (before, after) = text.split_once(at)?;
+        Some((Pattern::parse(before), Pattern::parse(after)))
+    }
+
     /// Whether `name` is the one an [`exact`](Pattern::exact) pattern says,
     /// or any other pattern's match.
     pub fn matches(&self, name: &str) -> bool {

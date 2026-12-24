@@ -185,9 +185,7 @@ always_ff @(posedge gated) ...    // clock: posedge clk_i, through logic and sta
 A walk is short, since little stands between a pin and a clock, and the
 registers of an instance share one for each clock and reset they read. So
 each is made when asked for, and the 811,200 registers of a manycore take
-0.2 s on four cores. The data of a register is another matter: its cone may be most of a
-design, and which clocks it comes from wants a pass forward over all signals
-rather than a walk back from each.
+0.2 s on four cores.
 
 What is followed are bits, so a clock beside data in one struct is a clock,
 and the data is not.
@@ -215,6 +213,24 @@ A synchronous reset has no field (I5). A rule takes a register to have one
 where a mux on a reset net gives it a constant, so it finds only one by a
 signal that resets another register asynchronously.
 
+## Crossings
+
+`Clocks::crossings` gives the registers whose data a register of another
+clock takes without two flops in a row. The cone of a register's data may be
+most of a design and few registers cross, so it is asked in two steps. One
+pass forward marks each signal, as a whole, with the clocks whose registers
+reach it through logic alone. Only a register that another clock's mark
+reaches is then walked back from, bit by bit, and only along signals so
+marked. The marks take in every way the walk may go, so nothing is missed:
+walking back from every register finds the same on the benchmarks.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| C9 | Two clocks are one where they begin at the same origins, or at signals the project gives one name, and are asynchronous otherwise. A project names a clock by the signals that carry it, and following a clock ends at them | A divided or gated clock begins where its source does. What else is synchronous, the design does not say. A clock behind a scan mux begins at two pins until its name stands after the mux. |
+| C10 | A register is a synchronizer's first flop if it takes one bit of another clock's, in one bit of its own, and one register of its clock takes that, unchanged or gated, and nothing else reads it. Every other crossing is unsafe, unless the project names the module or the signal | A gate is what a synchronous reset is. Whether a handshake or a Gray code is right, no path between two registers shows, and taking an enable from the right clock as proof of one would hide the mistakes. |
+| C11 | A crossing is one register and one clock that takes its data, with the first register that does and how many do. A register that takes data from several is counted once, for the first | On OpenTitan, its clocks and cells named, that is 40 where 264 registers take them. What is wrong is how the data leaves, and it is fixed or named there. |
+| C12 | Data from an input of a top, or through what is not lowered, is of no known clock and crosses nothing. A latch that an `always_comb` infers has no clock | Neither says a clock, and to assume one would report every input. |
+
 ## What reads it
 
 - `check --top` lowers every module it builds. Below a top marked
@@ -225,6 +241,7 @@ signal that resets another register asynchronously.
 - Rules that ask what the code builds: a latch, an asynchronous reset, a
   register's keyword. Rules on widths, signs, selects and `case` read the
   typed body, and the rest the source.
+- `clock-crossing`, from `Clocks::crossings`.
 - `reset-in-logic`, `reset-kind` and `forbid-derived-clock`, from
   `Clocks`' nets. Of what an opaque node does with a clock or a reset they say
   nothing.
@@ -237,6 +254,6 @@ hand with every operation, register and latch, and the modules of nine of the
 benchmark designs that print, but for the largest, which take Verilator
 gigabytes and whose parts are compared by themselves. `tests/data/clocks`
 holds where the clock and the reset of each register of a case begin, and the
-lint cases of the rules above hold their nets. The `corpus_benchmarks` tests
+lint cases of the rules above hold their nets and crossings. The `corpus_benchmarks` tests
 count the opaque nodes of each benchmark variant in the `ir.txt` beside its
 `check.txt`, a count that only falls: a change that raises one says why.

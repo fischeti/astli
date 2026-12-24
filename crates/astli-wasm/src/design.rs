@@ -139,7 +139,7 @@ pub(crate) fn linted(
     let file = elaboration.design().files().nth(at).map(|(file, _)| file);
     let file = file.expect("each unit is a file of the design");
     let config = Config::default();
-    let linter = Linter::new(&elaboration, built.as_ref(), [&config]);
+    let linter = Linter::new(&elaboration, built.as_ref(), &[], [&config]);
     let unit = &units[at];
     let mut found: Vec<Diagnostic> = (unit.found.iter())
         .filter(|it| it.code == NOT_PARSED)

@@ -39,6 +39,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use astli_lint::{Config, Layer, Level, Linter, OptionKind, RULES, RuleOption, Waivers, lint};
+use astli_package::mark;
 use astli_parse::{NOT_PARSED, SyntaxTree};
 use astli_sema::Built;
 use astli_text::{Diagnostic, Edit, Origins, Reader, SourceId, apply};
@@ -51,6 +52,7 @@ use crate::cmd::{self, Ctx};
 use crate::config::{Levels, LintConfig};
 use crate::discovery::{Plan, Whose};
 use crate::error::{Error, Result};
+
 use crate::points;
 use crate::render::{self, Report};
 use crate::run::Run;
@@ -225,7 +227,14 @@ impl Lint {
             && !tops.is_empty();
         let built = built.then(|| Built::new(elaboration, &analysis.bodies()));
         let levels = reported.iter().map(|&(_, own)| trees[own].levels);
-        let linter = Linter::new(elaboration, built.as_ref(), levels);
+        let linter = Linter::new(elaboration, built.as_ref(), &analysis.clocks(), levels);
+        if let Some(signal) = linter.unknown_clocks().first() {
+            return Err(Error::failed(format!(
+                "{} names {}, which is no signal of the top",
+                mark::code("[top.NAME.clocks]"),
+                mark::code(signal)
+            )));
+        }
         let mut found: Vec<Vec<Diagnostic>> = (reported.par_iter())
             .map(|&(unit, own)| {
                 let tree = &trees[own];

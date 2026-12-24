@@ -79,6 +79,7 @@ mod waiver;
 mod widths;
 
 pub use config::{Config, Level, UnknownRule};
+pub use hardware::NamedClocks;
 pub use options::{Case, OptionError, OptionKind, Pattern, RuleOption};
 pub use rule::{Group, Layer, RULES, Rule};
 pub use waiver::{INVALID_WAIVER, Waivers};
@@ -92,7 +93,7 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use built::Findings;
-use hardware::Hardware;
+use hardware::{Hardware, Said};
 use nodes::Nodes;
 use options::Options;
 use rule::{Check, Cx, DesignCx};
@@ -233,6 +234,8 @@ pub struct Linter<'d> {
     built: Option<Vec<Findings>>,
     /// What the hardware rules read of each file, as `built` is.
     hardware: Option<Vec<Hardware>>,
+    /// Each signal a clock is named by that its top does not have.
+    unknown_clocks: Vec<String>,
 }
 
 impl<'d> Linter<'d> {
@@ -241,9 +244,13 @@ impl<'d> Linter<'d> {
     /// the ones any of `configs` leaves on, which are to be the levels
     /// [`Linter::lint`] is then given: what a built rule reads is most of
     /// what the linter costs, so it is not read for a rule no file runs.
+    ///
+    /// `clocks` are those named in each top, by its body, for
+    /// `clock-crossing`: any it does not name is a clock of its own.
     pub fn new<'c>(
         elaboration: &'d Elaboration,
         built: Option<&Built>,
+        clocks: &[(BodyId, NamedClocks)],
         configs: impl IntoIterator<Item = &'c Config>,
     ) -> Linter<'d> {
         let design = elaboration.design();
@@ -291,8 +298,17 @@ impl<'d> Linter<'d> {
         let on = |reads: fn(&Check) -> bool| {
             built.filter(|_| (configs.iter()).any(|config| config.any(|rule| reads(&rule.check))))
         };
-        let hardware = on(|check| matches!(check, Check::Hardware(_)))
-            .map(|built| hardware::read(elaboration, built));
+        // The options are the project's, the same in each file.
+        let said = (configs
+            .iter()
+            .find_map(|it| it.options_of("clock-crossing")))
+        .map(|it| Said {
+            clocks,
+            safe: it.patterns("safe"),
+        });
+        let (hardware, unknown_clocks) = on(|check| matches!(check, Check::Hardware(_)))
+            .map(|built| hardware::read(elaboration, built, said))
+            .unzip();
         let found = on(|check| matches!(check, Check::Built(_)))
             .map(|built| built::read(elaboration, built));
         let frames = built.map(|built| {
@@ -312,7 +328,14 @@ impl<'d> Linter<'d> {
             frames,
             built: found,
             hardware,
+            unknown_clocks: unknown_clocks.unwrap_or_default(),
         }
+    }
+
+    /// Each signal a clock is named by that its top does not have, looked
+    /// for if `clock-crossing` is on.
+    pub fn unknown_clocks(&self) -> &[String] {
+        &self.unknown_clocks
     }
 
     /// Whether a file other than `file` spells `name` where sema cannot

@@ -13,7 +13,8 @@
 //! reads what is built sees expanded.
 //!
 //! A line `// option: <key> <value>...` in a case sets the rule's option
-//! `key` to the values after it, none for an empty list.
+//! `key` to the values after it, none for an empty list, and a line
+//! `// clock: <name> <signal>...` names a clock of each top.
 //!
 //! Where a rule's findings carry a fix, the case with every fix applied is
 //! compared with the `.fixed` beside it, and must parse whole and leave
@@ -34,7 +35,7 @@ use std::fmt::Write;
 use std::path::Path;
 use std::sync::Arc;
 
-use astli_lint::{Config, Group, Layer, Level, Linter, RULES, Waivers, lint};
+use astli_lint::{Config, Group, Layer, Level, Linter, NamedClocks, RULES, Waivers, lint};
 use astli_parse::SyntaxTree;
 use astli_parse::parse_expanded;
 use astli_preproc::{Build, Session};
@@ -171,10 +172,20 @@ fn in_design(case: &Case, tree: &SyntaxTree, config: &Config) -> Vec<Diagnostic>
         })
         .filter_map(|(symbol, _)| elaboration.body(SymbolRef { file, symbol }))
         .collect();
+    let named: NamedClocks = (tree.source().lines())
+        .filter_map(|line| line.trim().strip_prefix("// clock:"))
+        .map(|line| {
+            let mut words = line.split_whitespace().map(str::to_string);
+            (words.next().expect("a clock's name"), words.collect())
+        })
+        .collect();
+    let clocks: Vec<_> = tops.iter().map(|&top| (top, named.clone())).collect();
     let linter = Linter::new(
         &elaboration,
         Some(&Built::new(&elaboration, &tops)),
+        &clocks,
         [config],
     );
+    assert_eq!(linter.unknown_clocks(), [""; 0], "{}", case.name);
     linter.lint(file, session.origins(), &Waivers::read(tree).0, config)
 }

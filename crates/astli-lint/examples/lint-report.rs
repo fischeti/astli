@@ -303,6 +303,7 @@ fn design(units: &[(&Path, &str)], build: &Build, top: Option<&str>, config: &Co
     let linter = Linter::new(
         &elaboration,
         Some(&Built::new(&elaboration, &tops)),
+        &[],
         [config],
     );
     let mut hits = Vec::new();

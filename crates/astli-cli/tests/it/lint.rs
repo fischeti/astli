@@ -634,6 +634,55 @@ endmodule : top
 }
 
 #[test]
+fn lint_takes_the_clocks_a_top_names() {
+    let fixture = Fixture::new("lint-clocks");
+    fixture.file(
+        "top.sv",
+        "module sub (input logic clk_i, input logic d_i, output logic q_o);
+  always_ff @(posedge clk_i) q_o <= d_i;
+endmodule
+
+module top (
+  input  logic clk_a_i,
+  input  logic clk_b_i,
+  input  logic d_i,
+  output logic q_o
+);
+  logic q;
+  sub u_a (.clk_i(clk_a_i), .d_i, .q_o(q));
+  sub u_b (.clk_i(clk_b_i), .d_i(q), .q_o);
+endmodule
+",
+    );
+    let lint = |clocks: &str| {
+        let manifest = format!("[lint]\ndeny = [\"clock-crossing\"]\n\n[top.top]\n{clocks}\n");
+        fixture.file("astli.toml", &manifest);
+        driver(&fixture).args(["lint", "--diag", "short"])
+    };
+
+    let unnamed = lint("");
+    let one = lint("clocks = { main = [\"clk_a_i\", \"u_b.clk_i\"] }");
+    let two = lint("clocks = { a = [\"clk_a_i\"], b = [\"clk_b_i\"] }");
+    let unknown = lint("clocks = { main = [\"u_c.clk_i\"] }");
+
+    assert!(
+        stderr(&unnamed).contains(
+            "top.sv:2:3: error[clock-crossing]: `top.u_b.q_o` on clock `top.clk_b_i` reads `top.u_a.q_o` from clock `top.clk_a_i`"
+        ),
+        "{}",
+        stderr(&unnamed)
+    );
+    assert!(one.status.success(), "{}", stderr(&one));
+    let said = stderr(&two);
+    assert!(said.contains("on clock `b` reads"), "{said}");
+    let said = stderr(&unknown);
+    assert!(
+        !unknown.status.success() && said.contains("`u_c.clk_i`, which is no signal"),
+        "{said}"
+    );
+}
+
+#[test]
 fn an_astli_toml_a_command_cannot_read_is_refused_with_its_path() {
     let lint = "lint";
     let fmt = "fmt";

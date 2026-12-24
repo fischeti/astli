@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use astli_index::Index;
-use astli_lint::Config;
+use astli_lint::{Config, NamedClocks};
 use astli_preproc::Build;
 use astli_sema::{BodyId, Built, Design, Elaboration, FileId, Sites};
 use astli_text::{Diagnostic, ExpansionId, LineCol, Origins, Severity, Span};
@@ -66,6 +66,9 @@ pub struct Analysed {
     pub tops: Vec<BodyId>,
     /// Those of them that are synthesized.
     pub synthesized: Vec<BodyId>,
+    /// The clocks the manifest names in them, for the lint rule
+    /// `clock-crossing`.
+    pub clocks: Vec<(BodyId, NamedClocks)>,
     /// What the tops build, made when first asked for.
     built: OnceLock<Built>,
 }
@@ -84,6 +87,7 @@ impl Analysed {
             units,
             tops,
             synthesized,
+            clocks: Vec::new(),
             built: OnceLock::new(),
         }
     }

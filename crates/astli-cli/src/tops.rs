@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use astli_lint::NamedClocks;
 use astli_package::{RootTables, mark};
 use astli_sema::{BodyId, Elaboration, TopError, TopSetting, TopValue};
 
@@ -31,6 +32,8 @@ pub struct Top {
     /// The package's own features its table builds it with, in place of
     /// `default`; `None` where no table names any.
     pub features: Option<Vec<String>>,
+    /// The clocks its table names.
+    pub clocks: NamedClocks,
     /// Which of the points its test's sweeps give it stands for.
     pub points: Points,
     /// Whether it is a test, or a point of one, which the package's
@@ -66,6 +69,7 @@ impl Top {
             top.params = table.params.clone().into_iter().collect();
             top.defines = table.defined();
             top.synthesis = table.synthesis;
+            top.clocks = table.clocks.clone();
             top.features = table.features.clone().map(|mut features| {
                 features.sort();
                 features.dedup();
@@ -88,6 +92,7 @@ impl Top {
             params: Vec::new(),
             defines: BTreeMap::new(),
             features: None,
+            clocks: NamedClocks::new(),
             test: points != Points::Alone,
             synthesis: false,
             points,
