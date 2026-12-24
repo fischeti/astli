@@ -64,6 +64,8 @@ pub struct Analysed {
     /// The body of each top the design is elaborated from, which what is
     /// built is walked down from; none where the manifest names no top.
     pub tops: Vec<BodyId>,
+    /// Those of them that are synthesized.
+    pub synthesized: Vec<BodyId>,
     /// What the tops build, made when first asked for.
     built: OnceLock<Built>,
 }
@@ -74,12 +76,14 @@ impl Analysed {
         index: Index,
         units: Vec<Unit>,
         tops: Vec<BodyId>,
+        synthesized: Vec<BodyId>,
     ) -> Self {
         Analysed {
             elaboration,
             index,
             units,
             tops,
+            synthesized,
             built: OnceLock::new(),
         }
     }

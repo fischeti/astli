@@ -36,6 +36,9 @@ pub struct Top {
     /// Whether it is a test, or a point of one, which the package's
     /// `[test] features` are built for.
     pub test: bool,
+    /// Whether all it builds must be hardware, as its table says or
+    /// `--synthesis` does.
+    pub synthesis: bool,
 }
 
 /// Which of the points a test's sweeps give a top stands for, once the
@@ -61,7 +64,8 @@ impl Top {
         if let Some(table) = tables.tops.get(base) {
             top.module = table.module(base).to_string();
             top.params = table.params.clone().into_iter().collect();
-            top.defines = table.defines.clone();
+            top.defines = table.defined();
+            top.synthesis = table.synthesis;
             top.features = table.features.clone().map(|mut features| {
                 features.sort();
                 features.dedup();
@@ -85,6 +89,7 @@ impl Top {
             defines: BTreeMap::new(),
             features: None,
             test: points != Points::Alone,
+            synthesis: false,
             points,
         }
     }

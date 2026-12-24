@@ -111,7 +111,13 @@ and every point. `default-top` is only
 for `files`, `build` and `run`. A `[top.NAME]` table holds what its top needs:
 `defines = { SIM = true, W = 8 }` and `params = { Depth = 8, Mode = "fast" }`.
 `-G NAME=VALUE` sets a parameter of every top that declares it, over the
-table, as Verilator's `-G` does, and fails if no top does; a string needs its quotes, `-G 'Mode="fast"'`. To check one
+table, as Verilator's `-G` does, and fails if no top does; a string needs its quotes, `-G 'Mode="fast"'`. To check that
+a design is hardware, set `synthesis = true` in its top's table
+(`--top soc_top --synthesis` for files or a filelist): it defines `SYNTHESIS`
+and makes a queue, a `fork` or a `$urandom` below the top `not-synthesizable`.
+Move such code behind `` `ifndef SYNTHESIS `` or out of the design; an
+`initial`, an assertion or a `$display` is ignored, and a `translate_off`
+comment does nothing. To check one
 testbench at several configurations, give each its own table with
 `top = "tb_fifo"` rather than writing a wrapper module. A hard macro linked only at synthesis, or a standard cell or analog
 block a library supplies, is declared by an `extern module` of its ports,
