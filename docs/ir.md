@@ -175,7 +175,7 @@ and the data is not.
 | C2 | A register on a clock's way is followed to its own clock, and a latch to its enable, never to their data | A divider's output changes when its clock does. So does a clock gate's enable, which then adds no origin of its own to the clock it gates. |
 | C3 | The select of a mux is an origin marked as only selecting. Where an arm is a constant it counts in full | A clock mux is switched while nothing depends on it, but `en ? clk : 0` is a gate. |
 | C4 | A register on a reset's way is an origin, and its own reset another | A synchronizer's output is asserted by the pin and released by the register, and whether two resets are released together is what a reset crossing asks. |
-| C5 | What is not lowered is followed to all it reads, and is an origin besides | A PLL's two outputs both follow its reference, and are not one clock. |
+| C5 | What is not lowered is an origin, marked as opaque, and what it reads is not followed. What only may drive a signal, as an instance of an unknown module may, counts where nothing else drives it | A PLL's two outputs both follow its reference, and are not one clock. The model of OpenTitan's analog block makes every clock of the chip and reads signals of most of it, so a walk through it takes in the chip and says no more. |
 
 A synchronous reset is not found (I5): what tells one is a rule's to say,
 from the signals that are resets elsewhere.
