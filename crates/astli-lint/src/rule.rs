@@ -15,9 +15,9 @@ use crate::hardware::Hardware;
 use crate::nodes::Nodes;
 use crate::options::{OptionKind, Options, RuleOption};
 use crate::rules::{
-    begin, case, declarations, docs, drivers, expressions, files, forbidden, generate, instances,
-    items, labels, names, portability, preproc, procedural, registers, resets, selects, shadows,
-    signedness, tokens, types, unused, widths,
+    begin, case, clocks, declarations, docs, drivers, expressions, files, forbidden, generate,
+    instances, items, labels, names, portability, preproc, procedural, registers, resets, selects,
+    shadows, signedness, tokens, types, unused, widths,
 };
 use crate::{Level, Linter};
 
@@ -537,6 +537,13 @@ pub static RULES: &[Rule] = &[
         summary: "an attribute whose name `names` lists and `allow` does not, other than `astli_allow`",
         check: Check::Tree(forbidden::forbid_attribute),
         options: &[FORBIDDEN_NAMES, FORBIDDEN_ALLOW],
+    },
+    Rule {
+        name: "forbid-derived-clock",
+        group: Group::Restriction,
+        summary: "a clock that a gate, a mux or a register makes from another",
+        check: Check::Hardware(clocks::forbid_derived_clock),
+        options: &[],
     },
     Rule {
         name: "forbid-macro",

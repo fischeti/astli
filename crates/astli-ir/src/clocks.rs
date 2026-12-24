@@ -267,6 +267,14 @@ impl Clocks {
         registers
     }
 
+    /// What carries the clock of a register, in each module.
+    pub fn clock_nets(&self) -> Vec<Nets> {
+        self.by_module(self.nets(|node| match node.kind {
+            NodeKind::Reg { clock, .. } => Some(clock),
+            _ => None,
+        }))
+    }
+
     /// What carries the asynchronous reset of a register, in each module: on
     /// its way to one, or into an instance that is given it.
     pub fn reset_nets(&self) -> Vec<Nets> {

@@ -1,0 +1,4 @@
+12:18: [forbid-derived-clock] clock made by logic (gate it in a clock gating cell)
+43:23: [forbid-derived-clock] clock made by logic (gate it in a clock gating cell)
+44:19: [forbid-derived-clock] clock chosen by a mux (choose it in a clock mux cell)
+46:3: [forbid-derived-clock] `half_q` is a register used as a clock (enable the registers it clocks instead)

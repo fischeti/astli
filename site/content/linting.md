@@ -111,12 +111,13 @@ A `case` is judged only where its values are few: an enum's members, or a select
 
 `inferred-latch` is quiet wherever it can't be sure a path leaves the variable unassigned. A loop is taken to run, a task call to write its outputs, and a write to a part `astli` can't work out to write all of the variable. A variable a task or function the process calls assigns from inside counts as assigned on every path. A `case` without a `default` leaves a path only for a value no item matches, and a `unique` or `priority` `if` or `case` leaves none. A default assignment at the top of the process silences it. A variable the process only reads after assigning it, and nothing else reads, is a temporary, not a latch.
 
-## Reset checks
+## Clock and reset checks
 
-These rules follow each reset through the instances a top builds, so they need a top. They are in the `restriction` group, off by default, since most designs have a few places that do these things on purpose: turn one on, and waive it in the reset controllers that may.
+These rules follow each clock and reset through the instances a top builds, so they need a top. They are in the `restriction` group, off by default, since most designs have a few places that do these things on purpose: turn one on, and waive it in the cells and reset controllers that may.
 
 - `reset-in-logic`: a reset gated with another signal, driven by logic, read as data in an expression, or enabling a register its process does not reset. Choosing between two resets with a mux, as for a scan test, is fine.
 - `reset-kind`: a register that resets the other way than the project's, which `kind` names. It reports nothing until you set it.
+- `forbid-derived-clock`: a clock that a gate, a mux or a divider makes. An inverted clock is fine.
 
 ```sv
 always_ff @(posedge clk_i or negedge rst_ni) begin
@@ -128,7 +129,7 @@ assign ready_o = ready_i && rst_ni;  // reset-in-logic: reset `rst_ni` read by l
 
 ```toml
 [lint]
-warn = ["reset-in-logic", "reset-kind"]
+warn = ["reset-in-logic", "reset-kind", "forbid-derived-clock"]
 
 [lint.rules.reset-kind]
 kind = "async"  # or "sync"
