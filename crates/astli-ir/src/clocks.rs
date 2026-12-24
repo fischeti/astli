@@ -7,6 +7,7 @@ use std::sync::Arc;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::crossings::{Known, Marks, RegisterId};
 use crate::follow::{Fixed, How, behind, copied, fixed, overlap};
 use crate::{
     Bits, Connection, Direction, Edge, Instance, Link, Module, ModuleId, Modules, Node, NodeKind,
@@ -19,7 +20,7 @@ use crate::{
 pub struct InstanceId(u32);
 
 impl InstanceId {
-    fn index(self) -> usize {
+    pub(crate) fn index(self) -> usize {
         self.0 as usize
     }
 }
@@ -126,6 +127,8 @@ pub struct Clocks {
     drivers: Vec<Vec<Vec<Driver>>>,
     /// Each after its parent.
     placed: Vec<Placed>,
+    /// What the design does not say, for the caller to add.
+    pub known: Known,
 }
 
 impl Clocks {
@@ -135,6 +138,7 @@ impl Clocks {
         let mut clocks = Clocks {
             drivers: modules.iter().map(drivers).collect(),
             placed: Vec::new(),
+            known: Known::default(),
             modules,
         };
         for top in tops {
@@ -203,6 +207,26 @@ impl Clocks {
     /// What holds `instance`; `None` for a top.
     pub fn parent(&self, instance: InstanceId) -> Option<InstanceId> {
         self.placed[instance.index()].parent
+    }
+
+    /// What holds `instance`, and its place among the instances there.
+    pub(crate) fn held_by(&self, instance: InstanceId) -> Option<(InstanceId, usize)> {
+        let Placed { parent, of, .. } = &self.placed[instance.index()];
+        parent.map(|parent| (parent, of.0))
+    }
+
+    /// Each element of the instance at `place` in `at`; none if it is not
+    /// built.
+    pub(crate) fn elements(
+        &self,
+        at: InstanceId,
+        place: usize,
+    ) -> impl ExactSizeIterator<Item = InstanceId> + use<> {
+        let elements = self.placed[at.index()].children[place].map(|first| {
+            let count = count(&self.module(at).instances[place]).expect("it is placed");
+            first.0..first.0 + count as u32
+        });
+        elements.unwrap_or(0..0).map(InstanceId)
     }
 
     /// The names from below the top down to `instance`: empty for a top.
@@ -390,18 +414,9 @@ impl Clocks {
     }
 
     fn walk(&self, at: InstanceId, value: ValueId, how: How, what: Following) -> Walk<'_> {
-        let mut walk = Walk {
-            clocks: self,
-            what,
-            how: FxHashMap::default(),
-            open: Vec::new(),
-            found: BTreeMap::new(),
-            made: Vec::new(),
-        };
+        let mut walk = Walk::new(self, what);
         walk.value(at, value, 0..self.module(at)[value].width, how);
-        while let Some(step) = walk.open.pop() {
-            walk.step(step, walk.how[&step]);
-        }
+        walk.run();
         walk
     }
 }
@@ -440,7 +455,7 @@ struct Found {
 }
 
 /// The signal that `connection` joins, in the module of its instance.
-fn port_of(inner: &Module, connection: &Connection) -> SignalId {
+pub(crate) fn port_of(inner: &Module, connection: &Connection) -> SignalId {
     let mut ports = inner.ports.iter().map(|port| port.signal);
     let port = ports.find(|&port| inner[port].name == connection.port);
     port.expect("the port is the module's")
@@ -471,7 +486,7 @@ fn drivers(module: &Module) -> Vec<Vec<Driver>> {
 }
 
 /// How many elements `instance` has, one if it is no array.
-fn count(instance: &Instance) -> Option<u64> {
+pub(crate) fn count(instance: &Instance) -> Option<u64> {
     let dims = instance.dims.as_ref()?.iter();
     Some(
         dims.map(|(left, right)| left.abs_diff(*right) + 1)
@@ -483,7 +498,7 @@ fn width(module: &Module, signal: SignalId) -> u64 {
     module[signal].width().unwrap_or(u64::MAX)
 }
 
-fn range(module: &Module, part: &Part) -> Range<u64> {
+pub(crate) fn range(module: &Module, part: &Part) -> Range<u64> {
     match &part.bits {
         Bits::Range(bits) => bits.clone(),
         Bits::All | Bits::Some => 0..width(module, part.signal),
@@ -512,11 +527,13 @@ fn moved(bits: Range<u64>, from: u64, to: u64) -> Range<u64> {
 
 /// What is followed, which decides what a register on the way does.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Following {
+pub(crate) enum Following {
     Clock,
     Reset,
     /// Either, as far as it is only carried on.
     Net,
+    /// Data, back to the registers it comes from.
+    Data,
 }
 
 /// Bits of a signal of an instance.
@@ -528,9 +545,11 @@ enum End {
     Register(usize),
 }
 
-struct Walk<'c> {
+pub(crate) struct Walk<'c> {
     clocks: &'c Clocks,
     what: Following,
+    /// The marks, but for one number, without which no signal is followed.
+    pub within: Option<(&'c Marks, Option<u32>)>,
     /// How what is followed follows each step met. One is taken again when
     /// this grows, so a loop ends.
     how: FxHashMap<Step, How>,
@@ -538,16 +557,38 @@ struct Walk<'c> {
     found: BTreeMap<(InstanceId, End), How>,
     /// Where a [`Following::Net`] ends.
     made: Vec<(InstanceId, Made)>,
+    /// The bits of registers a [`Following::Data`] ends at.
+    pub read: BTreeMap<(RegisterId, u64, u64), How>,
 }
 
-impl Walk<'_> {
+impl<'c> Walk<'c> {
+    pub fn new(clocks: &'c Clocks, what: Following) -> Walk<'c> {
+        Walk {
+            clocks,
+            what,
+            within: None,
+            how: FxHashMap::default(),
+            open: Vec::new(),
+            found: BTreeMap::new(),
+            made: Vec::new(),
+            read: BTreeMap::new(),
+        }
+    }
+
+    pub fn run(&mut self) {
+        while let Some(step) = self.open.pop() {
+            self.step(step, self.how[&step]);
+        }
+    }
+
     fn end(&mut self, at: InstanceId, end: End, how: How) {
         let held = self.found.entry((at, end)).or_insert(how);
         *held = held.and(how);
     }
 
-    fn signal(&mut self, at: InstanceId, signal: SignalId, bits: Range<u64>, how: How) {
-        if self.what == Following::Net && !how.carries() {
+    pub fn signal(&mut self, at: InstanceId, signal: SignalId, bits: Range<u64>, how: How) {
+        let marked = (self.within).is_none_or(|(marks, but)| marks.other(at, signal, but));
+        if !marked || self.what == Following::Net && !how.carries() {
             return;
         }
         let step = (at, signal, bits.start, bits.end);
@@ -559,7 +600,7 @@ impl Walk<'_> {
         }
     }
 
-    fn value(&mut self, at: InstanceId, value: ValueId, bits: Range<u64>, how: How) {
+    pub fn value(&mut self, at: InstanceId, value: ValueId, bits: Range<u64>, how: How) {
         for it in behind(self.clocks.module(at), value, bits) {
             if let (Following::Net, Some(logic)) = (self.what, it.logic) {
                 self.made.push((at, Made::Logic(logic)));
@@ -573,6 +614,13 @@ impl Walk<'_> {
         let clocks = self.clocks;
         let module = clocks.module(at);
         let bits = low..high;
+        match self.what {
+            Following::Clock if clocks.known.clocks.contains_key(&(at, signal)) => {
+                return self.origin(at, signal, bits, how);
+            }
+            Following::Data if clocks.known.signals.contains(&(module.id, signal)) => return,
+            _ => {}
+        }
         let given = clocks.given(at, signal);
         if given {
             self.outward(at, signal, &bits, how);
@@ -684,7 +732,8 @@ impl Walk<'_> {
         let instance = &module.instances[place];
         let connection = &instance.connections[port];
         let port = port_of(inner, connection);
-        if !clocks.drives(first, port) {
+        let trusted = self.what == Following::Data && clocks.known.modules.contains(&inner.id);
+        if trusted || !clocks.drives(first, port) {
             return Vec::new();
         }
         let count = count(instance).expect("it is placed");
@@ -727,6 +776,11 @@ impl Walk<'_> {
             Following::Clock => {}
             Following::Reset => self.end(at, End::Register(node), how),
             Following::Net => self.made.push((at, Made::Register(node))),
+            Following::Data => {
+                let read = ((at, node), bits.start, bits.end);
+                let held = self.read.entry(read).or_insert(how);
+                *held = held.and(how);
+            }
         }
         match (self.what, module.nodes[node].kind) {
             (

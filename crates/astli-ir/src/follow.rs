@@ -67,6 +67,12 @@ impl How {
         self.0 & (How::LOGIC.0 | How::MUX.0 | How::STATE.0 | How::OPAQUE.0) == 0
     }
 
+    /// Whether it is the other, or its inverse, or a gate that lets it
+    /// through or holds it at one level.
+    pub fn gated(self) -> bool {
+        self.edge().is_some() && self.0 & (How::MUX.0 | How::STATE.0 | How::OPAQUE.0) == 0
+    }
+
     /// How what acts at `edge` follows its signal.
     pub fn at(edge: Edge) -> How {
         match edge {
