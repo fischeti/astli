@@ -73,6 +73,7 @@ flowchart LR
     parse --> sema["astli-sema<br>HIR, elaboration"]
     sema --> lint["astli-lint"]
     sema --> ir["astli-ir<br>the word IR"]
+    ir --> lint
     preproc --> package["astli-package<br>astli.toml"]
     package --> resolve["astli-resolve<br>fetch, versions"]
     index & sema --> lsp["astli-lsp<br>the server's loop"]

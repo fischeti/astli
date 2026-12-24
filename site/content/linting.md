@@ -111,6 +111,31 @@ A `case` is judged only where its values are few: an enum's members, or a select
 
 `inferred-latch` is quiet wherever it can't be sure a path leaves the variable unassigned. A loop is taken to run, a task call to write its outputs, and a write to a part `astli` can't work out to write all of the variable. A variable a task or function the process calls assigns from inside counts as assigned on every path. A `case` without a `default` leaves a path only for a value no item matches, and a `unique` or `priority` `if` or `case` leaves none. A default assignment at the top of the process silences it. A variable the process only reads after assigning it, and nothing else reads, is a temporary, not a latch.
 
+## Reset checks
+
+These rules follow each reset through the instances a top builds, so they need a top. They are in the `restriction` group, off by default, since most designs have a few places that do these things on purpose: turn one on, and waive it in the reset controllers that may.
+
+- `reset-in-logic`: a reset gated with another signal, driven by logic, read as data in an expression, or enabling a register its process does not reset. Choosing between two resets with a mux, as for a scan test, is fine.
+- `reset-kind`: a register that resets the other way than the project's, which `kind` names. It reports nothing until you set it.
+
+```sv
+always_ff @(posedge clk_i or negedge rst_ni) begin
+  if (!rst_ni) valid_q <= 1'b0;
+  else valid_q <= valid_i;
+end
+assign ready_o = ready_i && rst_ni;  // reset-in-logic: reset `rst_ni` read by logic
+```
+
+```toml
+[lint]
+warn = ["reset-in-logic", "reset-kind"]
+
+[lint.rules.reset-kind]
+kind = "async"  # or "sync"
+```
+
+No name says what is a reset. It is a signal that at least one register takes as its asynchronous reset, so a synchronous reset is known only where the same signal resets another register asynchronously. Code `astli` can't work out yet, such as a process with a loop, is not reported.
+
 ## Width checks
 
 `width-expand` and `width-trunc` report an assignment, an initialiser, a parameter's value, a connection, an argument, a `return` or a comparison that widens or truncates a value. A width often depends on the parameters an instance is given, so these rules need a top:

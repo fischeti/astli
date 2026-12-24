@@ -17,6 +17,7 @@ workspace = true
 rayon.workspace = true
 rowan.workspace = true
 rustc-hash.workspace = true
+astli-ir.workspace = true
 astli-parse.workspace = true
 astli-sema.workspace = true
 astli-syntax.workspace = true

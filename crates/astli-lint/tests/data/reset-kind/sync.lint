@@ -1,0 +1,3 @@
+14:3: [reset-kind] asynchronous reset by `rst_ni` (reset synchronously: wait for the clock alone)
+18:3: [reset-kind] asynchronous reset by `rst_i` (reset synchronously: wait for the clock alone)
+5:18: [reset-kind] asynchronous reset by `rst_ni` (reset synchronously: wait for the clock alone)

@@ -4,9 +4,10 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-use rustc_hash::FxHashMap;
+use rayon::prelude::*;
+use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::follow::{Fixed, How, behind, fixed, overlap};
+use crate::follow::{Fixed, How, behind, copied, fixed, overlap};
 use crate::{
     Bits, Connection, Direction, Edge, Instance, Link, Module, ModuleId, Modules, Node, NodeKind,
     Of, Op, Part, SignalId, ValueId,
@@ -185,6 +186,11 @@ impl Clocks {
         false
     }
 
+    /// Every module, each in its place.
+    pub fn modules(&self) -> &[Module] {
+        &self.modules
+    }
+
     /// Each instance, a top or one after what holds it.
     pub fn instances(&self) -> impl Iterator<Item = InstanceId> + use<> {
         (0..self.placed.len() as u32).map(InstanceId)
@@ -261,6 +267,77 @@ impl Clocks {
         registers
     }
 
+    /// What carries the asynchronous reset of a register, in each module: on
+    /// its way to one, or into an instance that is given it.
+    pub fn reset_nets(&self) -> Vec<Nets> {
+        let mut found = self.nets(|node| match node.kind {
+            NodeKind::Reg { reset, .. } => reset.map(|it| it.signal),
+            _ => None,
+        });
+        // Each after what holds it, so one that only passes it on is given
+        // it first.
+        for at in self.instances() {
+            let Placed { parent, of, .. } = self.placed[at.index()];
+            let Some(parent) = parent else {
+                continue;
+            };
+            let (module, inner) = (self.module(parent), self.module(at));
+            let instance = &module.instances[of.0];
+            let count = count(instance).expect("it is placed");
+            for connection in &instance.connections {
+                if let Link::In(value) = connection.link
+                    && module[value].width == count
+                    && let Some((signal, bit)) = copied(module, value, count - 1 - of.1)
+                    && found.carried.contains(&(parent, signal, bit))
+                {
+                    found.carried.insert((at, port_of(inner, connection), 0));
+                }
+            }
+        }
+        self.by_module(found)
+    }
+
+    /// What carries what `of` gives of each node of each instance.
+    fn nets(&self, of: impl Fn(&Node) -> Option<ValueId> + Sync) -> Found {
+        let each = (0..self.placed.len() as u32).into_par_iter();
+        let found = each.fold(Found::default, |mut found, at| {
+            let at = InstanceId(at);
+            let module = self.module(at);
+            let mut seen = FxHashSet::default();
+            for value in module.nodes.iter().filter_map(&of) {
+                if let Op::Read { signal, low } = module[value].op
+                    && !seen.insert((signal, low))
+                {
+                    continue;
+                }
+                let walk = self.walk(at, value, How::COPY, Following::Net);
+                let steps = walk.how.into_keys();
+                (found.carried).extend(steps.map(|(at, signal, bit, _)| (at, signal, bit)));
+                found.made.extend(walk.made);
+            }
+            found
+        });
+        found.reduce(Found::default, |mut one, other| {
+            one.carried.extend(other.carried);
+            one.made.extend(other.made);
+            one
+        })
+    }
+
+    fn by_module(&self, found: Found) -> Vec<Nets> {
+        let mut nets = vec![Nets::default(); self.modules.len()];
+        let first = |held: &mut InstanceId, at: InstanceId| *held = at.min(*held);
+        for (at, signal, bit) in found.carried {
+            let carried = &mut nets[self.module(at).id.index()].carried;
+            first(carried.entry((signal, bit)).or_insert(at), at);
+        }
+        for (at, made) in found.made {
+            let all = &mut nets[self.module(at).id.index()].made;
+            first(all.entry(made).or_insert(at), at);
+        }
+        nets
+    }
+
     fn drivers(&self, at: InstanceId, signal: SignalId) -> &[Driver] {
         &self.drivers[self.module(at).id.index()][signal.index()]
     }
@@ -289,18 +366,7 @@ impl Clocks {
     }
 
     fn follow(&self, at: InstanceId, value: ValueId, how: How, what: Following) -> Vec<Reach> {
-        let mut walk = Walk {
-            clocks: self,
-            what,
-            how: FxHashMap::default(),
-            open: Vec::new(),
-            found: BTreeMap::new(),
-        };
-        walk.value(at, value, 0..self.module(at)[value].width, how);
-        while let Some(step) = walk.open.pop() {
-            walk.step(step, walk.how[&step]);
-        }
-        (walk.found.into_iter())
+        (self.walk(at, value, how, what).found.into_iter())
             .map(|((instance, end), how)| Reach {
                 origin: match end {
                     End::Signal(signal, low, high) => Origin::Signal {
@@ -314,6 +380,55 @@ impl Clocks {
             })
             .collect()
     }
+
+    fn walk(&self, at: InstanceId, value: ValueId, how: How, what: Following) -> Walk<'_> {
+        let mut walk = Walk {
+            clocks: self,
+            what,
+            how: FxHashMap::default(),
+            open: Vec::new(),
+            found: BTreeMap::new(),
+            made: Vec::new(),
+        };
+        walk.value(at, value, 0..self.module(at)[value].width, how);
+        while let Some(step) = walk.open.pop() {
+            walk.step(step, walk.how[&step]);
+        }
+        walk
+    }
+}
+
+/// What carries a clock, or a reset, in a module: unchanged or inverted, in
+/// at least one of its instances.
+#[derive(Debug, Clone, Default)]
+pub struct Nets {
+    carried: FxHashMap<(SignalId, u64), InstanceId>,
+    /// Where one is made rather than carried on, each with the first instance
+    /// in which it is.
+    pub made: BTreeMap<Made, InstanceId>,
+}
+
+impl Nets {
+    /// The first instance in which `bit` of `signal` carries one.
+    pub fn carries(&self, signal: SignalId, bit: u64) -> Option<InstanceId> {
+        self.carried.get(&(signal, bit)).copied()
+    }
+}
+
+/// What makes a clock or a reset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Made {
+    /// An operation that does more than copy or invert.
+    Logic(ValueId),
+    /// A register or a latch, by its node.
+    Register(usize),
+}
+
+/// [`Nets`] as they are found, by instance.
+#[derive(Default)]
+struct Found {
+    carried: FxHashSet<(InstanceId, SignalId, u64)>,
+    made: FxHashSet<(InstanceId, Made)>,
 }
 
 /// The signal that `connection` joins, in the module of its instance.
@@ -392,6 +507,8 @@ fn moved(bits: Range<u64>, from: u64, to: u64) -> Range<u64> {
 enum Following {
     Clock,
     Reset,
+    /// Either, as far as it is only carried on.
+    Net,
 }
 
 /// Bits of a signal of an instance.
@@ -411,6 +528,8 @@ struct Walk<'c> {
     how: FxHashMap<Step, How>,
     open: Vec<Step>,
     found: BTreeMap<(InstanceId, End), How>,
+    /// Where a [`Following::Net`] ends.
+    made: Vec<(InstanceId, Made)>,
 }
 
 impl Walk<'_> {
@@ -420,6 +539,9 @@ impl Walk<'_> {
     }
 
     fn signal(&mut self, at: InstanceId, signal: SignalId, bits: Range<u64>, how: How) {
+        if self.what == Following::Net && !how.carries() {
+            return;
+        }
         let step = (at, signal, bits.start, bits.end);
         let held = self.how.get(&step).copied();
         let grown = held.map_or(how, |held| held.and(how));
@@ -430,8 +552,11 @@ impl Walk<'_> {
     }
 
     fn value(&mut self, at: InstanceId, value: ValueId, bits: Range<u64>, how: How) {
-        for (signal, bits, through) in behind(self.clocks.module(at), value, bits) {
-            self.signal(at, signal, bits, how.then(through));
+        for it in behind(self.clocks.module(at), value, bits) {
+            if let (Following::Net, Some(logic)) = (self.what, it.logic) {
+                self.made.push((at, Made::Logic(logic)));
+            }
+            self.signal(at, it.signal, it.bits, how.then(it.how));
         }
     }
 
@@ -590,8 +715,10 @@ impl Walk<'_> {
     /// Goes on from `bits` of what a register or a latch holds.
     fn register(&mut self, at: InstanceId, node: usize, bits: Range<u64>, how: How) {
         let module = self.clocks.module(at);
-        if self.what == Following::Reset {
-            self.end(at, End::Register(node), how);
+        match self.what {
+            Following::Clock => {}
+            Following::Reset => self.end(at, End::Register(node), how),
+            Following::Net => self.made.push((at, Made::Register(node))),
         }
         match (self.what, module.nodes[node].kind) {
             (

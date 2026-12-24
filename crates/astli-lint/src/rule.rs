@@ -11,6 +11,7 @@ use astli_text::{Code, Diagnostic, Origins, Severity, Span};
 use rowan::TextRange;
 
 use crate::built::Findings;
+use crate::hardware::Hardware;
 use crate::nodes::Nodes;
 use crate::options::{OptionKind, Options, RuleOption};
 use crate::rules::{
@@ -531,13 +532,6 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
-        name: "forbid-async-reset",
-        group: Group::Restriction,
-        summary: "a flop's process that waits for a reset's edge besides its clock's",
-        check: Check::Design(resets::forbid_async_reset),
-        options: &[],
-    },
-    Rule {
         name: "forbid-attribute",
         group: Group::Restriction,
         summary: "an attribute whose name `names` lists and `allow` does not, other than `astli_allow`",
@@ -613,6 +607,20 @@ pub static RULES: &[Rule] = &[
         summary: "a `parameter` outside a parameter list but in the body of a test without one, or a `localparam` outside a design element, class or package",
         check: Check::Tree(items::proper_parameter_declaration),
         options: &[],
+    },
+    Rule {
+        name: "reset-in-logic",
+        group: Group::Restriction,
+        summary: "an asynchronous reset gated, driven by logic, read as data, or enabling a register it does not reset",
+        check: Check::Hardware(resets::reset_in_logic),
+        options: &[],
+    },
+    Rule {
+        name: "reset-kind",
+        group: Group::Restriction,
+        summary: "a register that resets asynchronously where `kind` is `sync`, or at its clock's edge where it is `async`",
+        check: Check::Hardware(resets::reset_kind),
+        options: &[RESET_KIND],
     },
     Rule {
         name: "uvm-macro-semicolon",
@@ -770,6 +778,15 @@ const DOC_MARKER: RuleOption = RuleOption {
     summary: "what a line comment starts with to be a doc comment",
 };
 
+/// How a project's registers reset. Neither is the better one, so the rule
+/// waits for the project to say.
+const RESET_KIND: RuleOption = RuleOption {
+    key: "kind",
+    kind: OptionKind::Choice(&["async", "sync"]),
+    default: &[],
+    summary: "how a register is to reset, `\"async\"` or `\"sync\"`; nothing is reported until it is set",
+};
+
 /// The patterns a naming rule holds a name to.
 const fn patterns(default: &'static [&'static str]) -> RuleOption {
     RuleOption {
@@ -796,7 +813,7 @@ impl Rule {
         match self.check {
             Check::Tree(_) | Check::Waivers => Layer::Tree,
             Check::Design(_) => Layer::Design,
-            Check::Built(_) => Layer::Built,
+            Check::Built(_) | Check::Hardware(_) => Layer::Built,
         }
     }
 }
@@ -819,6 +836,9 @@ pub(crate) enum Check {
     Design(fn(&mut DesignCx)),
     /// Of what the tops build.
     Built(fn(&mut DesignCx)),
+    /// Of the hardware that what the tops build describes, which costs more
+    /// to make than the rest together, so no other rule waits for it.
+    Hardware(fn(&mut DesignCx)),
     /// A rule over what the others made of a file's waivers, which neither
     /// pass runs: [`Waivers::unused`] reports it once both have.
     ///
@@ -907,6 +927,8 @@ pub(crate) struct DesignCx<'a, 'd> {
     /// What the built rules read of the file, in what the tops build;
     /// nothing without them.
     pub built: &'a Findings,
+    /// What the hardware rules read of the file, as `built` is.
+    pub hardware: &'a Hardware,
     /// The rule, and the values of its options.
     pub options: Options<'a>,
     pub severity: Severity,

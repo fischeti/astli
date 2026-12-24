@@ -37,6 +37,8 @@ pub enum OptionKind {
     Names,
     /// Some of these values, at least one.
     Choices(&'static [&'static str]),
+    /// One of these values, or none unless set.
+    Choice(&'static [&'static str]),
     /// What a line comment starts with to be of a kind: one value, starting
     /// with `//`.
     Marker,
@@ -49,6 +51,7 @@ pub(crate) enum Value {
     Patterns(Vec<Pattern>),
     Flag(bool),
     Choices(Vec<&'static str>),
+    Choice(Option<&'static str>),
     Marker(String),
 }
 
@@ -70,11 +73,8 @@ impl Value {
                 _ => Err("is one string that starts with `//`".to_string()),
             };
         }
-        if let OptionKind::Choices(known) = kind {
-            if values.is_empty() {
-                return Err("names nothing, so that nothing is reported".to_string());
-            }
-            return (values.iter())
+        if let OptionKind::Choices(known) | OptionKind::Choice(known) = kind {
+            let chosen = (values.iter())
                 .map(|value| {
                     let value = value.as_ref();
                     known
@@ -87,8 +87,13 @@ impl Value {
                             format!("`{value}` is not one of {}", either(&known, "or"))
                         })
                 })
-                .collect::<Result<_, _>>()
-                .map(Value::Choices);
+                .collect::<Result<Vec<_>, _>>()?;
+            return match (kind, &chosen[..]) {
+                (OptionKind::Choice(_), [] | [_]) => Ok(Value::Choice(chosen.first().copied())),
+                (OptionKind::Choice(_), _) => Err("is one string".to_string()),
+                (_, []) => Err("names nothing, so that nothing is reported".to_string()),
+                _ => Ok(Value::Choices(chosen)),
+            };
         }
         if values.is_empty() && !matches!(kind, OptionKind::Ignored | OptionKind::Names) {
             return Err("names nothing, so that no name passes".to_string());
@@ -102,7 +107,10 @@ impl Value {
             OptionKind::Patterns | OptionKind::Ignored | OptionKind::Names => {
                 Ok(Value::Patterns(values.map(Pattern::parse).collect()))
             }
-            OptionKind::Flag | OptionKind::Marker | OptionKind::Choices(_) => {
+            OptionKind::Flag
+            | OptionKind::Marker
+            | OptionKind::Choices(_)
+            | OptionKind::Choice(_) => {
                 unreachable!("parsed above")
             }
         }
@@ -297,6 +305,14 @@ impl<'a> Options<'a> {
         match self.value(key) {
             Value::Choices(choices) => choices,
             _ => panic!("`{key}` of `{}` holds no choices", self.rule.name),
+        }
+    }
+
+    /// The value the option `key` chose, if it is set.
+    pub fn choice(&self, key: &str) -> Option<&'static str> {
+        match self.value(key) {
+            Value::Choice(choice) => *choice,
+            _ => panic!("`{key}` of `{}` holds no choice", self.rule.name),
         }
     }
 
@@ -644,6 +660,14 @@ mod tests {
             Err("`port` is not one of `module` or `parameter`".to_string())
         );
         assert!(Value::parse::<&str>(kind, &[]).is_err());
+        let kind = OptionKind::Choice(&["async", "sync"]);
+        assert_eq!(Value::parse::<&str>(kind, &[]), Ok(Value::Choice(None)));
+        assert_eq!(
+            Value::parse(kind, &["sync"]),
+            Ok(Value::Choice(Some("sync")))
+        );
+        assert!(Value::parse(kind, &["both"]).is_err());
+        assert!(Value::parse(kind, &["async", "sync"]).is_err());
         assert_eq!(
             Value::parse(OptionKind::Marker, &["//!"]),
             Ok(Value::Marker("//!".to_string()))

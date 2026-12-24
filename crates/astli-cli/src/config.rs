@@ -387,14 +387,14 @@ fn set_options(
                 .map(|it| it.kind);
             // A list of one string would read the same, but a string where
             // a list belongs is a mistake a project should hear of.
-            let marker = kind == Some(OptionKind::Marker);
+            let one = matches!(kind, Some(OptionKind::Marker | OptionKind::Choice(_)));
             let values = match setting {
                 Setting::Flag(flag) => vec![flag.to_string()],
-                Setting::Values(_) if marker => {
+                Setting::Values(_) if one => {
                     return Err(wrong(&format!("{}: is a string", mark::code(key))));
                 }
                 Setting::Values(values) => values.clone(),
-                Setting::Text(text) if marker || kind.is_none() => vec![text.clone()],
+                Setting::Text(text) if one || kind.is_none() => vec![text.clone()],
                 Setting::Text(_) => {
                     return Err(wrong(&format!("{}: is a list of strings", mark::code(key))));
                 }

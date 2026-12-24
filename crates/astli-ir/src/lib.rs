@@ -62,7 +62,8 @@
 //! # Clocks and resets
 //!
 //! [`Clocks`] follows the clock and the asynchronous reset of each register
-//! back through the hierarchy to where they begin.
+//! back through the hierarchy to where they begin, and says which signals
+//! carry one unchanged.
 //!
 //! # As Verilog
 //!
@@ -88,7 +89,7 @@ use astli_sema::{Construct, FileId, SymbolRef, Ty};
 use astli_syntax::SyntaxKind;
 use astli_text::Span;
 
-pub use clocks::{Clocks, InstanceId, Origin, Reach, Register};
+pub use clocks::{Clocks, InstanceId, Made, Nets, Origin, Reach, Register};
 pub use lower::Modules;
 pub use value::{Binary, Op, Value, ValueId};
 pub use verilog::{Printer, Refusal, Verilog};
