@@ -5,8 +5,8 @@ use std::sync::OnceLock;
 
 use astli_sema::typed::{self, Connected};
 use astli_sema::{
-    Arg, BodyId, Bound, Built, ChildKind, Context, Driver, Elaboration, ExprId, FileId, Hir, Holds,
-    Member, Resolution, ScopeId, StmtId, SymbolId, SymbolKind, SymbolRef, Ty,
+    Arg, BodyId, Bound, Built, ChildKind, Context, Design, Driver, Elaboration, ExprId, FileId,
+    Hir, Holds, Member, Resolution, ScopeId, SymbolId, SymbolKind, SymbolRef, Ty,
 };
 use astli_syntax::SyntaxKind::*;
 use astli_syntax::spelled_name;
@@ -61,13 +61,16 @@ impl<'a> Modules<'a> {
                 continue;
             }
             let hir = &design[frame.file];
-            // An interface is part of the modules it is instantiated in.
             let is_module = hir[frame.scope].owner.is_some_and(|owner| {
-                matches!(
-                    hir[owner].kind,
-                    SymbolKind::Definition { keyword, .. }
-                        if !matches!(keyword, INTERFACE_KW | PACKAGE_KW)
-                )
+                match hir[owner].kind {
+                    // Part of the modules it is instantiated in, if it is.
+                    SymbolKind::Definition {
+                        keyword: INTERFACE_KW,
+                        ..
+                    } => built.tops().contains(&frame.body),
+                    SymbolKind::Definition { keyword, .. } => keyword != PACKAGE_KW,
+                    _ => false,
+                }
             });
             if is_module {
                 of_frame[id] = Some(ModuleId(frames.len() as u32));
@@ -158,6 +161,17 @@ impl<'a> Modules<'a> {
         })
     }
 
+    /// Whether the port at `place` of the module `id`, which is also its
+    /// signal there, is a signal of an interface that it is connected to.
+    pub(crate) fn of_interface(&self, id: ModuleId, place: usize) -> bool {
+        (self.ports(id).get(place)).is_some_and(|port| port.of.through.is_some())
+    }
+
+    /// The scopes of the module `id`, whose signals are numbered as its own.
+    pub(crate) fn scopes(&self, id: ModuleId) -> Scopes<'_> {
+        Scopes::new(self, self.frames[id.index()], false)
+    }
+
     /// The name of each port of the module `id`, in order, as its signals
     /// are named.
     pub(crate) fn port_names(&self, id: ModuleId) -> impl Iterator<Item = &str> {
@@ -176,7 +190,7 @@ impl<'a> Modules<'a> {
         );
         let mut lower = Lower {
             modules: self,
-            scopes: Scopes::new(self, frame, false),
+            scopes: self.scopes(id),
             values: Values::default(),
             stopped: None,
             nodes: Vec::new(),
@@ -233,10 +247,10 @@ struct Pick {
     nodes: Range<usize>,
     at: At,
     file: FileId,
-    body: StmtId,
-    /// Where it stands.
-    source: Source,
 }
+
+/// What a node comes from, and what the accesses of its file name that by.
+type By = (What, Driver);
 
 /// Bits of a signal that something drives, each [`Part`] of a target.
 type Target = Vec<(SignalId, Range<u64>)>;
@@ -260,7 +274,7 @@ impl<'a> Lower<'a> {
     fn node(
         &mut self,
         kind: NodeKind,
-        what: What,
+        (what, driver): By,
         at: At,
         file: FileId,
         span: Span,
@@ -269,6 +283,7 @@ impl<'a> Lower<'a> {
         self.nodes.push(Node {
             kind,
             what,
+            driver,
             source: self.source(at, file, span),
             uses: found.finish(&self.scopes),
         });
@@ -299,19 +314,20 @@ impl<'a> Lower<'a> {
 
     /// What `expr` computes. What only simulation runs of it is a node beside
     /// the one that uses it.
-    fn value(&mut self, body: &Body<'_, 'a>, expr: typed::ExprId, what: What) -> Option<ValueId> {
+    fn value(&mut self, body: &Body<'_, 'a>, expr: typed::ExprId, by: By) -> Option<ValueId> {
         let mut run = self.run(body);
         let value = run.value(expr)?;
         let left_out = run.left_out;
-        self.left_out(left_out, what);
+        self.left_out(left_out, by);
         Some(value)
     }
 
-    fn left_out(&mut self, left_out: Vec<(Source, Gathered)>, what: What) {
+    fn left_out(&mut self, left_out: Vec<(Source, Gathered)>, (what, driver): By) {
         for (source, found) in left_out {
             self.nodes.push(Node {
                 kind: NodeKind::Simulation,
                 what,
+                driver,
                 source,
                 uses: found.finish(&self.scopes),
             });
@@ -326,7 +342,7 @@ impl<'a> Lower<'a> {
     }
 
     /// Drives `target` with `value`, a node for each of its parts.
-    fn drive(&mut self, target: Target, value: ValueId, what: What, source: Source) {
+    fn drive(&mut self, target: Target, value: ValueId, (what, driver): By, source: Source) {
         let mut low = self.values.width(value);
         for (signal, bits) in target {
             let width = bits.end - bits.start;
@@ -338,6 +354,7 @@ impl<'a> Lower<'a> {
             self.nodes.push(Node {
                 kind: NodeKind::Assign(value),
                 what,
+                driver,
                 source,
                 uses: found.finish(&self.scopes),
             });
@@ -358,10 +375,11 @@ impl<'a> Lower<'a> {
         if fixed(&body.typed[rhs].ty) != Some(width(&target)) {
             return false;
         }
-        let Some(value) = self.value(body, rhs, What::Assign) else {
+        let by = (What::Assign, Driver::Assign(body.typed[assign].hir));
+        let Some(value) = self.value(body, rhs, by) else {
             return false;
         };
-        self.drive(target, value, What::Assign, source);
+        self.drive(target, value, by, source);
         true
     }
 
@@ -381,10 +399,11 @@ impl<'a> Lower<'a> {
         if self.scopes.signals[net.index()].width() != Some(width) {
             return false;
         }
-        let Some(value) = self.value(body, init, What::Assign) else {
+        let by = (What::Assign, Driver::Init(symbol));
+        let Some(value) = self.value(body, init, by) else {
             return false;
         };
-        self.drive(vec![(net, 0..width)], value, What::Assign, source);
+        self.drive(vec![(net, 0..width)], value, by, source);
         true
     }
 
@@ -402,6 +421,7 @@ impl<'a> Lower<'a> {
         };
         let (mut left_out, signals) = (run.left_out, run.picked);
         let first = self.nodes.len();
+        let driver = Driver::Process(body.typed[process.body].hir);
         let what = What::Process(process.kind);
         let source = Source {
             frame: body.typed.frame(),
@@ -419,19 +439,18 @@ impl<'a> Lower<'a> {
             self.nodes.push(Node {
                 kind,
                 what,
+                driver,
                 source,
                 uses: found.finish(&self.scopes),
             });
         }
-        self.left_out(left_out, what);
+        self.left_out(left_out, (what, driver));
         if !signals.is_empty() {
             self.picks.push(Pick {
                 signals,
                 nodes: first..self.nodes.len(),
                 at: body.at,
                 file: body.typed.file(),
-                body: body.typed[process.body].hir,
-                source,
             });
         }
         true
@@ -458,15 +477,17 @@ impl<'a> Lower<'a> {
             })
             .collect();
         for pick in contested.into_iter().rev() {
-            let Node { what, source, .. } = self.nodes[pick.nodes.start];
-            let found = self.driven(pick.at, pick.file, Driver::Process(pick.body));
+            let node = &self.nodes[pick.nodes.start];
+            let (what, driver, source) = (node.what, node.driver, node.source);
+            let found = self.driven(pick.at, pick.file, driver);
             let shared = Why::Unlowered("a memory that another process writes too");
             let opaque = Node {
                 kind: NodeKind::Opaque(Stopped {
                     why: shared,
-                    source: pick.source,
+                    source,
                 }),
                 what,
+                driver,
                 source,
                 uses: found.finish(&self.scopes),
             };
@@ -501,8 +522,9 @@ impl<'a> Lower<'a> {
                         }
                         _ => (NodeKind::Simulation, What::Initial),
                     };
-                    let found = self.driven(at, file, Driver::Init(data.symbol));
-                    self.node(kind, what, at, file, name, found);
+                    let driver = Driver::Init(data.symbol);
+                    let found = self.driven(at, file, driver);
+                    self.node(kind, (what, driver), at, file, name, found);
                 }
                 // An input's is what an instance that leaves it out gives it.
                 typed::Member::Declare { symbol, .. } => {
@@ -510,9 +532,10 @@ impl<'a> Lower<'a> {
                         && port.default.is_some()
                         && port.direction == Some(OUTPUT_KW)
                     {
-                        let found = self.driven(at, file, Driver::Init(*symbol));
-                        let span = hir[*symbol].name.span;
-                        self.node(NodeKind::Simulation, What::Initial, at, file, span, found);
+                        let driver = Driver::Init(*symbol);
+                        let found = self.driven(at, file, driver);
+                        let (kind, by) = (NodeKind::Simulation, (What::Initial, driver));
+                        self.node(kind, by, at, file, hir[*symbol].name.span, found);
                     }
                 }
                 typed::Member::Assign(assigns) => {
@@ -524,8 +547,9 @@ impl<'a> Lower<'a> {
                         }
                         let stopped = self.stopped("this assignment", source(span));
                         let kind = NodeKind::Opaque(stopped);
-                        let found = self.driven(at, file, Driver::Assign(written));
-                        self.node(kind, What::Assign, at, file, span, found);
+                        let driver = Driver::Assign(written);
+                        let found = self.driven(at, file, driver);
+                        self.node(kind, (What::Assign, driver), at, file, span, found);
                     }
                 }
                 typed::Member::Process(process) => {
@@ -538,10 +562,10 @@ impl<'a> Lower<'a> {
                         }
                         _ => NodeKind::Simulation,
                     };
-                    let body = typed[process.body].hir;
-                    let found = self.driven(at, file, Driver::Process(body));
-                    let what = What::Process(process.kind);
-                    self.node(kind, what, at, file, process.extent, found);
+                    let driver = Driver::Process(typed[process.body].hir);
+                    let found = self.driven(at, file, driver);
+                    let by = (What::Process(process.kind), driver);
+                    self.node(kind, by, at, file, process.extent, found);
                 }
                 typed::Member::Alias(nets) => {
                     let nets: Vec<ExprId> = nets.iter().map(|&net| typed[net].hir).collect();
@@ -551,7 +575,7 @@ impl<'a> Lower<'a> {
                         let why = Why::Unlowered("an `alias`");
                         let source = source(span);
                         let kind = NodeKind::Opaque(Stopped { why, source });
-                        self.node(kind, What::Alias, at, file, span, found);
+                        self.node(kind, (What::Alias, Driver::Other), at, file, span, found);
                     }
                 }
                 // One without a name has no place among the children.
@@ -567,7 +591,7 @@ impl<'a> Lower<'a> {
                     let why = Why::Unread(hir[*opaque].construct);
                     let (span, source) = (hir[*opaque].span, source(hir[*opaque].span));
                     let kind = NodeKind::Opaque(Stopped { why, source });
-                    self.node(kind, What::Region, at, file, span, found);
+                    self.node(kind, (What::Region, Driver::Other), at, file, span, found);
                 }
                 _ => {}
             }
@@ -636,15 +660,12 @@ impl<'a> Lower<'a> {
 
     /// What stands for a gate, or for a primitive's instance without a name.
     fn gate(&mut self, at: At, symbol: SymbolRef) {
-        let declared = self.modules.elaboration.design().symbol(symbol);
-        let span = match &declared.kind {
-            SymbolKind::Instance(instance) => instance.extent,
-            _ => declared.name.span,
-        };
-        let found = self.driven(at, symbol.file, Driver::Instance(symbol.symbol));
+        let span = extent(self.modules.elaboration.design(), symbol);
+        let driver = Driver::Instance(symbol.symbol);
+        let found = self.driven(at, symbol.file, driver);
         let (why, source) = (Why::Unlowered("a gate"), self.source(at, symbol.file, span));
         let kind = NodeKind::Opaque(Stopped { why, source });
-        self.node(kind, What::Gate, at, symbol.file, span, found);
+        self.node(kind, (What::Gate, driver), at, symbol.file, span, found);
     }
 
     /// What stands for the table of a primitive, whose name is at `span`.
@@ -656,7 +677,7 @@ impl<'a> Lower<'a> {
         let (at, why) = (0, Why::Unlowered("a primitive's table"));
         let source = self.source(at, file, span);
         let kind = NodeKind::Opaque(Stopped { why, source });
-        self.node(kind, What::Gate, at, file, span, found);
+        self.node(kind, (What::Gate, Driver::Other), at, file, span, found);
     }
 
     fn instance(
@@ -668,7 +689,9 @@ impl<'a> Lower<'a> {
         dims: Option<Vec<(i64, i64)>>,
         connections: Vec<Connection>,
     ) {
+        let span = extent(self.modules.elaboration.design(), symbol);
         self.instances.push(Instance {
+            source: self.source(at, symbol.file, span),
             name: format!("{}{name}", self.scopes.all[at].prefix).into(),
             symbol,
             of,
@@ -709,6 +732,7 @@ impl<'a> Lower<'a> {
         let modules = self.modules;
         let at = body.at;
         let bound = modules.elaboration.connections(symbol);
+        let driver = Driver::Instance(symbol.symbol);
         let mut connections = Vec::new();
         for port in modules.ports(id) {
             let mut connect = |link, uses| {
@@ -738,7 +762,7 @@ impl<'a> Lower<'a> {
             let lowered = match &port.of.through {
                 None => {
                     let connected = body.connected(symbol, port.of.symbol.symbol);
-                    connected.and_then(|it| self.link(body, it, name, dims?, port))
+                    connected.and_then(|it| self.link(body, it, driver, name, dims?, port))
                 }
                 Some(_) if dims != Some(&[]) => None,
                 Some((element, inner)) => {
@@ -774,7 +798,6 @@ impl<'a> Lower<'a> {
             let mut found = Gathered::default();
             match (&port.of.through, given) {
                 (None, Bound::Expr(expr)) => {
-                    let driver = Driver::Instance(symbol.symbol);
                     found = self.part_of(at, symbol.file, driver, &[expr]);
                 }
                 (None, Bound::Name(resolution, _)) => {
@@ -879,12 +902,13 @@ impl<'a> Lower<'a> {
         &mut self,
         body: &Body<'_, 'a>,
         connected: &typed::Connection,
+        driver: Driver,
         name: &str,
         dims: &[(i64, i64)],
         port: &PortEntry,
     ) -> Option<Link> {
         if port.direction == Direction::Input {
-            return self.input(body, connected, dims).map(Link::In);
+            return (self.input(body, connected, driver, dims)).map(Link::In);
         }
         let (target, ty, source) = self.output(body, connected)?;
         let (has, wants) = (width(&target), fixed(&port.ty)?);
@@ -916,7 +940,7 @@ impl<'a> Lower<'a> {
         let signed = port.ty.packed()?.signed;
         let value = self.values.read(between, 0..wants, source);
         let value = self.values.resize(value, has, signed, source);
-        self.drive(target, value, What::Connection, source);
+        self.drive(target, value, (What::Connection, driver), source);
         Some(Link::Out(self.parts(vec![(between, 0..wants)])))
     }
 
@@ -926,6 +950,7 @@ impl<'a> Lower<'a> {
         &mut self,
         body: &Body<'_, 'a>,
         connected: &typed::Connection,
+        driver: Driver,
         dims: &[(i64, i64)],
     ) -> Option<ValueId> {
         let port = &connected.ty;
@@ -933,7 +958,7 @@ impl<'a> Lower<'a> {
             Connected::Nothing => return None,
             Connected::Expr(expr) => {
                 let source = self.run(body).source(expr);
-                let value = self.value(body, expr, What::Connection)?;
+                let value = self.value(body, expr, (What::Connection, driver))?;
                 (value, body.typed[expr].ty.clone(), source)
             }
             Connected::Wildcard { .. } => {
@@ -1094,6 +1119,7 @@ impl<'a> Lower<'a> {
     ) {
         let at = body.at;
         let elaboration = self.modules.elaboration;
+        let driver = Driver::Instance(symbol.symbol);
         let (inner, array) = match named {
             Named::One(inner) => (vec![inner], false),
             Named::Many(all) => (all.into_iter().map(|(_, it)| it).collect(), true),
@@ -1125,7 +1151,6 @@ impl<'a> Lower<'a> {
                     Bound::Expr(expr) => {
                         let mut names = FxHashSet::default();
                         names_below(hir, expr, &mut names);
-                        let driver = Driver::Instance(symbol.symbol);
                         (self.scopes).gather(
                             Some(at),
                             symbol.file,
@@ -1146,7 +1171,14 @@ impl<'a> Lower<'a> {
                     either => either,
                 };
                 use_all(&mut found, signal, inward, true);
-                self.node(kind, What::Connection, at, symbol.file, span, found);
+                self.node(
+                    kind,
+                    (What::Connection, driver),
+                    at,
+                    symbol.file,
+                    span,
+                    found,
+                );
             }
         }
     }
@@ -1163,6 +1195,7 @@ impl<'a> Lower<'a> {
         inner: &[At],
         array: bool,
     ) -> bool {
+        let driver = Driver::Instance(symbol.symbol);
         let signals = (inner.iter()).map(|&inner| self.scopes.signal_of(inner, port));
         let (Some(connected), Some(signals)) = (
             body.connected(symbol, port.symbol),
@@ -1178,12 +1211,12 @@ impl<'a> Lower<'a> {
         let dims = if array { &dims[..] } else { &[] };
         match (direction, &signals[..]) {
             (Direction::Input, _) => {
-                let Some(value) = self.input(body, connected, dims) else {
+                let Some(value) = self.input(body, connected, driver, dims) else {
                     return false;
                 };
                 let source = self.values.0[value.index()].source;
                 let target = signals.into_iter().map(|it| (it, 0..wants)).collect();
-                self.drive(target, value, What::Connection, source);
+                self.drive(target, value, (What::Connection, driver), source);
                 true
             }
             (Direction::Output, &[signal]) if !array => {
@@ -1199,7 +1232,7 @@ impl<'a> Lower<'a> {
                     (port, ty) if has == wants && alike(port, ty) => value,
                     _ => return false,
                 };
-                self.drive(target, value, What::Connection, source);
+                self.drive(target, value, (What::Connection, driver), source);
                 true
             }
             _ => false,
@@ -1213,6 +1246,7 @@ impl<'a> Lower<'a> {
         let SymbolKind::Definition { ports, .. } = &design.symbol(definition).kind else {
             return;
         };
+        let driver = Driver::Instance(symbol.symbol);
         for &port in ports {
             let port = SymbolRef {
                 file: definition.file,
@@ -1234,7 +1268,7 @@ impl<'a> Lower<'a> {
                     Some(Some(value)) => {
                         let source = self.values.0[value.index()].source;
                         let target = vec![(signal, 0..self.values.width(value))];
-                        self.drive(target, value, What::Connection, source);
+                        self.drive(target, value, (What::Connection, driver), source);
                     }
                     Some(None) => {
                         let mut found = Gathered::default();
@@ -1242,7 +1276,14 @@ impl<'a> Lower<'a> {
                         let span = design.symbol(port).name.span;
                         let source = self.source(inner, port.file, span);
                         let kind = NodeKind::Opaque(self.stopped("a port's default", source));
-                        self.node(kind, What::Connection, inner, port.file, span, found);
+                        self.node(
+                            kind,
+                            (What::Connection, driver),
+                            inner,
+                            port.file,
+                            span,
+                            found,
+                        );
                     }
                 }
             }
@@ -1334,7 +1375,7 @@ impl<'a> Lower<'a> {
         if let Some(span) = scopes.iter().find_map(|&scope| first_span(hir, scope)) {
             let (why, source) = (Why::Undecided, self.source(at, file, span));
             let kind = NodeKind::Opaque(Stopped { why, source });
-            self.node(kind, What::Generate, at, file, span, found);
+            self.node(kind, (What::Generate, Driver::Other), at, file, span, found);
         }
     }
 }
@@ -1385,6 +1426,15 @@ fn use_all(into: &mut Gathered, signal: crate::SignalId, direction: Direction, c
     }
     if direction != Direction::Input {
         into.write(signal, Bits::All, certain);
+    }
+}
+
+/// Where the instance or the gate `symbol` stands.
+fn extent(design: &Design, symbol: SymbolRef) -> Span {
+    let declared = design.symbol(symbol);
+    match &declared.kind {
+        SymbolKind::Instance(instance) => instance.extent,
+        _ => declared.name.span,
     }
 }
 

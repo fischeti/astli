@@ -1,3 +1,2 @@
 5:5: error[unsupported-construct] astli does not read a randsequence statement
-hardware:
-8:28: error[not-synthesizable] a `randcase` is not synthesizable, in 8:3
+8:28: error[not-synthesizable] a `randcase` is not synthesizable, in this 8:3

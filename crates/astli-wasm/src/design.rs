@@ -219,7 +219,8 @@ pub(crate) fn checked(files: &Files, top: &str) -> Checked {
         Some(top) => {
             let body = elaboration.top(top).expect("a top not refused has a body");
             let built = Built::new(&elaboration, &[body]);
-            let found = check_built(&elaboration, &built);
+            let mut found = check_built(&elaboration, &built);
+            found.extend(astli_ir::check(&elaboration, &built, &[]));
             (Some(built), found)
         }
         None => (None, Vec::new()),

@@ -27,6 +27,7 @@ use astli_parse::parse_expanded;
 use astli_preproc::Session;
 use astli_sema::{Built, Design, Elaboration, check, check_built, lower};
 use astli_testing::snapshots;
+use astli_text::Diagnostic;
 
 /// A design elaborated from its top.
 struct Case {
@@ -126,23 +127,11 @@ fn snapshots_verilog() {
     });
 }
 
-/// What a synthesized top is told, first by sema and then of its hardware;
-/// if nothing, each of its modules is lowered whole.
+/// What sema and then the hardware of a synthesized top say; if nothing,
+/// each of its modules is lowered whole.
 #[test]
 fn snapshots_check() {
-    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/check");
-    snapshots::check_with(&cases, "check", &[], |name, text| {
-        let case = Case::new(name, text);
-        let (elaboration, built) = (&case.elaboration, &case.built);
-        let (file, _) = elaboration.design().files().next().expect("a case");
-        let mut found = check(elaboration, file, Some(built));
-        found.extend(check_built(elaboration, built).into_iter().map(|it| it.1));
-        let of_sema = found.len();
-        let mut hardware: Vec<_> = (astli_ir::check(elaboration, built, built.tops()).into_iter())
-            .map(|it| it.1)
-            .collect();
-        hardware.sort_by_key(|it| it.at.start);
-        found.extend(hardware);
+    snapshots_checked("check", |case, found, hardware| {
         let opaque = |module: astli_ir::Module| {
             let links = module.instances.iter().flat_map(|it| &it.connections);
             (module.nodes.iter()).any(|it| matches!(it.kind, NodeKind::Opaque(_)))
@@ -151,23 +140,51 @@ fn snapshots_check() {
                     .any(|it| matches!(it.link, Link::Opaque(_)))
         };
         let whole = !case.modules().each(opaque).contains(&true);
-        assert_eq!(found.is_empty(), whole, "{name}: errors, or no opaque node");
-        assert!(
-            astli_ir::check(elaboration, built, &[]).is_empty(),
-            "{name}"
-        );
+        let silent = found.is_empty() && hardware.is_empty();
+        assert_eq!(silent, whole, "{}: errors, or no opaque node", case.name);
+    });
+}
+
+/// Which variables more than one thing drives, in a top that is not
+/// synthesized.
+#[test]
+fn snapshots_drivers() {
+    snapshots_checked("drivers", |_, _, _| {});
+}
+
+/// What a check of each case in `dir` reports, by sema and by the hardware.
+fn snapshots_checked(dir: &str, holds: impl Fn(&Case, &[Diagnostic], &[Diagnostic])) {
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data")
+        .join(dir);
+    snapshots::check_with(&cases, "check", &[], |name, text| {
+        let case = Case::new(name, text);
+        let (elaboration, built) = (&case.elaboration, &case.built);
+        let (file, _) = elaboration.design().files().next().expect("a case");
+        let mut found = check(elaboration, file, Some(built));
+        found.extend(check_built(elaboration, built).into_iter().map(|it| it.1));
+        let synthesized = match dir {
+            "check" => built.tops(),
+            _ => &[],
+        };
+        let mut hardware: Vec<_> = (astli_ir::check(elaboration, built, synthesized).into_iter())
+            .map(|it| it.1)
+            .collect();
+        hardware.sort_by_key(|it| it.at.start);
+        holds(&case, &found, &hardware);
         let mut out = String::new();
-        for (place, it) in found.iter().enumerate() {
-            if place == of_sema {
-                out.push_str("hardware:\n");
+        let mut say = |found: &[Diagnostic]| {
+            for it in found {
+                let (at, code) = (case.place(it.at), it.code);
+                write!(out, "{at}: {}[{code}] {}", it.severity, it.message).unwrap();
+                for label in &it.labels {
+                    write!(out, ", {} {}", label.message, case.place(label.at)).unwrap();
+                }
+                out.push('\n');
             }
-            let (at, code) = (case.place(it.at), it.code);
-            write!(out, "{at}: {}[{code}] {}", it.severity, it.message).unwrap();
-            for label in &it.labels {
-                write!(out, ", in {}", case.place(label.at)).unwrap();
-            }
-            out.push('\n');
-        }
+        };
+        say(&found);
+        say(&hardware);
         out
     });
 }

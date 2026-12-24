@@ -1,0 +1,5 @@
+15:14: error[multiple-drivers] `top.bus_a.data` is driven by a continuous assignment in `top.u_a1` and by a continuous assignment in `top.u_a2.u_writer`, driven here first 15:14
+15:14: error[multiple-drivers] `top.bus_d.data` is driven by a continuous assignment in `top.u_low` and by a continuous assignment in `top.u_d`, driven here first 19:14
+31:14: error[multiple-drivers] `top.bus_d.valid` is driven by a continuous assignment in `top` and by a continuous assignment in `top.u_valid`, driven here first 82:16
+35:19: error[multiple-drivers] `top.bus_d.ready` is driven by a continuous assignment in `top.bus_d` and by an `always_comb` in `top.u_ready`, driven here first 10:10
+43:14: error[multiple-drivers] `top.bus_e.data` is driven by a continuous assignment in `top.u_overlapping` and by a continuous assignment in `top.u_overlapping`, driven here first 42:14

@@ -310,12 +310,6 @@ impl Built {
         &self.tops
     }
 
-    /// Whether the walk entered the generate block `body`, as a walk that
-    /// follows this one's tree asks before it enters one.
-    pub(crate) fn entered(&self, body: BodyId) -> bool {
-        self.blocks.entered(body)
-    }
-
     /// Whether the tops build a body of `definition`.
     pub(crate) fn reaches(&self, definition: SymbolRef) -> bool {
         self.definitions.contains(&definition)

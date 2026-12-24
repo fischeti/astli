@@ -22,8 +22,8 @@ cvfpu/main/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an un
 cvfpu/main/src/fpnew_opgroup_multifmt_slice.sv:83:7: warning[elaboration-warning]: The DivSqrt unit of C910 (instantiated by DivSqrtSel = THMULTI) does not support FP8, FP8alt. Please use the PULP DivSqrt unit when in need of div/sqrt operations on FP8, FP8alt.
 $ astli check --top ibex_minimal_synth -F ibex/variants/minimal/filelist.f
 $ astli check --top ibex_full_synth -F ibex/variants/full/filelist.f
-ibex/main/rtl/ibex_top.sv:756:16: error[multiple-drivers]: `icache_tag_alert` is driven by a continuous assignment in `gen_noscramble_rams` and again in `gen_noscramble_rams`
-ibex/main/rtl/ibex_top.sv:757:16: error[multiple-drivers]: `icache_data_alert` is driven by a continuous assignment in `gen_noscramble_rams` and again in `gen_noscramble_rams`
+ibex/main/rtl/ibex_top.sv:756:16: error[multiple-drivers]: `icache_tag_alert` is driven by a continuous assignment in `gen_rams.gen_rams_inner[0].gen_noscramble_rams` and again in `gen_rams.gen_rams_inner[1].gen_noscramble_rams`
+ibex/main/rtl/ibex_top.sv:757:16: error[multiple-drivers]: `icache_data_alert` is driven by a continuous assignment in `gen_rams.gen_rams_inner[0].gen_noscramble_rams` and again in `gen_rams.gen_rams_inner[1].gen_noscramble_rams`
 error: 1 of 45 files has errors
 $ astli check --top ita -F ita/variants/default/filelist.f
 $ astli check --top mempool_system -F mempool/variants/minpool/filelist.f

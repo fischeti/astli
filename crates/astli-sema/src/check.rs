@@ -480,17 +480,14 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
 }
 
 /// The errors in what `built` builds that only its parameters' values
-/// reveal, each with its file: a variable two things drive where the
-/// standard allows one, a value whose type does not convert to where it is
-/// given or an operand its operator does not take, an `$error` the design
-/// runs while elaborating, a parameter without a default left without a
-/// value, and what astli does not support where a check needs it, in any
-/// file the tops build. Each body is checked with its parameters, each generate block
-/// built a place of its own, so a loop that writes all of a variable drives
-/// it once per iteration.
+/// reveal, each with its file: a value whose type does not convert to where
+/// it is given or an operand its operator does not take, an `$error` the
+/// design runs while elaborating, a parameter without a default left without
+/// a value, and what astli does not support where a check needs it, in any
+/// file the tops build. Each body is checked with its parameters. A variable
+/// that two things drive is told of the hardware built, by `astli-ir`.
 pub fn check_built(elaboration: &Elaboration, built: &Built) -> Vec<(FileId, Diagnostic)> {
-    let mut found = drivers::built(built, elaboration);
-    found.extend(typing::built(built, elaboration, false, true));
+    let mut found = typing::built(built, elaboration, false, true);
     found.extend(elaboration_tasks(elaboration, built));
     found.extend(unset_parameters(elaboration, built));
     found.extend(connected_modports(elaboration, built));

@@ -1,0 +1,5 @@
+12:43: error[multiple-drivers] `y` is driven by an `always_comb` and by an `always_comb`, driven here first 11:43
+27:22: error[multiple-drivers] `called` is driven by an `always_comb` and by an `always_comb`, driven here first 26:15
+38:28: error[multiple-drivers] `seeded` is driven by an `initial` and by an `always_ff`, driven here first 37:11
+53:20: error[multiple-drivers] `sole` is driven by an `always_comb` and by an `always_comb`, driven here first 52:20
+58:12: error[multiple-drivers] `g_named.reached` is driven by a continuous assignment and by a continuous assignment, driven here first 60:18

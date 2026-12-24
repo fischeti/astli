@@ -165,6 +165,33 @@ impl Scopes<'_> {
         }
     }
 
+    /// Where `driver`, standing in `frame`, first writes some of the `bits`
+    /// of `signal`, and the scope it does so from.
+    pub fn written(
+        &self,
+        (frame, file, driver): (usize, FileId, Driver),
+        signal: SignalId,
+        bits: &Range<u64>,
+    ) -> Option<(At, Span)> {
+        let written = Part {
+            signal,
+            bits: Bits::Range(bits.clone()),
+            certain: true,
+        };
+        let mut found = (self.inside())
+            .filter(|&at| self.all[at].frame == frame)
+            .flat_map(|at| {
+                let accesses = self.modules.accesses(file).of(driver).iter();
+                accesses.map(move |access| (at, access))
+            });
+        found.find_map(|(at, access)| {
+            let mut uses = Gathered::default();
+            self.access(Some(at), file, access, &mut uses);
+            let writes = uses.finish(self).writes;
+            (writes.iter().any(|part| part.overlaps(&written))).then_some((at, access.at))
+        })
+    }
+
     fn access(&self, at: Option<At>, file: FileId, access: &Access, into: &mut Gathered) {
         let design = self.elaboration.design();
         let symbol = access.symbol;
