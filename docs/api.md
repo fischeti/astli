@@ -344,6 +344,7 @@ let origins = session.into_origins();                // what they render against
 let built = Built::new(&elaboration, &tops);         // what the tops build
 let found = astli_sema::check(&elaboration, file, Some(&built));
 let found = astli_sema::check_built(&elaboration, &built);  // Vec<(FileId, Diagnostic)>
+let found = astli_ir::check(&elaboration, &built, &synthesized);  // the same, of the hardware built
 built.frames();                                      // &[Frame]: each body built, then its blocks, each naming its parent
 built.bodies(&design, definition);                   // each Frame of a distinct body the tops build for it
 built.frame_of(body);                                // Option<usize>: the frame of a body built for sure
@@ -355,19 +356,18 @@ defaults.
 Its spans are those of the file's session; `Session::into_origins` keeps what
 they resolve against once the session is gone, and is `Send` where a session
 is not, so the driver lowers files in parallel and renders afterwards.
-`Built` holds what the tops build and no elaboration: which generate
-blocks are built, which definitions are reached, and a frame for each body
-built and each block built in one. `check_built` reports what only those
-bodies' values reveal, a variable two things drive, a value whose type
-does not convert or an operand no operator takes, what each `$fatal`,
-`$error` and `$warning` built says, a parameter without a default left
-without a value; each is one pass over all of it, which `check --top`
-reports beside what `check` finds in each file. `Built` holds no check
-itself, so what a walk of the tree found is apart from what is reported
-of it, and the width lints read the same frames. A body has no parent,
-so the bodies a definition has under the tops are found from them:
-`bodies` gives each one once, with the path that first reaches it, for a
-value shown once per body ([L12](lsp.md#decisions)).
+`Built` holds what the tops build and no elaboration: which generate blocks
+are built, which definitions are reached, and a frame for each body built and
+each block built in one. `check_built` reports what only those bodies' values
+reveal, a value whose type does not convert or an operand no operator takes,
+what each `$fatal`, `$error` and `$warning` built says, a parameter without a
+default left without a value; each is one pass over all of it, which `check
+--top` reports beside what `check` finds in each file. `Built` holds no check
+itself, so what a walk of the tree found is apart from what is reported of
+it, and the width lints read the same frames. A body has no parent, so the
+bodies a definition has under the tops are found from them: `bodies` gives
+each one once, with the path that first reaches it, for a value shown once
+per body ([L12](lsp.md#decisions)).
 
 ```rust
 let elaboration = Elaboration::new(Arc::new(design));  // queries over the design, which it owns
@@ -584,7 +584,8 @@ verilog.text; verilog.left_out;  // the nodes only simulation runs that write so
 
 ```rust
 for (file, diagnostic) in astli_ir::check(&elaboration, &built, &[top]) {
-    // what the tops given build that is not hardware, or not lowered yet
+    // a variable two things drive, anywhere in what is built, and what the
+    // tops given build that is not hardware, or not lowered yet
 }
 ```
 

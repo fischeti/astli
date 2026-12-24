@@ -6,6 +6,7 @@ use astli_ir::{
     Binary, Bits, Connection, Edge, Link, Module, Node, NodeKind, Op, Part, Printer, Reset,
     SignalId, Source, Uses, Value, ValueId, What,
 };
+use astli_sema::Driver;
 use expect_test::expect;
 
 use crate::{Case, simulate};
@@ -90,6 +91,7 @@ impl Hand<'_> {
         self.module.nodes.push(Node {
             kind,
             what: What::Assign,
+            driver: Driver::Other,
             source: self.source,
             uses: Uses {
                 reads: Vec::new(),

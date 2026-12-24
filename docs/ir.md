@@ -51,6 +51,7 @@ module depends on its own body and on its children's ports alone.
 | I10 | A crate of its own, over `astli-sema`'s public API | A reader of the hardware needs none of its internals, and a tool that builds on astli reads the same types astli does. |
 | I11 | The graph is no simulator's input. One would lower the typed body to an IR of its own, sharing how an expression lowers | It would need `x`, delays and an event schedule, and to run what is opaque here. So lowering an expression is kept apart from lowering a process, and depends on no node. |
 | I12 | An opaque node or connection says what stopped it, the innermost construct that did and where: one no tool makes hardware of, a queue or a `fork`; one that this crate alone does not lower, a gate; or something that sema does not read or know, which it reports itself | The two are not one fault: the first is the design's to fix, and the second no judgement of it. Told apart where lowering stops, so `check` needs no list of its own of what is synthesizable, which could differ from what lowers. |
+| I13 | A node names the process, assignment or gate that it is part of, and two things drive a variable where the nodes or instances of two write one bit. An opaque node counts as any other, and an `initial` as none; a write that is not certain clashes with nothing. A signal of an interface is compared in the module that holds the instance, with what each module given it drives | The clash is of the hardware built, so every `if` on a parameter, loop and call is taken as it lowers, and `check` has no second reading of them. Two loops that end at other values share the bits both write, and an arm that a parameter turns off writes nothing. |
 
 ## How the language lowers
 
@@ -219,7 +220,8 @@ signal that resets another register asynchronously.
 - `check --top` lowers every module it builds. Below a top marked
   `synthesis = true` each opaque node or connection is an error, one for each
   place in the source that stopped it (I12); below any other it is silent
-  ([D25](plan.md#4-decisions)).
+  ([D25](plan.md#4-decisions)). In all of it, two drivers of a variable that
+  may have one are an error (I13).
 - Rules that ask what the code builds: a latch, an asynchronous reset, a
   register's keyword. Rules on widths, signs, selects and `case` read the
   typed body, and the rest the source.

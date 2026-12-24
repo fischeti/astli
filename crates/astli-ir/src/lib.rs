@@ -74,6 +74,7 @@
 mod build;
 mod check;
 mod clocks;
+mod drivers;
 mod dump;
 mod expr;
 mod follow;
@@ -88,7 +89,7 @@ mod verilog;
 
 use std::ops::{Index, Range};
 
-use astli_sema::{Construct, FileId, SymbolRef, Ty};
+use astli_sema::{Construct, Driver, FileId, SymbolRef, Ty};
 use astli_syntax::SyntaxKind;
 use astli_text::Span;
 
@@ -215,6 +216,9 @@ pub struct Source {
 pub struct Node {
     pub kind: NodeKind,
     pub what: What,
+    /// That in its file, as [`accesses`](astli_sema::accesses) names what
+    /// makes each: a process gives all of its nodes one.
+    pub driver: Driver,
     pub source: Source,
     /// What it reads, through its values, and writes. A node that is
     /// neither opaque nor of simulation alone writes one part, all of it.
@@ -391,6 +395,8 @@ pub struct Instance {
     pub of: Of,
     /// An array's dimensions; `None` where one is not known.
     pub dims: Option<Vec<(i64, i64)>>,
+    /// Where it stands, from its name to the end of its connections.
+    pub source: Source,
     pub connections: Vec<Connection>,
 }
 

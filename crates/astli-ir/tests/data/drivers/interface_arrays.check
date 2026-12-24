@@ -1,0 +1,5 @@
+18:15: error[multiple-drivers] `top.b[0].valid` is driven by a continuous assignment in `top.u_b` and by a continuous assignment in `top.u_b`, driven here first 17:15
+29:17: error[multiple-drivers] `top.d[1].valid` is driven by a continuous assignment in `top.u_d` and by a continuous assignment in `top.u_d.g_elem[1]`, driven here first 31:15
+35:15: error[multiple-drivers] `top.e[0].valid` is driven by a continuous assignment in `top` and by a continuous assignment in `top.u_e`, driven here first 71:15
+39:14: error[multiple-drivers] `top.f[1].valid` is driven by a continuous assignment in `top.u_f.u_elements` and by a continuous assignment in `top.u_f.u_writer`, driven here first 13:15
+86:10: error[multiple-drivers] `h[1].valid` is driven by a continuous assignment and by a continuous assignment, driven here first 81:15

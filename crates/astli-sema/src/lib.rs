@@ -88,7 +88,7 @@ pub use built::{Built, Frame};
 pub use check::{check, check_built, is_constant_function, is_type_query};
 pub use conversions::{Conversion, ConversionKind};
 pub use design::{Design, FileId, SymbolRef};
-pub use diagnostics::{EVALUATION_LIMIT, UNSUPPORTED, UNSUPPORTED_CONSTRUCT};
+pub use diagnostics::{EVALUATION_LIMIT, MULTIPLE_DRIVERS, UNSUPPORTED, UNSUPPORTED_CONSTRUCT};
 pub use elab::{
     Blocks, BodyId, CaseValue, Child, ChildKind, Context, Coverage, Elaboration, Matched, Operator,
     Root, TopError, TopSetting, TopValue, Walked, compound,

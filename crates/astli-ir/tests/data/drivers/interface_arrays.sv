@@ -75,4 +75,13 @@ module top;
 
   typed_if g [2] ();
   typed u_g (.t(g));
+
+  // What an element drives of its own clashes in that element alone.
+  own_if h [2] ();
+  assign h[1].valid = 1'b0;
 endmodule
+
+interface own_if;
+  logic valid;
+  assign valid = 1'b1;
+endinterface

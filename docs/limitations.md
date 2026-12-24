@@ -790,16 +790,15 @@ tree. **Where** `astli-sema/src/lower.rs`, `astli-sema/src/elab/tree.rs`
 
 ### Drivers through an interface are compared only in what `--top` builds
 
-Without a top, nothing says which interface instance a port is connected
-to, so a write through `bus.data` is compared with nothing
-([S54](sema.md#decisions)). In what the tops build, a write is not
-compared either where sema cannot tell which interface instance it
-reaches: through an array of interface ports, an index it cannot
-evaluate, or an interface instance named through another, `u_sub.bus`;
-and what an element of an array of interfaces drives of its own is not
-told apart by element, as the elements share one body. **Revisit when**
-a design's interfaces are driven from more than one module this way.
-**Where** `astli-sema/src/drivers.rs`
+Without a top, nothing says which interface instance a port is connected to,
+so a write through `bus.data` is compared with nothing
+([S54](sema.md#decisions)). In what the tops build, a write is not compared
+either where nothing says for sure which interface instance it reaches:
+through an index sema cannot evaluate, an array of interfaces spread over an
+array of instances, or an interface instance named through another,
+`u_sub.bus`. **Revisit when** a design's interfaces are driven from more than
+one module this way. **Where** `astli-sema/src/drivers.rs`,
+`astli-ir/src/drivers.rs`
 
 ### What an instance writes through a `ref` port drives nothing
 
@@ -810,7 +809,7 @@ which would clash with an `always_comb`, an `always_ff` or an
 `always_latch` writing it on the other side, but is compared with
 nothing. **Revisit when** a design shares a variable through a `ref` port
 with a block that must be its only writer. **Where**
-`astli-sema/src/drivers.rs`
+`astli-sema/src/drivers.rs`, `astli-ir/src/drivers.rs`
 
 ### A non-ANSI port that is an expression leaves its body unknown
 
@@ -829,7 +828,7 @@ driven, but it does not make them one: what drives one of them is not
 compared with what drives the others, and nothing checks that they are
 nets, of one type and width, or that no bit is aliased to itself. The
 corpus has no `alias`. **Revisit when** a design uses one to join nets
-that are driven apart. **Where** `astli-sema/src/drivers.rs`,
+that are driven apart. **Where** `astli-ir/src/drivers.rs`,
 `astli-sema/src/check.rs`
 
 ### A typed body does not type what a `bind` adds, nor an array's connections
@@ -1061,9 +1060,9 @@ to be lowered has one. **Where** `astli-ir/src/scopes.rs`
 
 `u_core.state_q`, read or written from the module holding `u_core`, makes the
 node `beyond` its module, and nothing in `u_core` says so. A method called
-through an interface port does too. **Revisit when** what `check` compares
-moves to the graph, or a design meant for synthesis has one.
-**Where** `astli-ir/src/uses.rs`
+through an interface port does too. So `multiple-drivers` compares what is
+written this way with nothing. **Revisit when** a design meant for synthesis
+has one. **Where** `astli-ir/src/uses.rs`
 
 ### What only may drive a signal counts only where nothing else drives it
 

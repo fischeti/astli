@@ -5,6 +5,7 @@ use astli_sema::{BodyId, Built, Elaboration, FileId, UNSUPPORTED_CONSTRUCT};
 use astli_text::{Code, Diagnostic};
 use rustc_hash::FxHashSet;
 
+use crate::drivers::{self, Drives};
 use crate::{Link, Module, ModuleId, Modules, NodeKind, Of, Source, Stopped, Why};
 
 /// Code that describes no hardware, below a top that is synthesized.
@@ -12,6 +13,7 @@ pub const NOT_SYNTHESIZABLE: Code = Code("not-synthesizable");
 
 /// What one module says of itself.
 struct Said {
+    drives: Drives,
     /// What of it is not lowered, and what that stands in.
     opaque: Vec<(Stopped, Source)>,
     /// The modules it instantiates.
@@ -19,8 +21,10 @@ struct Said {
 }
 
 /// Lowers each module `built` builds, and hands back the errors in them,
-/// each with its file: below the tops `synthesized` names, whatever does not
-/// lower. That is [`NOT_SYNTHESIZABLE`] where it describes no hardware, and
+/// each with its file: [`MULTIPLE_DRIVERS`](astli_sema::MULTIPLE_DRIVERS) for
+/// a variable two things drive where the standard allows one, and below the
+/// tops `synthesized` names, whatever does not lower. That is
+/// [`NOT_SYNTHESIZABLE`] where it describes no hardware, and
 /// [`UNSUPPORTED_CONSTRUCT`] where astli does not lower it but a synthesis
 /// tool may. What sema does not read, [`check`](astli_sema::check) reports.
 pub fn check(
@@ -29,8 +33,9 @@ pub fn check(
     synthesized: &[BodyId],
 ) -> Vec<(FileId, Diagnostic)> {
     let modules = Modules::new(elaboration, built);
-    let said = modules.each(|module| Said::of(&module));
-    let mut found = Vec::new();
+    let said = modules.each(|module| Said::of(&modules, &module));
+    let drives: Vec<&Drives> = said.iter().map(|it| &it.drives).collect();
+    let mut found = drivers::clashes(&modules, &drives);
     let mut open: Vec<ModuleId> = (synthesized.iter())
         .filter_map(|&top| modules.of_body(top))
         .collect();
@@ -58,7 +63,7 @@ pub fn check(
 }
 
 impl Said {
-    fn of(module: &Module) -> Said {
+    fn of(modules: &Modules, module: &Module) -> Said {
         let nodes = module.nodes.iter().filter_map(|node| match node.kind {
             NodeKind::Opaque(stopped) => Some((stopped, node.source)),
             _ => None,
@@ -69,6 +74,7 @@ impl Said {
             _ => None,
         });
         Said {
+            drives: Drives::of(modules, module),
             opaque: nodes.chain(links).collect(),
             below: (module.instances.iter())
                 .filter_map(|instance| match instance.of {

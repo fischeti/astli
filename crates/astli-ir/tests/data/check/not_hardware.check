@@ -1,18 +1,17 @@
-hardware:
-20:35: error[not-synthesizable] a queue is not synthesizable, in 20:3
-21:38: error[not-synthesizable] a queue is not synthesizable, in 21:3
-22:28: error[not-synthesizable] a dynamic array is not synthesizable, in 22:3
-23:28: error[not-synthesizable] an associative array is not synthesizable, in 23:3
-24:28: error[not-synthesizable] a handle to an object is not synthesizable, in 24:3
-27:12: error[not-synthesizable] a real number is not synthesizable, in 25:3
-31:12: error[not-synthesizable] a string is not synthesizable, in 30:3
-34:25: error[not-synthesizable] a named event is not synthesizable, in 34:3
-35:12: error[not-synthesizable] a named event is not synthesizable, in 35:3
+20:35: error[not-synthesizable] a queue is not synthesizable, in this 20:3
+21:38: error[not-synthesizable] a queue is not synthesizable, in this 21:3
+22:28: error[not-synthesizable] a dynamic array is not synthesizable, in this 22:3
+23:28: error[not-synthesizable] an associative array is not synthesizable, in this 23:3
+24:28: error[not-synthesizable] a handle to an object is not synthesizable, in this 24:3
+27:12: error[not-synthesizable] a real number is not synthesizable, in this 25:3
+31:12: error[not-synthesizable] a string is not synthesizable, in this 30:3
+34:25: error[not-synthesizable] a named event is not synthesizable, in this 34:3
+35:12: error[not-synthesizable] a named event is not synthesizable, in this 35:3
 38:3: error[not-synthesizable] a process that waits for an edge of two signals and tests neither is not synthesizable
-42:22: error[not-synthesizable] a call only simulation runs is not synthesizable, in 40:3
-45:23: error[not-synthesizable] a call only simulation runs is not synthesizable, in 43:3
-47:25: error[not-synthesizable] a `fork` is not synthesizable, in 47:3
-50:15: error[not-synthesizable] a `force` is not synthesizable, in 50:3
-51:25: error[not-synthesizable] a `wait` is not synthesizable, in 51:3
+42:22: error[not-synthesizable] a call only simulation runs is not synthesizable, in this 40:3
+45:23: error[not-synthesizable] a call only simulation runs is not synthesizable, in this 43:3
+47:25: error[not-synthesizable] a `fork` is not synthesizable, in this 47:3
+50:15: error[not-synthesizable] a `force` is not synthesizable, in this 50:3
+51:25: error[not-synthesizable] a `wait` is not synthesizable, in this 51:3
 52:3: error[not-synthesizable] a process that a delay runs is not synthesizable
-55:15: error[not-synthesizable] a call only simulation runs is not synthesizable, in 57:10
+55:15: error[not-synthesizable] a call only simulation runs is not synthesizable, in this 57:10
