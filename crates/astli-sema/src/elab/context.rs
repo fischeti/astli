@@ -284,7 +284,7 @@ impl Elaboration {
                         (ty.clone(), self.self_type(cx, *rhs))
                     }
                     Some(Operator::Compare) => {
-                        let common = merge(&self.self_type(cx, *lhs), &self.self_type(cx, *rhs));
+                        let common = self.common(cx, *lhs, *rhs);
                         (common.clone(), common)
                     }
                     Some(Operator::Logical) | None => {
