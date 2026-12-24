@@ -279,7 +279,7 @@ cargo run -- parse top.sv --quiet
 | `site/explorer` | The explorer page, which runs `astli-wasm` in the browser, built by `scripts/explorer.sh` |
 </details>
 
-For more in-depth architectural notes, see [`docs/plan.md`](https://github.com/fischeti/astli/blob/main/docs/plan.md).
+Before designing a change, read [`docs/principles.md`](https://github.com/fischeti/astli/blob/main/docs/principles.md). For more in-depth architectural notes, see [`docs/plan.md`](https://github.com/fischeti/astli/blob/main/docs/plan.md).
 
 ---
 
