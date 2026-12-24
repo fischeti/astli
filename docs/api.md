@@ -579,6 +579,16 @@ let verilog = printer.print(&module)?;  // Verilog, or every Refusal
 verilog.text; verilog.left_out;  // the nodes only simulation runs that write something
 ```
 
+```rust
+for (file, diagnostic) in astli_ir::check(&elaboration, &built, &[top]) {
+    // what the tops given build that is not hardware, or not lowered yet
+}
+```
+
+`check` lowers every module, whichever tops are given, as it is what a design
+is checked with; a reader that wants to know of one node or link reads why it
+is `Opaque` instead.
+
 A `Refusal` is a span and a message, one for each thing in the module that
 is not lowered, so a module is printed whole or not at all.
 

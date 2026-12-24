@@ -1,6 +1,8 @@
 //! Every case under `tests/data/ir/`, built from the definition called
 //! `top`: each module's graph compared with the `.ir` beside it, and the
-//! Verilog it prints as, or why it does not, with the `.v`. The tests whose
+//! Verilog it prints as, or why it does not, with the `.v`. What a check of
+//! each case under `tests/data/check/` reports, its top synthesized, is
+//! compared with the `.check` beside it. The tests whose
 //! names begin with `verilator_` simulate that Verilog beside its source,
 //! and need Verilator.
 //!
@@ -20,10 +22,10 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use astli_ir::{Modules, Printer, Refusal, Source};
+use astli_ir::{Link, Modules, NodeKind, Printer, Refusal, Source};
 use astli_parse::parse_expanded;
 use astli_preproc::Session;
-use astli_sema::{Built, Design, Elaboration, lower};
+use astli_sema::{Built, Design, Elaboration, check, check_built, lower};
 use astli_testing::snapshots;
 
 /// A design elaborated from its top.
@@ -121,6 +123,52 @@ fn snapshots_verilog() {
                     ),
                 });
         printed.collect::<Vec<_>>().join("\n")
+    });
+}
+
+/// What a synthesized top is told, first by sema and then of its hardware;
+/// if nothing, each of its modules is lowered whole.
+#[test]
+fn snapshots_check() {
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/check");
+    snapshots::check_with(&cases, "check", &[], |name, text| {
+        let case = Case::new(name, text);
+        let (elaboration, built) = (&case.elaboration, &case.built);
+        let (file, _) = elaboration.design().files().next().expect("a case");
+        let mut found = check(elaboration, file, Some(built));
+        found.extend(check_built(elaboration, built).into_iter().map(|it| it.1));
+        let of_sema = found.len();
+        let mut hardware: Vec<_> = (astli_ir::check(elaboration, built, built.tops()).into_iter())
+            .map(|it| it.1)
+            .collect();
+        hardware.sort_by_key(|it| it.at.start);
+        found.extend(hardware);
+        let opaque = |module: astli_ir::Module| {
+            let links = module.instances.iter().flat_map(|it| &it.connections);
+            (module.nodes.iter()).any(|it| matches!(it.kind, NodeKind::Opaque(_)))
+                || links
+                    .into_iter()
+                    .any(|it| matches!(it.link, Link::Opaque(_)))
+        };
+        let whole = !case.modules().each(opaque).contains(&true);
+        assert_eq!(found.is_empty(), whole, "{name}: errors, or no opaque node");
+        assert!(
+            astli_ir::check(elaboration, built, &[]).is_empty(),
+            "{name}"
+        );
+        let mut out = String::new();
+        for (place, it) in found.iter().enumerate() {
+            if place == of_sema {
+                out.push_str("hardware:\n");
+            }
+            let (at, code) = (case.place(it.at), it.code);
+            write!(out, "{at}: {}[{code}] {}", it.severity, it.message).unwrap();
+            for label in &it.labels {
+                write!(out, ", in {}", case.place(label.at)).unwrap();
+            }
+            out.push('\n');
+        }
+        out
     });
 }
 
