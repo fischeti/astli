@@ -7,6 +7,9 @@ formatter.
 
 - [`docs/plan.md`](docs/plan.md) — objectives, architecture, decisions,
   milestones. Read this before doing design work.
+- [`docs/principles.md`](docs/principles.md) — what a design is held to:
+  simple, sound, one place to ask, and when to propose before coding. Read
+  this before designing, restructuring or reviewing a change.
 - GitHub issues — the working queue. A milestone is a theme, an issue per
   step, and several may be open at once: `gh issue list --milestone
   "<title>"`. An `area: …` label names the crate or command an issue is about,
