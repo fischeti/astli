@@ -1,8 +1,9 @@
 // Where a reset may be read: by a register, or a latch, that it resets, in
 // a copy, an inverter or a port, as data that no logic changes, and by what
 // only simulation runs. A synchronizer drives one from a register, and a scan
-// test chooses one. What is computed for a signal nothing reads is no logic,
-// and what does with one a process that is not lowered is not known.
+// test chooses one. What is computed for a signal nothing reads, as a loop's
+// counter is once it ends, is no logic, and what does with one a process that
+// is not lowered is not known.
 module synchronize (
   input  logic clk_i,
   input  logic rst_ni,
@@ -40,7 +41,8 @@ module top (
   output logic       latch_o,
   output logic       seen_o,
   output logic       sync_o,
-  output logic [3:0] looped_o
+  output logic [3:0] looped_o,
+  output logic [3:0] shifted_o
 );
   typedef struct packed {
     logic rst_n;
@@ -72,6 +74,11 @@ module top (
       if (i == int'(d_i) && rst_ni) looped_o[i] = 1'b1;
       while (looped_o[i] && en_i) looped_o[i] = d_i;
     end
+  end
+  integer i;
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) shifted_o <= '0;
+    else if (en_i) for (i = 0; i < 4; i = i + 1) shifted_o[i] <= looped_o[i];
   end
   always @(posedge clk_i) if (rst_ni && en_i) $display("enabled");
   assert property (@(posedge clk_i) disable iff (!rst_ni) en_i |-> d_i);

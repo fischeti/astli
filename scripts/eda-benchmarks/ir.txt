@@ -1,46 +1,46 @@
 $ astli elab --ir --top ara_synth -F ara/variants/default/filelist.f
-157 modules; opaque: 131 processes, 16 assignments, 0 connections, 0 others; 0 reach beyond their module
+157 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top cheshire_synth -F cheshire/variants/default/filelist.f
-738 modules; opaque: 267 processes, 59 assignments, 26 connections, 0 others; 11 reach beyond their module
+738 modules; opaque: 1 processes, 0 assignments, 26 connections, 0 others; 11 reach beyond their module
 $ astli elab --ir --top cv32e40p_core -F cv32e40p/variants/default/filelist.f
-24 modules; opaque: 2 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+24 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top cva6 -F cva6/variants/default/filelist.f
-143 modules; opaque: 101 processes, 53 assignments, 26 connections, 0 others; 11 reach beyond their module
+143 modules; opaque: 0 processes, 0 assignments, 26 connections, 0 others; 11 reach beyond their module
 $ astli elab --ir --top cvfpu_fp32_fma_synth -F cvfpu/variants/fp32_fma/filelist.f
-5 modules; opaque: 1 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+5 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top cvfpu_full_synth -F cvfpu/variants/full/filelist.f
-158 modules; opaque: 113 processes, 58 assignments, 0 connections, 0 others; 0 reach beyond their module
+158 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top ibex_minimal_synth -F ibex/variants/minimal/filelist.f
-31 modules; opaque: 7 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+31 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top ibex_full_synth -F ibex/variants/full/filelist.f
-57 modules; opaque: 26 processes, 67 assignments, 0 connections, 0 others; 0 reach beyond their module
+57 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top ita -F ita/variants/default/filelist.f
-30 modules; opaque: 22 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+30 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top mempool_system -F mempool/variants/minpool/filelist.f
-506 modules; opaque: 178 processes, 27 assignments, 0 connections, 0 others; 1 reach beyond their module
+506 modules; opaque: 15 processes, 0 assignments, 0 connections, 0 others; 1 reach beyond their module
 $ astli elab --ir --top mempool_system -F mempool/variants/mempool/filelist.f
-520 modules; opaque: 185 processes, 27 assignments, 0 connections, 0 others; 1 reach beyond their module
+520 modules; opaque: 15 processes, 0 assignments, 0 connections, 0 others; 1 reach beyond their module
 $ astli elab --ir --top mempool_system -F mempool/variants/terapool/filelist.f
-554 modules; opaque: 200 processes, 27 assignments, 0 connections, 0 others; 1 reach beyond their module
+554 modules; opaque: 15 processes, 0 assignments, 0 connections, 0 others; 1 reach beyond their module
 $ astli elab --ir --top NV_nvdla -F nvdla/variants/top/filelist.f
-461 modules; opaque: 0 processes, 17 assignments, 8 connections, 0 others; 0 reach beyond their module
+461 modules; opaque: 0 processes, 0 assignments, 8 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top opope_wrap -F opope/variants/default/filelist.f
-44 modules; opaque: 17 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+44 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top pulp_c910_synth -F pulp_c910/variants/default/filelist.f
-462 modules; opaque: 23 processes, 3 assignments, 0 connections, 0 others; 0 reach beyond their module
+462 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top redmule_synth -F redmule/variants/default/filelist.f
-61 modules; opaque: 21 processes, 3 assignments, 0 connections, 0 others; 0 reach beyond their module
+61 modules; opaque: 2 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top serial_link_synth -F serial_link/variants/default/filelist.f
-37 modules; opaque: 12 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+37 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top snitch_cluster_wrapper -F snitch_cluster/variants/minimal/filelist.f
-516 modules; opaque: 246 processes, 64 assignments, 0 connections, 0 others; 4 reach beyond their module
+516 modules; opaque: 2 processes, 2 assignments, 0 connections, 0 others; 4 reach beyond their module
 $ astli elab --ir --top snitch_cluster_default_synth -F snitch_cluster/variants/default/filelist.f
-550 modules; opaque: 259 processes, 66 assignments, 0 connections, 0 others; 4 reach beyond their module
+550 modules; opaque: 2 processes, 2 assignments, 0 connections, 0 others; 4 reach beyond their module
 $ astli elab --ir --top snitch_cluster_default_synth -F snitch_cluster/variants/default_latch/filelist.f
-551 modules; opaque: 257 processes, 66 assignments, 0 connections, 0 others; 4 reach beyond their module
+551 modules; opaque: 2 processes, 2 assignments, 0 connections, 0 others; 4 reach beyond their module
 $ astli elab --ir --top snitch_cluster_occamy_synth -F snitch_cluster/variants/occamy/filelist.f
-550 modules; opaque: 259 processes, 66 assignments, 0 connections, 0 others; 4 reach beyond their module
+550 modules; opaque: 2 processes, 2 assignments, 0 connections, 0 others; 4 reach beyond their module
 $ astli elab --ir --top spatz_cluster_wrapper -F spatz/variants/default/filelist.f
-474 modules; opaque: 231 processes, 44 assignments, 0 connections, 0 others; 2 reach beyond their module
+474 modules; opaque: 2 processes, 0 assignments, 0 connections, 0 others; 2 reach beyond their module
 $ astli elab --ir --top spi_host_synth -F spi_host/variants/default/filelist.f
-45 modules; opaque: 4 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+45 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module

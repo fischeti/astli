@@ -68,6 +68,8 @@ the signal's bits, `Read`, and a constant select of one reads those alone.
   function, `$clog2`. The arm of a `?:` that a constant rules out is not
   lowered, nor is the right of an `&&` whose left is 0, as either may select
   what the parameters leave out.
+- `**` is a shift where its base is the constant 2, and is not lowered where
+  neither that nor its exponent is a constant.
 - An `x` or a `z` in the pattern of `==?` or `inside` masks its bit. `===` with
   a constant that has one is 0 (I3).
 
@@ -82,9 +84,8 @@ bits: an input they share is repeated.
 
 A process is run symbolically: each variable it writes holds a value, and a
 branch runs both arms from one state and joins each variable they differ in
-with a `Mux`. A loop unrolls, a call inlines, and after a `break` each later
-iteration depends on not having left. What a variable holds at the end is
-its data; the paths on which it is not written are the enable's. Bits
+with a `Mux`. A loop unrolls and a call inlines. What a variable holds at the
+end is its data; the paths on which it is not written are the enable's. Bits
 written on different paths are parts of their own, each with its enable:
 
 | The process | Gives |
@@ -104,6 +105,24 @@ written on different paths are parts of their own, each with its enable:
   the one signal at the level its edge leads to, then at the other, and
   neither run may read the other signal. The first must give each register it
   writes a constant. A register it does not write holds while the reset does.
+- A `break`, a `continue` or a `return` that only some paths reach is a
+  branch: the other paths go on alone, and join those that left at the end
+  of the loop, the iteration or the call. So a count holds a constant on the
+  paths still in its loop, whatever the loop left on, and a loop is unrolled
+  until a constant says that no path is left. One that ends on a value alone,
+  `i <= height`, never says so. A process that takes 65,536 iterations and
+  calls is given up as endless.
+- A call copies its arguments in, runs the body from its own typed body, with
+  what the process has written so far, and copies out what it returns.
+  Everything a function declares is made anew in each call, also where
+  nothing says `automatic`, as synthesis has it. A function that calls itself
+  is opaque, and so is one that writes an argument from within an
+  expression, which may be evaluated on some paths alone.
+- A target that an index picks is written whole, a `Put` of the new bits into
+  what it holds. A register holds that already, so a memory is one register,
+  as wide as all its words. What waits for no edge has to have written it
+  before. Two processes that each write some word of one memory would each
+  hold what the other writes, so both are opaque.
 - What stands in a process and only simulation runs, a `$display`, `$error`
   or `$finish`, an assertion that writes nothing, a delay on an assignment, is
   a simulation node beside those the process gives.
@@ -138,7 +157,9 @@ any may be a clock or a reset. Verilator has no `x`, so the model runs with
 24 choices of what each `x` and each register's first value is, and an output
 bit that is not the same in all of them is not compared. One that differs
 from the source is run with up to 384 choices before it counts, as it may
-depend on an `x` that seldom shows.
+depend on an `x` that seldom shows. A bit that the source itself gives
+differently in runs whose registers start alike follows an `x` of its own,
+and is not compared either.
 
 It leaves out a module with a port that goes both ways or is an unpacked
 struct, and it can report a difference that is none where a variable's
@@ -208,9 +229,10 @@ signal that resets another register asynchronously.
 
 `tests/data/ir` holds the graph of each case and its Verilog, or why there is
 none. The `verilator_` tests simulate each case that prints, graphs made by
-hand with every operation, register and latch, and each module of nine of the
-benchmark designs that prints. `tests/data/clocks` holds where the clock and
-the reset of each register of a case begin, and the lint cases of the rules
-above hold their nets. The `corpus_benchmarks` tests
+hand with every operation, register and latch, and the modules of nine of the
+benchmark designs that print, but for the largest, which take Verilator
+gigabytes and whose parts are compared by themselves. `tests/data/clocks`
+holds where the clock and the reset of each register of a case begin, and the
+lint cases of the rules above hold their nets. The `corpus_benchmarks` tests
 count the opaque nodes of each benchmark variant in the `ir.txt` beside its
 `check.txt`, a count that only falls: a change that raises one says why.

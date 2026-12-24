@@ -1,23 +1,44 @@
-// The processes that stay opaque, each whole: none that is lowered would be
-// exact. A loop, a call and a target that an index picks are still to come;
-// the others have no hardware, or none that is sure.
+// The processes that stay opaque, each whole: they have no hardware, or none
+// that is sure.
 module top (
   input logic clk, rst_n, set_n, a, b,
   input logic [7:0] x, y,
   input logic [2:0] n,
-  output logic [7:0] looped, called, indexed, kept, started, set, loaded,
+  output logic [7:0] endless, recursed, indexed, both_ways, conditional, kept, started, set, loaded,
   output logic [7:0] wrong_level, untested, both, gated, waited, forked,
   output logic [7:0] forced, floating, counted, returned, given
 );
-  function automatic logic [7:0] invert(input logic [7:0] v);
-    return ~v;
+  function automatic logic [7:0] shift(input logic [7:0] v);
+    return v[0] ? v : shift(v >> 1);
   endfunction
+  function automatic logic split(input logic [7:0] v, output logic [6:0] rest);
+    {split, rest} = v;
+  endfunction
+  logic [7:0] ports[8];
   event go;
   int file;
 
-  always_comb for (int i = 0; i < 8; i++) looped[i] = x[7 - i];
-  always_comb called = invert(x);
-  always_ff @(posedge clk) indexed[n] <= a;
+  // It ends, but no turn is known to be the last.
+  always_comb begin
+    endless = '0;
+    for (int i = 0; i < x; i++) endless ^= y >> i;
+  end
+  always_comb recursed = shift(x);
+  // The bits left alone would each be a latch of its own.
+  always_comb indexed[n] = a;
+  // Each holds what the other writes.
+  always @(posedge clk) if (a) ports[n] <= x;
+  always @(posedge clk) if (b) ports[x[2:0]] <= y;
+  // What is not picked stays what the blocking assignment leaves.
+  always @(posedge clk) begin
+    both_ways = x;
+    both_ways[n] <= a;
+  end
+  // It writes its argument on the paths that evaluate it alone.
+  always_comb begin
+    conditional = '0;
+    conditional[7] = a && split(x, conditional[6:0]);
+  end
   // What a static variable of a block holds outlives the process.
   always_comb begin
     logic [7:0] t;

@@ -12,9 +12,12 @@
 //! at first what no run of the printed module had could still differ there,
 //! by a comparison with a constant that seldom holds. So the source is read
 //! in the runs that start both with every register 0, or every one 1, where
-//! the two must stay together.
+//! the two must stay together. What it gives itself may depend on an `x`, as
+//! what an index out of range selects is, and a bit that differs between
+//! runs that start alike is not compared either.
 
 use std::fmt::Write;
+use std::ops::RangeInclusive;
 use std::process::Command;
 
 use astli_ir::{Direction, Module, Modules, Of, Printer};
@@ -35,6 +38,16 @@ const READ: usize = 2 * SEEDS;
 /// How many runs a difference has to outlast: a bit that seldom depends on
 /// an `x` may be the same in the first few.
 const CONFIRM: usize = 384;
+
+/// The most a module compared may compute with everything below it, in words
+/// of 64 bits. The largest take Verilator gigabytes and many minutes, and what
+/// is in them is compared by itself.
+const LARGE: u64 = 5_000;
+
+/// Definitions that show what an array of packed structs is given by
+/// `'{default: 1'b1}`: 1 in each member, but Verilator sets the lowest bit of
+/// each struct alone.
+const MISREAD: [&str; 2] = ["fpnew_fma_multi", "fpnew_mxdotp_classifier"];
 
 /// What the comparison of one output found.
 #[derive(Debug)]
@@ -389,6 +402,17 @@ fn whole(modules: &[Module], printer: &Printer, module: &Module) -> Option<Strin
     Some(texts)
 }
 
+/// How many words the values of `module` and of what is below it have, those
+/// of a module once for each instance.
+fn size(modules: &[Module], module: &Module) -> u64 {
+    let own = module.values.iter().map(|value| value.width.div_ceil(64));
+    let below = module.instances.iter().map(|instance| match instance.of {
+        Of::Module(id) => size(modules, &modules[id.index()]),
+        _ => 0,
+    });
+    own.chain(below).sum()
+}
+
 /// Compares each of `modules`, which are all of `graph`'s in their order,
 /// that prints whole, with everything below it, and says why any other was
 /// not.
@@ -402,9 +426,22 @@ pub fn compare(
     let mut printed: Vec<bool> = vec![false; modules.len()];
     let mut tops = String::from("module compare_all;\n");
     let (mut benches, mut found, mut built) = (String::new(), Vec::new(), Vec::new());
+    let misread = |module: &Module| {
+        let mut below = vec![false; modules.len()];
+        mark(modules, module, &mut below);
+        (modules.iter().zip(below)).any(|(module, is_below)| {
+            let definition = graph.definition(module.id);
+            let name = &case.elaboration.design().symbol(definition).name.text;
+            is_below && MISREAD.contains(&name.as_ref())
+        })
+    };
     for (at, module) in modules.iter().enumerate() {
         let bench = format!("compare_{at}");
         let made = match whole(modules, &printer, module) {
+            _ if size(modules, module) > LARGE => {
+                Err("it is too large, and compared in parts".to_string())
+            }
+            _ if misread(module) => Err("Verilator misreads it".to_string()),
             None => Err("it, or a module below it, is not lowered".to_string()),
             Some(_) => testbench(case, graph, &printer, module, &bench),
         };
@@ -443,6 +480,9 @@ pub fn compare(
             // An older one refuses an array of which some elements are written
             // blocking and others nonblocking, which it simulates all the same.
             "-Wno-BLKANDNBLK",
+            // It loses changes in logic that feeds itself through other bits
+            // of one word, which is no loop.
+            "-fno-dfg",
             "--top-module",
             "compare_all",
             "-o",
@@ -469,18 +509,37 @@ pub fn compare(
     assert!(adjusted.is_empty(), "{}: {adjusted:#?}\n{texts}", case.name);
 
     let (model, name) = (fixture.path().join("obj_dir/compare"), &case.name);
-    let run = |fill: usize, seed: usize| {
+    let first = FILLS.len() * SEEDS;
+    let run = |seed: usize| {
+        let fill = match seed <= first {
+            true => FILLS[(seed - 1) / SEEDS],
+            false => FILLS[seed % FILLS.len()],
+        };
         let output = Command::new(&model)
             .arg(format!("+verilator+rand+reset+{fill}"))
             .arg(format!("+verilator+seed+{seed}"))
             .output()
             .expect("the model runs");
-        assert!(output.status.success(), "{name}: a run failed");
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{name}: {}: {said}", output.status);
         String::from_utf8(output.stdout).expect("hexadecimal")
     };
-    let mut runs: Vec<String> = (0..FILLS.len() * SEEDS)
-        .map(|at| run(FILLS[at / SEEDS], at + 1))
-        .collect();
+    // What `keep` leaves of the run with each of `seeds`, four at a time.
+    let run_all = |seeds: RangeInclusive<usize>, keep: &(dyn Fn(&str) -> String + Sync)| {
+        let (run, seeds) = (&run, seeds.collect::<Vec<_>>());
+        std::thread::scope(|scope| {
+            let threads: Vec<_> = (seeds.chunks(seeds.len().div_ceil(4)))
+                .map(|seeds| {
+                    let of = move |&seed: &usize| keep(&run(seed));
+                    scope.spawn(move || seeds.iter().map(of).collect::<Vec<_>>())
+                })
+                .collect();
+            (threads.into_iter())
+                .flat_map(|thread| thread.join().expect("the model runs"))
+                .collect::<Vec<_>>()
+        })
+    };
+    let mut runs = run_all(1..=first, &str::to_string);
     let mut differ = Vec::new();
     for (at, bench, outputs) in built {
         let outputs_found = compared(&samples(&runs, &bench), &outputs);
@@ -500,21 +559,7 @@ pub fn compare(
                 .collect()
         };
         let mut more: Vec<String> = runs.iter().map(|run| keep(run)).collect();
-        let seeds: Vec<usize> = (runs.len() + 1..=2 * runs.len()).collect();
-        more.extend(std::thread::scope(|scope| {
-            let (run, keep) = (&run, &keep);
-            let threads: Vec<_> = (seeds.chunks(seeds.len().div_ceil(4)))
-                .map(|seeds| {
-                    scope.spawn(move || {
-                        let of = |&seed: &usize| keep(&run(FILLS[seed % FILLS.len()], seed));
-                        seeds.iter().map(of).collect::<Vec<_>>()
-                    })
-                })
-                .collect();
-            (threads.into_iter())
-                .flat_map(|thread| thread.join().expect("the model runs"))
-                .collect::<Vec<_>>()
-        }));
+        more.extend(run_all(runs.len() + 1..=2 * runs.len(), &keep));
         runs = more;
         differ.retain(|(at, bench, outputs)| {
             let outputs = compared(&samples(&runs, bench), outputs);
@@ -585,6 +630,15 @@ fn compared(runs: &[Vec<[&str; 3]>], outputs: &[(String, u64)]) -> Vec<Output> {
             }
         }
         let mut wrong = vec![0; printed.len()];
+        // What the source has from an `x` of its own.
+        for alike in runs[..READ].chunks(SEEDS) {
+            let first = digits(alike[0][sample][1]);
+            for run in &alike[1..] {
+                for (at, digit) in digits(run[sample][1]).into_iter().enumerate() {
+                    undefined[at] |= digit ^ first[at];
+                }
+            }
+        }
         for run in &runs[..READ] {
             for (at, digit) in digits(run[sample][1]).into_iter().enumerate() {
                 wrong[at] |= (digit ^ printed[at]) & !undefined[at];

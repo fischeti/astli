@@ -21,36 +21,51 @@ module top at top
   %5: 4 = concat 4*%3
   %6: 1 = 1'd0
   %7: 8 = concat %6 %5 %4
-  %8: 1 = sel_i[2]
-  %9: 4 = mem[11:8]
-  %10: 8 = a_i
-  %11: 3 = sel_i
-  %12: 1 = pick %10 at %11
-  %13: 3 = 3'd0
+  %8: 1 = clk_i
+  %9: 1 = rst_ni
+  %10: 1 = 1'd0
+  %11: 1 = sum
+  %12: 1 = w[7]
+  %13: 1 = and %12 %11
   %14: 1 = clk_i
-  %15: 1 = sel_i[0]
-  %16: 8 = count_o
-  %17: 24 = 24'd0
-  %18: 32 = concat %17 %16
-  %19: 32 = 32'd1
-  %20: 32 = add %18 %19
-  %21: 1 = sel_i[1]
-  %22: 1 = sel_i[2]
-  %23: 2 = 2'd2
-  %24: 6 = extract %20[7:2]
-  %25: 2 = extract %20[1:0]
-  %26: 2 = mux %22 %23 %25
-  %27: 1 = or %22 %15
-  %28: 2 = a_i[1:0]
-  %29: 2 = mux %27 %26 %28
-  %30: 1 = or %27 %21
-  %31: 6 = a_i[7:2]
-  %32: 6 = mux %15 %24 %31
-  %33: 1 = or %15 %21
-  %34: 1 = sel_i[0]
-  %35: 8 = a_i
-  %36: 8 = 8'd0
-  %37: 8 = mux %34 %35 %36
+  %15: 8 = a_i
+  %16: 2 = sel_i[1:0]
+  %17: 32 = mem
+  %18: 3 = 3'd0
+  %19: 5 = concat %18 %16
+  %20: 5 = 5'd8
+  %21: 5 = mul %19 %20
+  %22: 32 = put %17 at %21 %15
+  %23: 1 = sel_i[2]
+  %24: 4 = mem[11:8]
+  %25: 3 = sel_i
+  %26: 8 = a_i
+  %27: 1 = pick %26 at %25
+  %28: 3 = 3'd0
+  %29: 1 = clk_i
+  %30: 1 = sel_i[0]
+  %31: 8 = count_o
+  %32: 24 = 24'd0
+  %33: 32 = concat %32 %31
+  %34: 32 = 32'd1
+  %35: 32 = add %33 %34
+  %36: 1 = sel_i[1]
+  %37: 1 = sel_i[2]
+  %38: 2 = 2'd2
+  %39: 6 = extract %35[7:2]
+  %40: 2 = extract %35[1:0]
+  %41: 2 = mux %37 %38 %40
+  %42: 1 = or %37 %30
+  %43: 2 = a_i[1:0]
+  %44: 2 = mux %42 %41 %43
+  %45: 1 = or %42 %36
+  %46: 6 = a_i[7:2]
+  %47: 6 = mux %30 %39 %46
+  %48: 1 = or %30 %36
+  %49: 1 = sel_i[0]
+  %50: 8 = a_i
+  %51: 8 = 8'd0
+  %52: 8 = mux %49 %50 %51
   simulation: initial value at 17:16
     writes q_o
   simulation: initial value at 27:9
@@ -62,19 +77,19 @@ module top at top
   assign %7: always_comb at 39:3
     reads a_i[7:4]
     writes w
-  opaque: always_ff at 46:3
+  reg posedge %8 %13, reset negedge %9 %10: always_ff at 46:3
     reads clk_i, rst_ni, w[7], sum
     writes q_o
-  opaque: always_ff at 49:3
-    reads clk_i, a_i, sel_i[1:0]
-    writes mem[?]
-  latch if %8 %9: always_latch at 50:3
+  reg posedge %14 %22: always_ff at 49:3
+    reads clk_i, a_i, sel_i[1:0], mem
+    writes mem
+  latch if %23 %24: always_latch at 50:3
     reads sel_i[2], mem[11:8]
     writes y_o[3:0]
-  assign %12: assign at 51:10
+  assign %27: assign at 51:10
     reads a_i, sel_i
     writes y_o[4]
-  assign %13: assign at 51:31
+  assign %28: assign at 51:31
     writes y_o[7:5]
   opaque: assign at 52:10
     reads q_o, sum
@@ -86,12 +101,12 @@ module top at top
     reads unused
   simulation: assert at 55:3
     reads clk_i, q_o, sum
-  reg posedge %14 if %30 %29: always at 60:3
+  reg posedge %29 if %45 %44: always at 60:3
     reads clk_i, a_i[1:0], sel_i, count_o
     writes count_o[1:0]
-  reg posedge %14 if %33 %32: always at 60:3
+  reg posedge %29 if %48 %47: always at 60:3
     reads clk_i, a_i[7:2], sel_i[1:0], count_o
     writes count_o[7:2]
-  assign %37: always_comb at 65:3
+  assign %52: always_comb at 65:3
     reads a_i, sel_i[0]
     writes zeroed_o

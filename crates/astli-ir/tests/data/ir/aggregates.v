@@ -22,10 +22,10 @@ module top (
   output wire [15:0] repeated,
   output wire [7:0] cast
 );
-  wire [1:0] v4 = w[3:2];
-  wire v6 = v4[n[0]];
-  wire [2:0] v7 = w[6:4];
-  wire v9 = v7[n[0]];
+  wire [1:0] v5 = w[3:2];
+  wire v6 = v5[n[0]];
+  wire [2:0] v8 = w[6:4];
+  wire v9 = v8[n[0]];
   wire [8:0] v10 = {w[7], w[6:4], w[1:0], w[2], v6, v9};
   wire [7:0] v14 = {c, a[6:4], a[3:0]};
   wire [7:0] v18 = {c, 3'h5, a[7:4]};

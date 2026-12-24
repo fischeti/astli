@@ -1,15 +1,15 @@
-// What stays opaque beside processes: a call, a value left floating, a
-// target that is not known before it runs. What reads part of a signal and
-// part past its end has the part there is. That is here, as are a `$` in a
-// set, narrow elements in one and a struct that is not packed: Verilator
-// reads them wrong or not at all, and simulates no module that is not
-// lowered whole.
+// What stays opaque beside processes: a value left floating, and a target
+// that is not known before it runs. What reads or writes part of a signal
+// and part past its end has the part there is. That is here, as are a `$` in
+// a set, narrow elements in one, a struct that is not packed and a `bit` that
+// is not written: some Verilator takes each wrong or not at all, and
+// simulates no module that is not lowered whole.
 module top (
   input logic [7:0] a,
   input logic [2:0] n,
   input logic signed [3:0] i,
   input logic [5:0] g[2],
-  output logic [7:0] called, given,
+  output logic [7:0] called, given, sliced, shifted, unset,
   output wire floating,
   output logic [7:0] target,
   output logic [3:0] past_end, below_start, across,
@@ -36,6 +36,19 @@ module top (
   assign o.id = from_pattern.id, o.data = from_pattern.data;
   assign through = o.data[1] ^ o.data[n[0]] ^ 5'(o.id);
   leaf u_leaf (.a(invert(a)), .y(given));
+  always_comb begin
+    sliced = a;
+    sliced[i+:4] = {4{n[0]}};
+    shifted = a;
+    for (int i = -1; i < 9; i += 2) shifted[i+:2] = n[1:0];
+  end
+  // An automatic variable of two states starts as 0 in each call.
+  function automatic bit [7:0] sparse(input logic en);
+    bit [7:0] t;
+    if (en) t[3:0] = a[3:0];
+    return t;
+  endfunction
+  assign unset = sparse(n[0]);
 endmodule
 
 module leaf (input logic [7:0] a, output logic [7:0] y);

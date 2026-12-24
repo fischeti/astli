@@ -5,18 +5,32 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use astli_sema::SymbolId;
-use rustc_hash::FxHashMap;
+use astli_sema::SymbolRef;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::build::Values;
 use crate::{Binary, SignalId, Source, ValueId};
 
-/// A variable a process may write: a signal of the module, or one a block
-/// of the process declares.
+/// A variable a process may write: a signal of the module, or one that a
+/// block of the process, or a function it calls, declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Variable {
     Signal(SignalId),
-    Local(SymbolId),
+    Local(SymbolRef),
+    /// Whether the [`Region`] at this depth was left: written, always as 1,
+    /// on the paths that leave it.
+    Left(usize),
+}
+
+/// What a statement may leave before its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Region {
+    /// By a `return`.
+    Call,
+    /// By a `break`.
+    Loop,
+    /// By a `continue`.
+    Iteration,
 }
 
 /// When an assignment is seen: by the statements after it, or once the
@@ -76,12 +90,25 @@ pub(crate) struct Held {
     /// For each branch around the point, outermost first, what each
     /// variable written in it held before it.
     saved: Vec<FxHashMap<Key, Option<Track>>>,
-    locals: FxHashMap<SymbolId, Start>,
+    locals: FxHashMap<SymbolRef, Start>,
     pin: Option<Pin>,
     /// Whether the pinned bit was read.
     tested: Cell<bool>,
     /// Signals the process must not read.
     barred: Vec<SignalId>,
+    /// Whether the process waits for an edge, so that a signal it has not
+    /// written holds what it did before.
+    clocked: bool,
+    /// Signals of which bits that an index picks were written, and so the
+    /// rest as it was.
+    picked: FxHashSet<SignalId>,
+    /// What is run now, outermost first, and how many branches were open
+    /// before each.
+    regions: Vec<(Region, usize)>,
+    /// The branches [`goes_on`](Self::goes_on) entered, innermost last: the
+    /// condition of the paths left behind, and the outermost region they
+    /// all left, up to whose end they stay apart.
+    open: Vec<(ValueId, usize)>,
     /// The conditions made so far, so that bits written on the same paths
     /// have the same one.
     met: FxHashMap<(ValueId, Option<When>, Option<When>), Option<When>>,
@@ -94,24 +121,25 @@ pub(crate) type Branch = BTreeMap<Key, Track>;
 impl Held {
     /// Before a process that sees `pin` at its level, and reads none of
     /// `barred`.
-    pub fn new(pin: Option<Pin>, barred: Vec<SignalId>) -> Held {
+    pub fn new(clocked: bool, pin: Option<Pin>, barred: Vec<SignalId>) -> Held {
         Held {
+            clocked,
             pin,
             barred,
             ..Held::default()
         }
     }
 
-    pub fn declares(&self, local: SymbolId) -> bool {
+    pub fn declares(&self, local: SymbolRef) -> bool {
         self.locals.contains_key(&local)
     }
 
-    pub fn declare(&mut self, local: SymbolId, start: Start) {
+    pub fn declare(&mut self, local: SymbolRef, start: Start) {
         self.locals.insert(local, start);
     }
 
     /// Ends the block that declares `local`.
-    pub fn forget(&mut self, local: SymbolId) {
+    pub fn forget(&mut self, local: SymbolRef) {
         self.locals.remove(&local);
         let key = (Variable::Local(local), Seen::Now);
         self.tracks.remove(&key);
@@ -122,27 +150,17 @@ impl Held {
         self.tested.get()
     }
 
-    /// Whether `variable` may hold anything but what the signal does.
-    pub fn has(&self, variable: Variable) -> bool {
-        match variable {
-            Variable::Local(_) => true,
-            Variable::Signal(signal) => {
-                self.tracks.contains_key(&(variable, Seen::Now))
-                    || self.pin.is_some_and(|pin| pin.signal == signal)
-            }
-        }
-    }
-
-    /// The `bits` of `variable`; `None` where a path has not written them
-    /// and what they hold is not known.
+    /// The `bits` of `variable`, of what is `seen` there; `None` where a
+    /// path has not written them and what they hold is not known.
     pub fn read(
         &self,
         values: &mut Values,
         variable: Variable,
+        seen: Seen,
         bits: Range<u64>,
         source: Source,
     ) -> Option<ValueId> {
-        let track = self.tracks.get(&(variable, Seen::Now));
+        let track = self.tracks.get(&(variable, seen));
         let mut parts = Vec::new();
         let mut low = bits.start;
         for piece in track.into_iter().flatten() {
@@ -169,6 +187,37 @@ impl Held {
         Some(values.concat(parts, source))
     }
 
+    /// The `bits` of `variable`, some of which are about to be written and
+    /// the rest left as they are: `None` where no edge holds that rest.
+    pub fn around(
+        &mut self,
+        values: &mut Values,
+        variable: Variable,
+        seen: Seen,
+        bits: Range<u64>,
+        source: Source,
+    ) -> Option<ValueId> {
+        if let Variable::Signal(signal) = variable {
+            let mut low = bits.start;
+            for piece in self.tracks.get(&(variable, seen)).into_iter().flatten() {
+                if piece.bits.start <= low && piece.when == When::Always {
+                    low = low.max(piece.bits.end);
+                }
+            }
+            if low < bits.end {
+                if !self.clocked {
+                    return None;
+                }
+                self.picked.insert(signal);
+            }
+        }
+        self.read(values, variable, seen, bits, source)
+    }
+
+    pub fn picked(&self) -> impl Iterator<Item = SignalId> {
+        self.picked.iter().copied()
+    }
+
     /// The `bits` of `variable` before the process.
     fn before(
         &self,
@@ -179,6 +228,7 @@ impl Held {
     ) -> Option<ValueId> {
         let signal = match variable {
             Variable::Signal(signal) => signal,
+            Variable::Left(_) => return None,
             Variable::Local(local) => {
                 let width = bits.end - bits.start;
                 return match self.locals.get(&local)? {
@@ -236,13 +286,13 @@ impl Held {
     }
 
     /// Enters a branch: what is written from here on is taken back by
-    /// [`leave`](Self::leave).
+    /// [`leave_branch`](Self::leave_branch).
     pub fn enter(&mut self) {
         self.saved.push(FxHashMap::default());
     }
 
     /// Leaves the branch last entered, with what it wrote.
-    pub fn leave(&mut self) -> Branch {
+    pub fn leave_branch(&mut self) -> Branch {
         let saved = self.saved.pop().expect("a branch was entered");
         let mut branch = Branch::new();
         for (key, before) in saved {
@@ -250,12 +300,102 @@ impl Held {
                 Some(before) => self.tracks.insert(key, before),
                 None => self.tracks.remove(&key),
             };
-            // A variable the branch declares is gone by its end.
-            if let Some(after) = after {
+            // What the branch declares or enters is gone by its end.
+            let gone = match key.0 {
+                Variable::Signal(_) => false,
+                Variable::Local(local) => !self.declares(local),
+                Variable::Left(depth) => depth >= self.regions.len(),
+            };
+            if gone {
+                self.tracks.remove(&key);
+            } else if let Some(after) = after {
                 branch.insert(key, after);
             }
         }
         branch
+    }
+
+    /// Enters a region, until [`end`](Self::end).
+    pub fn begin(&mut self, region: Region) {
+        self.regions.push((region, self.open.len()));
+    }
+
+    /// Ends the region last entered, joining the paths that left no more
+    /// than it.
+    pub fn end(&mut self, values: &mut Values, source: Source) {
+        let (_, before) = self.regions.pop().expect("a region was entered");
+        let depth = self.regions.len();
+        let mut within = self.open[before..].iter();
+        if let Some(first) = within.position(|&(_, left)| left >= depth) {
+            self.join_left(values, before + first, source);
+        }
+        self.tracks.remove(&(Variable::Left(depth), Seen::Now));
+    }
+
+    /// Leaves the innermost `region`, and what is in it, `when`; `None`
+    /// where there is none in the function being run.
+    pub fn leave(
+        &mut self,
+        values: &mut Values,
+        region: Region,
+        when: When,
+        source: Source,
+    ) -> Option<()> {
+        let innermost = |region| self.regions.iter().rposition(|it| it.0 == region);
+        let (called, depth) = (innermost(Region::Call), innermost(region)?);
+        if called.is_some_and(|called| depth < called) {
+            return None;
+        }
+        let value = values.filled(true, 1, source);
+        for depth in depth..self.regions.len() {
+            let key = (Variable::Left(depth), Seen::Now);
+            *self.edit(key) = vec![Piece {
+                bits: 0..1,
+                value,
+                when,
+            }];
+        }
+        Some(())
+    }
+
+    /// Whether something still runs in the innermost region. Where that
+    /// depends, a branch is entered for the paths on which it does.
+    pub fn goes_on(&mut self) -> bool {
+        let Some(innermost) = self.regions.len().checked_sub(1) else {
+            return true;
+        };
+        let left = |depth| {
+            let track = self.tracks.get(&(Variable::Left(depth), Seen::Now));
+            Some(track?.first()?.when)
+        };
+        let when = left(innermost);
+        let Some(When::If(condition)) = when else {
+            return when.is_none();
+        };
+        let all = (0..innermost)
+            .rev()
+            .take_while(|&depth| left(depth) == when);
+        self.open.push((condition, innermost - all.count()));
+        self.enter();
+        // What leaves a region leaves those in it, so none is left.
+        for depth in 0..=innermost {
+            self.edit((Variable::Left(depth), Seen::Now)).clear();
+        }
+        true
+    }
+
+    /// How many branches are open, for [`join_left`](Self::join_left).
+    pub fn open(&self) -> usize {
+        self.open.len()
+    }
+
+    /// Joins the paths [`goes_on`](Self::goes_on) told apart, but for the
+    /// first `kept` times.
+    pub fn join_left(&mut self, values: &mut Values, kept: usize, source: Source) {
+        for (left, _) in self.open.split_off(kept).into_iter().rev() {
+            let rest = self.leave_branch();
+            self.choose(values, &[(left, Branch::new())], &rest, false, source);
+        }
     }
 
     /// Goes on from the first of `arms` whose condition is 1, or from `rest`
@@ -316,7 +456,7 @@ impl Held {
         joined
     }
 
-    fn inverse(&mut self, values: &mut Values, of: ValueId, source: Source) -> ValueId {
+    pub fn inverse(&mut self, values: &mut Values, of: ValueId, source: Source) -> ValueId {
         *(self.inverted.entry(of)).or_insert_with(|| values.not(of, source))
     }
 
@@ -331,6 +471,10 @@ impl Held {
         source: Source,
     ) -> Option<When> {
         use When::*;
+        // Where a path is chosen by its own condition, it is that path.
+        let itself = Some(If(condition));
+        let then = if then == itself { Some(Always) } else { then };
+        let other = if other == itself { None } else { other };
         if then == other {
             return then;
         }
@@ -358,8 +502,10 @@ impl Held {
     }
 
     /// What each signal written holds once the process is done, bits
-    /// written on the same paths in one piece where they touch.
-    pub fn finish(mut self, values: &mut Values, source: Source) -> Vec<(SignalId, Track)> {
+    /// written on the same paths in one piece where they touch. `None` where
+    /// blocking and nonblocking assignments both write a signal whose rest
+    /// one of them wrote as it was.
+    pub fn finish(mut self, values: &mut Values, source: Source) -> Option<Vec<(SignalId, Track)>> {
         let mut keys: Vec<Key> = self.tracks.keys().copied().collect();
         keys.sort_unstable();
         let mut finished: Vec<(SignalId, Track)> = Vec::new();
@@ -371,6 +517,9 @@ impl Held {
             match finished.last_mut() {
                 // What was not blocking is written over the rest.
                 Some((last, now)) if *last == signal => {
+                    if self.picked.contains(&signal) {
+                        return None;
+                    }
                     *now = self.over(values, track, now, source);
                 }
                 _ => finished.push((signal, track)),
@@ -380,7 +529,7 @@ impl Held {
             *track = merged(values, std::mem::take(track), source);
         }
         finished.retain(|(_, track)| !track.is_empty());
-        finished
+        Some(finished)
     }
 
     /// `later` written over `now`.
