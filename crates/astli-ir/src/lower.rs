@@ -96,6 +96,12 @@ impl<'a> Modules<'a> {
         (0..self.frames.len() as u32).map(ModuleId)
     }
 
+    /// The module of each top.
+    pub(crate) fn tops(&self) -> Vec<ModuleId> {
+        let frames = (self.built.tops().iter()).filter_map(|&top| self.built.frame_of(top));
+        frames.filter_map(|frame| self.of_frame[frame]).collect()
+    }
+
     /// What `read` makes of each module, in their order. They are lowered
     /// in parallel, and each is dropped once read.
     pub fn each<T: Send>(&self, read: impl Fn(Module) -> T + Sync) -> Vec<T> {

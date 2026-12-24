@@ -59,14 +59,21 @@
 //! or an instance. What a node may do to anything that is no signal of its
 //! module, [`Uses::beyond`] says.
 //!
+//! # Clocks and resets
+//!
+//! [`Clocks`] follows the clock and the asynchronous reset of each register
+//! back through the hierarchy to where they begin.
+//!
 //! # As Verilog
 //!
 //! A [`Printer`] writes a module that holds nothing opaque as plain
 //! Verilog, for tools that read no more, and refuses any other.
 
 mod build;
+mod clocks;
 mod dump;
 mod expr;
+mod follow;
 mod held;
 mod lower;
 mod process;
@@ -81,6 +88,7 @@ use astli_sema::{Construct, FileId, SymbolRef, Ty};
 use astli_syntax::SyntaxKind;
 use astli_text::Span;
 
+pub use clocks::{Clocks, InstanceId, Origin, Reach, Register};
 pub use lower::Modules;
 pub use value::{Binary, Op, Value, ValueId};
 pub use verilog::{Printer, Refusal, Verilog};

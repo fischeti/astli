@@ -1,0 +1,10 @@
+reg u_and.q_o at 4:3
+  clock posedge clk_i (logic), posedge en_i (logic)
+reg u_or.q_o at 4:3
+  clock posedge clk_i (logic), posedge en_i (logic)
+reg u_same.q_o at 4:3
+  clock negedge clk_i
+reg u_tied.q_o at 4:3
+  clock nothing
+reg u_open.q_o at 4:3
+  clock nothing

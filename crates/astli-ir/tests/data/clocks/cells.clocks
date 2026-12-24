@@ -1,0 +1,17 @@
+reg en_q at 31:3
+  clock posedge clk_i
+reg plain_o at 32:3
+  clock posedge clk_i
+reg gated_o at 33:3
+  clock posedge clk_i (logic, state)
+reg slow_o at 34:3
+  clock edge clk_i (state)
+reg late_o at 35:3
+  clock negedge clk_i (logic, state)
+reg either_o at 36:3
+  clock posedge clk_i (mux), posedge ext_i (mux), edge sel_i (mux, selects)
+latch u_gate.en_q at 7:3
+  clock negedge clk_i
+reg u_divide.clk_o at 13:3
+  clock posedge clk_i
+  reset negedge rst_ni

@@ -1,0 +1,8 @@
+reg start_q at 10:3
+  clock posedge clk_i
+reg q_o at 11:3
+  clock posedge clk_i
+reg a_o at 12:3
+  clock nothing
+reg b_o at 13:3
+  clock nothing
