@@ -1,5 +1,5 @@
-//! What the hardware rules read: where the resets of what the tops
-//! build are used and made, found on the word IR.
+//! What the hardware rules read: where the resets and clocks of what the
+//! tops build are used and made, found on the word IR.
 //!
 //! A reset is known by what a register takes as its asynchronous reset, and
 //! what an opaque node does with one is not known, so nothing is said of it.
@@ -16,6 +16,7 @@ use rustc_hash::FxHashSet;
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Hardware {
     pub resets: Vec<ResetUse>,
+    pub clocks: Vec<MadeClock>,
 }
 
 /// A use of a reset.
@@ -39,6 +40,24 @@ pub(crate) enum ResetKind {
     Synchronous { reset: Box<str> },
     /// The signal resets a register asynchronously, as every reset does one.
     Asynchronous { reset: Box<str> },
+}
+
+/// A clock that is not another one carried on.
+#[derive(Debug, Clone)]
+pub(crate) struct MadeClock {
+    pub at: Span,
+    pub path: String,
+    pub kind: ClockKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum ClockKind {
+    /// By an operator, as a gate.
+    Logic,
+    /// By a choice between signals.
+    Mux,
+    /// It is what the register or latch holds.
+    Register { register: Box<str> },
 }
 
 /// What the hardware rules read of each file, by its index, in what `built`
@@ -66,7 +85,36 @@ pub(crate) fn read(elaboration: &Elaboration, built: &Built) -> Vec<Hardware> {
             }
         }
     }
+    let mut seen = FxHashSet::default();
+    for (module, nets) in clocks.modules().iter().zip(clocks.clock_nets()) {
+        for (made, at) in nets.made {
+            let (source, kind) = clock(module, made);
+            if seen.insert((source.file, source.span, kind.clone())) {
+                let (at, path) = (source.span, path(at));
+                found[source.file.index()]
+                    .clocks
+                    .push(MadeClock { at, path, kind });
+            }
+        }
+    }
     found
+}
+
+fn clock(module: &Module, made: Made) -> (Source, ClockKind) {
+    match made {
+        Made::Logic(value) => {
+            let kind = match selects(module, value) {
+                true => ClockKind::Mux,
+                false => ClockKind::Logic,
+            };
+            (module[value].source, kind)
+        }
+        Made::Register(node) => {
+            let node = &module.nodes[node];
+            let register = held(module, node);
+            (node.source, ClockKind::Register { register })
+        }
+    }
 }
 
 /// The name of what a register or a latch drives.

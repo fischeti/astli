@@ -2,6 +2,7 @@
 
 pub(crate) mod begin;
 pub(crate) mod case;
+pub(crate) mod clocks;
 pub(crate) mod declarations;
 pub(crate) mod docs;
 pub(crate) mod drivers;

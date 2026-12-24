@@ -64,7 +64,7 @@ astli fmt -              # stdin to stdout
 astli lint                       # the package and its dependencies
 astli lint --list                # every rule, its group, level and options
 astli lint --fix rtl/*.sv        # apply the fixes rules offer
-astli lint --top chip_top        # also run the width, select, signedness, case, latch and reset rules, which elaborate
+astli lint --top chip_top        # also run the width, select, signedness, case, latch, clock and reset rules, which elaborate
 astli lint --allow lowrisc --warn parameter-name-style rtl/*.sv
 ```
 
