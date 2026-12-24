@@ -9,7 +9,7 @@ workflows:
         - 'astral-sh/setup-uv@v10.4.2'
         - 'samypr100/setup-dev-drive@v4.1.0'
         - 'swatinem/rust-cache@v2.9.3'
-        - 'taiki-e/install-action@v2.90.18'
+        - 'taiki-e/install-action@v2.91.3'
     '.github/workflows/codspeed.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
@@ -33,9 +33,9 @@ workflows:
     '.github/workflows/site.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/deploy-pages@v5.0.1'
-        - 'actions/upload-pages-artifact@v5.0.0'
+        - 'actions/upload-pages-artifact@v5.0.1'
         - 'astral-sh/setup-uv@v10.4.2'
-        - 'taiki-e/install-action@v2.90.18'
+        - 'taiki-e/install-action@v2.91.3'
     '.github/workflows/vscode.yml':
         - 'actions/checkout@v7.0.1'
 dependencies:
@@ -74,9 +74,9 @@ dependencies:
         commit: 'sha1-ed597411d8f924073f98dfc5c65a23a2325f34cd'
         owner_id: 44036562
         repo_id: 205262760
-    'actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f':
-        ref: 'v7.0.0'
-        commit: 'sha1-bbbca2ddaa5d8feaa63e36b76fdaad77386f024f'
+    'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a':
+        ref: 'v7.0.1'
+        commit: 'sha1-043fb46d1a93c77aae656e7c1c64a875d1fc6a0a'
         owner_id: 44036562
         repo_id: 192625955
     'actions/upload-artifact@v7.0.2':
@@ -84,13 +84,13 @@ dependencies:
         commit: 'sha1-cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         owner_id: 44036562
         repo_id: 192625955
-    'actions/upload-pages-artifact@v5.0.0':
-        ref: 'v5.0.0'
-        commit: 'sha1-fc324d3547104276b827a68afc52ff2a11cc49c9'
+    'actions/upload-pages-artifact@v5.0.1':
+        ref: 'v5.0.1'
+        commit: 'sha1-184611a949513b20f61dfa428290541c8711cfdf'
         owner_id: 44036562
         repo_id: 496012378
         uses:
-            - 'actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f'
+            - 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a'
     'astral-sh/setup-uv@v10.4.2':
         ref: 'v10.4.2'
         commit: 'sha1-36300bab3f61b84e19f32b6bd26b7897f3c7e951'
@@ -143,8 +143,8 @@ dependencies:
         commit: 'sha1-43dc658ea8a4fa76c68a84c0acd17c34169b6e2a'
         owner_id: 43724913
         repo_id: 442947557
-    'taiki-e/install-action@v2.90.18':
-        ref: 'v2.90.18'
-        commit: 'sha1-ddbdb3c12fbe943b2930a6348dda5ca57d70454f'
+    'taiki-e/install-action@v2.91.3':
+        ref: 'v2.91.3'
+        commit: 'sha1-501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c'
         owner_id: 43724913
         repo_id: 442947557
