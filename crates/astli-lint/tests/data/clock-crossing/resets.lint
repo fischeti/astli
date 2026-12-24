@@ -1,0 +1,2 @@
+28:3: [clock-crossing] `top.wide_q` on clock `top.clk_b_i` is reset by `top.clear_q` from clock `top.clk_a_i` without a synchronizer (release it at an edge of that clock, through a reset synchronizer)
+68:3: [clock-crossing] `top.lone_q` on clock `top.clk_b_i` is reset by `top.lone_clear_q` from clock `top.clk_a_i` without a synchronizer (release it at an edge of that clock, through a reset synchronizer)

@@ -36,8 +36,12 @@ pub(crate) fn forbid_derived_clock(cx: &mut DesignCx) {
 /// project keeps in a few modules and names in `safe`.
 pub(crate) fn clock_crossing(cx: &mut DesignCx) {
     for crossing in &cx.hardware.crossings {
+        let (does, here, too) = match crossing.hazard {
+            Hazard::Resets => ("is reset by", "reset here", "reset by it"),
+            _ => ("reads", "read here", "reading it"),
+        };
         let message = format!(
-            "`{}` on clock {} reads `{}` from clock {} without a synchronizer",
+            "`{}` on clock {} {does} `{}` from clock {} without a synchronizer",
             crossing.into, crossing.to, crossing.register, crossing.from
         );
         let pointing = match crossing.hazard {
@@ -46,18 +50,19 @@ pub(crate) fn clock_crossing(cx: &mut DesignCx) {
                 "bits that change together may arrive apart: use a handshake or a FIFO"
             }
             Hazard::Alone => "take it through two flops, with nothing else reading the first",
+            Hazard::Resets => "release it at an edge of that clock, through a reset synchronizer",
         };
         let mut diagnostic = cx.diagnostic(crossing.at, message).pointing(pointing);
         if let Some(read) = crossing.read {
-            diagnostic = diagnostic.label(read, "read here");
+            diagnostic = diagnostic.label(read, here);
         }
         let others = match crossing.others {
             0 => None,
-            1 => Some("1 other register reads".to_string()),
-            others => Some(format!("{others} other registers read")),
+            1 => Some("is 1 other register".to_string()),
+            others => Some(format!("are {others} other registers")),
         };
         if let Some(others) = others {
-            diagnostic = diagnostic.note(format!("{others} it on clock {} too", crossing.to));
+            diagnostic = diagnostic.note(format!("there {others} on clock {} {too}", crossing.to));
         }
         cx.report(diagnostic);
     }
