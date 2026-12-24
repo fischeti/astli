@@ -56,7 +56,7 @@ pub struct Plan {
     bare: Vec<Build>,
     /// What the flags define, as `defines` holds it, after what the tops
     /// do.
-    flagged: Vec<String>,
+    pub flagged: Vec<String>,
     /// What each build is made from, in the order of `builds`, for a
     /// command run for each package; empty otherwise.
     made: Vec<Made>,

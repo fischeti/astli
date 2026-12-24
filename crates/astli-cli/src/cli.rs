@@ -5,6 +5,7 @@
 //! and shared arguments reused across commands (input sources, execution/job flags,
 //! and preprocessor options).
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use astli_package::{Base, Selection, Simulator};
@@ -38,6 +39,7 @@ use crate::cmd::test::Test;
 use crate::cmd::tree::Tree;
 use crate::cmd::update::Update;
 use crate::error::{Error, Result};
+use crate::sources::split_define;
 
 /// Modern SystemVerilog toolchain: format, lint, check, elaborate, build, and manage dependencies.
 #[derive(Cli)]
@@ -351,15 +353,20 @@ pub struct SimArgs {
 impl SimArgs {
     /// The include directories and defines, as the preprocessor takes them,
     /// each directory absolute: a relative one is relative to where astli
-    /// was run, and the simulator runs at the root.
+    /// was run, and the simulator runs at the root. The defines are sorted
+    /// by name, the last of each name alone, so that the same ones in
+    /// another order are the same build.
     pub fn build_args(&self) -> Result<BuildArgs> {
         let incdir = (self.incdir.iter())
             .map(|dir| std::path::absolute(dir).map(|it| clean(&it)))
             .map(|dir| dir.map_err(|err| Error::io(".", err)))
             .collect::<Result<_>>()?;
+        let define: BTreeMap<&str, &String> = (self.define.iter())
+            .map(|define| (split_define(define).0, define))
+            .collect();
         Ok(BuildArgs {
             incdir,
-            define: self.define.clone(),
+            define: define.into_values().cloned().collect(),
             ..BuildArgs::default()
         })
     }

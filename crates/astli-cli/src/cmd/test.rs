@@ -22,14 +22,14 @@
 //! `[top.NAME]` table named as its test if there is one: checked once for
 //! each set of defines the tables give, every design before any build,
 //! then built and run in parallel, a point in a directory of its own in
-//! its test's, named for its values' hash, once under the seed its name
-//! gives or under each of several random seeds from one build. A run
-//! starts in `run/<seed>/` in the point's build directory, told the root
-//! of its package, and passes if the simulation exits with status 0. Its
-//! output is kept as a log there, and shown for a failure, with the
-//! command that repeats it. What follows `--` is passed to every run after
-//! what astli gives it, as `run` passes it. `--junit` writes how every run
-//! went as a JUnit report too.
+//! its test's, named for the hash of its values and of what `-D` defines,
+//! once under the seed its name gives or under each of several random
+//! seeds from one build. A run starts in `run/<seed>/` in the point's build
+//! directory, told the root of its package, and passes if the simulation
+//! exits with status 0. Its output is kept as a log there, and shown for a
+//! failure, with the command that repeats it. What follows `--` is passed
+//! to every run after what astli gives it, as `run` passes it. `--junit`
+//! writes how every run went as a JUnit report too.
 
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
