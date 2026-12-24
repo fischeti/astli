@@ -1,0 +1,6 @@
+reg u_pad.q_o at 15:3
+  clock posedge pad_io
+reg u_forward.u_clk.q_o at 15:3
+  clock posedge clk_i
+reg u_forward.u_idle.q_o at 15:3
+  clock posedge bus.idle

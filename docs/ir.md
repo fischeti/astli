@@ -146,6 +146,40 @@ initial value, which the graph ignores, matters only in a rare state.
 Outputs are read later than any delay on an assignment ends, as the graph
 ignores that too, and assertions are off, as random inputs break them.
 
+## Clocks and resets
+
+`Clocks` says of each register and latch the tops build where its clock and
+its asynchronous reset begin. It holds every module and the tree of
+instances, and walks back from the register: through the values of a module,
+up from an input to what the instance is given, and down from an instance's
+output into it.
+
+```systemverilog
+assign clk_o = clk_i & en_q;      // u_gate, en_q a latch open while clk_i is low
+always_ff @(posedge gated) ...    // clock: posedge clk_i, through logic and state
+```
+
+A walk is short, since little stands between a pin and a clock, and the
+registers of an instance share one for each clock and reset they read. So
+each is made when asked for, and the 811,200 registers of a manycore take
+0.2 s on four cores. The data of a register is another matter: its cone may be most of a
+design, and which clocks it comes from wants a pass forward over all signals
+rather than a walk back from each.
+
+What is followed are bits, so a clock beside data in one struct is a clock,
+and the data is not.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| C1 | A clock is a set of origins: inputs of the top, and signals no hardware drives, as a testbench's clock. Each has the edge that acts and whether logic, a mux or a register stands between | Which operand of `clk & en` is the clock, nothing says. Both are origins, and a reader sees that a gate joins them. |
+| C2 | A register on a clock's way is followed to its own clock, and a latch to its enable, never to their data | A divider's output changes when its clock does. So does a clock gate's enable, which then adds no origin of its own to the clock it gates. |
+| C3 | The select of a mux is an origin marked as only selecting. Where an arm is a constant it counts in full | A clock mux is switched while nothing depends on it, but `en ? clk : 0` is a gate. |
+| C4 | A register on a reset's way is an origin, and its own reset another | A synchronizer's output is asserted by the pin and released by the register, and whether two resets are released together is what a reset crossing asks. |
+| C5 | What is not lowered is followed to all it reads, and is an origin besides | A PLL's two outputs both follow its reference, and are not one clock. |
+
+A synchronous reset is not found (I5): what tells one is a rule's to say,
+from the signals that are resets elsewhere.
+
 ## What reads it
 
 - `check --top` lowers every design it builds and compares drivers on the
@@ -154,14 +188,14 @@ ignores that too, and assertions are off, as random inputs break them.
 - Rules that ask what the code builds: a latch, an asynchronous reset, a
   register's keyword. Rules on widths, signs, selects and `case` read the
   typed body, and the rest the source.
-- Clocks and resets followed through the hierarchy from a summary of each
-  module.
+- `Clocks`, which the rules on clocks and resets will read.
 
 ## How it is held
 
 `tests/data/ir` holds the graph of each case and its Verilog, or why there is
 none. The `verilator_` tests simulate each case that prints, graphs made by
 hand with every operation, register and latch, and each module of nine of the
-benchmark designs that prints. The `corpus_benchmarks` tests
+benchmark designs that prints. `tests/data/clocks` holds where the clock and
+the reset of each register of a case begin. The `corpus_benchmarks` tests
 count the opaque nodes of each benchmark variant in the `ir.txt` beside its
 `check.txt`, a count that only falls: a change that raises one says why.

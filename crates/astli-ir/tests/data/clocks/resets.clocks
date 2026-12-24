@@ -1,0 +1,20 @@
+reg hold_q at 19:3
+  clock posedge clk_i
+reg on_q at 20:3
+  clock posedge clk_i
+  reset negedge rst_ni
+reg u_sync.stages at 7:3
+  clock posedge clk_i
+  reset negedge rst_ni
+reg u_pin.q_o at 12:3
+  clock posedge clk_i
+  reset negedge rst_ni
+reg u_synced.q_o at 12:3
+  clock posedge clk_i
+  reset negedge rst_ni (state), negedge u_sync.stages
+reg u_gated.q_o at 12:3
+  clock posedge clk_i
+  reset negedge rst_ni (logic, state), posedge hold_q (logic), negedge u_sync.stages (logic)
+reg u_mixed.q_o at 12:3
+  clock posedge clk_i
+  reset negedge rst_ni (state), negedge on_q

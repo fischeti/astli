@@ -582,6 +582,19 @@ verilog.text; verilog.left_out;  // the nodes only simulation runs that write so
 A `Refusal` is a span and a message, one for each thing in the module that
 is not lowered, so a module is printed whole or not at all.
 
+```rust
+let clocks = Clocks::new(&modules);  // lowers and holds every module
+for instance in clocks.instances() {
+    for register in clocks.registers(instance) {  // followed now, in what order or thread you like
+        register.clock; register.reset;  // each Reach an origin, its edge and what is between
+        clocks.module(instance).nodes[register.node];
+    }
+}
+```
+
+`Clocks` borrows nothing and keeps no answer, so a reader that needs one
+again keeps it.
+
 ## Formatting
 
 ```rust
