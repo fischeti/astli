@@ -74,6 +74,7 @@
 mod build;
 mod check;
 mod clocks;
+mod crossings;
 mod drivers;
 mod dump;
 mod expr;
@@ -95,6 +96,7 @@ use astli_text::Span;
 
 pub use check::{NOT_SYNTHESIZABLE, check};
 pub use clocks::{Clocks, InstanceId, Made, Nets, Origin, Reach, Register};
+pub use crossings::{Crossing, Hazard, Known, RegisterId};
 pub use lower::Modules;
 pub use value::{Binary, Op, Value, ValueId};
 pub use verilog::{Printer, Refusal, Verilog};
