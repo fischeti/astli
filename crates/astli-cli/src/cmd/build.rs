@@ -319,8 +319,9 @@ pub(crate) fn builds_dir(root: &Path) -> PathBuf {
 pub(crate) struct Listed {
     pub(crate) elaborated: Elaborated,
     /// Where it builds in the package's directory of builds: in one named
-    /// for it, or a point in one named for its values' hash in its test's,
-    /// since `[`, `=` and `,` are fragile in a simulator's makefile.
+    /// for it, or a point, or a top built with `-D`, in one within that
+    /// named for the hash of its values and those defines, since `[`, `=`
+    /// and `,` are fragile in a simulator's makefile.
     dir: PathBuf,
     /// The file list: include directories, defines and files, in the order
     /// `files` writes them.
@@ -359,13 +360,16 @@ impl Listed {
         headers.sort();
         headers.dedup();
         read.extend(headers.into_iter().map(Path::to_path_buf));
-        let dir = match point_of(&top.name) {
-            Some(test) => {
-                let values = &top.name[test.len()..];
-                Path::new(test).join(json::hash([values.as_bytes()]))
-            }
-            None => PathBuf::from(&top.name),
-        };
+        let test = point_of(&top.name).unwrap_or(&top.name);
+        let values = Some(&top.name[test.len()..]).filter(|it| !it.is_empty());
+        let mut apart = (values.into_iter())
+            .chain(plan.flagged.iter().map(String::as_str))
+            .map(str::as_bytes)
+            .peekable();
+        let mut dir = PathBuf::from(test);
+        if apart.peek().is_some() {
+            dir.push(json::hash(apart));
+        }
         Ok(Listed {
             elaborated,
             dir,

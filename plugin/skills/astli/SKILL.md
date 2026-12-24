@@ -148,8 +148,8 @@ SystemVerilog. It runs `check` on the top first and stops at an error, so fix
 what `check` reports before looking at Verilator's output; what astli does
 not read is a warning there, and the build goes on. It writes to
 `.astli/build/verilator/<profile>/<package>/<top>/`, at the workspace root
-in a workspace: `files.f`, Verilator's output and
-the executable `V<module>`. Profiles are `[profile.dev]` and
+in a workspace, or with `-D` to `<top>/<hash>/`, a directory for each set of
+defines: `files.f`, Verilator's output and the executable `V<module>`. Profiles are `[profile.dev]` and
 `[profile.release]` in `astli.toml`; add Verilator flags with
 `[profile.NAME.verilator] args`, never by editing `files.f`; a file
 they name, such as a DPI model's `.cc`, is relative to the manifest.

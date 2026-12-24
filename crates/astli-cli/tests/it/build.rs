@@ -170,7 +170,9 @@ fn verilator_build_is_fresh_until_what_it_reads_changes() {
     let again = driver(&fixture).args(["build", "-j", "2"]);
     fixture.file("include/sum.svh", "`define SUM(a, b) (b + a)\n");
     let header = driver(&fixture).args(["build"]);
-    let define = driver(&fixture).args(["build", "-D", "EXTRA"]);
+    let define = driver(&fixture).args(["build", "-D", "EXTRA", "-D", "MORE=1"]);
+    let undefined = driver(&fixture).args(["build"]);
+    let reordered = driver(&fixture).args(["build", "-D", "MORE=0", "-D", "MORE=1", "-D", "EXTRA"]);
     let param = driver(&fixture).args(["build", "-G", "B=50"]);
     let trace = driver(&fixture).args(["build", "-G", "B=50", "--trace"]);
 
@@ -191,6 +193,17 @@ fn verilator_build_is_fresh_until_what_it_reads_changes() {
         stderr(&define).contains("Building `tb`"),
         "{}",
         stderr(&define)
+    );
+    // Each set of defines keeps a build of its own, whatever their order.
+    assert!(
+        !stderr(&undefined).contains("Building"),
+        "{}",
+        stderr(&undefined)
+    );
+    assert!(
+        !stderr(&reordered).contains("Building"),
+        "{}",
+        stderr(&reordered)
     );
     assert!(
         stderr(&param).contains("Building `tb`"),

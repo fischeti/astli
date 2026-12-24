@@ -37,7 +37,7 @@ params = { NumSlaves = 2 }
 
 Before Verilator runs, `astli build` checks the design from the top exactly as `astli check --top` does, and stops at the first error. Verilator's own lint and style warnings are turned off, since `astli` has judged the design already; what Verilator still reports, such as a construct it does not support, is shown as it writes it.
 
-The build goes to `.astli/build/verilator/<profile>/<package>/<top>/` in your package, or in the root of its [workspace](workspaces.md), where `<package>` is the package's name, or its directory's without one. The file list `astli` handed Verilator (`files.f`) is there too. The executable is `V<module>` there. `.astli/` keeps itself out of git with a `.gitignore` of its own.
+The build goes to `.astli/build/verilator/<profile>/<package>/<top>/` in your package, or in the root of its [workspace](workspaces.md), where `<package>` is the package's name, or its directory's without one. The file list `astli` handed Verilator (`files.f`) is there too. The executable is `V<module>` there. With `-D`, the build goes to `<top>/<hash>/` instead, the hash of the defines. `.astli/` keeps itself out of git with a `.gitignore` of its own.
 
 A build that would be made from exactly what the last one was made from is skipped, and says nothing: the same files and headers, byte for byte, the same flags and defines, and the same versions of `astli` and Verilator. Otherwise Verilator recompiles only the C++ that changed, and with [`ccache`](https://ccache.dev) on your `PATH`, `astli` hands it to Verilator so that what was compiled before into the same build directory is reused, even after `astli clean`.
 
@@ -111,4 +111,4 @@ run-args = ["+verilator+rand+reset+2"]
 
 A Verilator option after `--`, such as `+verilator+rand+reset+0`, overrides the profile's, since Verilator applies its options in order. A plusarg your bench reads takes the first match, so the profile's would win there: give a bench's own option a default in its source instead. Run arguments change no build, and are no part of a test's name.
 
-Each profile builds into a directory of its own, so switching between them does not rebuild the other.
+Each profile builds into a directory of its own, so switching between them does not rebuild the other. So does each set of `-D` defines, in whatever order they are given.
