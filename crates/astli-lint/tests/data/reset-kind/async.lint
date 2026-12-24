@@ -1,0 +1,3 @@
+13:3: [reset-kind] synchronous reset by `clear_ni` (reset asynchronously: wait for the reset's edge too)
+36:3: [reset-kind] synchronous reset by `rst_ni` (reset asynchronously: wait for the reset's edge too)
+45:3: [reset-kind] synchronous reset by `rst_ni` (reset asynchronously: wait for the reset's edge too)

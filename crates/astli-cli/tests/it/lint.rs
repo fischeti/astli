@@ -542,7 +542,7 @@ fn a_waiver_that_waives_nothing_of_a_rule_that_ran_is_reported() {
   always_ff @(posedge clk_i) q_o = d_i;
   (* astli_allow = "correctness" *)
   always_ff @(posedge clk_i) q_o = d_i;
-  (* astli_allow = "forbid-async-reset, unused-waiver, forbid-defparam" *)
+  (* astli_allow = "end-label, unused-waiver, forbid-defparam" *)
   initial begin
   end
   (* astli_allow = "unused-waiver" *) begin : g_b
@@ -563,7 +563,7 @@ endmodule : top
     let unused: Vec<&str> = (said.lines())
         .filter(|line| line.contains("[unused-waiver]"))
         .collect();
-    // `forbid-async-reset` is allowed, so nothing says whether it would
+    // `end-label` is allowed, so nothing says whether it would
     // have found something. A waiver of `unused-waiver` waives a name
     // beside it, or inside what it covers; a group's name that waived
     // nothing does not waive its own finding.
@@ -667,6 +667,11 @@ fn an_astli_toml_a_command_cannot_read_is_refused_with_its_path() {
             lint,
             "[lint.rules.missing-doc-comment]\nitems = [\"port\"]\n",
             "`port` is not one of",
+        ),
+        (
+            lint,
+            "[lint.rules.reset-kind]\nkind = \"both\"\n",
+            "`both` is not one of `async` or `sync`",
         ),
         (
             lint,

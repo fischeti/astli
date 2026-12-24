@@ -311,16 +311,23 @@ definitions a file's calls expand, and tell a pasted argument from one
 used whole.
 **Where** `astli-lint/src/rules/tokens.rs`
 
-### Only an asynchronous reset is known
+### A reset is known only where a flop takes it asynchronously
 
 A flop's asynchronous reset is the signal of its event control that its
-`if` tests, so `async-reset-style` and `forbid-async-reset` need no name. A
-synchronous reset has no shape of its own: `if (!rst) q <= '0;` under the
-clock alone is an enable loading a constant as well. So no rule forbids a
-synchronous reset, and none checks where a reset is read beside a flop
-that takes it; a reset's name would tell, and is too loose to report on.
-**Revisit when** a design knows its resets other than by name (#554).
-**Where** `astli-lint/src/rules/resets.rs`
+`if` tests, so no rule needs a name. A synchronous reset has no shape of its
+own: `if (!rst) q <= '0;` under the clock alone is an enable loading a
+constant as well. So `reset-in-logic`, and `reset-kind` asked for `async`,
+judge a signal only if it resets another flop asynchronously, and find nothing
+in a design whose flops all reset synchronously. **Revisit when** such a project asks: its
+tops' reset ports would be named in `astli.toml`.
+**Where** `astli-lint/src/hardware.rs`
+
+### A reset inside a struct is not followed into an instance
+
+A port wider than one bit that holds a reset is followed from a flop that
+takes it, but not down into an instance where none does, so what logic makes
+of it there is not reported. **Revisit when** a design passes its resets in
+a struct. **Where** `astli-ir/src/clocks.rs` (`Clocks::reset_nets`)
 
 ### `signal-name-style` allows a name ending in `_` and a number
 

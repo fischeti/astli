@@ -1,16 +1,20 @@
-//! Asynchronous resets: an `always_ff` that waits for the edges of more
-//! than one signal, its clock and its reset.
+//! Resets, none of them known by its name.
 //!
-//! Which of them is the reset is known from the process alone, as synthesis
-//! infers it: the signal its `if` tests. No name says so. Read in the
-//! design, so a flop a macro writes, `` `FF(q, d, '0) ``, is judged as a
-//! written one, and reported at the call.
+//! An `always_ff` that waits for the edges of more than one signal, its clock
+//! and its reset, says which is the reset itself, as synthesis infers it: the
+//! signal its `if` tests. Read in the design, so a flop a macro writes,
+//! `` `FF(q, d, '0) ``, is judged as a written one, and reported at the call.
+//!
+//! Any other use of a reset is judged on the word IR of what the tops build,
+//! where a reset is what a register takes as its asynchronous one, followed
+//! through copies, inverters and ports.
 
 use astli_sema::{
     Event, ExprId, ExprKind, Hir, Literal, Member, Process, StmtId, StmtKind, Timing,
 };
 use astli_syntax::SyntaxKind::{ALWAYS_FF_KW, BANG, BANG_EQ, EQ_EQ, NEGEDGE_KW, POSEDGE_KW, TILDE};
 
+use crate::hardware::ResetKind;
 use crate::rule::DesignCx;
 
 /// A flop that waits for its reset's edge takes the reset as the whole of
@@ -55,12 +59,56 @@ pub(crate) fn async_reset_style(cx: &mut DesignCx) {
     }
 }
 
-/// A project whose flops reset synchronously waits for the clock alone.
-pub(crate) fn forbid_async_reset(cx: &mut DesignCx) {
-    let hir = cx.hir();
-    for (process, ..) in asynchronous(hir) {
-        let diagnostic = (cx.diagnostic(process.span, "asynchronous reset"))
-            .pointing("reset synchronously: wait for the clock alone");
+/// A reset is for the reset of registers alone. Logic on its way to one
+/// glitches it, and data made from one changes when reset ends, which no
+/// clock times.
+pub(crate) fn reset_in_logic(cx: &mut DesignCx) {
+    for reset in &cx.hardware.resets {
+        let (message, pointing) = match &reset.kind {
+            ResetKind::Synchronous { .. } | ResetKind::Asynchronous { .. } => continue,
+            ResetKind::Read { reset } => (
+                format!("reset `{reset}` read by logic"),
+                "read it only where it resets a register",
+            ),
+            ResetKind::Driven => (
+                "reset driven by logic".to_string(),
+                "drive it from a register or a port",
+            ),
+            ResetKind::Enables { reset, register } => (
+                format!("reset `{reset}` enables `{register}`, which it does not reset"),
+                "reset it too, or load it in a process of its own",
+            ),
+        };
+        let diagnostic = (cx.diagnostic(reset.at, message))
+            .pointing(pointing)
+            .note(format!("as built in `{}`", reset.path));
+        cx.report(diagnostic);
+    }
+}
+
+/// Resets of both kinds in one design release at different times, and a
+/// project picks one. Under the clock alone, `if (!rst_ni) q <= '0;` may as
+/// well be an enable that loads a constant, so a synchronous reset is known
+/// only by a signal that resets another register asynchronously.
+pub(crate) fn reset_kind(cx: &mut DesignCx) {
+    let Some(wanted) = cx.options.choice("kind") else {
+        return;
+    };
+    for found in &cx.hardware.resets {
+        let (message, pointing) = match (&found.kind, wanted) {
+            (ResetKind::Synchronous { reset }, "async") => (
+                format!("synchronous reset by `{reset}`"),
+                "reset asynchronously: wait for the reset's edge too",
+            ),
+            (ResetKind::Asynchronous { reset }, "sync") => (
+                format!("asynchronous reset by `{reset}`"),
+                "reset synchronously: wait for the clock alone",
+            ),
+            _ => continue,
+        };
+        let diagnostic = (cx.diagnostic(found.at, message))
+            .pointing(pointing)
+            .note(format!("as built in `{}`", found.path));
         cx.report(diagnostic);
     }
 }

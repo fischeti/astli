@@ -592,6 +592,13 @@ for instance in clocks.instances() {
 }
 ```
 
+```rust
+for (module, nets) in clocks.modules().iter().zip(clocks.reset_nets()) {
+    nets.carries(signal, bit);  // the first instance where that bit is a reset
+    nets.made;                  // the operations and registers that make one
+}
+```
+
 `Clocks` borrows nothing and keeps no answer, so a reader that needs one
 again keeps it.
 
@@ -656,7 +663,8 @@ what a width rule tolerates is the linter's, not sema's. Typing a body
 is most of what the linter costs, so one walk of each serves the width
 rules and those that read its operations, and it is given the levels its
 files are linted under, to walk for neither where none leaves such a
-rule on. `Waivers` holds
+rule on. The word IR is made for the rules on resets alone, and only
+where one of them is on. `Waivers` holds
 no tree, so it is read off the tree as written in the parallel pass and
 used after every tree is gone. It is read apart from `lint`, and the
 waivers that do not parse come with it, so a file's are read once and

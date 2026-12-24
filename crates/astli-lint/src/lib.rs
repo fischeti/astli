@@ -69,6 +69,7 @@
 
 mod built;
 mod config;
+mod hardware;
 mod nodes;
 mod operations;
 mod options;
@@ -91,6 +92,7 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use built::Findings;
+use hardware::Hardware;
 use nodes::Nodes;
 use options::Options;
 use rule::{Check, Cx, DesignCx};
@@ -229,6 +231,8 @@ pub struct Linter<'d> {
     /// What the built rules read of each file, in what the tops build;
     /// `None` without them, or with no such rule on.
     built: Option<Vec<Findings>>,
+    /// What the hardware rules read of each file, as `built` is.
+    hardware: Option<Vec<Hardware>>,
 }
 
 impl<'d> Linter<'d> {
@@ -283,8 +287,14 @@ impl<'d> Linter<'d> {
                 }
             }
         }
-        let on = (configs.into_iter())
-            .any(|config| config.any(|rule| matches!(rule.check, Check::Built(_))));
+        let configs: Vec<&Config> = configs.into_iter().collect();
+        let on = |reads: fn(&Check) -> bool| {
+            built.filter(|_| (configs.iter()).any(|config| config.any(|rule| reads(&rule.check))))
+        };
+        let hardware = on(|check| matches!(check, Check::Hardware(_)))
+            .map(|built| hardware::read(elaboration, built));
+        let found = on(|check| matches!(check, Check::Built(_)))
+            .map(|built| built::read(elaboration, built));
         let frames = built.map(|built| {
             let mut frames = vec![Vec::new(); ids.len()];
             for frame in built.frames() {
@@ -292,7 +302,6 @@ impl<'d> Linter<'d> {
             }
             frames
         });
-        let built = (built.filter(|_| on)).map(|built| built::read(elaboration, built));
         Linter {
             elaboration,
             files,
@@ -301,7 +310,8 @@ impl<'d> Linter<'d> {
             members,
             named_elsewhere,
             frames,
-            built,
+            built: found,
+            hardware,
         }
     }
 
@@ -348,7 +358,8 @@ impl<'d> Linter<'d> {
         let names = self.elaboration.design().names(file);
         let accesses = &self.files[file.index()];
         let built = self.built.as_ref().map(|it| &it[file.index()]);
-        let none = Findings::default();
+        let hardware = self.hardware.as_ref().map(|it| &it[file.index()]);
+        let (no_findings, no_hardware) = (Findings::default(), Hardware::default());
         let mut found = Vec::new();
         run(
             config,
@@ -359,6 +370,7 @@ impl<'d> Linter<'d> {
                 let check = match options.rule.check {
                     Check::Design(check) => check,
                     Check::Built(check) if built.is_some() => check,
+                    Check::Hardware(check) if hardware.is_some() => check,
                     _ => return false,
                 };
                 check(&mut DesignCx {
@@ -368,7 +380,8 @@ impl<'d> Linter<'d> {
                     names,
                     accesses,
                     elaboration: self.elaboration,
-                    built: built.unwrap_or(&none),
+                    built: built.unwrap_or(&no_findings),
+                    hardware: hardware.unwrap_or(&no_hardware),
                     options,
                     severity,
                     found,

@@ -177,8 +177,19 @@ and the data is not.
 | C4 | A register on a reset's way is an origin, and its own reset another | A synchronizer's output is asserted by the pin and released by the register, and whether two resets are released together is what a reset crossing asks. |
 | C5 | What is not lowered is an origin, marked as opaque, and what it reads is not followed. What only may drive a signal, as an instance of an unknown module may, counts where nothing else drives it | A PLL's two outputs both follow its reference, and are not one clock. The model of OpenTitan's analog block makes every clock of the chip and reads signals of most of it, so a walk through it takes in the chip and says no more. |
 
-A synchronous reset is not found (I5): what tells one is a rule's to say,
-from the signals that are resets elsewhere.
+A rule asks the other way around, which signals of a module are resets.
+`Clocks::reset_nets` gives the bits that carry one, and what makes one rather
+than carrying it on: an operation, or a register. It follows the same ways as far as only copies and inverters stand on them.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| C6 | A net ends where anything but a copy or an inverter makes it, an opaque node among them | Behind `rst_ni & ~clear_i` stands a signal that is no reset, and nothing says which. |
+| C7 | A reset is also followed from an instance to the inputs given it, though nothing there takes it as an asynchronous one | A module that reads its reset as data, or resets at the clock's edge alone, is where a rule looks. |
+| C8 | A module's nets are those of any of its instances, with the first instance named | A rule reports a place in the source once, and a cell that gets a reset in one place gets data in another. |
+
+A synchronous reset has no field (I5). A rule takes a register to have one
+where a mux on a reset net gives it a constant, so it finds only one by a
+signal that resets another register asynchronously.
 
 ## What reads it
 
@@ -188,7 +199,8 @@ from the signals that are resets elsewhere.
 - Rules that ask what the code builds: a latch, an asynchronous reset, a
   register's keyword. Rules on widths, signs, selects and `case` read the
   typed body, and the rest the source.
-- `Clocks`, which the rules on clocks and resets will read.
+- `reset-in-logic` and `reset-kind`, from `Clocks`' nets. Of what an opaque node does with a reset they say
+  nothing.
 
 ## How it is held
 
@@ -196,6 +208,7 @@ from the signals that are resets elsewhere.
 none. The `verilator_` tests simulate each case that prints, graphs made by
 hand with every operation, register and latch, and each module of nine of the
 benchmark designs that prints. `tests/data/clocks` holds where the clock and
-the reset of each register of a case begin. The `corpus_benchmarks` tests
+the reset of each register of a case begin, and the lint cases of the rules
+above hold their nets. The `corpus_benchmarks` tests
 count the opaque nodes of each benchmark variant in the `ir.txt` beside its
 `check.txt`, a count that only falls: a change that raises one says why.

@@ -217,6 +217,7 @@ dependencies = [
 name = "astli-lint"
 version = "0.10.1"
 dependencies = [
+ "astli-ir",
  "astli-parse",
  "astli-preproc",
  "astli-sema",

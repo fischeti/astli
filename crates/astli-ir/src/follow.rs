@@ -62,6 +62,11 @@ impl How {
         self.0 & what.0 == what.0
     }
 
+    /// Whether it is the other, or its inverse, whatever else changes.
+    pub fn carries(self) -> bool {
+        self.0 & (How::LOGIC.0 | How::MUX.0 | How::STATE.0 | How::OPAQUE.0) == 0
+    }
+
     /// How what acts at `edge` follows its signal.
     pub fn at(edge: Edge) -> How {
         match edge {
@@ -135,28 +140,57 @@ fn pieces(
     })
 }
 
+/// The bit of a signal that a bit of `value` is, or is the inverse of.
+pub(crate) fn copied(module: &Module, mut value: ValueId, mut bit: u64) -> Option<(SignalId, u64)> {
+    loop {
+        (value, bit) = match &module[value].op {
+            Op::Read { signal, low } => return Some((*signal, low + bit)),
+            Op::Not(of) => (*of, bit),
+            Op::Extract { of, low } => (*of, low + bit),
+            Op::Concat(parts) => {
+                let (part, bits) = pieces(module, parts, &(bit..bit + 1)).next()?;
+                (part, bits.start)
+            }
+            _ => return None,
+        };
+    }
+}
+
+/// Bits of a signal that a value follows.
+pub(crate) struct Behind {
+    pub signal: SignalId,
+    pub bits: Range<u64>,
+    pub how: How,
+    /// The outermost operation between that does more than copy or invert.
+    pub logic: Option<ValueId>,
+}
+
 /// The bits of signals that `bits` of `value` follow.
-pub(crate) fn behind(
-    module: &Module,
-    value: ValueId,
-    bits: Range<u64>,
-) -> Vec<(SignalId, Range<u64>, How)> {
+pub(crate) fn behind(module: &Module, value: ValueId, bits: Range<u64>) -> Vec<Behind> {
     let mut found = Vec::new();
     // A value is shared by what uses it, so a chain of choices has more ways
     // through it than values.
     let mut seen = FxHashSet::default();
-    let mut open = vec![(value, bits, How::COPY)];
+    let mut open = vec![(value, bits, How::COPY, None)];
     while let Some(step) = open.pop() {
         if !seen.insert(step.clone()) {
             continue;
         }
-        let (value, bits, how) = step;
+        let (at, bits, how, logic) = step;
         let whole = |value: ValueId| 0..module[value].width;
-        let mut go = |value, bits, through| open.push((value, bits, how.then(through)));
-        match &module[value].op {
+        let mut go = |value, bits, through: How| {
+            let logic = logic.or((!through.carries()).then_some(at));
+            open.push((value, bits, how.then(through), logic));
+        };
+        match &module[at].op {
             Op::Constant(_) | Op::Undef => {}
             Op::Read { signal, low } => {
-                found.push((*signal, low + bits.start..low + bits.end, how));
+                found.push(Behind {
+                    signal: *signal,
+                    bits: low + bits.start..low + bits.end,
+                    how,
+                    logic,
+                });
             }
             Op::Not(of) => go(*of, bits, How::NOT),
             Op::Extract { of, low } => go(*of, low + bits.start..low + bits.end, How::COPY),

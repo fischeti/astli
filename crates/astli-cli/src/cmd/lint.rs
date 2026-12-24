@@ -445,6 +445,8 @@ fn list(out: &mut dyn Write) -> Result {
         match option.kind {
             OptionKind::Flag => return format!("{} = {}", option.key, option.default.join("")),
             OptionKind::Marker => return format!("{} = {:?}", option.key, option.default.join("")),
+            // Unset, which `astli.toml` has no value for.
+            OptionKind::Choice(_) => return option.key.to_string(),
             _ => {}
         }
         let values: Vec<String> = (option.default.iter())
