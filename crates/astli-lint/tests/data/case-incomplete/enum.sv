@@ -32,3 +32,23 @@ module enum_cases (
     endcase
   end
 endmodule
+
+// An enum wider than a case is decided for.
+module wide_enum_case (
+  input  logic [71:0] code_i,
+  output logic        z_o
+);
+  typedef enum logic [71:0] {
+    Low  = 72'h01,
+    High = 72'h80_0000_0000_0000_0000
+  } wide_e;
+  wide_e st;
+  assign st = wide_e'(code_i);
+
+  always_comb begin
+    z_o = 1'b0;
+    case (st)
+      Low: z_o = 1'b1;
+    endcase
+  end
+endmodule

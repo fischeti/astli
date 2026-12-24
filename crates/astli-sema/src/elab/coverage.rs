@@ -164,6 +164,8 @@ impl Elaboration {
             return None;
         };
         let (selector_values, values) = match &packed.shape {
+            // Wider than a value is held.
+            _ if packed.width > 64 => return None,
             Shape::Enum(ty) => {
                 let value = |member: SymbolRef| match self.symbol_value(cx, member) {
                     Value::Bits(bits) if !bits.has_unknown() => Some(raw(&bits, packed.width)),
