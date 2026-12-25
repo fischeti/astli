@@ -167,18 +167,13 @@ fn layout(tree: &SyntaxTree, options: &Options) -> Layout {
 /// A file with an encrypted envelope is written as it is: ciphertext has no
 /// layout to improve, and a line of it moved may no longer decrypt.
 pub fn format(tree: &SyntaxTree, options: &Options) -> Result<String, Refusal> {
-    if encrypted(tree.root()) {
+    if tree.directives().any(|token| token.kind() == ENVELOPE) {
         return Ok(tree.source().to_string());
     }
     let (doc, _) = rules::write(tree.root(), tree.source());
     let formatted = print(&doc, layout(tree, options));
     transparency::check(tree.source(), &formatted)?;
     Ok(formatted)
-}
-
-/// Whether the tree at `root` holds an encrypted envelope.
-fn encrypted(root: &SyntaxNode) -> bool {
-    (root.descendants_with_tokens()).any(|element| element.kind() == ENVELOPE)
 }
 
 /// The nodes [`format()`] writes as they were read, because no rule lays them

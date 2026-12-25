@@ -19,6 +19,7 @@ tree.line_col(offset);
 tree.diagnostics();     // &[Diagnostic]
 tree.unparsed();        // Vec<Diagnostic>, a warning per VERBATIM run
 tree.origins();         // what astli-diag renders them against
+tree.directives();      // SyntaxTokens: each directive and encrypted envelope
 ```
 
 `SyntaxTree` owns a private `Session<'static>` and reads the file itself, so an
@@ -52,6 +53,8 @@ Both return `Parsed`. `span` is how a caller finds where a token came from
 without knowing which mode made the tree: in raw mode it is the token's range
 in the file. `unparsed` is asked for rather than among the diagnostics,
 because a tool that only reads names, like the index, has no use for it.
+`directives` is a list the parser keeps as it builds the tree, so looking for
+a `` `timescale `` or an encrypted envelope takes no walk of every token.
 
 ## Text and spans
 

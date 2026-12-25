@@ -12,11 +12,11 @@
 //!   trailing trivia.
 //! - Trailing trivia at the end of the file attaches inside the root node.
 
-use rowan::{GreenNode, GreenNodeBuilder, Language};
+use rowan::{GreenNode, GreenNodeBuilder, Language, TextSize};
 
 use super::event::Event;
 use super::source::Piece;
-use astli_preproc::Input;
+use astli_preproc::{DirectiveType, Input};
 use astli_syntax::{SyntaxKind, SyntaxKind::*, SystemVerilog};
 use astli_text::{Diagnostic, Span};
 
@@ -75,12 +75,14 @@ impl Leaves for [Piece<'_>] {
     }
 }
 
-/// What a tree holds that is reported only once it is built. Most files hold
-/// none of it, and knowing so spares a walk of the whole tree for each.
-#[derive(Debug, Clone, Copy, Default)]
+/// What is looked for in every tree and rarely found, noted as it is built to
+/// spare a walk of the whole tree for each.
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Holds {
     pub(crate) verbatim: bool,
-    pub(crate) resetall: bool,
+    /// Where each directive's name and each encrypted envelope starts, in
+    /// order.
+    pub(crate) directives: Vec<TextSize>,
 }
 
 /// Reconstructs a Rowan [`GreenNode`] syntax tree from parser events and the tokens they were read from.
@@ -101,6 +103,7 @@ pub fn build<L: Leaves + ?Sized>(
         input,
         green: GreenNodeBuilder::new(),
         at: 0,
+        offset: TextSize::new(0),
         depth: 0,
         flattening: 0,
         flattened: None,
@@ -163,6 +166,8 @@ struct Builder<'a, L: ?Sized> {
     input: &'a L,
     green: GreenNodeBuilder<'static>,
     at: u32,
+    /// Where in the tree the token at the cursor starts.
+    offset: TextSize,
     depth: u32,
     /// How many of the nodes open in the events are left out of the tree,
     /// the one at [`MAX_DEPTH`] included.
@@ -195,11 +200,16 @@ impl<L: Leaves + ?Sized> Builder<'_, L> {
             "a rule consumed more tokens than the file has"
         );
         let text = self.input.text(self.at);
-        if matches!(kind, TICK_IDENT | DIRECTIVE_TRIVIA) && text == "`resetall" {
-            self.holds.resetall = true;
+        let directive = match kind {
+            TICK_IDENT | DIRECTIVE_TRIVIA => DirectiveType::lookup(text).is_some(),
+            kind => kind == ENVELOPE,
+        };
+        if directive {
+            self.holds.directives.push(self.offset);
         }
         self.green.token(SystemVerilog::kind_to_raw(kind), text);
         self.at += 1;
+        self.offset += TextSize::of(text);
     }
 
     /// Emits all consecutive trivia tokens at the cursor.

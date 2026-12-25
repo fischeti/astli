@@ -694,6 +694,17 @@ impl Parsed {
         }
     }
 
+    /// The name of each directive the tree keeps, `` `timescale ``, and each
+    /// encrypted envelope, in order, without a walk of the tree.
+    ///
+    /// A raw tree keeps every directive. An expanded one keeps, as trivia,
+    /// an `` `include `` not followed and those that act on what comes after
+    /// them, a `` `timescale `` or a `` `default_nettype ``.
+    pub fn directives(&self) -> impl Iterator<Item = SyntaxToken> {
+        (self.holds.directives.iter())
+            .filter_map(|&at| self.root.token_at_offset(at).right_biased())
+    }
+
     /// A `not-parsed` warning for each outermost `VERBATIM` node of a raw
     /// tree, which is what the grammar did not cover or could not make sense
     /// of.
