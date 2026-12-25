@@ -11,3 +11,5 @@ own
   21:23: H: real = 0.2
 reset
   25:23: I: real = 2.0
+directives
+  31:23: J: real = 0.01

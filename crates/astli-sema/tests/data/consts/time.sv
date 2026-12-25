@@ -24,3 +24,9 @@ endmodule
 module reset;
   localparam realtime I = 1.5ns;
 endmodule
+// A directive right after it is none of its operands.
+`timescale 1ns/1ps
+`default_nettype none
+module directives;
+  localparam realtime J = 10ps;
+endmodule

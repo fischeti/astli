@@ -2347,7 +2347,10 @@ fn directives(root: &SyntaxNode) -> Directives {
             "`include" => includes.push(token),
             "`timescale" => {
                 let mut operands = String::new();
-                while let Some(operand) = tokens.next_if(|it| it.kind() == DIRECTIVE_TRIVIA) {
+                // The next directive may follow with no other token between.
+                while let Some(operand) = tokens
+                    .next_if(|it| it.kind() == DIRECTIVE_TRIVIA && !it.text().starts_with('`'))
+                {
                     operands.push_str(operand.text());
                 }
                 let timescale = operands.split_once('/').and_then(|(unit, precision)| {
