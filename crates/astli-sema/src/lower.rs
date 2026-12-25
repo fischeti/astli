@@ -43,7 +43,7 @@ pub fn lower(parsed: &Parsed) -> Hir {
         fallback,
         ports: Vec::new(),
         overridable: None,
-        directives: directives(&parsed.root),
+        directives: directives(parsed),
         timescale: Timescale::DEFAULT,
         file_timescale: Timescale::DEFAULT,
         attributes: Vec::new(),
@@ -803,7 +803,7 @@ impl Lower<'_> {
             // The directive before the keyword may be the node's own leading
             // trivia.
             implicit_nets: self.implicit_nets(keyword.text_range().start()),
-            encrypted: encrypted(node),
+            encrypted: encrypted(node, &self.directives.envelopes),
         };
         let symbol = self.declare(scope, name, kind);
         self.hir.scopes[body.index()].owner = Some(symbol);
@@ -2313,6 +2313,7 @@ fn own_range(node: &SyntaxNode) -> rowan::TextRange {
 
 /// The directives sema reads, as directives in a raw tree or as the trivia
 /// an expansion leaves of them.
+#[derive(Default)]
 struct Directives {
     /// Each `` `default_nettype `` and `` `resetall ``, in order, and whether
     /// it lets a net be declared implicitly.
@@ -2323,36 +2324,34 @@ struct Directives {
     /// Each `` `timescale `` and `` `resetall ``, in order, and the time
     /// unit and precision it sets; `None` for the default.
     timescales: Vec<(TextSize, Option<Timescale>)>,
+    /// Each encrypted envelope.
+    envelopes: Vec<TextSize>,
 }
 
-fn directives(root: &SyntaxNode) -> Directives {
-    let mut tokens = (root.descendants_with_tokens())
-        .filter_map(|element| element.into_token())
-        .filter(|token| token.kind() != WHITESPACE)
-        .peekable();
-    let mut nettypes = Vec::new();
-    let mut includes = Vec::new();
-    let mut timescales = Vec::new();
-    while let Some(token) = tokens.next() {
+fn directives(parsed: &Parsed) -> Directives {
+    let mut directives = Directives::default();
+    for token in parsed.directives() {
         let at = token.text_range().start();
+        let mut operands = std::iter::successors(token.next_token(), SyntaxToken::next_token)
+            .filter(|it| it.kind() != WHITESPACE);
         match token.text() {
             "`resetall" => {
-                nettypes.push((at, true));
-                timescales.push((at, None));
+                directives.nettypes.push((at, true));
+                directives.timescales.push((at, None));
             }
             "`default_nettype" => {
-                let allows = tokens.next().is_none_or(|nettype| nettype.text() != "none");
-                nettypes.push((at, allows));
+                let allows = operands
+                    .next()
+                    .is_none_or(|nettype| nettype.text() != "none");
+                directives.nettypes.push((at, allows));
             }
-            "`include" => includes.push(token),
+            "`include" => directives.includes.push(token),
             "`timescale" => {
-                let mut operands = String::new();
                 // The next directive may follow with no other token between.
-                while let Some(operand) = tokens
-                    .next_if(|it| it.kind() == DIRECTIVE_TRIVIA && !it.text().starts_with('`'))
-                {
-                    operands.push_str(operand.text());
-                }
+                let operands: String = operands
+                    .take_while(|it| it.kind() == DIRECTIVE_TRIVIA && !it.text().starts_with('`'))
+                    .map(|it| it.text().to_string())
+                    .collect();
                 let timescale = operands.split_once('/').and_then(|(unit, precision)| {
                     Some(Timescale {
                         unit: time_unit(unit)?,
@@ -2362,17 +2361,14 @@ fn directives(root: &SyntaxNode) -> Directives {
                 // One malformed is reported where it is written, and changes
                 // nothing here.
                 if timescale.is_some() {
-                    timescales.push((at, timescale));
+                    directives.timescales.push((at, timescale));
                 }
             }
+            _ if token.kind() == ENVELOPE => directives.envelopes.push(at),
             _ => {}
         }
     }
-    Directives {
-        nettypes,
-        includes,
-        timescales,
-    }
+    directives
 }
 
 /// A time unit and a precision, each a power of ten of a second: `1ns` is
@@ -2544,12 +2540,10 @@ fn elaboration_task(stmt: &ast::ExprStmt) -> Option<ast::Expr> {
     (name.kind() == SYSTEM_IDENT && task).then_some(expr)
 }
 
-/// Whether an encrypted envelope stands in the definition `node`, or after
-/// it where `node` has no end keyword, so that the envelope closes it.
-fn encrypted(node: &SyntaxNode) -> bool {
-    let inside = node
-        .descendants_with_tokens()
-        .any(|it| it.kind() == ENVELOPE);
+/// Whether one of `envelopes` stands in the definition `node`, or after it
+/// where `node` has no end keyword, so that the envelope closes it.
+fn encrypted(node: &SyntaxNode, envelopes: &[TextSize]) -> bool {
+    let inside = (envelopes.iter()).any(|&at| node.text_range().contains(at));
     let closed = node.children_with_tokens().any(|it| {
         matches!(
             it.kind(),

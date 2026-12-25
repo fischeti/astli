@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use astli_parse::Parsed;
 use astli_syntax::SyntaxKind::ENVELOPE;
-use astli_syntax::{SyntaxNode, SyntaxToken};
+use astli_syntax::SyntaxToken;
 use astli_text::{LineCol, Origins, SourceId};
 
 use crate::names::{Role, names, package_checkers, stub};
@@ -195,13 +195,8 @@ impl Summary {
             references,
             checkers: package_checkers(&parsed.root),
             includes,
-            encrypted: encrypted(&parsed.root),
+            encrypted: parsed.directives().any(|token| token.kind() == ENVELOPE),
             stub: stub(&parsed.root),
         }
     }
-}
-
-/// Whether the tree holds an encrypted envelope.
-fn encrypted(root: &SyntaxNode) -> bool {
-    (root.descendants_with_tokens()).any(|element| element.kind() == ENVELOPE)
 }

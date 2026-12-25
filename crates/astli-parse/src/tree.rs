@@ -4,7 +4,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use astli_preproc::{MacroTable, Session};
-use astli_syntax::SyntaxNode;
+use astli_syntax::{SyntaxNode, SyntaxToken};
 use astli_text::{Diagnostic, LineCol, Origins, SourceId, Span};
 use rowan::TextRange;
 
@@ -48,6 +48,11 @@ impl SyntaxTree {
     /// The `SOURCE_FILE` node, whose text is [`source`](SyntaxTree::source).
     pub fn root(&self) -> &SyntaxNode {
         &self.parsed.root
+    }
+
+    /// Each directive and each encrypted envelope; see [`Parsed::directives`].
+    pub fn directives(&self) -> impl Iterator<Item = SyntaxToken> {
+        self.parsed.directives()
     }
 
     /// What the grammar found malformed. Empty does not mean every construct
