@@ -31,6 +31,8 @@ type Returned = (Option<ValueId>, Vec<(ExprId, ValueId, Ty)>);
 /// before it is given up as endless.
 const MAX_STEPS: u32 = 1 << 16;
 
+pub(crate) const STATIC: &str = "a static variable's initial value";
+
 const VARYING_RESET: &str = "an asynchronous reset to a value that is no constant";
 
 /// Why a process that waits for two edges is no register: it is one of
@@ -230,9 +232,7 @@ impl<'b> Run<'b, '_> {
                     }
                     Some(piece) => {
                         let value = cut(self.values, piece, &bits, source);
-                        let mut constant = true;
-                        self.values.reads(value, |_, _| constant = false);
-                        if !constant {
+                        if !self.values.is_constant(value) {
                             return self.unlowered(VARYING_RESET, source);
                         }
                         Some(value)
@@ -731,22 +731,21 @@ impl<'b> Run<'b, '_> {
             None => automatic,
         };
         let symbol = self.symbol(local.symbol);
-        self.held.declare(
-            symbol,
-            if automatic {
-                start(&local.ty)
-            } else {
-                Start::Kept
-            },
-        );
-        let Some(init) = local.init else {
+        let init = match local.init {
+            Some(init) => Some(self.value(init)?),
+            None => None,
+        };
+        let starts = match init {
+            _ if automatic => start(&local.ty),
+            // A static one is given it once, before anything runs.
+            Some(value) if self.values.is_constant(value) => Start::Given(value),
+            Some(_) => return self.unlowered(STATIC, source),
+            None => Start::Kept,
+        };
+        self.held.declare(symbol, starts);
+        let Some(value) = init.filter(|_| automatic) else {
             return Some(());
         };
-        // A static one is given it once, before anything runs.
-        if !automatic {
-            return self.unlowered("a static variable's initial value", source);
-        }
-        let value = self.value(init)?;
         let bits = 0..self.values.width(value);
         self.write(Variable::Local(symbol), Seen::Now, bits, value, source)
     }

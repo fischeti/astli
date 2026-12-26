@@ -34,6 +34,13 @@ impl Values {
         }
     }
 
+    /// Whether `value` is made of constants alone.
+    pub fn is_constant(&mut self, value: ValueId) -> bool {
+        let mut constant = true;
+        self.reads(value, |_, _| constant = false);
+        constant
+    }
+
     /// The constant `id` is, if it is one.
     pub fn known(&self, id: ValueId) -> Option<&Bits> {
         match &self.0[id.index()].op {

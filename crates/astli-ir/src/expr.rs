@@ -21,6 +21,7 @@ use rustc_hash::FxHashSet;
 use crate::build::Values;
 use crate::frames::{Body, Frames};
 use crate::held::{Held, Seen, Variable};
+use crate::process::STATIC;
 use crate::scopes::{At, Scopes};
 use crate::uses::Gathered;
 use crate::{Binary, SignalId, Source, Stopped, ValueId, Why};
@@ -1281,6 +1282,9 @@ impl<'b, 'a> Run<'b, 'a> {
                 _ => "a function that writes a signal within an expression",
             };
             return self.unlowered(what, source);
+        }
+        if self.held.keeps(variable) {
+            return self.unlowered(STATIC, source);
         }
         (self.held).write(self.values, variable, seen, bits, value, source);
         Some(())

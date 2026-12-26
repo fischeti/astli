@@ -195,6 +195,7 @@ impl<'a> Modules<'a> {
             stopped: None,
             nodes: Vec::new(),
             instances: Vec::new(),
+            starts: Vec::new(),
             picks: Vec::new(),
         };
         let frames = Frames::new(self, &lower.scopes);
@@ -212,6 +213,7 @@ impl<'a> Modules<'a> {
         {
             lower.table(definition.file, declared.name.span);
         }
+        lower.kept();
         lower.contested();
         lower.sweep();
         Module {
@@ -236,6 +238,8 @@ struct Lower<'a> {
     stopped: Option<Stopped>,
     nodes: Vec<Node>,
     instances: Vec<Instance>,
+    /// The node of each initial value that is a constant, and that constant.
+    starts: Vec<(usize, SignalId, ValueId)>,
     picks: Vec<Pick>,
 }
 
@@ -456,6 +460,30 @@ impl<'a> Lower<'a> {
         true
     }
 
+    /// Drives each variable that nothing writes with the constant it starts
+    /// as.
+    fn kept(&mut self) {
+        let starts = std::mem::take(&mut self.starts);
+        if starts.is_empty() {
+            return;
+        }
+        let connections = self.instances.iter().flat_map(|it| &it.connections);
+        let nodes = self.nodes.iter().filter(|it| it.what != What::Initial);
+        let written: FxHashSet<SignalId> = (nodes.map(|it| &it.uses))
+            .chain(connections.map(|it| &it.uses))
+            .flat_map(|uses| &uses.writes)
+            .map(|part| part.signal)
+            .collect();
+        for (node, signal, value) in starts {
+            if !written.contains(&signal) {
+                let node = &mut self.nodes[node];
+                node.kind = NodeKind::Assign(value);
+                node.uses.reads.clear();
+                node.uses.beyond = false;
+            }
+        }
+    }
+
     /// Makes each process opaque that holds what something else drives, as
     /// each of two that write a memory do.
     fn contested(&mut self) {
@@ -525,6 +553,15 @@ impl<'a> Lower<'a> {
                         let stopped = self.stopped("this initial value", source(name));
                         (NodeKind::Opaque(stopped), What::Assign)
                     } else {
+                        let value = self.run(body).value(init);
+                        self.starts(
+                            at,
+                            SymbolRef {
+                                file,
+                                symbol: data.symbol,
+                            },
+                            value,
+                        );
                         (NodeKind::Simulation, What::Initial)
                     };
                     let driver = Driver::Init(data.symbol);
@@ -588,6 +625,18 @@ impl<'a> Lower<'a> {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// Notes that the next node is what gives `variable` its initial `value`,
+    /// if that is a constant.
+    fn starts(&mut self, at: At, variable: SymbolRef, value: Option<ValueId>) {
+        if let Some(value) = value
+            && let Some(signal) = self.scopes.signal_of(at, variable)
+            && self.scopes.signals[signal.index()].width() == Some(self.values.width(value))
+            && self.values.is_constant(value)
+        {
+            self.starts.push((self.nodes.len(), signal, value));
         }
     }
 
