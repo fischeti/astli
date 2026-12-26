@@ -48,6 +48,7 @@ module top (
   always_comb begin
     static logic [7:0] t = 8'd3;
     started = x + t;
+    t = x;
   end
   always_ff @(posedge clk or negedge rst_n or negedge set_n)
     if (!rst_n) set <= '0;

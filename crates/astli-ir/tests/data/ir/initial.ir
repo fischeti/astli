@@ -1,0 +1,110 @@
+module top at top
+  input clk: logic
+  input at: logic [1:0]
+  input x: logic [7:0]
+  output looked_up: logic [7:0]
+  output computed: logic [7:0]
+  output kept_o: logic [7:0]
+  output local_o: logic [7:0]
+  output counted_o: logic [7:0]
+  output partial_o: logic [7:0]
+  output through: logic [3:0]
+  output unwritten: logic [3:0]
+  var rom: array [0:3] of logic [7:0]
+  var tripled: logic [7:0]
+  var fields: struct {id: logic [3:0]; data: array [0:1] of logic [3:0]}
+  var counted: logic [7:0]
+  var partial: logic [7:0]
+  var loaded: logic [7:0]
+  var copied: logic [7:0]
+  var bus.fixed: logic [3:0]
+  var bus.driven: logic [3:0]
+  %0: 4 = 4'd9
+  %1: 32 = 32'd1144201745
+  %2: 8 = 8'd15
+  %3: 12 = 12'd1619
+  %4: 2 = at
+  %5: 32 = rom
+  %6: 8 = pick %5 at %4*8
+  %7: 8 = tripled
+  %8: 4 = fields[3:0]
+  %9: 4 = fields[11:8]
+  %10: 8 = concat %8 %9
+  %11: 8 = xor %7 %10
+  %12: 8 = 8'd3
+  %13: 8 = x
+  %14: 8 = add %13 %12
+  %15: 1 = clk
+  %16: 8 = x
+  %17: 8 = counted
+  %18: 1 = clk
+  %19: 4 = x[3:0]
+  %20: 4 = 4'd0
+  %21: 4 = partial[3:0]
+  %22: 8 = concat %20 %21
+  %23: 8 = 8'd0
+  %24: 4 = bus.driven
+  %25: 4 = bus.fixed
+  %26: 4 = 4'd7
+  assign %0: initial value at 22:22
+    writes unwritten
+  assign %1: initial value at 24:15
+    writes rom
+  assign %2: initial value at 25:15
+    writes tripled
+  assign %3: initial value at 29:5
+    writes fields
+  assign %6: assign at 30:10
+    reads at, rom
+    writes looked_up
+  assign %11: assign at 31:10
+    reads tripled, fields[3:0], fields[11:8]
+    writes computed
+  assign %14: always_comb at 34:3
+    reads x
+    writes local_o
+  simulation: initial value at 39:15
+    writes counted
+  reg posedge %15 %16: always_ff at 40:3
+    reads clk, x
+    writes counted
+  assign %17: assign at 41:10
+    reads counted
+    writes counted_o
+  simulation: initial value at 43:15
+    writes partial
+  reg posedge %18 %19: always_ff at 44:3
+    reads clk, x[3:0]
+    writes partial[3:0]
+  assign %22: assign at 45:10
+    reads partial[3:0]
+    writes partial_o
+  simulation: initial value at 46:15
+    writes loaded
+  simulation: initial value at 46:30
+    reads x
+    writes copied
+  simulation: initial at 47:3
+    writes loaded
+  assign %23: assign at 48:10
+    writes kept_o
+  assign %24: assign at 52:10
+    reads bus.driven
+    writes through
+  assign %26: initial value at 11:15
+    writes bus.fixed
+  simulation: initial value at 12:15
+    writes bus.driven
+  instance u_user: user at top.u_user
+    input bus.fixed = %25
+      reads bus.fixed
+    output bus.driven to bus.driven
+      writes bus.driven
+module user at top.u_user
+  input bus.fixed: logic [3:0]
+  output bus.driven: logic [3:0]
+  %0: 4 = bus.fixed
+  %1: 4 = not %0
+  assign %1: assign at 56:10
+    reads bus.fixed
+    writes bus.driven
