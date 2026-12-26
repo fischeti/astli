@@ -54,8 +54,8 @@ benchmarks_sha256="0ba4f7711e2e841387537f3a7a4f96f95259fc0edfa87cf464182dd835702
 # directories and defines in `MANIFEST.toml`. Kept out of `corpus/` since
 # much of it is generated, by Chisel and register tools, rather than written.
 rtlbench="https://github.com/craft-eda/rtl-bench"
-rtlbench_version="0.1.0"
-rtlbench_sha256="115304f09226058afe2d269a2fb4ce36a222d1b167700e4f786ff230a4ea2f65"
+rtlbench_version="0.2.0"
+rtlbench_sha256="5f9149d445d25e3eb8b6a0e59e1cdc298223903159b634ff0847f3b2b427a788"
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 corpus="$root/corpus"

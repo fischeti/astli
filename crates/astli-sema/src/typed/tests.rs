@@ -21,6 +21,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::*;
 use crate::conversions::ConversionKind;
 use crate::design::Design;
+use crate::elab::TopSetting;
 use crate::lower;
 
 /// A typed expression read back as the context it gives: the node it
@@ -643,11 +644,13 @@ fn corpus_typed_bodies_agree_with_the_queries() {
     check(&files);
 }
 
-/// A benchmark variant: its files, how they are expanded, and its top.
+/// A benchmark variant: its files, how they are expanded, its top, and what
+/// it sets of the top's parameters.
 struct Variant {
     units: Vec<PathBuf>,
     build: Build,
     top: String,
+    parameters: Vec<(String, TopSetting)>,
 }
 
 /// Each variant of the EDA benchmarks and of `rtl-bench`, those fetched.
@@ -692,7 +695,13 @@ fn variants() -> Vec<Variant> {
                 }
                 let design = package.join("designs").join(text(&variant["design"]));
                 let filelist = package.join(text(&variant["synthesis_files"]));
-                variants.push(listed(&filelist, &design, build, &text(&variant["top"])));
+                let mut listed = listed(&filelist, &design, build, &text(&variant["top"]));
+                let parameters = variant.get("parameters").and_then(toml::Value::as_table);
+                for (name, value) in parameters.into_iter().flatten() {
+                    let setting = TopSetting::Literal(text(value));
+                    listed.parameters.push((name.clone(), setting));
+                }
+                variants.push(listed);
             }
         }
         Err(_) => eprintln!("skipping: run scripts/fetch-corpus.sh to populate rtl-bench/"),
@@ -719,6 +728,7 @@ fn listed(filelist: &Path, base: &Path, mut build: Build, top: &str) -> Variant 
         units,
         build,
         top: top.to_string(),
+        parameters: Vec::new(),
     }
 }
 
@@ -738,7 +748,8 @@ impl Variant {
             sessions.push(session);
         }
         let elaboration = Elaboration::new(Arc::new(Design::new(hirs)));
-        let top = (elaboration.top(&self.top)).unwrap_or_else(|| panic!("no top {}", self.top));
+        let top = (elaboration.top_with(&self.top, &self.parameters))
+            .unwrap_or_else(|why| panic!("no top {}: {why:?}", self.top));
         let built = [
             Built::new(&elaboration, &[top]),
             Built::packages(&elaboration),
