@@ -105,7 +105,7 @@ pub enum Place {
     /// What a package or a file's top level declares, which has one body
     /// however it is reached: a package's is typed in that body's frame of
     /// [`Built::packages`], which [`Built::frame_of`] finds. A file's top
-    /// level is no frame.
+    /// level is a frame there only where it declares a subroutine.
     Shared { body: BodyId, symbol: SymbolRef },
 }
 
@@ -120,10 +120,11 @@ impl Place {
 /// One thing standing in a frame, or in a class it declares.
 #[derive(Debug, Clone)]
 pub enum Member {
-    /// A net or a variable.
+    /// A net or a variable, or a port declared with an initialiser, which is
+    /// one.
     Data(Data),
     Parameter(Parameter),
-    /// Any other declaration: a port, a typedef, a genvar and an enum's
+    /// Any other declaration: a port with none, a typedef, a genvar and an enum's
     /// member with their types, the genvar with its value too at the block
     /// an iteration builds; and what has neither, a modport, a clocking
     /// block, a covergroup, a property, whose contents are not typed. An
@@ -1017,7 +1018,11 @@ impl Builder<'_> {
         let nets = (elaboration.names(self.file).implicit())
             .filter(|(_, net)| net.scope == scope)
             .filter_map(|(symbol, net)| match &net.kind {
-                SymbolKind::Net(data) => Some(Member::Data(self.data(symbol, data))),
+                SymbolKind::Net(data) => Some(Member::Data(self.data(
+                    symbol,
+                    data.init,
+                    data.delay.as_ref(),
+                ))),
                 _ => None,
             });
         genvar.into_iter().chain(nets).collect()
@@ -1085,7 +1090,13 @@ impl Builder<'_> {
         let hir = self.hir;
         Some(match &hir[symbol].kind {
             SymbolKind::Net(data) | SymbolKind::Variable(data) => {
-                Member::Data(self.data(symbol, data))
+                Member::Data(self.data(symbol, data.init, data.delay.as_ref()))
+            }
+            // An input's is what an instance that leaves it out gives it.
+            SymbolKind::Port(port)
+                if port.default.is_some() && port.direction != Some(INPUT_KW) =>
+            {
+                Member::Data(self.data(symbol, port.default, None))
             }
             SymbolKind::Parameter(parameter) => {
                 let ty = self.symbol_type(symbol);
@@ -1149,10 +1160,15 @@ impl Builder<'_> {
         })
     }
 
-    fn data(&mut self, symbol: SymbolId, data: &hir::Data) -> Data {
+    fn data(
+        &mut self,
+        symbol: SymbolId,
+        init: Option<hir::ExprId>,
+        delay: Option<&hir::Timing>,
+    ) -> Data {
         let ty = self.symbol_type(symbol);
-        let init = data.init.map(|init| self.root(init, Root::Given(&ty)));
-        let delay = (data.delay.as_ref()).map(|delay| self.beside(|builder| builder.timing(delay)));
+        let init = init.map(|init| self.root(init, Root::Given(&ty)));
+        let delay = delay.map(|delay| self.beside(|builder| builder.timing(delay)));
         let at = SymbolRef {
             file: self.file,
             symbol,
@@ -1206,7 +1222,7 @@ impl Builder<'_> {
             if let hir::Member::Declare(symbol) = member
                 && let SymbolKind::Variable(data) = &hir[*symbol].kind
             {
-                locals.push(self.data(*symbol, data));
+                locals.push(self.data(*symbol, data.init, data.delay.as_ref()));
             }
         }
         locals

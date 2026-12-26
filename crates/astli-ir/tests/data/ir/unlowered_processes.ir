@@ -27,9 +27,16 @@ module top at top
   output counted: logic [7:0]
   output returned: logic [7:0]
   output given: logic [7:0]
+  output partly: logic [7:0]
+  output own: logic [7:0]
   var ports: array [0:7] of logic [7:0]
   var go: unknown
   var file: bit signed [31:0]
+  net half: logic [7:0]
+  net itself: logic [7:0]
+  %0: 4 = 4'd5
+  %1: 4 = x[3:0]
+  %2: 8 = itself
   opaque: always_comb at 22:3
     reads x, y, endless
     writes endless
@@ -57,41 +64,55 @@ module top at top
   opaque: always_comb at 48:3
     reads x
     writes started
-  opaque: always_ff at 52:3
+  opaque: always_ff at 53:3
     reads clk, rst_n, set_n, x
     writes set
-  opaque: always_ff at 56:3
+  opaque: always_ff at 57:3
     reads clk, rst_n, x, y
     writes loaded
-  opaque: always_ff at 59:3
+  assign %0: assign at 62:10
+    writes half[3:0]
+  assign %1: assign at 62:28
+    reads x[3:0]
+    writes half[7:4]
+  assign %2: assign at 62:48
+    reads itself
+    writes itself
+  opaque: always_ff at 63:3
+    reads clk, rst_n, x, half
+    writes partly
+  opaque: always_ff at 66:3
+    reads clk, rst_n, x, itself
+    writes own
+  opaque: always_ff at 69:3
     reads clk, rst_n, x
     writes wrong_level
-  opaque: always_ff at 62:3
+  opaque: always_ff at 72:3
     reads clk, rst_n, x
     writes untested
-  opaque: always_ff at 63:3
+  opaque: always_ff at 73:3
     reads clk, x
     writes both
-  opaque: always_ff at 64:3
+  opaque: always_ff at 74:3
     reads clk, a, x
     writes gated
-  opaque: always at 65:3
+  opaque: always at 75:3
     reads clk, x
     writes waited
-  opaque: always at 69:3
+  opaque: always at 79:3
     reads clk, x
     writes forked
-  opaque: always at 72:3
+  opaque: always at 82:3
     reads a
-  opaque: always_comb at 73:3
+  opaque: always_comb at 83:3
     reads a, x
     writes floating
-  opaque: always at 74:3
+  opaque: always at 84:3
     reads clk, a, counted
     writes counted
-  opaque: always at 77:3
+  opaque: always at 87:3
     reads clk, x
     writes returned, file
-  opaque: always at 81:3
+  opaque: always at 91:3
     reads x, go
     writes given

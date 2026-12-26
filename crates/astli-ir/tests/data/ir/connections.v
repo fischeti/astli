@@ -13,7 +13,8 @@ module top (
   output wire [3:0] shared,
   output wire [7:0] swapped,
   output wire [7:0] each,
-  output wire [7:0] implicit_y
+  output wire [7:0] implicit_y,
+  output wire [3:0] listed_y
 );
   wire [7:0] b;
   wire [3:0] z;
@@ -74,6 +75,10 @@ module top (
     .a(e),
     .y(swapped)
   );
+  listed u_listed (
+    .a(a[3:0]),
+    .y(listed_y)
+  );
 endmodule
 
 module child (
@@ -116,4 +121,12 @@ module elements (
 );
   assign y[3:0] = a[7:4];
   assign y[7:4] = a[3:0];
+endmodule
+
+module listed (
+  input wire [3:0] a,
+  output wire [3:0] y
+);
+  wire [3:0] v1 = ~a;
+  assign y = v1;
 endmodule

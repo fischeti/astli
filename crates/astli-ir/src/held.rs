@@ -68,6 +68,9 @@ pub(crate) enum Start {
     Undefined,
     /// An automatic variable of two states.
     Zero,
+    /// A static variable's initial value, which it keeps as long as nothing
+    /// writes it.
+    Given(ValueId),
     /// What the process left there when it last ran, which is a state no
     /// signal shows.
     Kept,
@@ -137,6 +140,14 @@ impl Held {
 
     pub fn declare(&mut self, local: SymbolRef, start: Start) {
         self.locals.insert(local, start);
+    }
+
+    /// Whether `variable` keeps the value it is given before anything runs.
+    pub fn keeps(&self, variable: Variable) -> bool {
+        let Variable::Local(local) = variable else {
+            return false;
+        };
+        matches!(self.locals.get(&local), Some(Start::Given(_)))
     }
 
     /// Ends the block that declares `local`.
@@ -245,9 +256,10 @@ impl Held {
             Variable::Left(_) => return None,
             Variable::Local(local) => {
                 let width = bits.end - bits.start;
-                return match self.locals.get(&local)? {
+                return match *self.locals.get(&local)? {
                     Start::Undefined => Some(values.undef(width, source)),
                     Start::Zero => Some(values.filled(false, width, source)),
+                    Start::Given(value) => Some(values.extract(value, bits.start, width, source)),
                     Start::Kept => None,
                 };
             }
