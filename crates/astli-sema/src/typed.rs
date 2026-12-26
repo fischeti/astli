@@ -105,7 +105,7 @@ pub enum Place {
     /// What a package or a file's top level declares, which has one body
     /// however it is reached: a package's is typed in that body's frame of
     /// [`Built::packages`], which [`Built::frame_of`] finds. A file's top
-    /// level is no frame.
+    /// level is a frame there only where it declares a subroutine.
     Shared { body: BodyId, symbol: SymbolRef },
 }
 

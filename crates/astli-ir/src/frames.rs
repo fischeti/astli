@@ -1,5 +1,5 @@
 //! The typed bodies that what a module runs stands in: those of its own
-//! scopes, and those of the packages whose functions it calls.
+//! scopes, and those of the packages and files whose functions it calls.
 
 use std::cell::OnceCell;
 use std::sync::OnceLock;
@@ -11,7 +11,8 @@ use rustc_hash::FxHashMap;
 use crate::lower::Modules;
 use crate::scopes::{At, Scopes};
 
-/// A design's packages, each typed once for all modules that call into it.
+/// A design's packages, and the top levels of its files that declare a
+/// subroutine, each typed once for all modules that call into it.
 pub(crate) struct Packages {
     built: Built,
     of_scope: FxHashMap<(FileId, ScopeId), usize>,
@@ -65,7 +66,7 @@ impl<'a> Frames<'a> {
     }
 
     /// The function or task `symbol` as `at` sees it, and what it stands in:
-    /// `None` for one of a class, of another module or outside any.
+    /// `None` for one of a class or of another module.
     pub fn subroutine(
         &self,
         scopes: &Scopes,
@@ -77,7 +78,8 @@ impl<'a> Frames<'a> {
                 let (walked, typed) = self.own[at].get_or_init(|| self.typed(scopes, at));
                 (at, walked, typed)
             }
-            // A package names no signal, so it is seen from anywhere.
+            // Neither a package nor a file's top level names a signal, so
+            // it is seen from anywhere.
             None => {
                 let (elaboration, packages) = (self.modules.elaboration, self.modules.packages());
                 let scope = elaboration.design().symbol(symbol).scope;
