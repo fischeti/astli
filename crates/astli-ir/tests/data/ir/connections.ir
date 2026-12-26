@@ -14,6 +14,7 @@ module top at top
   output swapped: array [0:1] of logic [3:0]
   output each: array [0:1] of logic [3:0]
   output implicit_y: logic [7:0]
+  output listed_y: logic [3:0]
   var b: logic [7:0]
   var z: logic signed [3:0]
   var y: logic [7:0]
@@ -55,16 +56,17 @@ module top at top
   %33: 4 = e[7:4]
   %34: 8 = concat %32 %33
   %35: 8 = e
-  assign %2: assign at 40:10
+  %36: 4 = a[3:0]
+  assign %2: assign at 48:10
     reads a
     writes b
-  assign %3: assign at 41:10
+  assign %3: assign at 49:10
     reads y
     writes implicit_y
-  assign %14: connection at 42:59
+  assign %14: connection at 50:59
     reads u_convert.z
     writes extended
-  assign %18: connection at 43:84
+  assign %18: connection at 51:84
     reads u_default.z[1:0]
     writes truncated
   instance u_convert: child at top.u_convert
@@ -125,6 +127,11 @@ module top at top
       reads e
     output y to swapped
       writes swapped
+  instance u_listed: listed at top.u_listed
+    input a = %36
+      reads a[3:0]
+    output y to listed_y
+      writes listed_y
 module child at top.u_convert
   input a: logic [3:0]
   input b: logic signed [7:0]
@@ -180,3 +187,11 @@ module elements at top.u_elements
   assign %1: assign at 18:23
     reads a[3:0]
     writes y[7:4]
+module listed at top.u_listed
+  input a: logic [3:0]
+  output y: logic [3:0]
+  %0: 4 = a
+  %1: 4 = not %0
+  assign %1: assign at 26:19
+    reads a
+    writes y
