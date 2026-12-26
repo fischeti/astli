@@ -986,3 +986,105 @@ fn nothing_named_and_no_package_is_refused() {
         stderr(&output)
     );
 }
+
+#[test]
+fn a_filelist_can_be_one_compilation_unit() {
+    let fixture = Fixture::new("check-single-unit");
+    fixture.file(
+        "pkg.sv",
+        "package p_pkg;\n  localparam int Lanes = 3;\nendpackage\n",
+    );
+    // What each file after it uses: a macro, an include guard's, a time
+    // scale, a net type, and what `$unit` declares and imports.
+    fixture.file(
+        "defs.sv",
+        "`timescale 10ns/1ns\n\
+         `default_nettype none\n\
+         `define WIDTH 8\n\
+         `include \"guarded.svh\"\n\
+         import p_pkg::*;\n\
+         typedef class item;\n",
+    );
+    fixture.file(
+        "guarded.svh",
+        "`ifndef GUARDED\n\
+         `define GUARDED\n\
+         typedef logic [`WIDTH-1:0] byte_t;\n\
+         function automatic byte_t next(byte_t x);\n\
+         \x20 return x + 1;\n\
+         endfunction\n\
+         `endif\n",
+    );
+    fixture.file(
+        "leaf.sv",
+        "`include \"guarded.svh\"\n\
+         module leaf (input wire byte_t d_i, output byte_t q_o);\n\
+         \x20 localparam realtime Delay = 15ns;\n\
+         \x20 assign q_o = next(d_i);\n\
+         \x20 if (Delay != 1.5) $error(\"the time scale is lost\");\n\
+         \x20 if (Lanes != 3 || $bits($unit::byte_t) != 8) $error(\"wrong\");\n\
+         endmodule\n",
+    );
+    fixture.file("item.sv", "class item;\n  int v;\nendclass\n");
+    fixture.file(
+        "top.sv",
+        "module top (input wire byte_t d_i, output byte_t q_o);\n\
+         \x20 leaf u_leaf (.d_i(d_i), .q_o(q_o));\n\
+         endmodule\n",
+    );
+    let good = "pkg.sv\ndefs.sv\nleaf.sv\nitem.sv\ntop.sv\n";
+    fixture.file("good.f", good);
+    fixture.file("bad.f", &format!("{good}bad.sv\nlast.sv\n"));
+    fixture.file(
+        "bad.sv",
+        "typedef int byte_t;\n\
+         `undef WIDTH\n\
+         module bad (input wire item it);\n\
+         \x20 localparam int A = `WIDTH;\n\
+         \x20 localparam int B = last;\n\
+         \x20 leaf u_leaf (.d_i(it.nope), .q_o(undeclared));\n\
+         endmodule\n",
+    );
+    fixture.file("last.sv", "localparam int last = 1;\n");
+    let run = |args: &[&str]| {
+        let args = args.iter().chain(&["--diag", "short", "-I", "."]);
+        driver(&fixture).args(args)
+    };
+
+    let args = ["-f", "good.f", "--top", "top", "--single-unit"];
+    for command in ["check", "elab", "lint"] {
+        let output = run(&[&[command], &args[..]].concat());
+        let said = stderr(&output);
+        assert!(output.status.success(), "{said}");
+        assert!(!said.contains("error"), "{said}");
+    }
+    // Each file on its own sees none of it.
+    let output = run(&["check", "-f", "good.f", "--top", "top"]);
+    let said = stderr(&output);
+    assert!(said.contains("undeclared-name]: `byte_t`"), "{said}");
+
+    // What a file declares again is told, and what the unit does not hold,
+    // or only below, stays an error.
+    let output = run(&["check", "-f", "bad.f", "--top", "bad", "--single-unit"]);
+    assert_eq!(
+        stderr(&output),
+        "bad.sv:1:13: error[declared-twice]: `byte_t` is declared twice in one scope\n\
+         bad.sv:4:22: error[undefined-macro]: `WIDTH is not defined\n\
+         bad.sv:5:22: error[undeclared-name]: `last` is not declared\n\
+         bad.sv:6:24: error[not-in-class]: class `item` has no member `nope`, declared or inherited\n\
+         bad.sv:6:36: error[undeclared-name]: `undeclared` is not declared\n\
+         error: 1 of 6 files has errors\n"
+    );
+
+    // Only a filelist states an order.
+    fixture.file("astli.toml", "");
+    for args in [
+        &["check", "--single-unit"][..],
+        &["check", "top.sv", "--single-unit"],
+    ] {
+        let output = run(args);
+        assert!(!output.status.success());
+        let said = stderr(&output);
+        assert!(said.contains("so it needs `-f` or `-F`"), "{said}");
+    }
+}

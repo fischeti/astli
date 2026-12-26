@@ -1,17 +1,21 @@
 //! What an index answers about a set of files: which a top needs, in what
 //! order, and what is declared twice or nowhere.
 
-use astli_index::{Index, UnknownTop, summarize};
+use astli_index::{Index, Summary, UnknownTop, summarize};
 use astli_preproc::Session;
 
 /// An index over files given as `(path, text)`, each its own unit.
 fn index(files: &[(&str, &str)]) -> Index {
+    Index::new(summaries(files))
+}
+
+fn summaries(files: &[(&str, &str)]) -> Vec<Summary> {
     let summaries = files.iter().map(|(path, text)| {
         let mut session = Session::new();
         let file = session.add(*path, text.to_string());
         summarize(&mut session, file).0
     });
-    Index::new(summaries.collect())
+    summaries.collect()
 }
 
 fn paths(index: &Index, files: &[usize]) -> Vec<String> {
@@ -291,4 +295,32 @@ fn a_redeclaration_matters_only_to_the_files_that_declare_or_use_it() {
     let redeclared = index.redeclared(&[0, 2, 3]);
     assert_eq!(redeclared.len(), 1);
     assert!(!redeclared[0].referenced);
+}
+
+#[test]
+fn in_one_unit_a_top_needs_every_file_that_shares_a_declaration() {
+    let files = [
+        ("cfg_pkg.sv", "package cfg_pkg;\nendpackage\n"),
+        ("import.sv", "import cfg_pkg::*;\n"),
+        ("types.sv", "typedef logic nib_t;\n"),
+        ("defines.sv", "`define W 8\n"),
+        ("spare.sv", "timeunit 1ns;\nmodule spare;\nendmodule\n"),
+        ("top.sv", "module top (input nib_t a);\nendmodule\n"),
+    ];
+    let index = Index::one_unit(summaries(&files));
+    assert_eq!(
+        paths(&index, &index.reachable(&["top"]).unwrap()),
+        [
+            "cfg_pkg.sv",
+            "import.sv",
+            "types.sv",
+            "defines.sv",
+            "top.sv"
+        ]
+    );
+    let index = Index::new(summaries(&files));
+    assert_eq!(
+        paths(&index, &index.reachable(&["top"]).unwrap()),
+        ["top.sv"]
+    );
 }

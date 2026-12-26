@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use astli_package::{Base, Selection, Simulator};
+use astli_package::{Base, Selection, Simulator, mark};
 use astli_text::clean;
 use usage_rs::{Args, Cli, Subcommands, ValueEnum};
 
@@ -144,6 +144,32 @@ impl Sources {
     /// package's.
     pub fn named(&self) -> bool {
         !(self.files.is_empty() && self.filelist.is_empty() && self.relative.is_empty())
+    }
+}
+
+/// How the files of a filelist are compiled.
+#[derive(Args, Default)]
+pub struct UnitArgs {
+    /// Read the files of a filelist as one compilation unit, in its order: a macro, and what a file declares or imports outside a module, reach the files after it
+    #[usage(long)]
+    pub single_unit: bool,
+}
+
+impl UnitArgs {
+    /// Whether the files `sources` names are one compilation unit, which
+    /// only a filelist can say: what the files then mean depends on their
+    /// order, and a package states none.
+    pub fn one(&self, sources: &Sources) -> Result<bool> {
+        if self.single_unit && sources.filelist.is_empty() && sources.relative.is_empty() {
+            return Err(crate::term::error(format!(
+                "{} reads the files of a filelist in its order, so it needs {} or {}",
+                mark::code("--single-unit"),
+                mark::code("-f"),
+                mark::code("-F")
+            ))
+            .into());
+        }
+        Ok(self.single_unit)
     }
 }
 

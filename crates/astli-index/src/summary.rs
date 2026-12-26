@@ -8,7 +8,7 @@ use astli_syntax::SyntaxKind::ENVELOPE;
 use astli_syntax::SyntaxToken;
 use astli_text::{LineCol, Origins, SourceId};
 
-use crate::names::{Role, names, package_checkers, stub};
+use crate::names::{Role, names, package_checkers, shares, stub};
 
 /// What a top-level declaration declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -123,6 +123,11 @@ pub struct Summary {
     /// stub for definitions a library supplies, whose ports a check reads
     /// but which a tool given the library needs none of.
     pub stub: bool,
+    /// Whether the file declares or imports anything at its top level but
+    /// design elements, packages and classes, such as a typedef or a
+    /// function: what only its compilation unit sees, and no
+    /// [`Declaration`] names.
+    pub shares: bool,
 }
 
 impl Summary {
@@ -170,8 +175,10 @@ impl Summary {
             .path(file)
             .map(Path::to_path_buf)
             .unwrap_or_default();
-        let includes = origins
-            .files()
+        // A file's headers are added after it, and those of the files one
+        // compilation unit holds before it are not its own.
+        let includes = (origins.files())
+            .skip_while(|&other| other != file)
             .filter(|&other| {
                 let root = origins.include_trace(other).last();
                 root.is_some_and(|site| origins.spelled(site).src_id == file)
@@ -197,6 +204,7 @@ impl Summary {
             includes,
             encrypted: parsed.directives().any(|token| token.kind() == ENVELOPE),
             stub: stub(&parsed.root),
+            shares: shares(&parsed.root),
         }
     }
 }

@@ -48,9 +48,9 @@ pub struct SymbolRef {
     pub symbol: SymbolId,
 }
 
-/// The HIRs of the files a design is made of, each its own compilation unit,
-/// and the two namespaces they share: design elements (modules, interfaces,
-/// programs) and packages.
+/// The HIRs of the files a design is made of, each its own compilation unit
+/// or [all of them one](Design::one_unit), and the two namespaces they
+/// share: design elements (modules, interfaces, programs) and packages.
 ///
 /// A name declared twice in one of them is the last file's, as a filelist
 /// compiled in order has it. Which one a compiler would keep is a guess,
@@ -83,6 +83,20 @@ pub struct Design {
     /// The names regions left opaque at the top of a file spell, each with
     /// the first region that spells it.
     opaque: FxHashMap<Box<str>, (FileId, OpaqueId)>,
+    /// What the files share besides, where they are one compilation unit.
+    unit: Option<Unit>,
+}
+
+/// What the files of one compilation unit declare and import at their top
+/// level, `$unit`, which each sees of the files before it.
+#[derive(Debug, Default)]
+struct Unit {
+    /// The declaration each name has, design elements and packages aside,
+    /// and the first file to declare it, if only by a forward typedef.
+    declared: FxHashMap<Box<str>, (SymbolRef, FileId)>,
+    /// The files that import at their top level, or hold a region there that
+    /// is not lowered, in order.
+    open: Vec<FileId>,
 }
 
 /// What a `bind` adds its instances to. A name alone is a definition, or
@@ -243,7 +257,93 @@ impl Design {
             ambiguous,
             twice,
             opaque,
+            unit: None,
         }
+    }
+
+    /// A design of `files`, one compilation unit in this order: what one
+    /// declares or imports outside any design element, the files after it
+    /// see. Their spans must resolve against the same origins, so that a
+    /// finding in one can point into another.
+    pub fn one_unit(files: Vec<Arc<Hir>>) -> Design {
+        let mut design = Design::new(files);
+        let mut unit = Unit::default();
+        for (file, hir) in design.files() {
+            let root = &hir[hir.root()];
+            for member in &root.members {
+                let &Member::Declare(symbol) = member else {
+                    continue;
+                };
+                let kind = &hir[symbol].kind;
+                if matches!(kind, SymbolKind::Definition { .. }) {
+                    continue;
+                }
+                let at = SymbolRef { file, symbol };
+                let name = hir[symbol].name.text.clone();
+                let (first, _) = unit.declared.entry(name).or_insert((at, file));
+                if announces(&design.symbol(*first).kind) && !announces(kind) {
+                    *first = at;
+                }
+            }
+            let imports = |member: &Member| matches!(member, Member::Import(it) if !it.export);
+            if root.opaque || root.members.iter().any(imports) {
+                unit.open.push(file);
+            }
+        }
+        design.unit = Some(unit);
+        design
+    }
+
+    /// What the compilation unit of `file` declares as `name` in another of
+    /// its files, design elements and packages aside: one before `file`, or
+    /// any if `anywhere`. A subroutine is declared in the whole of the unit.
+    pub(crate) fn unit_declares(
+        &self,
+        file: FileId,
+        name: &str,
+        anywhere: bool,
+    ) -> Option<SymbolRef> {
+        let &(at, since) = self.unit.as_ref()?.declared.get(name)?;
+        let seen = || {
+            since < file
+                || anywhere
+                || matches!(self.symbol(at).kind, SymbolKind::Subroutine { .. })
+        };
+        (at.file != file && seen()).then_some(at)
+    }
+
+    /// `at`, or what a file after it in its compilation unit declares for it
+    /// if it is a forward typedef at the top level.
+    fn announced(&self, at: SymbolRef) -> SymbolRef {
+        let symbol = self.symbol(at);
+        match symbol.kind {
+            SymbolKind::Forward if symbol.scope == self[at.file].root() => {
+                (self.unit_declares(at.file, &symbol.name.text, true)).unwrap_or(at)
+            }
+            _ => at,
+        }
+    }
+
+    /// What `$unit::name` refers to in `file`.
+    pub(crate) fn unit_member(&self, file: FileId, name: &str) -> Resolution {
+        let root = |file: FileId| self[file].root();
+        if let Some(symbol) = self.declared(file, root(file), name) {
+            return Resolution::Declared(self.announced(SymbolRef { file, symbol }));
+        }
+        if let Some(at) = self.unit_declares(file, name, true) {
+            return Resolution::Declared(at);
+        }
+        match (self.open_before(file).chain([file])).any(|it| self[it][root(it)].opaque) {
+            true => Resolution::UNRESOLVED,
+            false => Resolution::Undeclared(Searched::Package),
+        }
+    }
+
+    /// The files of `file`'s compilation unit before it whose top level may
+    /// show it more than [`Design::unit_declares`] tells.
+    fn open_before(&self, file: FileId) -> impl Iterator<Item = FileId> + '_ {
+        let open = self.unit.iter().flat_map(|unit| &unit.open);
+        open.copied().take_while(move |&it| it < file)
     }
 
     /// What `bind` of `file` binds into.
@@ -358,8 +458,9 @@ impl Design {
     /// What `name`, used in `scope` of `file`, refers to, as `filter` has
     /// it: what the scope declares, then what it imports by name and by
     /// wildcard, then in a class what it inherits, then the same in each
-    /// scope around it, up to the file's top level, and past the file a
-    /// module, interface or program of the design. Where nothing declares
+    /// scope around it, up to the file's top level, or its compilation
+    /// unit's where that holds more files, and past it a module, interface
+    /// or program of the design. Where nothing declares
     /// it but what sema cannot see may, it is unknown: an import of a
     /// package no file declares, a class with a base not known, a region
     /// not lowered, a name of `std`, or one a file's opaque top level
@@ -405,12 +506,30 @@ impl Design {
                 && (filter.declared).is_none_or(|declared| declared(scope, symbol))
                 && admits(SymbolRef { file, symbol })
             {
-                return Resolution::Declared(SymbolRef { file, symbol });
+                return Resolution::Declared(self.announced(SymbolRef { file, symbol }));
+            }
+            let top_level = scope == hir.root();
+            if top_level
+                && let Some(at) = self.unit_declares(file, name, filter.declared.is_none())
+                && admits(at)
+            {
+                return Resolution::Declared(at);
             }
             match self.imported(file, scope, name, 0) {
                 found @ Resolution::Declared(at) if admits(at) => return found,
                 Resolution::Unknown(why) => unclear(&mut unknown, why.reason()),
                 _ => {}
+            }
+            for file in self.open_before(file).filter(|_| top_level) {
+                let root = self[file].root();
+                match self.imported(file, root, name, 0) {
+                    found @ Resolution::Declared(at) if admits(at) => return found,
+                    Resolution::Unknown(why) => unclear(&mut unknown, why.reason()),
+                    _ => {}
+                }
+                if self[file][root].opaque {
+                    unclear(&mut unknown, self.opaque_in(file, root));
+                }
             }
             if hir[scope].kind == ScopeKind::Class
                 && let Some(owner) = hir[scope].owner

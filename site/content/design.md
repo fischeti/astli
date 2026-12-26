@@ -27,7 +27,7 @@ Used by `astli check`, `astli elab`, `astli files`, `astli pickle`, `astli build
 - An instance or a connection a macro writes counts like any other.
 
 !!! note "Separate compilation units"
-    Each file is its own compilation unit. A declaration outside any `module`, `interface` or `package` belongs to its file, and other files cannot see it.
+    Each file is its own compilation unit. A declaration outside any `module`, `interface` or `package` belongs to its file, and other files cannot see it, nor its macros. For a filelist that relies on it, see [one compilation unit](#one-compilation-unit).
 
 ## Defining a design
 
@@ -51,6 +51,18 @@ astli check -f design.f -I include -D SIM  # Combine a filelist with additional 
 A filelist may name environment variables, as `$ROOT` or `${PROJ_DIR}`. One that is not set is an error.
 
 A file named more than once, by one filelist or several, is read once, where it is first named.
+
+### One compilation unit
+
+Some filelists name a file of macros among the sources, and expect the files after it to see them, as Verilator and most other tools have it. `--single-unit` makes `check`, `lint` and `elab` read a filelist that way:
+
+```sh
+astli check -f design.f --top soc_top --single-unit
+```
+
+The files are then read in the filelist's order as one compilation unit. A `` `define ``, a `` `timescale `` or a `` `default_nettype `` stays in force in the files after it, and those files see what it declares or imports outside a module.
+
+What the files mean then depends on their order, which only a filelist states, so the flag is an error in a [package](packages.md) or for files named alone. It also takes longer, since each file has to wait for the one before. In new code, `` `include `` the header that defines the macros, and put shared declarations in a package.
 
 ## Top-level modules and elaboration
 

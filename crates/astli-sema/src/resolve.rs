@@ -6,8 +6,10 @@
 //! wildcard. In a class, what it inherits comes after what it declares;
 //! where a class it extends is not known, the name may be one, so a name
 //! nothing declares is unknown, but one declared around the class is found
-//! there. Past the file, a name may be a module, interface or program of
-//! the design. `pkg::name` is looked for in the package alone, and what the
+//! there. Where a design's files are one compilation unit, what the files
+//! before it declare and import at their top level is seen as the file's own
+//! is. Past the file, a name may be a module, interface or program of the
+//! design. `pkg::name` is looked for in the package alone, and what the
 //! package exports; `C::name`, `this.name` and `super.name` in the class and
 //! what it inherits, the randomized object's class in a `randomize() with`.
 //!
@@ -1518,12 +1520,7 @@ impl<'d> Resolver<'d> {
         let hir = self.hir;
         let found = match &hir[base].kind {
             ExprKind::System(unit) if &**unit == "$unit" => {
-                let root = hir.root();
-                match self.design.declared(self.file, root, &name.text) {
-                    Some(symbol) => self.here(symbol),
-                    None if hir[root].opaque => Resolution::UNRESOLVED,
-                    None => Resolution::Undeclared(Searched::Package),
-                }
+                self.design.unit_member(self.file, &name.text)
             }
             // In an object's `randomize() with {…}`, a name around the call
             // rather than the object's member.

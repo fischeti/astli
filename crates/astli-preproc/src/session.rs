@@ -125,13 +125,20 @@ impl<'a> Session<'a> {
     /// Fully expands `file` from the build's definitions, resolving
     /// conditionals and following `` `include `` directives.
     pub fn expand(&mut self, file: SourceId) -> Expanded {
+        self.expand_from(file, self.defined.clone())
+    }
+
+    /// Fully expands `file` as [`expand`](Session::expand) does, but from
+    /// `macros`: what [`Expanded::macros`] says the file before it left
+    /// defined, where both are one compilation unit.
+    pub fn expand_from(&mut self, file: SourceId, macros: MacroTable) -> Expanded {
         expand::file(
             &mut self.origins,
             &mut self.lexed,
             &self.build,
             self.reader,
             file,
-            self.defined.clone(),
+            macros,
         )
     }
 }

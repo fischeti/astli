@@ -265,13 +265,14 @@ against everything.
 ## Cost of a table per file
 
 Each file starts from a table of its own, as its own compilation unit
-(3.12.1), holding only the predefined macros and the build's.
+(3.12.1), holding only the predefined macros and the build's. In one unit
+over a filelist's files ([D17](plan.md#4-decisions)), `Session::expand_from`
+starts each from the table the file before it left.
 `astli parse -I` seeds raw mode's arities by running a full expansion and
 keeping only the final table. On a typical file that is 3.4 ms, over half of
 it re-reading the same headers. Caching the table per build is unsound,
 because include guards make a header's effect depend on the table at the
-include site. The levers are a byte store shared across a run and a
-single-compilation-unit mode;
+include site. The lever is a byte store shared across a run;
 [limitations](limitations.md#every-include-reads-and-lexes-its-file-again)
 has what re-reading costs the commands that expand, and when a store would
 pay.

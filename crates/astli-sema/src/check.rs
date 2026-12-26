@@ -306,7 +306,11 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                     let mut bounds = Vec::new();
                     declared_bounds(hir, &hir[*symbol].kind, &mut bounds);
                     constants.extend(bounds.into_iter().map(|expr| (expr, generated)));
-                    if let Some(mut diagnostic) = redeclared(hir, *symbol, &mut declared) {
+                    let at = SymbolRef {
+                        file,
+                        symbol: *symbol,
+                    };
+                    if let Some(mut diagnostic) = redeclared(design, at, &mut declared) {
                         if generated == Generated::Maybe {
                             diagnostic.severity = Severity::Warning;
                         }
@@ -738,21 +742,23 @@ fn imported(design: &Design, import: &Import, found: &mut Vec<Diagnostic>) {
     }
 }
 
-/// `symbol`'s declaration, if it is the second of its name in a scope whose
-/// first of each is in `declared`. A declaration that announces another, a
+/// The declaration of `at`, if it is the second of its name in a scope whose
+/// first of each in its file is in `declared`: a compilation unit's top
+/// level may be in several. A declaration that announces another, a
 /// forward `typedef`, an `extern` or a prototype, is none; nor is a
 /// constraint, which a class may declare with no body and define outside
 /// it, nor a generate block's label, which each arm of one construct may
 /// share, nor what sema leaves opaque.
 fn redeclared(
-    hir: &Hir,
-    symbol: SymbolId,
-    declared: &mut FxHashMap<Box<str>, SymbolId>,
+    design: &Design,
+    at: SymbolRef,
+    declared: &mut FxHashMap<Box<str>, SymbolRef>,
 ) -> Option<Diagnostic> {
-    let name = &hir[symbol].name;
-    let exempt = |symbol: SymbolId| {
+    let hir = &design[at.file];
+    let name = &design.symbol(at).name;
+    let exempt = |at: SymbolRef| {
         matches!(
-            hir[symbol].kind,
+            design.symbol(at).kind,
             SymbolKind::Forward
                 | SymbolKind::Definition {
                     prototype: true,
@@ -767,12 +773,20 @@ fn redeclared(
                 | SymbolKind::Other(_)
         )
     };
-    if name.text.is_empty() || exempt(symbol) {
+    if name.text.is_empty() || exempt(at) {
         return None;
     }
-    let first = *declared.entry(name.text.clone()).or_insert(symbol);
-    (first != symbol && !exempt(first))
-        .then(|| diagnostics::declared_twice(&name.text, name.span, hir[first].name.span))
+    let element = matches!(design.symbol(at).kind, SymbolKind::Definition { .. });
+    let first = *declared.entry(name.text.clone()).or_insert_with(|| {
+        // A design element two files declare is told for the whole design.
+        (design.unit_declares(at.file, &name.text, true))
+            .filter(|it| design.symbol(at).scope == hir.root() && !element && it.file < at.file)
+            .unwrap_or(at)
+    });
+    (first != at && !exempt(first)).then(|| {
+        let first = design.symbol(first).name.span;
+        diagnostics::declared_twice(&name.text, name.span, first)
+    })
 }
 
 /// Each unsized literal among the operands of a concatenation, or of a

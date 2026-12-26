@@ -50,7 +50,7 @@ use rayon::prelude::*;
 use usage_rs::{Args, RunWith};
 
 use crate::analysis::{self, Analysis, Designs};
-use crate::cli::{BuildArgs, FeatureArgs, Members, Sources};
+use crate::cli::{BuildArgs, FeatureArgs, Members, Sources, UnitArgs};
 use crate::cmd::{self, Ctx, Outcome};
 use crate::discovery::{Plan, Whose};
 use crate::error::{Error, Result};
@@ -65,6 +65,8 @@ use crate::term;
 pub struct Check {
     #[usage(flatten)]
     pub sources: Sources,
+    #[usage(flatten)]
+    pub unit: UnitArgs,
     #[usage(flatten)]
     pub members: Members,
     #[usage(flatten)]
@@ -94,6 +96,7 @@ impl RunWith<Ctx<'_>> for Check {
     fn run_with(mut self, ctx: Ctx<'_>) -> Result {
         let Ctx { out, run } = ctx;
         points::asked(self.tests, self.sources.named())?;
+        let one_unit = self.unit.one(&self.sources)?;
         if self.synthesis {
             if self.top.is_empty() {
                 return Err(term::error(format!(
@@ -114,7 +117,8 @@ impl RunWith<Ctx<'_>> for Check {
             self.sources.named(),
             out,
             |out, target| {
-                let plan = Plan::new(target, &self.sources, &self.features, &self.build, run)?;
+                let mut plan = Plan::new(target, &self.sources, &self.features, &self.build, run)?;
+                plan.one_unit = one_unit;
                 let mut designs = Designs::of(out, &plan, &self.top, self.tests, &self.param, run)?;
                 for top in designs.chosen.iter_mut().flat_map(|it| &mut it.tops) {
                     top.synthesis |= self.synthesis;

@@ -11,7 +11,7 @@ refusal), make it do that as well.
 
 The lexer keeps the stack of versions as it reads a buffer, so a version a
 file names does not reach a file it includes, or the next file of a
-compilation unit, as the standard has it. A version it does not define is
+compilation unit read with `--single-unit`, as the standard has it. A version it does not define is
 read as the one in force, without an error. **Revisit when** real input
 relies on either. **Where** `astli-syntax/src/lexer.rs`
 
@@ -902,8 +902,9 @@ alone would not be. **Revisit when** a design needs more. **Where**
 A file that sets no time unit takes 1ns/1ns ([S41](sema.md#decisions)),
 where a compiler reading a filelist takes the last `` `timescale `` of a
 file before it, so a testbench relying on another file's `1ns/1ps` gets
-`1.5ns` rounded to 2. **Revisit when** a design's values depend on a
-`` `timescale `` another file sets: a build's order would decide it.
+`1.5ns` rounded to 2. `--single-unit` reads a filelist as such a compiler
+does. **Revisit when** a package's values depend on a `` `timescale ``
+another file sets: a build's order would decide it.
 **Where** `astli-sema/src/lower.rs`
 
 ### A tolerance range is not evaluated
@@ -986,7 +987,18 @@ name declared at the top of one file is not seen from another, nor what an
 `import` there makes visible. OpenTitan's fault-injection interfaces name
 UVM's `UVM_MEDIUM` without importing `uvm_pkg`, found in its flow through
 an earlier file's import, 18 names the corpus gate counts undeclared.
-**Revisit when** one unit over all files is built.
+A filelist read with `--single-unit` has one `$unit`; a package has no
+order to read one in. **Revisit when** a package cannot `import` or
+`` `include `` what it needs instead.
+
+### A method defined in another file than its class is not read
+
+`function int C::f();` is lowered into the class `C` its own file declares.
+With `--single-unit` the class may be in a file before it, and the method is
+then left opaque and told as unsupported, and what no file declares is
+unknown in the files after it rather than an error. **Revisit when** a
+testbench read so splits a class. **Where** `member_of_class` in
+`astli-sema/src/lower.rs`
 
 ## Index
 
@@ -1017,7 +1029,11 @@ renames such a local name along with the declaration it shares a name with.
 
 `--top` drops a file of `` `define ``s alone. Each file is its own unit
 ([D17](plan.md#4-decisions)), so its definitions reached no other file
-anyway. **Revisit when** one compilation unit over all files is built.
+anyway. Under `--single-unit` they do, and it is kept, but a file that
+declares a module besides its macros is still dropped where no top builds
+the module, and what is wrong in it then not told. `files`, whose list would
+lack those macros, does not take the flag. **Revisit when** `files` is to
+prune a filelist read as one unit.
 **Where** `astli-index/src/index.rs`
 
 ## The word IR
