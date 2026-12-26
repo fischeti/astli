@@ -1,7 +1,7 @@
 $ astli elab --ir --top ara_synth -F ara/variants/default/filelist.f
 157 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top cheshire_synth -F cheshire/variants/default/filelist.f
-738 modules; opaque: 1 processes, 0 assignments, 26 connections, 0 others; 11 reach beyond their module
+738 modules; opaque: 0 processes, 0 assignments, 26 connections, 0 others; 11 reach beyond their module
 $ astli elab --ir --top cv32e40p_core -F cv32e40p/variants/default/filelist.f
 24 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top cva6 -F cva6/variants/default/filelist.f
@@ -29,7 +29,7 @@ $ astli elab --ir --top opope_wrap -F opope/variants/default/filelist.f
 $ astli elab --ir --top pulp_c910_synth -F pulp_c910/variants/default/filelist.f
 462 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top redmule_synth -F redmule/variants/default/filelist.f
-61 modules; opaque: 2 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+61 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top serial_link_synth -F serial_link/variants/default/filelist.f
 37 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top snitch_cluster_wrapper -F snitch_cluster/variants/minimal/filelist.f

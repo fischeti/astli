@@ -9,6 +9,8 @@ module top (
   output logic [7:0] halved, repeated, done, inner, bounded, held,
   output logic [3:0] count, found, zeros,
   output logic [3:0][7:0] swapped,
+  output logic [8:0] below, up_to,
+  output logic [3:0] signed_to,
   output logic [7:0] table_o[3]
 );
   logic [7:0] grid[3][1:0];
@@ -87,6 +89,15 @@ module top (
       if (words[i][7]) break;
       inner[7:4] = inner[7:4] ^ 4'(i);
     end
+  end
+  // As far as a signal says, which is no further than its bits can.
+  always_comb begin
+    below = '0;
+    up_to = '0;
+    signed_to = '0;
+    for (int i = 0; i < x[2:0]; i++) below[i] = 1'b1;
+    for (int i = 0; i <= y[2:0]; i++) up_to[i] = x[i];
+    for (int i = 3; i >= signed'({1'b0, x[1:0]}); i--) signed_to[i] = y[i];
   end
   // Past either end nothing is written.
   always_comb begin

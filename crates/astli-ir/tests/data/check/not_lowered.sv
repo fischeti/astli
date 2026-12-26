@@ -21,7 +21,7 @@ module top (
   assign outside = a;
   always_comb begin
     ended = '0;
-    for (int i = 0; i < d; i++) ended ^= d >> i;
+    for (int i = 0; i < d + n; i++) ended ^= d >> i;
   end
   always_comb picked[n] = a;
   always_ff @(posedge clk) if (a) ports[n] <= d;

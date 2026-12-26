@@ -11,7 +11,7 @@ $ cd designs/bsg-manycore && astli elab --ir --top bsg_manycore_pod_ruche_array 
 $ cd designs/caliptra && astli elab --ir --top caliptra_top -f variants/core/synth.f --single-unit
 940 modules; opaque: 76 processes, 154 assignments, 5 connections, 0 others; 238 reach beyond their module
 $ cd designs/cheshire && astli elab --ir --top cheshire_synth -f variants/default/synth.f
-738 modules; opaque: 1 processes, 0 assignments, 26 connections, 0 others; 11 reach beyond their module
+738 modules; opaque: 0 processes, 0 assignments, 26 connections, 0 others; 11 reach beyond their module
 $ cd designs/cv32e40p && astli elab --ir --top cv32e40p_core -f variants/default/synth.f
 24 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/cva6 && astli elab --ir --top cva6 -f variants/default/synth.f
@@ -49,7 +49,7 @@ $ cd designs/opope && astli elab --ir --top opope_wrap -f variants/default/synth
 $ cd designs/pulp_c910 && astli elab --ir --top pulp_c910_synth -f variants/default/synth.f
 462 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/redmule && astli elab --ir --top redmule_synth -f variants/default/synth.f
-61 modules; opaque: 2 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+61 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/saturn && astli elab --ir --top ChipTop -f variants/rocketv256d128/synth.f
 592 modules; opaque: 0 processes, 1 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/serial_link && astli elab --ir --top serial_link_synth -f variants/default/synth.f
