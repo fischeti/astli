@@ -22,6 +22,13 @@ module inverter (input logic [3:0] a, output logic [3:0] y);
   assign y = ~a;
 endmodule
 
+// A net declared again as the port it is, whose initialiser is an assignment.
+module listed (a, y);
+  input [3:0] a;
+  output [3:0] y;
+  wire [3:0] y = ~a;
+endmodule
+
 module top (
   input logic [7:0] a,
   input logic signed [3:0] s,
@@ -32,7 +39,8 @@ module top (
   output logic [1:0] truncated,
   output logic [3:0] shared,
   output logic [3:0] swapped[2], each[2],
-  output logic [7:0] implicit_y
+  output logic [7:0] implicit_y,
+  output logic [3:0] listed_y
 );
   logic [7:0] b;
   logic signed [3:0] z;
@@ -46,4 +54,5 @@ module top (
   child #(.W(8)) u_star (.z(), .*);
   inverter u_each[4:3] (.a(e), .y(each));
   elements u_elements (.a(e), .y(swapped));
+  listed u_listed (.a(a[3:0]), .y(listed_y));
 endmodule

@@ -512,31 +512,24 @@ impl<'a> Lower<'a> {
                         continue;
                     };
                     let name = hir[data.symbol].name.span;
-                    let (kind, what) = match &hir[data.symbol].kind {
-                        SymbolKind::Net(_) => {
-                            if self.net(body, data.symbol, init, source(name)) {
-                                continue;
-                            }
-                            let stopped = self.stopped("this initial value", source(name));
-                            (NodeKind::Opaque(stopped), What::Assign)
+                    let net = match &hir[data.symbol].kind {
+                        SymbolKind::Net(_) => true,
+                        // `output y; wire y = a;`
+                        SymbolKind::Port(port) => port.keyword.is_some_and(|it| it.is_net_type()),
+                        _ => false,
+                    };
+                    let (kind, what) = if net {
+                        if self.net(body, data.symbol, init, source(name)) {
+                            continue;
                         }
-                        _ => (NodeKind::Simulation, What::Initial),
+                        let stopped = self.stopped("this initial value", source(name));
+                        (NodeKind::Opaque(stopped), What::Assign)
+                    } else {
+                        (NodeKind::Simulation, What::Initial)
                     };
                     let driver = Driver::Init(data.symbol);
                     let found = self.driven(at, file, driver);
                     self.node(kind, (what, driver), at, file, name, found);
-                }
-                // An input's is what an instance that leaves it out gives it.
-                typed::Member::Declare { symbol, .. } => {
-                    if let SymbolKind::Port(port) = &hir[*symbol].kind
-                        && port.default.is_some()
-                        && port.direction == Some(OUTPUT_KW)
-                    {
-                        let driver = Driver::Init(*symbol);
-                        let found = self.driven(at, file, driver);
-                        let (kind, by) = (NodeKind::Simulation, (What::Initial, driver));
-                        self.node(kind, by, at, file, hir[*symbol].name.span, found);
-                    }
                 }
                 typed::Member::Assign(assigns) => {
                     for &assign in assigns {
