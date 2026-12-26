@@ -24,7 +24,7 @@ set -euo pipefail
 repos=(
     "https://github.com/pulp-platform/common_cells e73baaec2ca665cd80c3c384e9258e35242b829c"
     "https://github.com/openhwgroup/cva6 742dc82a0c706e0a3bfb98b709fd3ee06d50d12a"
-    "https://github.com/lowRISC/ibex a896ef22777a40ad3f5a2a3b97fecd5116480c4c"
+    "https://github.com/lowRISC/ibex 35c95d7a1324bcb6cd0a89c4276949301e8b4823"
     "https://github.com/lowRISC/opentitan 478afb033bb2d3e62cb4c5dd097f578de461b2b5"
     "https://github.com/pulp-platform/axi 70b8e54fd460e3308e58be596ceb3566a6e3576e"
     "https://github.com/pulp-platform/FlooNoC c48b6456079b634ccce94231f619bf5990d18331"
