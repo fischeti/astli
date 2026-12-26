@@ -241,7 +241,7 @@ fn corpus_lowers_and_resolves() {
                 let kind = match resolution {
                     Resolution::Declared(at) if design.is_implicit(at) => "implicit",
                     Resolution::Declared(_) => "declared",
-                    Resolution::Unknown => "unknown",
+                    Resolution::Unknown(_) => "unknown",
                     Resolution::Undeclared(_) if packages.contains(&id) => "missing package",
                     Resolution::Undeclared(_) => "undeclared",
                 };

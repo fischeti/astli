@@ -2,6 +2,7 @@
 // gives what is computed from it.
 package twice;
   localparam int P = 1;
+  localparam int R = 1;
 endpackage
 
 package twice;
@@ -46,6 +47,18 @@ module imports_twice;
   import twice::*;
   localparam int Named = twice::Q;
   localparam int Imported = Q;
+endmodule
+
+// What only the package not kept declares, through one that exports it.
+package relay;
+  import twice::*;
+  export twice::*;
+endpackage
+
+module exports_twice;
+  import relay::*;
+  localparam int Named = relay::R;
+  localparam int Imported = R;
 endmodule
 
 // A value computed from two unknowns keeps the reason of the first.

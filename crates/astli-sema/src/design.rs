@@ -363,7 +363,8 @@ impl Design {
     /// it but what sema cannot see may, it is unknown: an import of a
     /// package no file declares, a class with a base not known, a region
     /// not lowered, a name of `std`, or one a file's opaque top level
-    /// spells.
+    /// spells. The reason is the first of these met, from `scope` out, that
+    /// is a region or a package two files declare.
     pub(crate) fn lookup(
         &self,
         file: FileId,
@@ -386,7 +387,7 @@ impl Design {
     ) -> Resolution {
         let hir = &self[file];
         let admits = |at: SymbolRef| !filter.definition || is_definition(&self.symbol(at).kind);
-        let mut unknown = false;
+        let mut unknown = None;
         let mut at = Some(scope);
         while let Some(scope) = at {
             if let Some(object) = filter.object
@@ -396,7 +397,7 @@ impl Design {
                 match object.class.map(|class| self.class_member(class, name)) {
                     Some(Resolution::Undeclared(_)) if !CLASS_METHODS.contains(&name) => {}
                     Some(found @ Resolution::Declared(_)) => return found,
-                    _ => unknown = true,
+                    _ => unclear(&mut unknown, Reason::Unresolved),
                 }
             }
             if let Some(symbol) = self.declared(file, scope, name)
@@ -408,7 +409,7 @@ impl Design {
             }
             match self.imported(file, scope, name, 0) {
                 found @ Resolution::Declared(at) if admits(at) => return found,
-                Resolution::Unknown => unknown = true,
+                Resolution::Unknown(why) => unclear(&mut unknown, why.reason()),
                 _ => {}
             }
             if hir[scope].kind == ScopeKind::Class
@@ -420,23 +421,31 @@ impl Design {
                 };
                 let found = match depth < BASE_DEPTH {
                     true => self.inherited_at(class, name, depth + 1),
-                    false => Resolution::Unknown,
+                    false => Resolution::UNRESOLVED,
                 };
                 match found {
                     found @ Resolution::Declared(at) if admits(at) => return found,
-                    Resolution::Unknown => unknown = true,
+                    Resolution::Unknown(why) => unclear(&mut unknown, why.reason()),
                     _ => {}
                 }
             }
-            unknown |= hir[scope].opaque;
+            if hir[scope].opaque {
+                unclear(&mut unknown, self.opaque_in(file, scope));
+            }
             at = hir[scope].parent;
         }
         if let Some(definition) = self.definition(name) {
             return Resolution::Declared(definition);
         }
-        match unknown || STD.contains(&name) || self.spelled_opaque(name) {
-            true => Resolution::Unknown,
-            false => Resolution::Undeclared(Searched::Scopes),
+        if let Some(&(file, opaque)) = self.opaque.get(name) {
+            unclear(&mut unknown, Reason::Opaque(file, opaque));
+        }
+        if STD.contains(&name) {
+            unclear(&mut unknown, Reason::Unresolved);
+        }
+        match unknown {
+            Some(why) => Resolution::unknown(why),
+            None => Resolution::Undeclared(Searched::Scopes),
         }
     }
 
@@ -488,21 +497,21 @@ impl Design {
         if let Some(import) = by_name {
             // An item its package lacks is the import's error, not the use's.
             return match self.member_of(&import.package.text, name, depth) {
-                Resolution::Undeclared(_) => Resolution::Unknown,
+                Resolution::Undeclared(_) => Resolution::UNRESOLVED,
                 found => found,
             };
         }
-        let mut unknown = false;
+        let mut unknown = None;
         for import in imports().filter(|import| import.item.is_none()) {
             match self.member_of(&import.package.text, name, depth) {
                 Resolution::Undeclared(_) => {}
-                Resolution::Unknown => unknown = true,
+                Resolution::Unknown(why) => unclear(&mut unknown, why.reason()),
                 found => return found,
             }
         }
         match unknown {
-            true => Resolution::Unknown,
-            false => Resolution::Undeclared(Searched::Scopes),
+            Some(why) => Resolution::unknown(why),
+            None => Resolution::Undeclared(Searched::Scopes),
         }
     }
 
@@ -513,12 +522,12 @@ impl Design {
         let Some(at) = self.package(package) else {
             return match package {
                 "std" if !STD.contains(&name) => Resolution::Undeclared(Searched::Package),
-                _ => Resolution::Unknown,
+                _ => Resolution::UNRESOLVED,
             };
         };
         let hir = &self[at.file];
         let SymbolKind::Definition { scope, .. } = hir[at.symbol].kind else {
-            return Resolution::Unknown;
+            return Resolution::UNRESOLVED;
         };
         if let Some(symbol) = self.declared(at.file, scope, name) {
             return Resolution::Declared(SymbolRef {
@@ -527,9 +536,14 @@ impl Design {
             });
         }
         if depth == EXPORT_DEPTH {
-            return Resolution::Unknown;
+            return Resolution::UNRESOLVED;
         }
-        let mut unknown = self.is_ambiguous(package) || hir[scope].opaque;
+        let mut unknown = None;
+        if self.is_ambiguous(package) {
+            unknown = Some(Reason::Twice(at));
+        } else if hir[scope].opaque {
+            unknown = Some(self.opaque_in(at.file, scope));
+        }
         for member in &hir[scope].members {
             match member {
                 // `export *::*` exports whatever the package imports; `export
@@ -542,7 +556,7 @@ impl Design {
                     };
                     match found {
                         Resolution::Undeclared(_) => {}
-                        Resolution::Unknown => unknown = true,
+                        Resolution::Unknown(why) => unclear(&mut unknown, why.reason()),
                         found => return found,
                     }
                 }
@@ -550,8 +564,17 @@ impl Design {
             }
         }
         match unknown {
-            true => Resolution::Unknown,
-            false => Resolution::Undeclared(Searched::Package),
+            Some(why) => Resolution::unknown(why),
+            None => Resolution::Undeclared(Searched::Package),
+        }
+    }
+
+    /// Why what `scope` of `file`, an opaque one, does not declare is
+    /// unknown: the first region it holds.
+    fn opaque_in(&self, file: FileId, scope: ScopeId) -> Reason {
+        match self[file].first_opaque(scope) {
+            Some(opaque) => Reason::Opaque(file, opaque),
+            None => Reason::Unresolved,
         }
     }
 
@@ -559,93 +582,6 @@ impl Design {
     /// `name`, which may be a module or package it declares.
     pub(crate) fn spelled_opaque(&self, name: &str) -> bool {
         self.opaque.contains_key(name)
-    }
-
-    /// Why `name`, used in `scope` of `file`, is unknown where
-    /// [`lookup`](Design::lookup) finds it so: the first cause the lookup
-    /// meets, from the innermost scope out. A package an import names that
-    /// two files declare, or that leaves a region opaque; a region the
-    /// scope leaves opaque; a region a file's top level leaves opaque that
-    /// spells the name. Asked only once a name is unknown, so the lookup
-    /// itself keeps no reason.
-    pub(crate) fn hidden(&self, file: FileId, scope: ScopeId, name: &str) -> Reason {
-        let hir = &self[file];
-        let mut at = Some(scope);
-        while let Some(scope) = at {
-            if let Some(reason) = self.import_hides(file, scope, name) {
-                return reason;
-            }
-            // A class whose base sema cannot see.
-            if hir[scope].kind == ScopeKind::Class
-                && let Some(owner) = hir[scope].owner
-                && self.inherited(
-                    SymbolRef {
-                        file,
-                        symbol: owner,
-                    },
-                    name,
-                ) == Resolution::Unknown
-            {
-                return Reason::Unresolved;
-            }
-            if let Some(opaque) = hir.first_opaque(scope) {
-                return Reason::Opaque(file, opaque);
-            }
-            at = hir[scope].parent;
-        }
-        match self.opaque.get(name) {
-            Some(&(file, opaque)) => Reason::Opaque(file, opaque),
-            None => Reason::Unresolved,
-        }
-    }
-
-    /// Why an import of `scope` leaves `name` unknown, if one does: the
-    /// import of it by name, or the first wildcard import that may provide
-    /// it.
-    fn import_hides(&self, file: FileId, scope: ScopeId, name: &str) -> Option<Reason> {
-        let imports = || {
-            self[file][scope]
-                .members
-                .iter()
-                .filter_map(|member| match member {
-                    Member::Import(import) if !import.export => Some(import),
-                    _ => None,
-                })
-        };
-        let by_name =
-            imports().find(|import| import.item.as_ref().is_some_and(|it| &*it.text == name));
-        let import = by_name.or_else(|| {
-            imports()
-                .filter(|import| import.item.is_none())
-                .find(|import| self.member_of(&import.package.text, name, 0) == Resolution::Unknown)
-        })?;
-        Some(self.package_hides(file, &import.package.text))
-    }
-
-    /// Why a member of `package`, named in `file`, is unknown: two files
-    /// declare it, or it leaves a region opaque. One no file declares may
-    /// be declared by what `file` leaves opaque at its top level, as by a
-    /// header not found; one of no such file, or whose member is unknown
-    /// through what it exports, is unresolved.
-    pub(crate) fn package_hides(&self, file: FileId, package: &str) -> Reason {
-        let Some(at) = self.package(package) else {
-            let hir = &self[file];
-            return match hir.first_opaque(hir.root()) {
-                Some(opaque) => Reason::Opaque(file, opaque),
-                None => Reason::Unresolved,
-            };
-        };
-        if self.is_ambiguous(package) {
-            return Reason::Twice(at);
-        }
-        let hir = &self[at.file];
-        match hir[at.symbol].kind {
-            SymbolKind::Definition { scope, .. } => match hir.first_opaque(scope) {
-                Some(opaque) => Reason::Opaque(at.file, opaque),
-                None => Reason::Unresolved,
-            },
-            _ => Reason::Unresolved,
-        }
     }
 
     /// Whether more than one file declares the module, interface or program
@@ -674,7 +610,7 @@ impl Design {
     /// `name` as a member of `class`: one it declares, or inherits.
     pub(crate) fn class_member(&self, class: SymbolRef, name: &str) -> Resolution {
         let SymbolKind::Class(Class { scope, .. }) = self.symbol(class).kind else {
-            return Resolution::Unknown;
+            return Resolution::UNRESOLVED;
         };
         if let Some(symbol) = self.declared(class.file, scope, name) {
             return Resolution::Declared(SymbolRef {
@@ -683,7 +619,7 @@ impl Design {
             });
         }
         if self[class.file][scope].opaque {
-            return Resolution::Unknown;
+            return Resolution::unknown(self.opaque_in(class.file, scope));
         }
         self.inherited(class, name)
     }
@@ -702,11 +638,11 @@ impl Design {
         for _ in 0..BASE_DEPTH {
             let base = match self.base(class, depth) {
                 Base::None => return Resolution::Undeclared(searched),
-                Base::Unknown => return Resolution::Unknown,
+                Base::Unknown => return Resolution::UNRESOLVED,
                 Base::Class(base) => base,
             };
             let SymbolKind::Class(Class { scope, .. }) = self.symbol(base).kind else {
-                return Resolution::Unknown;
+                return Resolution::UNRESOLVED;
             };
             if let Some(symbol) = self.declared(base.file, scope, name) {
                 return Resolution::Declared(SymbolRef {
@@ -715,11 +651,11 @@ impl Design {
                 });
             }
             if self[base.file][scope].opaque {
-                return Resolution::Unknown;
+                return Resolution::unknown(self.opaque_in(base.file, scope));
             }
             class = base;
         }
-        Resolution::Unknown
+        Resolution::UNRESOLVED
     }
 
     /// Whether `class` is `base`, or extends it, through however many
@@ -848,13 +784,13 @@ impl Design {
             ExprKind::Name(name) => self.lookup_at(file, scope, name, Filter::default(), depth),
             ExprKind::Scoped { base, name } => match &hir[*base].kind {
                 ExprKind::Name(package) => self.member_of(package, &name.text, 0),
-                _ => Resolution::Unknown,
+                _ => Resolution::UNRESOLVED,
             },
             // `B #(T)`.
             ExprKind::Call { callee, .. } => {
                 return self.class_named(file, scope, *callee, depth, unpacked);
             }
-            _ => Resolution::Unknown,
+            _ => Resolution::UNRESOLVED,
         };
         let Resolution::Declared(at) = found else {
             return Base::Unknown;
@@ -986,5 +922,13 @@ impl Index<FileId> for Design {
 
     fn index(&self, file: FileId) -> &Hir {
         &self.files[file.index()]
+    }
+}
+
+/// Notes one more reason a name is unknown: the first that names a cause is
+/// kept.
+fn unclear(unknown: &mut Option<Reason>, why: Reason) {
+    if matches!(unknown, None | Some(Reason::Unresolved)) {
+        *unknown = Some(why);
     }
 }

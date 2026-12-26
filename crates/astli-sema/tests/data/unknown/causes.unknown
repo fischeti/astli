@@ -1,22 +1,25 @@
 causes
-  12:31: K = unset
-  15:21: Path = not modelled: format specifier
-  16:18: Codes = not modelled: associative array
-  17:18: Code = not modelled: associative array
-  19:14: a + 1 = runtime
-  21:19: Rem = invalid
-  23:18: Nowhere = unresolved
-  25:18: Kept = declared twice: twice at 7:9
-  30:18: Through = undecided
-  32:18: Twice_K = unset
-  38:18: Spun = budget
-  40:18: Self = cycle
+  13:31: K = unset
+  16:21: Path = not modelled: format specifier
+  17:18: Codes = not modelled: associative array
+  18:18: Code = not modelled: associative array
+  20:14: a + 1 = runtime
+  22:19: Rem = invalid
+  24:18: Nowhere = unresolved
+  26:18: Kept = declared twice: twice at 8:9
+  31:18: Through = undecided
+  33:18: Twice_K = unset
+  39:18: Spun = budget
+  41:18: Self = cycle
 imports_twice
-  47:18: Named = declared twice: twice at 7:9
-  48:18: Imported = declared twice: twice at 7:9
+  48:18: Named = declared twice: twice at 8:9
+  49:18: Imported = declared twice: twice at 8:9
+exports_twice
+  60:18: Named = declared twice: twice at 8:9
+  61:18: Imported = declared twice: twice at 8:9
 cascade
-  53:18: Unresolved = unresolved
-  54:19: Invalid = invalid
-  55:18: Left = unresolved
-  56:18: Right = invalid
-  57:18: Deeper = unresolved
+  66:18: Unresolved = unresolved
+  67:19: Invalid = invalid
+  68:18: Left = unresolved
+  69:18: Right = invalid
+  70:18: Deeper = unresolved

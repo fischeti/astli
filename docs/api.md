@@ -291,9 +291,9 @@ packages, and so what each `bind` binds into, decided once for all who ask.
 It shares its HIRs, so a design made again after an edit keeps
 the files that did not change, and resolves each file once, from whichever
 thread asks first. A
-`Resolution` is `Declared(SymbolRef)`, `Unknown` or
-`Undeclared(Searched)`, which says where the name was looked for: the scopes
-around it, a package, or a class. The lints and `check` read it, and only
+`Resolution` is `Declared(SymbolRef)`, `Unknown`, whose `reason()` says why
+as an unknown value's does, or `Undeclared(Searched)`, which says where the
+name was looked for: the scopes around it, a package, or a class. The lints and `check` read it, and only
 `check` reports the last, worded by where it looked. A net a name declares
 by its use is `Declared` too, a symbol of its scope named by its first
 use, so every analysis reads it as it reads a net declared with `wire`.

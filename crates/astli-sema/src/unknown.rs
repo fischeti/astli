@@ -1,13 +1,14 @@
-//! Why a value or a type is unknown.
+//! Why a value, a type or what a name refers to is unknown.
 
 use std::hash::{Hash, Hasher};
 
 use crate::design::{FileId, SymbolRef};
 use crate::hir::{Construct, OpaqueId};
 
-/// What a [`Value::Unknown`](crate::Value::Unknown) or a
-/// [`Ty::Unknown`](crate::Ty::Unknown) holds: the [`Reason`] it is unknown,
-/// that of the root it derives from.
+/// What a [`Value::Unknown`](crate::Value::Unknown), a
+/// [`Ty::Unknown`](crate::Ty::Unknown) or a
+/// [`Resolution::Unknown`](crate::Resolution::Unknown) holds: the [`Reason`]
+/// it is unknown, that of the root it derives from.
 ///
 /// One unknown is the same as any other whatever its reason: it compares
 /// equal to every other and hashes to nothing, so that values and types
@@ -17,7 +18,7 @@ use crate::hir::{Construct, OpaqueId};
 pub struct Unknown(Reason);
 
 impl Unknown {
-    pub fn new(reason: Reason) -> Unknown {
+    pub const fn new(reason: Reason) -> Unknown {
         Unknown(reason)
     }
 

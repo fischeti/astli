@@ -38,7 +38,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::bind;
 use crate::design::{BindTarget, Design, FileId, Filter, SymbolRef};
 use crate::hir::*;
-use crate::unknown::Reason;
+use crate::unknown::{Reason, Unknown};
 
 /// What a name refers to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,11 +47,21 @@ pub enum Resolution {
     /// its use.
     Declared(SymbolRef),
     /// Maybe declared where sema cannot see: in a region not lowered, in a
-    /// package no file declares or two do, up the instance tree.
-    Unknown,
+    /// package no file declares or two do, up the instance tree. The reason
+    /// says which, where sema can tell.
+    Unknown(Unknown),
     /// Declared nowhere it could be: where it was looked for says what is
     /// missing.
     Undeclared(Searched),
+}
+
+impl Resolution {
+    /// Unknown, for no closer reason than that.
+    pub(crate) const UNRESOLVED: Resolution = Resolution::Unknown(Unknown::new(Reason::Unresolved));
+
+    pub(crate) fn unknown(reason: Reason) -> Resolution {
+        Resolution::Unknown(reason.into())
+    }
 }
 
 /// Where a name declared nowhere was looked for.
@@ -77,10 +87,6 @@ pub struct Names {
     /// Each `a.b` that resolves through a generate block sharing its name
     /// with the other arms of its construct, and what it names in those.
     arms: FxHashMap<ExprId, Box<[SymbolRef]>>,
-    /// Why each name or `pkg::name` whose resolution is unknown is, where
-    /// a region left opaque or a package two files declare hides it; one
-    /// not here is unresolved for no closer reason.
-    hidden: FxHashMap<ExprId, Reason>,
     loose: Vec<ExprId>,
     /// What each port of a `.*` connects, by where the `.*` is written:
     /// each port the instance does not connect otherwise, and what its
@@ -120,7 +126,10 @@ impl Names {
     /// opaque that may declare it, or the package two files declare that
     /// may. `Unresolved` where nothing closer is known.
     pub(crate) fn hidden(&self, expr: ExprId) -> Reason {
-        (self.hidden.get(&expr).copied()).unwrap_or(Reason::Unresolved)
+        match self.expr(expr) {
+            Some(Resolution::Unknown(why)) => why.reason(),
+            _ => Reason::Unresolved,
+        }
     }
 
     /// What `expr`, a member `a.b`, names in each other arm of a generate
@@ -297,7 +306,6 @@ impl<'d> Resolver<'d> {
             names: Names {
                 exprs: vec![None; hir.exprs.len()],
                 arms: FxHashMap::default(),
-                hidden: FxHashMap::default(),
                 loose: Vec::new(),
                 wildcards: FxHashMap::default(),
                 early: Vec::new(),
@@ -342,22 +350,6 @@ impl<'d> Resolver<'d> {
         })
     }
 
-    /// Records why `expr`, the name `name` used in `scope`, is unknown, if
-    /// `found` is and a closer reason than its being unresolved is known.
-    fn hide(&mut self, scope: ScopeId, expr: ExprId, name: &str, found: Resolution) {
-        if found != Resolution::Unknown {
-            return;
-        }
-        let reason = match self.within {
-            Within::Written => self.design.hidden(self.file, scope, name),
-            Within::Target(file, scope) => self.design.hidden(file, scope, name),
-            Within::Unknown => return,
-        };
-        if reason != Reason::Unresolved {
-            self.names.hidden.insert(expr, reason);
-        }
-    }
-
     /// What `name`, used anywhere in `scope`, refers to.
     fn lookup(&self, scope: ScopeId, name: &str) -> Resolution {
         self.find(scope, name, false).0
@@ -374,12 +366,12 @@ impl<'d> Resolver<'d> {
             // implicitly, so it is unknown rather than undeclared.
             Within::Target(file, scope) => {
                 let found = match self.design.lookup(file, scope, name, Filter::default()) {
-                    Resolution::Undeclared(_) => Resolution::Unknown,
+                    Resolution::Undeclared(_) => Resolution::UNRESOLVED,
                     found => found,
                 };
                 return (found, None);
             }
-            Within::Unknown => return (Resolution::Unknown, None),
+            Within::Unknown => return (Resolution::UNRESOLVED, None),
         }
         let declared = |scope, symbol| self.declared_yet(scope, symbol);
         let filter = Filter {
@@ -406,7 +398,7 @@ impl<'d> Resolver<'d> {
             // What sema cannot see may declare it above, but whether it
             // does is not known, and the declaration below is what the
             // name most likely means.
-            (Resolution::Unknown, Some(symbol)) => (self.here(symbol), None),
+            (Resolution::Unknown(_), Some(symbol)) => (self.here(symbol), None),
             (found, _) => (found, None),
         }
     }
@@ -496,14 +488,14 @@ impl<'d> Resolver<'d> {
             None => (self.hir.enclosing(scope, ScopeKind::Class)).and_then(|it| self.class(it)),
         };
         let Some(class) = class else {
-            return Resolution::Unknown;
+            return Resolution::UNRESOLVED;
         };
         let found = match self.hir[base].kind {
             ExprKind::Keyword(SUPER_KW) => self.design.inherited(class, name),
             _ => self.design.class_member(class, name),
         };
         match found {
-            Resolution::Undeclared(_) if CLASS_METHODS.contains(&name) => Resolution::Unknown,
+            Resolution::Undeclared(_) if CLASS_METHODS.contains(&name) => Resolution::UNRESOLVED,
             found => found,
         }
     }
@@ -564,7 +556,7 @@ impl<'d> Resolver<'d> {
                 }
                 match design.member_of(&import.package.text, name, 0) {
                     Resolution::Declared(at) => providing.push((import, at)),
-                    Resolution::Unknown => return,
+                    Resolution::Unknown(_) => return,
                     _ => {}
                 }
             }
@@ -1177,16 +1169,14 @@ impl<'d> Resolver<'d> {
                     self.names.early.push((hir[expr].span, symbol));
                 }
                 self.ambiguous(scope, expr, name, found);
-                self.hide(scope, expr, name, found);
                 self.names.exprs[expr.index()] = Some(found);
             }
             ExprKind::Name(name) => {
                 let found = match self.lookup(scope, name) {
-                    Resolution::Undeclared(_) => Resolution::Unknown,
+                    Resolution::Undeclared(_) => Resolution::UNRESOLVED,
                     found => found,
                 };
                 self.ambiguous(scope, expr, name, found);
-                self.hide(scope, expr, name, found);
                 self.names.exprs[expr.index()] = Some(found);
             }
             ExprKind::Conditional {
@@ -1211,7 +1201,7 @@ impl<'d> Resolver<'d> {
             {
                 let found = self.this(scope, *base, &name.text);
                 let found = match found {
-                    Resolution::Undeclared(_) if place != Place::Value => Resolution::Unknown,
+                    Resolution::Undeclared(_) if place != Place::Value => Resolution::UNRESOLVED,
                     found => found,
                 };
                 self.names.exprs[expr.index()] = Some(found);
@@ -1284,10 +1274,9 @@ impl<'d> Resolver<'d> {
             ExprKind::Type(ty) => self.ty(scope, ty),
             ExprKind::Loose(name) => {
                 let found = match self.lookup(scope, name) {
-                    Resolution::Undeclared(_) => Resolution::Unknown,
+                    Resolution::Undeclared(_) => Resolution::UNRESOLVED,
                     found => found,
                 };
-                self.hide(scope, expr, name, found);
                 self.names.exprs[expr.index()] = Some(found);
                 self.names.loose.push(expr);
             }
@@ -1360,7 +1349,7 @@ impl<'d> Resolver<'d> {
         let (head, selects) = selected(hir, base);
         let Some(Resolution::Declared(at)) = self.names.expr(head) else {
             return match self.names.expr(head) {
-                Some(Resolution::Unknown) => Some(Resolution::Unknown),
+                Some(found @ Resolution::Unknown(_)) => Some(found),
                 _ => None,
             };
         };
@@ -1422,7 +1411,7 @@ impl<'d> Resolver<'d> {
                 };
                 return Some(match found {
                     Some(found @ Resolution::Declared(_)) => found,
-                    _ => Resolution::Unknown,
+                    _ => Resolution::UNRESOLVED,
                 });
             }
             // A port, net or variable whose type names an interface, or a
@@ -1439,7 +1428,7 @@ impl<'d> Resolver<'d> {
                 };
                 // An array of them has an array's methods.
                 if selects.is_some_and(|it| it < ty.dims.len() - ty.packed) {
-                    return Some(Resolution::Unknown);
+                    return Some(Resolution::UNRESOLVED);
                 }
                 let hir = &design[at.file];
                 let named = hir.interface_name(named);
@@ -1451,7 +1440,7 @@ impl<'d> Resolver<'d> {
                     _ => None,
                 };
                 let Some(Resolution::Declared(found)) = found else {
-                    return Some(Resolution::Unknown);
+                    return Some(Resolution::UNRESOLVED);
                 };
                 let at = found;
                 let file = found.file;
@@ -1473,7 +1462,7 @@ impl<'d> Resolver<'d> {
             _ => return None,
         };
         let Some((file, scope)) = within else {
-            return Some(Resolution::Unknown);
+            return Some(Resolution::UNRESOLVED);
         };
         Some(match design.declared(file, scope, name) {
             Some(symbol) => Resolution::Declared(SymbolRef { file, symbol }),
@@ -1481,7 +1470,7 @@ impl<'d> Resolver<'d> {
                 Some(at) if lacks(design, file, scope, name) => {
                     Resolution::Undeclared(Searched::Interface(at))
                 }
-                _ => Resolution::Unknown,
+                _ => Resolution::UNRESOLVED,
             },
         })
     }
@@ -1532,7 +1521,7 @@ impl<'d> Resolver<'d> {
                 let root = hir.root();
                 match self.design.declared(self.file, root, &name.text) {
                     Some(symbol) => self.here(symbol),
-                    None if hir[root].opaque => Resolution::Unknown,
+                    None if hir[root].opaque => Resolution::UNRESOLVED,
                     None => Resolution::Undeclared(Searched::Package),
                 }
             }
@@ -1565,23 +1554,15 @@ impl<'d> Resolver<'d> {
                     }
                     (Some(at), _) if !class => {
                         self.names.exprs[base.index()] = Some(Resolution::Declared(at));
-                        let found = self.design.member_of(package, &name.text, 0);
-                        if found == Resolution::Unknown {
-                            let reason = self.design.package_hides(self.file, package);
-                            self.names.hidden.insert(expr, reason);
-                        }
-                        found
+                        self.design.member_of(package, &name.text, 0)
                     }
                     (None, _) if !class && &**package == "std" => {
-                        self.names.exprs[base.index()] = Some(Resolution::Unknown);
+                        self.names.exprs[base.index()] = Some(Resolution::UNRESOLVED);
                         self.design.member_of(package, &name.text, 0)
                     }
                     _ => {
                         self.expr(scope, base);
-                        if let Some(&reason) = self.names.hidden.get(&base) {
-                            self.names.hidden.insert(expr, reason);
-                        }
-                        Resolution::Unknown
+                        Resolution::unknown(self.names.hidden(base))
                     }
                 }
             }
@@ -1595,9 +1576,9 @@ impl<'d> Resolver<'d> {
                 match self.names.expr(head) {
                     Some(Resolution::Declared(at)) => match self.class_at(at) {
                         Some(class) => self.class_member(class, &name.text),
-                        None => Resolution::Unknown,
+                        None => Resolution::UNRESOLVED,
                     },
-                    _ => Resolution::Unknown,
+                    _ => Resolution::UNRESOLVED,
                 }
             }
         };
@@ -1607,7 +1588,7 @@ impl<'d> Resolver<'d> {
     /// `C::name`: a member of the class `class`, or one every class has.
     fn class_member(&self, class: SymbolRef, name: &str) -> Resolution {
         match self.design.class_member(class, name) {
-            Resolution::Undeclared(_) if CLASS_METHODS.contains(&name) => Resolution::Unknown,
+            Resolution::Undeclared(_) if CLASS_METHODS.contains(&name) => Resolution::UNRESOLVED,
             found => found,
         }
     }
