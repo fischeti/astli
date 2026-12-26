@@ -186,9 +186,12 @@ impl<'p> Print<'p> {
         for value in values {
             match value.op {
                 Op::Extract { of, .. } => selected(of),
-                Op::Pick { of, at } => {
+                Op::Pick { of, at, row } => {
                     selected(of);
-                    if self.width(at) > index_width(self.width(of).max(value.width).max(2)) {
+                    // A row of more bits is multiplied into a wire of its own.
+                    if row == 1
+                        && self.width(at) > index_width(self.width(of).max(value.width).max(2))
+                    {
                         selected(at);
                     }
                 }
@@ -441,7 +444,7 @@ impl<'p> Print<'p> {
                     .collect();
                 format!("{{{}}}", parts.join(", "))
             }
-            Op::Pick { of, at } => {
+            Op::Pick { of, at, row } => {
                 let from = self.width(*of);
                 // A select needs a vector no narrower than itself.
                 let least = width.max(2);
@@ -452,8 +455,8 @@ impl<'p> Print<'p> {
                     self.wire(&padded, least, &text);
                     name = padded;
                 }
-                let (size, wide) = (from.max(least), self.width(*at));
-                let at = self.operand(*at);
+                let size = from.max(least);
+                let (at, wide) = self.bit(id, *at, *row, 0);
                 let part = match width {
                     1 => String::new(),
                     _ => format!(" +: {width}"),
@@ -468,12 +471,19 @@ impl<'p> Print<'p> {
                     _ => format!("{name}[{at}{part}]"),
                 }
             }
-            Op::Put { of, at, with } => {
+            Op::Put {
+                of,
+                at,
+                row,
+                low,
+                with,
+            } => {
                 // A shift drops the bits past the end, and all of them where
                 // `at` is past it. An assignment to a part would need a
                 // process, which runs only once something it reads changes.
                 let given = self.width(*with);
-                let (of, at) = (self.of_width(*of, width), self.operand(*at));
+                let of = self.of_width(*of, width);
+                let (at, _) = self.bit(id, *at, *row, *low);
                 let with = self.operand(*with);
                 let (with, mask) = match width.checked_sub(given) {
                     None => (
@@ -492,6 +502,23 @@ impl<'p> Print<'p> {
                 format!("({of} & ~({mask} << {at})) | ({with} << {at})")
             }
         }
+    }
+
+    /// The number of bit `low` of row `at`, which the value `id` starts at,
+    /// and its width: enough that no row wraps around.
+    fn bit(&mut self, id: ValueId, at: ValueId, row: u64, low: u64) -> (String, u64) {
+        let (at, width) = (self.operand(at), self.width(at));
+        if row == 1 && low == 0 {
+            return (at, width);
+        }
+        let width = width + u64::from((row + low).ilog2()) + 1;
+        let mut text = format!("{at} * {width}'d{row}");
+        if low > 0 {
+            write!(text, " + {width}'d{low}").unwrap();
+        }
+        let name = self.names.give(&format!("v{}_at", id.index()));
+        self.wire(&name, width, &text);
+        (name, width)
     }
 
     /// `part` as what a driver of `width` bits drives.

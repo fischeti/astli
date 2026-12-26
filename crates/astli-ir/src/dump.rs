@@ -160,9 +160,16 @@ impl Module {
                     .collect();
                 format!("concat {}", parts.join(" "))
             }
-            Op::Pick { of, at } => format!("pick {} at {}", id(*of), id(*at)),
-            Op::Put { of, at, with } => {
-                format!("put {} at {} {}", id(*of), id(*at), id(*with))
+            Op::Pick { of, at, row } => format!("pick {} at {}", id(*of), place(*at, *row, 0)),
+            Op::Put {
+                of,
+                at,
+                row,
+                low,
+                with,
+            } => {
+                let at = place(*at, *row, *low);
+                format!("put {} at {at} {}", id(*of), id(*with))
             }
         }
     }
@@ -186,6 +193,18 @@ impl What {
 
 fn id(value: ValueId) -> String {
     format!("%{}", value.index())
+}
+
+/// Bit `low` of row `at`, each row `row` bits: `%3*32+8`.
+fn place(at: ValueId, row: u64, low: u64) -> String {
+    let mut text = id(at);
+    if row != 1 {
+        write!(text, "*{row}").unwrap();
+    }
+    if low != 0 {
+        write!(text, "+{low}").unwrap();
+    }
+    text
 }
 
 fn bits(low: u64, width: u64) -> String {

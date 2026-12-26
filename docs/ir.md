@@ -52,6 +52,7 @@ module depends on its own body and on its children's ports alone.
 | I11 | The graph is no simulator's input. One would lower the typed body to an IR of its own, sharing how an expression lowers | It would need `x`, delays and an event schedule, and to run what is opaque here. So lowering an expression is kept apart from lowering a process, and depends on no node. |
 | I12 | An opaque node or connection says what stopped it, the innermost construct that did and where: one no tool makes hardware of, a queue or a `fork`; one that this crate alone does not lower, a gate; or something that sema does not read or know, which it reports itself | The two are not one fault: the first is the design's to fix, and the second no judgement of it. Told apart where lowering stops, so `check` needs no list of its own of what is synthesizable, which could differ from what lowers. |
 | I13 | A node names the process, assignment or gate that it is part of, and two things drive a variable where the nodes or instances of two write one bit. An opaque node counts as any other, and an `initial` as none; a write that is not certain clashes with nothing. A signal of an interface is compared in the module that holds the instance, with what each module given it drives | The clash is of the hardware built, so every `if` on a parameter, loop and call is taken as it lowers, and `check` has no second reading of them. Two loops that end at other values share the bits both write, and an arm that a parameter turns off writes nothing. |
+| I14 | A memory is a register that `Put`s write by row, not a kind of its own. A write to part of a row says which part, and no write is turned into an enable | What a reader makes of a memory, its ports, their number and what a read and a write of one row at once give, is a choice of its technology. The rows and the order of the writes are all of it that the source says. With an enable, each write's condition would be in the graph twice, and a byte enable written as the row read and changed would have to be recognised again. |
 
 ## How the language lowers
 
@@ -62,10 +63,10 @@ written out in the typed body already. `&&`, `||` and `!` are on one-bit
 the signal's bits, `Read`, and a constant select of one reads those alone.
 
 - A sign is extended by a `Concat` that repeats it.
-- A `Pick` counts bits, so an index is multiplied by its element's width and
-  taken from the end the range starts at, at a width where none it can hold
-  wraps around into the word. A slice that can start below the first element
-  selects from the word with `Undef` below it.
+- A `Pick` counts rows, each as wide as an element, so an index is only taken
+  from the end the range starts at, at a width where none it can hold wraps
+  around into the word. A slice that can start below the first element selects
+  from the word with `Undef` below it.
 - What sema gives a value is a `Constant`: a parameter, a call of a constant
   function, `$clog2`. The arm of a `?:` that a constant rules out is not
   lowered, nor is the right of an `&&` whose left is 0, as either may select
@@ -87,8 +88,9 @@ bits: an input they share is repeated.
 A process is run symbolically: each variable it writes holds a value, and a
 branch runs both arms from one state and joins each variable they differ in
 with a `Mux`. A loop unrolls and a call inlines. What a variable holds at the
-end is its data; the paths on which it is not written are the enable's. Bits
-written on different paths are parts of their own, each with its enable:
+end is its data; the paths on which it is not written are the enable's, but
+for a register written at an index. Bits written on different paths are parts
+of their own, each with its enable:
 
 | The process | Gives |
 | --- | --- |
@@ -121,10 +123,15 @@ written on different paths are parts of their own, each with its enable:
   is opaque, and so is one that writes an argument from within an
   expression, which may be evaluated on some paths alone.
 - A target that an index picks is written whole, a `Put` of the new bits into
-  what it holds. A register holds that already, so a memory is one register,
-  as wide as all its words. What waits for no edge has to have written it
-  before. Two processes that each write some word of one memory would each
-  hold what the other writes, so both are opaque.
+  what it holds: row `at`, from bit `low` on where only a byte or a member of
+  it is written. A register holds the rest already. What waits for no edge has
+  to have written it before.
+- So a memory is one register, as wide as all its words, whose data is a chain
+  of `Put`s, a later write around an earlier one (I14). A path that writes
+  nothing gives the register's own value, and so there is no enable: `if (we)
+  mem[a] <= x;` is `mux we (put mem at a*32 x) mem`. Two processes that each
+  write some word of one memory would each hold what the other writes, so both
+  are opaque.
 - What stands in a process and only simulation runs, a `$display`, `$error`
   or `$finish`, an assertion that writes nothing, a delay on an assignment, is
   a simulation node beside those the process gives.

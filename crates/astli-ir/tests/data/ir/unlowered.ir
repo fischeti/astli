@@ -58,40 +58,36 @@ module top at top
   %37: 5 = o[12:8]
   %38: 1 = n[0]
   %39: 10 = o[12:3]
-  %40: 2 = 2'd0
-  %41: 3 = concat %40 %38
-  %42: 3 = 3'd5
-  %43: 3 = mul %41 %42
-  %44: 5 = pick %39 at %43
-  %45: 5 = xor %37 %44
-  %46: 3 = o[2:0]
-  %47: 2 = 2'd0
-  %48: 5 = concat %47 %46
-  %49: 5 = xor %45 %48
-  %50: 8 = a
-  %51: 1 = n[0]
-  %52: 4 = concat 4*%51
-  %53: 4 = i
-  %54: 3 = undef
-  %55: 11 = concat %50 %54
-  %56: 4 = 4'd3
-  %57: 4 = add %53 %56
-  %58: 11 = put %55 at %57 %52
-  %59: 8 = extract %58[10:3]
-  %60: 1 = n[1]
-  %61: 2 = n[1:0]
-  %62: 2 = n[1:0]
-  %63: 2 = n[1:0]
-  %64: 1 = n[0]
-  %65: 8 = concat %64 %63 %62 %61 %60
-  %66: 1 = n[0]
-  %67: 4 = a[3:0]
-  %68: 4 = 4'd0
-  %69: 4 = mux %66 %67 %68
-  %70: 4 = 4'd0
-  %71: 8 = concat %70 %69
-  %72: 8 = a
-  %73: 8 = not %72
+  %40: 5 = pick %39 at %38*5
+  %41: 5 = xor %37 %40
+  %42: 3 = o[2:0]
+  %43: 2 = 2'd0
+  %44: 5 = concat %43 %42
+  %45: 5 = xor %41 %44
+  %46: 8 = a
+  %47: 1 = n[0]
+  %48: 4 = concat 4*%47
+  %49: 4 = i
+  %50: 3 = undef
+  %51: 11 = concat %46 %50
+  %52: 4 = 4'd3
+  %53: 4 = add %49 %52
+  %54: 11 = put %51 at %53 %48
+  %55: 8 = extract %54[10:3]
+  %56: 1 = n[1]
+  %57: 2 = n[1:0]
+  %58: 2 = n[1:0]
+  %59: 2 = n[1:0]
+  %60: 1 = n[0]
+  %61: 8 = concat %60 %59 %58 %57 %56
+  %62: 1 = n[0]
+  %63: 4 = a[3:0]
+  %64: 4 = 4'd0
+  %65: 4 = mux %62 %63 %64
+  %66: 4 = 4'd0
+  %67: 8 = concat %66 %65
+  %68: 8 = a
+  %69: 8 = not %68
   assign %1: assign at 27:10
     reads a
     writes called
@@ -125,20 +121,20 @@ module top at top
   assign %36: assign at 36:34
     reads from_pattern[12:3]
     writes o[12:3]
-  assign %49: assign at 37:10
+  assign %45: assign at 37:10
     reads n[0], o
     writes through
-  assign %59: always_comb at 39:3
+  assign %55: always_comb at 39:3
     reads a, n[0], i
     writes sliced
-  assign %65: always_comb at 39:3
+  assign %61: always_comb at 39:3
     reads n[1:0]
     writes shifted
-  assign %71: assign at 51:10
+  assign %67: assign at 51:10
     reads a[3:0], n[0]
     writes unset
   instance u_leaf: leaf at top.u_leaf
-    input a = %73
+    input a = %69
       reads a
     output y to given
       writes given

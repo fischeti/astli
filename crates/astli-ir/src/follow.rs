@@ -227,11 +227,11 @@ pub(crate) fn behind(module: &Module, value: ValueId, bits: Range<u64>) -> Vec<B
                 go(*then, bits.clone(), arm);
                 go(*other, bits, arm);
             }
-            Op::Pick { of, at } => {
+            Op::Pick { of, at, .. } => {
                 go(*at, whole(*at), selects(module, &[*of]));
                 go(*of, whole(*of), How::ARM);
             }
-            Op::Put { of, at, with } => {
+            Op::Put { of, at, with, .. } => {
                 go(*at, whole(*at), selects(module, &[*of, *with]));
                 go(*of, bits, How::ARM);
                 go(*with, whole(*with), How::ARM);

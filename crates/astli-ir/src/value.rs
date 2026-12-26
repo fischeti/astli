@@ -61,14 +61,16 @@ pub enum Op {
     Extract { of: ValueId, low: u64 },
     /// The operands side by side, the most significant first.
     Concat(Vec<ValueId>),
-    /// The bits of `of` from the one `at` names up. Those it does not have
-    /// are [`Undef`](Op::Undef).
-    Pick { of: ValueId, at: ValueId },
-    /// `of`, the bits from the one `at` names up replaced by `with`'s. A
-    /// bit `of` does not have is dropped.
+    /// The bits of `of` from row `at` up, each row `row` bits. Those it does
+    /// not have are [`Undef`](Op::Undef).
+    Pick { of: ValueId, at: ValueId, row: u64 },
+    /// `of`, the bits from bit `low` of row `at` up, each row `row` bits,
+    /// replaced by `with`'s. A bit `of` does not have is dropped.
     Put {
         of: ValueId,
         at: ValueId,
+        row: u64,
+        low: u64,
         with: ValueId,
     },
 }
@@ -126,11 +128,11 @@ impl Op {
                 f(other);
             }
             Op::Concat(parts) => parts.iter_mut().for_each(f),
-            Op::Pick { of, at } => {
+            Op::Pick { of, at, .. } => {
                 f(of);
                 f(at);
             }
-            Op::Put { of, at, with } => {
+            Op::Put { of, at, with, .. } => {
                 f(of);
                 f(at);
                 f(with);

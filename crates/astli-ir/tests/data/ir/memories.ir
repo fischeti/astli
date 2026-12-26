@@ -1,0 +1,166 @@
+module top at top
+  input clk: logic
+  input rst_n: logic
+  input we: logic
+  input other: logic
+  input be: logic [1:0]
+  input a: logic [3:0]
+  input b: logic [3:0]
+  input x: logic [15:0]
+  input y: logic [15:0]
+  output plain_o: logic [15:0]
+  output twice_o: logic [15:0]
+  output bytes_o: logic [15:0]
+  output past_o: logic [15:0]
+  output reset_o: logic [15:0]
+  output member_o: logic [7:0]
+  var plain: array [0:15] of logic [15:0]
+  var twice: array [0:15] of logic [15:0]
+  var bytes: array [0:15] of logic [1:0] [7:0]
+  var past: array [11:1] of logic [15:0]
+  var reset: array [0:3] of logic [15:0]
+  var lines: array [0:3] of line_t
+  %0: 1 = clk
+  %1: 1 = we
+  %2: 16 = x
+  %3: 4 = a
+  %4: 256 = plain
+  %5: 256 = put %4 at %3*16 %2
+  %6: 256 = plain
+  %7: 256 = mux %1 %5 %6
+  %8: 4 = b
+  %9: 256 = plain
+  %10: 16 = pick %9 at %8*16
+  %11: 1 = clk
+  %12: 1 = we
+  %13: 16 = x
+  %14: 1 = other
+  %15: 16 = x
+  %16: 4 = a
+  %17: 48 = twice[47:0]
+  %18: 16 = twice[63:48]
+  %19: 16 = mux %12 %13 %18
+  %20: 192 = twice[255:64]
+  %21: 256 = concat %20 %19 %17
+  %22: 256 = put %21 at %16*16 %15
+  %23: 1 = we
+  %24: 16 = y
+  %25: 4 = b
+  %26: 48 = twice[47:0]
+  %27: 16 = twice[63:48]
+  %28: 16 = mux %12 %13 %27
+  %29: 192 = twice[255:64]
+  %30: 256 = concat %29 %28 %26
+  %31: 256 = put %30 at %25*16 %24
+  %32: 48 = twice[47:0]
+  %33: 16 = twice[63:48]
+  %34: 16 = mux %12 %13 %33
+  %35: 192 = twice[255:64]
+  %36: 256 = concat %35 %34 %32
+  %37: 256 = mux %23 %31 %36
+  %38: 256 = mux %14 %22 %37
+  %39: 4 = b
+  %40: 256 = twice
+  %41: 16 = pick %40 at %39*16
+  %42: 1 = clk
+  %43: 1 = be[0]
+  %44: 8 = x[7:0]
+  %45: 4 = a
+  %46: 256 = bytes
+  %47: 256 = put %46 at %45*16 %44
+  %48: 256 = bytes
+  %49: 256 = mux %43 %47 %48
+  %50: 1 = be[1]
+  %51: 8 = x[15:8]
+  %52: 4 = a
+  %53: 256 = put %49 at %52*16+8 %51
+  %54: 256 = mux %50 %53 %49
+  %55: 4 = b
+  %56: 256 = bytes
+  %57: 16 = pick %56 at %55*16
+  %58: 1 = clk
+  %59: 1 = we
+  %60: 16 = x
+  %61: 4 = a
+  %62: 176 = past
+  %63: 4 = 4'd11
+  %64: 4 = sub %63 %61
+  %65: 176 = put %62 at %64*16 %60
+  %66: 176 = past
+  %67: 176 = mux %59 %65 %66
+  %68: 4 = b
+  %69: 176 = past
+  %70: 4 = 4'd11
+  %71: 4 = sub %70 %68
+  %72: 16 = pick %69 at %71*16
+  %73: 1 = clk
+  %74: 1 = rst_n
+  %75: 64 = 64'd0
+  %76: 1 = we
+  %77: 16 = x
+  %78: 2 = a[1:0]
+  %79: 64 = reset
+  %80: 64 = put %79 at %78*16 %77
+  %81: 64 = reset
+  %82: 64 = mux %76 %80 %81
+  %83: 2 = b[1:0]
+  %84: 64 = reset
+  %85: 16 = pick %84 at %83*16
+  %86: 1 = clk
+  %87: 1 = we
+  %88: 8 = x[7:0]
+  %89: 2 = a[1:0]
+  %90: 64 = lines
+  %91: 64 = put %90 at %89*16+8 %88
+  %92: 64 = lines
+  %93: 64 = mux %87 %91 %92
+  %94: 1 = other
+  %95: 8 = y[7:0]
+  %96: 2 = b[1:0]
+  %97: 64 = put %93 at %96*16 %95
+  %98: 64 = mux %94 %97 %93
+  %99: 2 = b[3:2]
+  %100: 64 = lines
+  %101: 16 = pick %100 at %99*16
+  %102: 8 = extract %101[15:8]
+  %103: 2 = a[3:2]
+  %104: 64 = lines
+  %105: 16 = pick %104 at %103*16
+  %106: 8 = extract %105[7:0]
+  %107: 8 = xor %102 %106
+  reg posedge %0 %7: always_ff at 23:3
+    reads clk, we, a, x, plain
+    writes plain
+  assign %10: assign at 24:10
+    reads b, plain
+    writes plain_o
+  reg posedge %11 %38: always_ff at 27:3
+    reads clk, we, other, a, b, x, y, twice
+    writes twice
+  assign %41: assign at 32:10
+    reads b, twice
+    writes twice_o
+  reg posedge %42 %54: always_ff at 34:3
+    reads clk, be, a, x, bytes
+    writes bytes
+  assign %57: assign at 37:10
+    reads b, bytes
+    writes bytes_o
+  reg posedge %58 %72: always_ff at 39:3
+    reads clk, b, past
+    writes past_o
+  reg posedge %58 %67: always_ff at 39:3
+    reads clk, we, a, x, past
+    writes past
+  reg posedge %73 %82, reset negedge %74 %75: always_ff at 44:3
+    reads clk, rst_n, we, a[1:0], x, reset
+    writes reset
+  assign %85: assign at 47:10
+    reads b[1:0], reset
+    writes reset_o
+  reg posedge %86 %98: always_ff at 49:3
+    reads clk, we, other, a[1:0], b[1:0], x[7:0], y[7:0], lines
+    writes lines
+  assign %107: assign at 53:10
+    reads a[3:2], b[3:2], lines
+    writes member_o
