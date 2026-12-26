@@ -1,5 +1,6 @@
 //! The values of a module as they are made: each operation on constants
-//! folded, and nothing else simplified but a choice between equal values.
+//! folded, and nothing else simplified but a choice between equal values and
+//! an order that the known bits of two decide.
 
 use std::ops::Range;
 
@@ -121,7 +122,49 @@ impl Values {
                 false => self.constant(folded, source),
             };
         }
+        if let Some(holds) = self.ordered(op, lhs, rhs) {
+            return self.filled(holds, 1, source);
+        }
         self.push(Op::Binary { op, lhs, rhs }, width, source)
+    }
+
+    /// What `op` gives where it orders two values and the bits known of them
+    /// decide it, as three bits extended to 32 are below 8.
+    fn ordered(&self, op: Binary, lhs: ValueId, rhs: ValueId) -> Option<bool> {
+        if !matches!(op, Binary::LtU | Binary::LeU | Binary::LtS | Binary::LeS) {
+            return None;
+        }
+        let ((least, most), (low, high)) = (self.bounds(lhs)?, self.bounds(rhs)?);
+        // Values of both signs are not in the order of their bits.
+        if matches!(op, Binary::LtS | Binary::LeS) {
+            let sign = |bits: &Bits| bits.bit(bits.width() - 1);
+            if sign(&least) != sign(&most) || sign(&low) != sign(&high) {
+                return None;
+            }
+        }
+        let holds = |a, b| fold(op, a, b).bit(0) == Bit::One;
+        let always = holds(&most, &low);
+        (always || !holds(&least, &high)).then_some(always)
+    }
+
+    /// `of` with each bit that is not known 0, and with each 1: the least and
+    /// the greatest it may be.
+    fn bounds(&self, of: ValueId) -> Option<(Bits, Bits)> {
+        let parts = match &self.0[of.index()].op {
+            Op::Concat(parts) => parts.as_slice(),
+            _ => &[of],
+        };
+        narrow(self.width(of))?;
+        let filled = |bit: Bit| {
+            let parts: Vec<_> = (parts.iter())
+                .map(|&part| match self.known(part) {
+                    Some(bits) => bits.clone(),
+                    None => Bits::filled(self.width(part) as u32, false, bit),
+                })
+                .collect();
+            Bits::concat(parts.iter())
+        };
+        Some((filled(Bit::Zero), filled(Bit::One)))
     }
 
     pub fn mux(

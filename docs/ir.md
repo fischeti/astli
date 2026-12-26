@@ -121,8 +121,10 @@ of their own, each with its enable:
   branch: the other paths go on alone, and join those that left at the end
   of the loop, the iteration or the call. So a count holds a constant on the
   paths still in its loop, whatever the loop left on, and a loop is unrolled
-  until a constant says that no path is left. One that ends on a value alone,
-  `i <= height`, never says so. A process that takes 65,536 iterations and
+  until a constant says that no path is left. One that ends on a signal,
+  `i <= height`, has as many turns as the signal's bits allow, since 8 is past
+  any three of them extended to the count's 32; what is computed from it,
+  `height + 1`, has all 32, and never says so. A process that takes 65,536 iterations and
   calls is given up as endless.
 - A call copies its arguments in, runs the body from its own typed body, with
   what the process has written so far, and copies out what it returns.

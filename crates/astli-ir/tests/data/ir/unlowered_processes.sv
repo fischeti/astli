@@ -21,7 +21,7 @@ module top (
   // It ends, but no turn is known to be the last.
   always_comb begin
     endless = '0;
-    for (int i = 0; i < x; i++) endless ^= y >> i;
+    for (int i = 0; i < x + y; i++) endless ^= y >> i;
   end
   always_comb recursed = shift(x);
   // The bits left alone would each be a latch of its own.
