@@ -391,7 +391,6 @@ let coverage = elaboration.coverage(body, stmt)?;  // Option<Coverage>: which va
 coverage.unmatched();                         // Option<CaseValue>: a value no item matches, `default` aside
 coverage.items()[i].as_ref()?.contains(value); // bool: whether item `i` matches the value at an index
 elaboration.body_at(file, scope);             // BodyId: the defaults what a scope holds is evaluated at
-elaboration.unassigned(body, process.body);   // Vec<Unassigned>: each variable a path through a process leaves unassigned
 elaboration.blocks(body);                     // Arc<[BodyId]>: the generate blocks a body builds, its instances aside
 
 let top = elaboration.top("soc_top")?;        // Option<BodyId>, a definition at its defaults, else a package
@@ -505,12 +504,7 @@ and which two items share. `unmatched` is the question asked most, by
 every reader that needs to know whether a `case` with no `default` leaves
 a path, so it is one call.
 
-An `Unassigned` is a variable, the bits its path leaves unassigned, where
-sema can place them, and the path, each `Branch` an arm of an `if`, an item
-of a `case`, or a value no item matches, by statement, for a rule to word
-and point at. `read_kept` says whether the process reads a bit it kept:
-whether anything else does is the rule's to ask, from accesses, so the
-answer stays one process's. `blocks` gives the generate blocks a walk that
+`blocks` gives the generate blocks a walk that
 stays inside one definition needs, without elaborating its instances, as
 `children` would.
 
@@ -685,8 +679,9 @@ what a width rule tolerates is the linter's, not sema's. Typing a body
 is most of what the linter costs, so one walk of each serves the width
 rules and those that read its operations, and it is given the levels its
 files are linted under, to walk for neither where none leaves such a
-rule on. The word IR is made for the rules on clocks and resets alone, and
-only where one of them is on. `Waivers` holds
+rule on. The word IR is made only where a rule that reads it is on. For
+`inferred-latch` alone each module is dropped once its latches are found; the
+rules on clocks and resets keep them all, to follow a clock through them. `Waivers` holds
 no tree, so it is read off the tree as written in the parallel pass and
 used after every tree is gone. It is read apart from `lint`, and the
 waivers that do not parse come with it, so a file's are read once and

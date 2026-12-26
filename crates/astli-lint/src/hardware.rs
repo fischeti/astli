@@ -1,16 +1,20 @@
 //! What the hardware rules read: where the resets and clocks of what the
-//! tops build are used and made, found on the word IR.
+//! tops build are used and made, and its latches, found on the word IR.
 //!
 //! A reset is known by what a register takes as its asynchronous reset, and
 //! what an opaque node does with one is not known, so nothing is said of it.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use astli_ir::{
-    Binary, Clocks, Hazard, InstanceId, Known, Link, Made, Module, Modules, Nets, Node, NodeKind,
-    Op, Origin, Reach, RegisterId, SignalId, Source, ValueId,
+    Binary, Bits, Clocks, Hazard, InstanceId, Known, Link, Made, Module, Modules, Nets, Node,
+    NodeKind, Op, Origin, Part, Reach, RegisterId, SignalId, Source, ValueId, What,
 };
-use astli_sema::{BodyId, Built, Elaboration};
+use astli_sema::{
+    BodyId, Built, Driver, Elaboration, FileId, Hir, StmtId, StmtKind, SymbolRef, Timing, Ty,
+};
+use astli_syntax::SyntaxKind::{self, ALWAYS_COMB_KW, ALWAYS_KW};
 use astli_text::Span;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -23,6 +27,7 @@ pub(crate) struct Hardware {
     pub resets: Vec<ResetUse>,
     pub clocks: Vec<MadeClock>,
     pub crossings: Vec<Crossed>,
+    pub latches: Vec<Latched>,
 }
 
 /// The clocks a project names in a top: each by its name, with the signals
@@ -99,15 +104,53 @@ pub(crate) struct Crossed {
     pub hazard: Hazard,
 }
 
+/// A variable that an `always_comb` or an `always @*` holds in a latch.
+#[derive(Debug, Clone)]
+pub(crate) struct Latched {
+    pub process: StmtId,
+    pub variable: SymbolRef,
+    /// The type it has where it is first built.
+    pub ty: Ty,
+    /// The bits held, sorted and apart.
+    pub bits: Vec<Range<u64>>,
+    /// Whether hardware of its module reads any of them.
+    pub read: bool,
+}
+
 /// What the hardware rules read of each file, by its index, in what `built`
 /// builds, and each signal that `said`, if a rule asks for crossings, names
-/// but no top has.
+/// but no top has. Clocks and resets are followed only if `clocked`, and
+/// `remote` says whether another file reads a signal.
 pub(crate) fn read(
     elaboration: &Elaboration,
     built: &Built,
+    clocked: bool,
     said: Option<Said>,
+    remote: impl Fn(SymbolRef) -> bool,
 ) -> (Vec<Hardware>, Vec<String>) {
-    let mut clocks = Clocks::new(&Modules::new(elaboration, built));
+    let mut found = vec![Hardware::default(); elaboration.design().files().count()];
+    let modules = Modules::new(elaboration, built);
+    // A module is dropped once read, unless clocks are followed through it.
+    let latches = |module: &Module| latches(elaboration, module);
+    let (clocks, latches) = match clocked {
+        true => {
+            let clocks = Clocks::new(&modules);
+            let latches = clocks.modules().iter().map(latches).collect();
+            (Some(clocks), latches)
+        }
+        false => (None, modules.each(|module| latches(&module))),
+    };
+    let mut seen = FxHashSet::default();
+    for (file, latch) in latches.into_iter().flatten() {
+        if (latch.read || remote(latch.variable))
+            && seen.insert((file, latch.process, latch.variable))
+        {
+            found[file.index()].latches.push(latch);
+        }
+    }
+    let Some(mut clocks) = clocks else {
+        return (found, Vec::new());
+    };
     let mut names = Vec::new();
     let mut unknown = Vec::new();
     if let Some(said) = &said {
@@ -122,7 +165,6 @@ pub(crate) fn read(
             below => format!("{top}.{below}"),
         }
     };
-    let mut found = vec![Hardware::default(); elaboration.design().files().count()];
     let mut first = vec![None; clocks.modules().len()];
     for at in clocks.instances() {
         first[clocks.module(at).id.index()].get_or_insert(at);
@@ -178,6 +220,91 @@ pub(crate) fn read(
         }
     }
     (found, unknown)
+}
+
+/// Each variable that a combinational process of `module` holds in latches,
+/// with the file of the process.
+fn latches(elaboration: &Elaboration, module: &Module) -> Vec<(FileId, Latched)> {
+    let mut found: BTreeMap<(FileId, StmtId, SignalId), Vec<Range<u64>>> = BTreeMap::new();
+    for node in &module.nodes {
+        let (NodeKind::Latch { .. }, What::Process(keyword), Driver::Process(process)) =
+            (node.kind, node.what, node.driver)
+        else {
+            continue;
+        };
+        let file = node.source.file;
+        if !combinational(&elaboration.design()[file], keyword, process) {
+            continue;
+        }
+        let part = &node.uses.writes[0];
+        let Some(bits) = range(module, part) else {
+            continue;
+        };
+        let held = found.entry((file, process, part.signal)).or_default();
+        held.push(bits);
+    }
+    if found.is_empty() {
+        return Vec::new();
+    }
+    // What only simulation reads is not built.
+    let nodes = (module.nodes.iter()).filter(|node| node.kind != NodeKind::Simulation);
+    let connections = module.instances.iter().flat_map(|it| &it.connections);
+    let reads: Vec<&Part> = nodes
+        .map(|node| &node.uses)
+        .chain(connections.map(|it| &it.uses))
+        .flat_map(|uses| &uses.reads)
+        .collect();
+    let latched = |((file, process, signal), mut bits): ((_, _, SignalId), Vec<Range<u64>>)| {
+        let read = module.ports.iter().any(|port| port.signal == signal)
+            || (reads.iter()).any(|part| {
+                part.signal == signal
+                    && range(module, part).is_none_or(|read| {
+                        (bits.iter()).any(|it| it.start < read.end && read.start < it.end)
+                    })
+            });
+        bits.sort_by_key(|it| it.start);
+        bits.dedup_by(|next, last| {
+            let touch = next.start <= last.end;
+            if touch {
+                last.end = last.end.max(next.end);
+            }
+            touch
+        });
+        let signal = &module[signal];
+        let latch = Latched {
+            process,
+            variable: signal.declared,
+            ty: signal.ty.clone(),
+            bits,
+            read,
+        };
+        (file, latch)
+    };
+    found.into_iter().map(latched).collect()
+}
+
+/// Whether the process with the body `process` is an `always_comb` or an
+/// `always @*`, which say that they hold nothing.
+fn combinational(hir: &Hir, keyword: SyntaxKind, process: StmtId) -> bool {
+    match keyword {
+        ALWAYS_COMB_KW => true,
+        ALWAYS_KW => matches!(
+            hir[process].kind,
+            StmtKind::Timed {
+                timing: Timing::Star,
+                ..
+            }
+        ),
+        _ => false,
+    }
+}
+
+/// The bits `part` may be, or `None` for one of a signal without a width.
+fn range(module: &Module, part: &Part) -> Option<Range<u64>> {
+    match &part.bits {
+        Bits::Range(bits) => Some(bits.clone()),
+        Bits::All | Bits::Some => module[part.signal].width().map(|width| 0..width),
+    }
 }
 
 /// Tells `clocks` what is `said`, and returns the name of each clock it

@@ -1,9 +1,6 @@
 //! Procedural blocks: how they are opened, and the assignments inside.
 
-use astli_sema::{
-    Branch, Driver, ExprId, Member, Node, Process, Scope, ScopeKind, StmtKind, SymbolId,
-    SymbolKind, SymbolRef, Timing,
-};
+use astli_sema::{Member, StmtId};
 use astli_syntax::SyntaxKind::{
     ALWAYS_COMB_KW, ALWAYS_FF_KW, ALWAYS_KW, ALWAYS_LATCH_KW, AT, BEGIN_KW, COMMA, DELAY_CONTROL,
     EDGE_KW, EVENT_CONTROL, IDENT, L_PAREN, LT_EQ, MINUS_MINUS, NEGEDGE_KW, OR_KW, PAREN_EXPR,
@@ -18,8 +15,6 @@ use astli_text::Span;
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::Bodies;
-use super::case::spelled_value;
 use super::drivers::described;
 use super::generate::label;
 use crate::rule::{Cx, DesignCx};
@@ -338,241 +333,31 @@ pub(crate) fn disable_statement(cx: &mut Cx) {
 }
 
 /// A variable an `always_comb` or `always @*` assigns on some paths keeps
-/// its value on a path that does not assign it, which synthesis builds as a
-/// latch. The paths are those each body the tops build leaves, and where
-/// sema is in doubt a path assigns: a `case` with no `default` leaves one
-/// only at a value no item matches.
-///
-/// A variable whose kept value nothing sees is no latch: one the process
-/// reads only where it has assigned it, and nothing else reads, is a
-/// temporary declared outside the process.
+/// its value on a path that does not assign it: a latch, in the hardware of
+/// what the tops build. One nothing reads is none, as a temporary declared
+/// outside the process that reads it only where it has assigned it.
 pub(crate) fn inferred_latch(cx: &mut DesignCx) {
-    let hir = cx.hir();
-    let mut readers: FxHashMap<SymbolRef, FxHashSet<Driver>> = FxHashMap::default();
-    for access in cx.accesses.iter().filter(|it| it.read) {
-        readers
-            .entry(access.symbol)
-            .or_default()
-            .insert(access.driver);
+    if cx.hardware.latches.is_empty() {
+        return;
     }
-    // Which subroutines of the file each driver calls, and what each
-    // writes: a call may write what its subroutine's body does, which the
-    // walk of one process does not see.
-    let mut calls: FxHashMap<Driver, FxHashSet<SymbolId>> = FxHashMap::default();
-    let mut writes: FxHashMap<SymbolId, FxHashSet<SymbolRef>> = FxHashMap::default();
-    for access in cx.accesses {
-        let callee = access.symbol;
-        if access.read
-            && callee.file == cx.file
-            && matches!(
-                cx.design().symbol(callee).kind,
-                SymbolKind::Subroutine { .. }
-            )
-        {
-            calls
-                .entry(access.driver)
-                .or_default()
-                .insert(callee.symbol);
-        }
-        if let (Driver::Subroutine(subroutine), Some(_)) = (access.driver, access.write) {
-            writes.entry(subroutine).or_default().insert(access.symbol);
-        }
+    let members = cx.hir().scopes().flat_map(|(_, scope)| &scope.members);
+    let processes: FxHashMap<StmtId, Span> = members
+        .filter_map(|member| match member {
+            Member::Process(process) => Some((process.body, process.span)),
+            _ => None,
+        })
+        .collect();
+    for latch in &cx.hardware.latches {
+        let name = &cx.design().symbol(latch.variable).name.text;
+        let what = match &latch.bits[..] {
+            [all] if all.start == 0 && latch.ty.bits() == Some(all.end) => None,
+            bits => described(name, &latch.ty, bits),
+        };
+        let what = what.unwrap_or_else(|| format!("`{name}` is"));
+        let at = processes[&latch.process];
+        let diagnostic = (cx.diagnostic(at, format!("{what} not assigned on every path")))
+            .pointing("assign a value before the first branch, or on every path")
+            .note("a combinational process keeps the old value of what it does not assign, which synthesis builds as a latch");
+        cx.report(diagnostic);
     }
-    // Whether a call `driver` makes, or one its callees make, writes `symbol`.
-    let call_writes = |driver: Driver, symbol: SymbolRef| {
-        let mut seen = FxHashSet::default();
-        let mut stack: Vec<SymbolId> = calls.get(&driver).into_iter().flatten().copied().collect();
-        while let Some(subroutine) = stack.pop() {
-            if !seen.insert(subroutine) {
-                continue;
-            }
-            if writes
-                .get(&subroutine)
-                .is_some_and(|it| it.contains(&symbol))
-            {
-                return true;
-            }
-            let called = calls.get(&Driver::Subroutine(subroutine));
-            stack.extend(called.into_iter().flatten());
-        }
-        false
-    };
-    let holds = |scope: &Scope| {
-        (scope.members.iter())
-            .any(|member| matches!(member, Member::Process(process) if combinational(cx, process)))
-    };
-    let bodies = Bodies::new(cx);
-    // Each combinational process, with each body it is built in.
-    let mut processes = Vec::new();
-    for (id, it) in hir.scopes() {
-        if !matches!(it.kind, ScopeKind::Definition | ScopeKind::Generate) || !holds(it) {
-            continue;
-        }
-        let bodies = bodies.of(cx, id);
-        for member in &it.members {
-            if let Member::Process(process) = member
-                && combinational(cx, process)
-            {
-                processes.extend(bodies.iter().map(|&body| (process, body)));
-            }
-        }
-    }
-    processes.sort_by_key(|(process, _)| process.body);
-    // A variable a process built in several bodies leaves unassigned is
-    // reported once, in the first body that finds it a latch.
-    let mut reported = FxHashSet::default();
-    for (process, body) in processes {
-        for unassigned in cx.elaboration.unassigned(body, process.body) {
-            let symbol = unassigned.symbol;
-            if reported.contains(&(process.body, symbol)) {
-                continue;
-            }
-            let declared = cx.design().symbol(symbol);
-            let read_outside = symbol.file != cx.file
-                || matches!(declared.kind, SymbolKind::Port(_))
-                || cx.linter.remote(symbol).0
-                || (readers.get(&symbol))
-                    .is_some_and(|it| it.iter().any(|&it| it != Driver::Process(process.body)));
-            if (!unassigned.read_kept && !read_outside)
-                || call_writes(Driver::Process(process.body), symbol)
-            {
-                continue;
-            }
-            let name = &declared.name.text;
-            let ty = cx.elaboration.symbol_type(body, symbol);
-            let what = match unassigned.bits.as_deref() {
-                Some([all]) if all.start == 0 && ty.bits() == Some(all.end) => None,
-                Some(bits) => described(name, &ty, bits),
-                None => None,
-            };
-            let what = what.unwrap_or_else(|| format!("`{name}` is"));
-            let branches: Vec<_> = (unassigned.path.iter())
-                .map(|branch| taken(cx, branch))
-                .collect();
-            let path: Vec<&str> = branches.iter().map(|(said, ..)| said.as_str()).collect();
-            let message = match path.is_empty() {
-                true => format!("{what} not assigned on every path"),
-                false => format!("{what} not assigned when {}", path.join(" and ")),
-            };
-            let mut diagnostic = (cx.diagnostic(process.span, message))
-                .pointing("assign a value before the first branch, or on every path")
-                .note("a combinational process keeps the old value of what it does not assign, which synthesis builds as a latch");
-            // A label's place is read in the file the diagnostic is in.
-            let file = cx.origins.reported_at(process.span).src_id;
-            for (_, at, label) in branches {
-                if cx.origins.reported_at(at).src_id == file {
-                    diagnostic = diagnostic.label(at, label);
-                }
-            }
-            reported.insert((process.body, symbol));
-            cx.report(diagnostic);
-        }
-    }
-}
-
-/// Whether `process` is an `always_comb` or an `always @*`.
-fn combinational(cx: &DesignCx, process: &Process) -> bool {
-    match process.kind {
-        ALWAYS_COMB_KW => true,
-        ALWAYS_KW => matches!(
-            cx.hir()[process.body].kind,
-            StmtKind::Timed {
-                timing: Timing::Star,
-                ..
-            }
-        ),
-        _ => false,
-    }
-}
-
-/// What taking `branch` means, as the message says it, and where it is
-/// taken, with a label saying so there.
-fn taken(cx: &DesignCx, branch: &Branch) -> (String, Span, String) {
-    let hir = cx.hir();
-    let quoted = |at: Span| {
-        let text = cx
-            .origins
-            .slice(at)
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        match text.char_indices().nth(40) {
-            Some((end, _)) => format!("`{}...`", &text[..end]),
-            None => format!("`{text}`"),
-        }
-    };
-    match branch {
-        Branch::If { stmt, taken } => {
-            let (StmtKind::If { condition, .. } | StmtKind::Assertion { condition, .. }) =
-                &hir[*stmt].kind
-            else {
-                return (String::new(), hir[*stmt].span, String::new());
-            };
-            let at = written(cx, *condition);
-            (
-                format!("{} is {taken}", quoted(at)),
-                at,
-                format!("{taken} here"),
-            )
-        }
-        Branch::Item { stmt, item } => {
-            let StmtKind::Case {
-                selector, items, ..
-            } = &hir[*stmt].kind
-            else {
-                return (String::new(), hir[*stmt].span, String::new());
-            };
-            let item = &items[*item];
-            let selector = selector.map(|it| quoted(written(cx, it)));
-            let selector = selector.unwrap_or_else(|| "the selector".to_string());
-            if item.labels.is_empty() {
-                let at = item.body.map_or(hir[*stmt].span, |body| hir[body].span);
-                let said = format!("{selector} matches no item but `default`");
-                return (said, at, "the `default` item is taken".to_string());
-            }
-            let (first, last) = (item.labels[0], item.labels[item.labels.len() - 1]);
-            let (first, last) = (written(cx, first), written(cx, last));
-            let at = match first.src_id == last.src_id && first.start <= last.end {
-                true => Span::new(first.src_id, first.start, last.end),
-                false => first,
-            };
-            let said = format!("{selector} matches {}", quoted(at));
-            (said, at, "this item is taken".to_string())
-        }
-        Branch::Unmatched { stmt, value } => {
-            let StmtKind::Case {
-                selector: Some(selector),
-                ..
-            } = &hir[*stmt].kind
-            else {
-                return (String::new(), hir[*stmt].span, String::new());
-            };
-            let at = written(cx, *selector);
-            let value = spelled_value(cx, value);
-            let said = format!("{} is `{value}`", quoted(at));
-            (said, at, format!("no item matches `{value}`"))
-        }
-    }
-}
-
-/// Where `expr` is written, as the diagnostic places it: a macro's
-/// expansion at its call, so that what is quoted is what the reader wrote,
-/// and from the first part written in the expression's place to the last.
-fn written(cx: &DesignCx, expr: ExprId) -> Span {
-    let hir = cx.hir();
-    let mut at = cx.origins.reported_at(hir[expr].span);
-    let mut parts = vec![expr];
-    while let Some(part) = parts.pop() {
-        let span = cx.origins.reported_at(hir[part].span);
-        if span.src_id == at.src_id {
-            at.start = at.start.min(span.start);
-            at.end = at.end.max(span.end);
-        }
-        hir.expr_children(part, |child| {
-            if let Node::Expr(child) = child {
-                parts.push(child);
-            }
-        });
-    }
-    at
 }
