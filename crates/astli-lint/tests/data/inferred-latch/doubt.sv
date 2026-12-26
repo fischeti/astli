@@ -1,10 +1,9 @@
-// Where sema is in doubt, a path assigns. A variable declared in the
-// process is its own, held by no latch outside it. A call writes the
-// arguments its outputs are given; one to a subroutine sema does not know
-// may write any of them, which is no write to report. A task that assigns
-// a variable from inside may assign it on any path that calls it; what a
-// function assigns to its own variables is no write of the caller's. A
-// `break` leaves the path, which may assign anything.
+// A process that does not lower is not judged, as one that calls a
+// subroutine sema does not know. A variable declared in the process is its
+// own, held by no latch outside it. A call writes the arguments its outputs
+// are given, and what a task assigns from inside; what a function assigns to
+// its own variables is no write of the caller's. A path that a `break`
+// leaves the loop on has assigned what it did before.
 module doubt_paths (
   input  logic       en_i,
   input  logic [3:0] d_i,

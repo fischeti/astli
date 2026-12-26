@@ -105,11 +105,11 @@ What a `case` matches, and which paths a process leaves, often depends on the pa
 
 - `case-incomplete`: a `case` without a `default` whose items leave a value of its selector unmatched, such as a member of its enum.
 - `case-overlap`: a `case` item the items before it already match, or in a `unique` case, one that shares a value with an item before it.
-- `inferred-latch`: a variable an `always_comb` or `always @*` assigns on some paths and not on another, so that it keeps its old value in a latch. The message names one such path.
+- `inferred-latch`: a variable an `always_comb` or `always @*` assigns on some paths and not on another, so that it keeps its old value in a latch.
 
 A `case` is judged only where its values are few: an enum's members, or a selector of at most 16 bits. An item whose value `astli` can't work out may match anything, so the `case` isn't reported as incomplete, and the item is never found to overlap another. A generate branch no instance builds is not judged.
 
-`inferred-latch` is quiet wherever it can't be sure a path leaves the variable unassigned. A loop is taken to run, a task call to write its outputs, and a write to a part `astli` can't work out to write all of the variable. A variable a task or function the process calls assigns from inside counts as assigned on every path. A `case` without a `default` leaves a path only for a value no item matches, and a `unique` or `priority` `if` or `case` leaves none. A default assignment at the top of the process silences it. A variable the process only reads after assigning it, and nothing else reads, is a temporary, not a latch.
+`inferred-latch` reads the hardware a top builds, so a branch a parameter turns off counts for nothing. A `case` without a `default` keeps a value only if some value of its selector matches no item, and a `unique` or `priority` `if` or `case` never does. A default assignment at the top of the process silences the rule. A variable that nothing reads but the process itself, after assigning it, is a temporary, not a latch. A process `astli` can't work out is not judged; [`check --synthesis`](checking.md#tops-that-are-synthesized) lists those.
 
 ## Clock and reset checks
 

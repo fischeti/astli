@@ -368,23 +368,18 @@ not judged. **Revisit when** a design's bug hides in
 a wider `case`: a set of patterns, rather than of values, would count it.
 **Where** `astli-sema/src/elab/coverage.rs`
 
-### `inferred-latch` sees one process, in what the tops build
+### `inferred-latch` judges only what lowers, and names no path
 
-The walk ([S31](sema.md#decisions)) follows each path through one
-process's statements. A variable a subroutine the process calls writes
-from inside, or one that subroutine calls, is taken as assigned on every
-path, wherever the call stands. Conditions are not related to each other,
-so a path no input can take, such as `a` true and then `a` false, may be
-the one named. A write through a select sema cannot evaluate assigns all
-of its variable, so a part it misses goes unfound. Only what the tops
-build is judged, so without tops the rule does not run, and a generate
-branch no body builds, or that sema cannot decide, is skipped. A variable the process reads only
-after assigning it, and nothing else reads, is taken for a temporary, so a
-latch whose value nothing reads is not reported either: an interface's
-member, too, that only a module outside the design given reads.
-**Revisit when** a latch hides in a later iteration or behind a call on
-another path, or a path no input takes is reported in real code.
-**Where** `astli-sema/src/latch.rs`, `astli-lint/src/rules/procedural.rs`
+A latch is found in the hardware a process lowers to
+([ir.md](ir.md#how-the-language-lowers)), so a process that does not lower
+is not judged, nor what no top builds. The message does not say which path
+leaves the variable unassigned, since the graph holds the condition as a
+value and not as the branches written. Conditions are not related to each
+other, so a path no input can take, such as `a` true and then `a` false,
+counts. A latch nothing reads is not reported, nor one that only a
+hierarchical name in the same file reads from another module.
+**Revisit when** a finding is hard to trace to its path in real code.
+**Where** `astli-lint/src/hardware.rs` (`latches`)
 
 ### `always-ff-registers-only` judges a reset and an enable by their shape
 

@@ -1,3 +1,4 @@
-26:3: [inferred-latch] `a_o` is not assigned when `s_i` is `2'b10` (assign a value before the first branch, or on every path)
-55:3: [inferred-latch] `f_o` is not assigned when `s_i` matches no item but `default` (assign a value before the first branch, or on every path)
-62:3: [inferred-latch] `g_o` is not assigned when `s_i` matches `2'b01` (assign a value before the first branch, or on every path)
+25:3: [inferred-latch] `a_o` is not assigned on every path (assign a value before the first branch, or on every path)
+54:3: [inferred-latch] `f_o` is not assigned on every path (assign a value before the first branch, or on every path)
+61:3: [inferred-latch] `g_o` is not assigned on every path (assign a value before the first branch, or on every path)
+85:3: [inferred-latch] `k_o` is not assigned on every path (assign a value before the first branch, or on every path)

@@ -2,9 +2,8 @@
 // value no item matches, unless something before it assigned it already;
 // one whose items match every value leaves nothing, and its `default` is
 // never taken. An item that does not assign leaves it too, `default` among
-// them. A `unique` or `priority` case says some item matches; a selector
-// too wide to count, or a label sema cannot evaluate, may be matched in
-// full.
+// them. A `unique` or `priority` case says some item matches. One whose
+// selector is wide is judged all the same.
 module case_paths (
   input  logic [1:0]  s_i,
   input  logic [31:0] w_i,

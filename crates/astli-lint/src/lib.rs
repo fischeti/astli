@@ -306,9 +306,12 @@ impl<'d> Linter<'d> {
             clocks,
             safe: it.patterns("safe"),
         });
-        let (hardware, unknown_clocks) = on(|check| matches!(check, Check::Hardware(_)))
-            .map(|built| hardware::read(elaboration, built, said))
-            .unzip();
+        let read_afar = |it: SymbolRef| remote.get(&it).is_some_and(|used| used.0);
+        let clocked = on(|check| matches!(check, Check::Clocks(_))).is_some();
+        let (hardware, unknown_clocks) =
+            on(|check| matches!(check, Check::Modules(_) | Check::Clocks(_)))
+                .map(|built| hardware::read(elaboration, built, clocked, said, read_afar))
+                .unzip();
         let found = on(|check| matches!(check, Check::Built(_)))
             .map(|built| built::read(elaboration, built));
         let frames = built.map(|built| {
@@ -393,7 +396,7 @@ impl<'d> Linter<'d> {
                 let check = match options.rule.check {
                     Check::Design(check) => check,
                     Check::Built(check) if built.is_some() => check,
-                    Check::Hardware(check) if hardware.is_some() => check,
+                    Check::Modules(check) | Check::Clocks(check) if hardware.is_some() => check,
                     _ => return false,
                 };
                 check(&mut DesignCx {

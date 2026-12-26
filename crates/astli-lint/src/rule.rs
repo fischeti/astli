@@ -104,7 +104,7 @@ pub static RULES: &[Rule] = &[
         name: "inferred-latch",
         group: Group::Suspicious,
         summary: "a variable an `always_comb` or `always @*` assigns on some paths and not on another, where it keeps its value in a latch, in what `--top` builds",
-        check: Check::Built(procedural::inferred_latch),
+        check: Check::Modules(procedural::inferred_latch),
         options: &[],
     },
     Rule {
@@ -479,7 +479,7 @@ pub static RULES: &[Rule] = &[
         name: "clock-crossing",
         group: Group::Restriction,
         summary: "a register whose data one on another clock takes without two flops in a row, or that resets one there without a synchronizer",
-        check: Check::Hardware(clocks::clock_crossing),
+        check: Check::Clocks(clocks::clock_crossing),
         options: &[CROSSING_SAFE],
     },
     Rule {
@@ -542,7 +542,7 @@ pub static RULES: &[Rule] = &[
         name: "forbid-derived-clock",
         group: Group::Restriction,
         summary: "a clock that a gate, a mux or a register makes from another",
-        check: Check::Hardware(clocks::forbid_derived_clock),
+        check: Check::Clocks(clocks::forbid_derived_clock),
         options: &[],
     },
     Rule {
@@ -619,14 +619,14 @@ pub static RULES: &[Rule] = &[
         name: "reset-in-logic",
         group: Group::Restriction,
         summary: "an asynchronous reset gated, driven by logic, read as data, or enabling a register it does not reset",
-        check: Check::Hardware(resets::reset_in_logic),
+        check: Check::Clocks(resets::reset_in_logic),
         options: &[],
     },
     Rule {
         name: "reset-kind",
         group: Group::Restriction,
         summary: "a register that resets asynchronously where `kind` is `sync`, or at its clock's edge where it is `async`",
-        check: Check::Hardware(resets::reset_kind),
+        check: Check::Clocks(resets::reset_kind),
         options: &[RESET_KIND],
     },
     Rule {
@@ -829,7 +829,7 @@ impl Rule {
         match self.check {
             Check::Tree(_) | Check::Waivers => Layer::Tree,
             Check::Design(_) => Layer::Design,
-            Check::Built(_) | Check::Hardware(_) => Layer::Built,
+            Check::Built(_) | Check::Modules(_) | Check::Clocks(_) => Layer::Built,
         }
     }
 }
@@ -852,9 +852,12 @@ pub(crate) enum Check {
     Design(fn(&mut DesignCx)),
     /// Of what the tops build.
     Built(fn(&mut DesignCx)),
-    /// Of the hardware that what the tops build describes, which costs more
-    /// to make than the rest together, so no other rule waits for it.
-    Hardware(fn(&mut DesignCx)),
+    /// Of the hardware each module of what the tops build describes, which
+    /// costs more to make than the rest together, so no other rule waits for
+    /// it.
+    Modules(fn(&mut DesignCx)),
+    /// Of the clocks and resets followed through all of that hardware.
+    Clocks(fn(&mut DesignCx)),
     /// A rule over what the others made of a file's waivers, which neither
     /// pass runs: [`Waivers::unused`] reports it once both have.
     ///
