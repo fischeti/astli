@@ -8,8 +8,8 @@ $ cd designs/bsg-manycore && astli elab --ir --top bsg_manycore_pod_ruche_array 
 414 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/bsg-manycore && astli elab --ir --top bsg_manycore_pod_ruche_array -f variants/pod_1x1/synth.f
 415 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
-$ cd designs/caliptra && astli elab --ir --top caliptra_top -f variants/core/synth.f
-916 modules; opaque: 82 processes, 147 assignments, 205 connections, 115 others; 331 reach beyond their module
+$ cd designs/caliptra && astli elab --ir --top caliptra_top -f variants/core/synth.f --single-unit
+940 modules; opaque: 76 processes, 154 assignments, 5 connections, 0 others; 238 reach beyond their module
 $ cd designs/cheshire && astli elab --ir --top cheshire_synth -f variants/default/synth.f
 738 modules; opaque: 1 processes, 0 assignments, 26 connections, 0 others; 11 reach beyond their module
 $ cd designs/cv32e40p && astli elab --ir --top cv32e40p_core -f variants/default/synth.f
@@ -42,8 +42,8 @@ $ cd designs/occamy && astli elab --ir --top occamy_top -f variants/full/synth.f
 1527 modules; opaque: 18 processes, 25 assignments, 3 connections, 0 others; 29 reach beyond their module
 $ cd designs/occamy && astli elab --ir --top occamy_top -f variants/q2c2/synth.f
 1515 modules; opaque: 18 processes, 25 assignments, 3 connections, 0 others; 29 reach beyond their module
-$ cd designs/opentitan && astli elab --ir --top chip_earlgrey_asic -f variants/earlgrey/synth.f
-1707 modules; opaque: 9 processes, 29 assignments, 0 connections, 802 others; 802 reach beyond their module
+$ cd designs/opentitan && astli elab --ir --top chip_earlgrey_asic -f variants/earlgrey/synth.f --single-unit
+1755 modules; opaque: 9 processes, 28 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/opope && astli elab --ir --top opope_wrap -f variants/default/synth.f
 44 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/pulp_c910 && astli elab --ir --top pulp_c910_synth -f variants/default/synth.f

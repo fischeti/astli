@@ -16,8 +16,8 @@
 //! and the diff is the review. Every error the EDA benchmarks' file holds is
 //! one `slang` reports too, without the flags the benchmarks' own flow
 //! passes it. `rtl-bench` elaborates every variant with `slang` in its CI,
-//! with the flags its manifest lists for it, so an error its file holds is
-//! one those flags allow, or a gap in astli.
+//! and the errors its file holds are likewise ones `slang` reports without
+//! the flags the manifest lists.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -139,7 +139,8 @@ fn eda() -> Option<(PathBuf, Vec<Variant>)> {
 }
 
 /// `rtl-bench` and its variants in SystemVerilog or Verilog, each run from
-/// its design's directory, which its filelist's paths are relative to.
+/// its design's directory, which its filelist's paths are relative to, and
+/// as one compilation unit where its manifest says so.
 fn rtl_bench() -> Option<(PathBuf, Vec<Variant>)> {
     let (root, manifest) = fetched("rtl-bench", "MANIFEST.toml")?;
     let manifest: toml::Table = manifest.parse().expect("MANIFEST.toml parses");
@@ -176,13 +177,17 @@ fn rtl_bench() -> Option<(PathBuf, Vec<Variant>)> {
         {
             unshown.extend(["-G".to_owned(), format!("{name}={}", string(value))]);
         }
+        let mut shown = vec![
+            "--top".into(),
+            string(&variant["top"]),
+            "-f".into(),
+            filelist,
+        ];
+        if variant["single_unit"].as_bool().expect("a boolean") {
+            shown.push("--single-unit".into());
+        }
         variants.push(Variant {
-            shown: vec![
-                "--top".into(),
-                string(&variant["top"]),
-                "-f".into(),
-                filelist,
-            ],
+            shown,
             unshown,
             directory: Some(design),
         });
