@@ -44,10 +44,15 @@ const CONFIRM: usize = 384;
 /// is in them is compared by itself.
 const LARGE: u64 = 5_000;
 
-/// Definitions that show what an array of packed structs is given by
-/// `'{default: 1'b1}`: 1 in each member, but Verilator sets the lowest bit of
-/// each struct alone.
-const MISREAD: [&str; 2] = ["fpnew_fma_multi", "fpnew_mxdotp_classifier"];
+/// Definitions that show what Verilator takes wrong. An array of packed
+/// structs is given 1 in each member by `'{default: 1'b1}`, but it sets the
+/// lowest bit of each struct alone. And what is past the end of a two-state
+/// array is 0, but it gives anything, which a comparison may hide.
+const MISREAD: [&str; 3] = [
+    "fpnew_fma_multi",
+    "fpnew_mxdotp_classifier",
+    "fpnew_mxdotp_rounder",
+];
 
 /// What the comparison of one output found.
 #[derive(Debug)]

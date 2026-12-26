@@ -5,13 +5,17 @@
 use std::ops::Range;
 
 use astli_sema::{Bit, Bits};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{Binary, Op, SignalId, Source, Value, ValueId};
 
 /// The values made so far, each after those it is made of.
 #[derive(Default)]
-pub(crate) struct Values(pub Vec<Value>);
+pub(crate) struct Values(
+    pub Vec<Value>,
+    /// Those [`settled`](Self::settled) has been through, to do each once.
+    FxHashSet<ValueId>,
+);
 
 impl Values {
     pub fn width(&self, id: ValueId) -> u64 {
@@ -327,6 +331,91 @@ impl Values {
             with,
         };
         self.push(op, self.width(of), source)
+    }
+
+    /// `value` given to a two-state type: 0 where it is an `x`, written or
+    /// read past the end, but not where arithmetic makes one.
+    pub fn settled(&mut self, value: ValueId, source: Source) -> ValueId {
+        let mut open = vec![value];
+        let mut found = Vec::new();
+        let mut settled = FxHashMap::default();
+        while let Some(id) = open.pop() {
+            if settled.insert(id, id).is_some() || self.1.contains(&id) {
+                continue;
+            }
+            found.push(id);
+            match &self.0[id.index()].op {
+                Op::Concat(parts) => open.extend(parts),
+                Op::Mux { then, other, .. } => open.extend([then, other]),
+                Op::Extract { of, .. } | Op::Pick { of, .. } => open.push(*of),
+                _ => {}
+            }
+        }
+        // Each after those it is made of.
+        found.sort_unstable();
+        for id in found {
+            let width = self.width(id);
+            let was = |id: ValueId| settled[&id] == id;
+            let made = match self.0[id.index()].op.clone() {
+                Op::Undef => self.filled(false, width, source),
+                Op::Concat(parts) if !parts.iter().all(|&it| was(it)) => {
+                    self.concat(parts.iter().map(|it| settled[it]).collect(), source)
+                }
+                Op::Extract { of, low } if !was(of) => {
+                    self.extract(settled[&of], low, width, source)
+                }
+                Op::Mux {
+                    select,
+                    then,
+                    other,
+                } if !was(then) || !was(other) => {
+                    self.mux(select, settled[&then], settled[&other], source)
+                }
+                Op::Pick { of, at, row } => self.within(id, (of, settled[&of]), (at, row), source),
+                _ => id,
+            };
+            settled.insert(id, made);
+            self.1.insert(made);
+        }
+        settled[&value]
+    }
+
+    /// What `id` picks, row `at` of `of`, now `settled`, with 0 for what is
+    /// past the end.
+    fn within(
+        &mut self,
+        id: ValueId,
+        (of, settled): (ValueId, ValueId),
+        (at, row): (ValueId, u64),
+        source: Source,
+    ) -> ValueId {
+        let (width, has) = (self.width(id), self.width(at));
+        let rows = self.width(of) / row;
+        let beyond = width.div_ceil(row) - 1;
+        // The first row past the last that `at` can be.
+        let end = 1u64.checked_shl(has as u32).filter(|_| has < 64);
+        if settled == of && end.is_some_and(|end| end + beyond <= rows) {
+            return id;
+        }
+        // A slice that starts within may end beyond.
+        let padded = match beyond {
+            0 => settled,
+            _ => {
+                let zeros = self.filled(false, beyond * row, source);
+                self.concat(vec![zeros, settled], source)
+            }
+        };
+        let picked = self.pick(padded, at, row, width, source);
+        if end.is_some_and(|end| end <= rows) {
+            return picked;
+        }
+        let Some(has) = narrow(has) else {
+            return picked;
+        };
+        let rows = self.constant(Bits::from_u64(has, false, rows), source);
+        let inside = self.binary(Binary::LtU, at, rows, source);
+        let zero = self.filled(false, width, source);
+        self.mux(inside, picked, zero, source)
     }
 
     /// `of`, truncated or extended on the left to `width`: by its sign bit
