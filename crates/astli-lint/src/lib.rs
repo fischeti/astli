@@ -273,7 +273,7 @@ impl<'d> Linter<'d> {
                 let arms = names.arms(id).iter().filter(|it| it.file != file);
                 named_elsewhere.extend(arms);
                 if let astli_sema::ExprKind::Member { name, .. } = &expr.kind
-                    && names.expr(id) == Some(Resolution::Unknown)
+                    && matches!(names.expr(id), Some(Resolution::Unknown(_)))
                 {
                     members.insert(name.text.clone());
                 }

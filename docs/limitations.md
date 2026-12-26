@@ -924,13 +924,12 @@ after some 5,000, as changing a long one counts for more
 
 A name or `pkg::name` whose resolution is unknown leads to the region left
 opaque or the package two files declare that hides it, the first its
-lookup meets. Three causes lead nowhere closer than `Unresolved`: a class
-whose base sema cannot see, a member a package makes visible through what
-it exports, and a scope made opaque only by a statement of its own, which
-is no member to point at. Nor does a member `a.b` of an instance or a
-block whose scope holds a region. **Revisit when** a report at a root
-([D24](plan.md#4-decisions)) meets one of them. **Where** `Design::hidden`
-in `astli-sema/src/design.rs`
+lookup meets. Two causes lead nowhere closer than `Unresolved`: a class
+whose base sema cannot see, and a scope made opaque only by a statement of
+its own, which is no member to point at. Nor does a member `a.b` of an
+instance or a block whose scope holds a region. **Revisit when** a report
+at a root ([D24](plan.md#4-decisions)) meets one of them. **Where**
+`Design::lookup_at` in `astli-sema/src/design.rs`
 
 ### Some unknowns are `Invalid` for want of a closer reason
 

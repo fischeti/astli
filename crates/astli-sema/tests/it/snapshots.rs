@@ -281,7 +281,7 @@ fn sited(origins: &Origins, parsed: &Parsed) -> String {
             format!("implicit net at {}", place(design.symbol(at).name.span))
         }
         Resolution::Declared(at) => symbol(Some(at)),
-        Resolution::Unknown => "unknown".to_string(),
+        Resolution::Unknown(_) => "unknown".to_string(),
         Resolution::Undeclared(_) => "undeclared".to_string(),
     };
     let said = |kind: SiteKind| match kind {
@@ -501,7 +501,7 @@ fn resolved(session: &Session, parsed: &Parsed) -> String {
                 let kind = kind(&symbol.kind);
                 format!("{kind} {} at {}", symbol.name.text, at(symbol.name.span))
             }
-            Resolution::Unknown => "unknown".to_string(),
+            Resolution::Unknown(_) => "unknown".to_string(),
             Resolution::Undeclared(_) => "undeclared".to_string(),
         };
         writeln!(

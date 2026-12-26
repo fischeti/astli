@@ -178,7 +178,7 @@ impl<'a> Hover<'a> {
                     Some(format!("implicit net `{name}`: 1 bit\n"))
                 }
                 Resolution::Declared(at) => Some(self.symbol(at)),
-                Resolution::Unknown | Resolution::Undeclared(_) => None,
+                Resolution::Unknown(_) | Resolution::Undeclared(_) => None,
             },
             SiteKind::Declaration(at) => Some(self.symbol(at)),
             SiteKind::Definition {

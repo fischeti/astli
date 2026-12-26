@@ -484,7 +484,7 @@ impl<'a> Walk<'a> {
                         }
                         _ => false,
                     },
-                    Some(Resolution::Unknown) => true,
+                    Some(Resolution::Unknown(_)) => true,
                     _ => false,
                 }
             }
