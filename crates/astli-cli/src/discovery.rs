@@ -75,6 +75,9 @@ pub struct Plan {
     /// What a filelist written for a tool defines, as `NAME` or
     /// `NAME=VALUE`.
     pub defines: Vec<String>,
+    /// Whether the units are one compilation unit, in their order, as
+    /// `--single-unit` says of a filelist's, rather than each its own.
+    pub one_unit: bool,
     /// Each unit's place in `units`, by path.
     by_path: HashMap<PathBuf, usize>,
     /// The package and its dependencies, when discovered; a unit's build is
@@ -108,7 +111,7 @@ struct Again {
     incdirs: Vec<PathBuf>,
 }
 
-/// A file compiled on its own.
+/// A source file, compiled on its own but in [one unit](Plan::one_unit).
 #[derive(Clone)]
 pub struct Unit {
     pub path: PathBuf,
@@ -564,6 +567,7 @@ impl Plan {
             incdirs,
             suffix_dirs: Vec::new(),
             defines: Vec::new(),
+            one_unit: false,
             packages: None,
             shared: None,
             in_workspace: false,

@@ -45,7 +45,21 @@
 //!
 //! [`Expanded::macros`] is what is defined at the end of the file, headers
 //! included, which is what `astli-parse` learns macro arities from. Each
-//! [`Session::expand`] starts again from the build's definitions.
+//! [`Session::expand`] starts again from the build's definitions, as a file
+//! that is its own compilation unit does. For several files that are one,
+//! [`Session::expand_from`] starts from what the file before left defined:
+//!
+//! ```
+//! use astli_preproc::{Session, render};
+//!
+//! let mut session = Session::new();
+//! let defines = session.add("defines.sv", "`define W 8\n".into());
+//! let top = session.add("top.sv", "logic [`W-1:0] q;\n".into());
+//!
+//! let macros = session.expand(defines).macros;
+//! let expanded = session.expand_from(top, macros);
+//! assert_eq!(render(session.origins(), &expanded.tokens).trim(), "logic [8-1:0] q;");
+//! ```
 //!
 //! # Includes
 //!

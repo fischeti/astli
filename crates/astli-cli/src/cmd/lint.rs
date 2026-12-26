@@ -47,7 +47,7 @@ use rayon::prelude::*;
 use usage_rs::{Args, RunWith};
 
 use crate::analysis::{self, Analysis, Designs};
-use crate::cli::{BuildArgs, FeatureArgs, Members, Sources};
+use crate::cli::{BuildArgs, FeatureArgs, Members, Sources, UnitArgs};
 use crate::cmd::{self, Ctx};
 use crate::config::{Levels, LintConfig};
 use crate::discovery::{Plan, Whose};
@@ -64,6 +64,8 @@ use crate::term;
 pub struct Lint {
     #[usage(flatten)]
     pub sources: Sources,
+    #[usage(flatten)]
+    pub unit: UnitArgs,
     #[usage(flatten)]
     pub members: Members,
     #[usage(flatten)]
@@ -102,6 +104,7 @@ impl RunWith<Ctx<'_>> for Lint {
             return list(out);
         }
         points::asked(self.tests, self.sources.named())?;
+        self.unit.one(&self.sources)?;
         cmd::members(
             run,
             &self.members,
@@ -119,6 +122,7 @@ impl Lint {
         // design then enabling those its tops do.
         let mut plan = Plan::new(target, &self.sources, &self.features, &self.build, run)?
             .every_feature(run)?;
+        plan.one_unit = self.unit.single_unit;
         let config = LintConfig::load(run, target, self.config.as_deref(), &self.levels, &plan)?;
         // Each file's levels, which its patterns make.
         let levels: Vec<Config> = (plan.own.iter())

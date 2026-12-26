@@ -12,9 +12,9 @@ use std::sync::Arc;
 use astli_index::{Index, Summary};
 use astli_lint::NamedClocks;
 use astli_parse::parse_expanded;
-use astli_preproc::Build;
-use astli_sema::{BodyId, Design, Elaboration, FileId, Hir, TopValue, lower};
-use astli_text::{Diagnostic, ExpansionId, Origins, Reader, Span};
+use astli_preproc::{Build, Expanded, Session};
+use astli_sema::{BodyId, Design, Elaboration, FileId, Hir, InForce, TopValue, lower_after};
+use astli_text::{Diagnostic, ExpansionId, Origins, Reader, SourceId, Span};
 
 use crate::cmd::{self, Outcome};
 use crate::discovery::{Plan, kept_only};
@@ -65,25 +65,28 @@ impl Analysis {
         summarize: bool,
     ) -> Result<Self> {
         let summarize = summarize || plan.overrides() || !chosen.tops.is_empty();
-        let outcome = cmd::each(out, &plan.units, run, None, |_, path| {
-            run.current()?;
-            let unit = plan.unit(path);
-            // A load summarizes every unit, so one kept is summarized.
-            if let Some(units) = run.units() {
-                let build = plan.build(unit);
-                let lower = |reader: &dyn Reader| lowered(path, build, true, reader);
-                return units.lowered(path, build, run.reader(), lower);
-            }
-            match plan.made(unit) {
-                // The designs of a workspace hold mostly the same files,
-                // built alike, so each is lowered once for all of them that
-                // build it with what `made` says.
-                Some(made) => run.lowered(path.to_path_buf(), made, || {
-                    lowered(path, plan.build(unit), true, run.reader())
-                }),
-                None => lowered(path, plan.build(unit), summarize, run.reader()),
-            }
-        })?;
+        let outcome = match plan.one_unit {
+            true => one_unit(out, plan, run, summarize)?,
+            false => cmd::each(out, &plan.units, run, None, |_, path| {
+                run.current()?;
+                let unit = plan.unit(path);
+                // A load summarizes every unit, so one kept is summarized.
+                if let Some(units) = run.units() {
+                    let build = plan.build(unit);
+                    let lower = |reader: &dyn Reader| lowered(path, build, true, reader);
+                    return units.lowered(path, build, run.reader(), lower);
+                }
+                match plan.made(unit) {
+                    // The designs of a workspace hold mostly the same files,
+                    // built alike, so each is lowered once for all of them that
+                    // build it with what `made` says.
+                    Some(made) => run.lowered(path.to_path_buf(), made, || {
+                        lowered(path, plan.build(unit), true, run.reader())
+                    }),
+                    None => lowered(path, plan.build(unit), summarize, run.reader()),
+                }
+            })?,
+        };
         plan.unread(&outcome.failed_of(&plan.units));
         let unread = outcome.failed;
 
@@ -108,7 +111,13 @@ impl Analysis {
             parsed.push(found);
         }
         let kept = plan.replace(&summaries)?;
-        let index = summarize.then(|| Index::new(kept_only(summaries, &kept)));
+        let index = summarize.then(|| {
+            let summaries = kept_only(summaries, &kept);
+            match plan.one_unit {
+                true => Index::one_unit(summaries),
+                false => Index::new(summaries),
+            }
+        });
         let (hirs, origins, parsed, marked, recorded) = (
             kept_only(hirs, &kept),
             kept_only(origins, &kept),
@@ -117,7 +126,10 @@ impl Analysis {
             kept_only(recorded, &kept),
         );
 
-        let design = Arc::new(Design::new(hirs));
+        let design = Arc::new(match plan.one_unit {
+            true => Design::one_unit(hirs),
+            false => Design::new(hirs),
+        });
         let modules: Vec<&str> = (chosen.tops.iter())
             .map(|top| top.module.as_str())
             .collect();
@@ -328,6 +340,9 @@ impl Elaborated {
     }
 }
 
+/// A file's summary and the marks on its declarations.
+type Summarized = (Summary, Vec<Marks>);
+
 /// A file expanded, parsed and lowered: its HIR, what its spans resolve
 /// against, its summary and the marks on its declarations if asked for,
 /// what the expansion and the parser reported, and what the expansion
@@ -335,7 +350,7 @@ impl Elaborated {
 pub(crate) type Lowered = (
     Arc<Hir>,
     Arc<Origins>,
-    Option<(Summary, Vec<Marks>)>,
+    Option<Summarized>,
     Vec<Diagnostic>,
     Recorded,
 );
@@ -350,25 +365,91 @@ pub(crate) struct Recorded {
     pub skipped: Arc<[Span]>,
 }
 
+impl From<Expanded> for Recorded {
+    fn from(expanded: Expanded) -> Recorded {
+        Recorded {
+            calls: expanded.calls.into(),
+            skipped: expanded.skipped.into(),
+        }
+    }
+}
+
 /// Expands, parses and lowers one file, read with what it includes through
 /// `reader`, keeping its summary and its marks if `summarize`.
 fn lowered(path: &Path, build: &Build, summarize: bool, reader: &dyn Reader) -> Result<Lowered> {
-    let mut opened = session::open(path, build, reader)?;
-    let expanded = opened.expand();
-    let parsed = parse_expanded(&opened.session, &expanded.tokens);
-    let mut found = opened.diagnostics().to_vec();
+    let mut session = Session::reading(reader).building(build.clone());
+    let file = session.add(path, session::read(path, reader)?);
+    let expanded = session.expand(file);
+    let in_force = &mut InForce::default();
+    let (hir, summary, found) = lowered_after(&session, file, &expanded, in_force, summarize);
+    let origins = Arc::new(session.into_origins());
+    Ok((hir, origins, summary, found, expanded.into()))
+}
+
+/// Expands, parses and lowers the files of `plan` as one compilation unit,
+/// in their order, with one session whose origins they share: each starts
+/// from the macros and the directives in force after the file before, so
+/// only reading them is shared among the run's threads.
+fn one_unit(
+    out: &mut impl Write,
+    plan: &Plan,
+    run: &Run,
+    summarize: bool,
+) -> Result<Outcome<Lowered>> {
+    let texts = cmd::each(out, &plan.units, run, None, |_, path| {
+        Ok((path.to_path_buf(), session::read(path, run.reader())?))
+    })?;
+    // Files named have one build, the filelist's.
+    let build = (plan.units.first()).map_or_else(Build::new, |it| plan.build(it).clone());
+    let mut session = Session::reading(run.reader()).building(build);
+    let mut macros = None;
+    let mut in_force = InForce::default();
+    let mut lowered = Vec::with_capacity(texts.values.len());
+    for (path, text) in texts.values {
+        run.current()?;
+        let file = session.add(path, text);
+        let mut expanded = match macros.take() {
+            Some(macros) => session.expand_from(file, macros),
+            None => session.expand(file),
+        };
+        macros = Some(std::mem::take(&mut expanded.macros));
+        let (hir, summary, found) =
+            lowered_after(&session, file, &expanded, &mut in_force, summarize);
+        lowered.push((hir, summary, found, expanded.into()));
+    }
+    let origins = Arc::new(session.into_origins());
+    let values = (lowered.into_iter())
+        .map(|(hir, summary, found, recorded)| (hir, origins.clone(), summary, found, recorded))
+        .collect();
+    Ok(Outcome {
+        values,
+        failed: texts.failed,
+        failures: texts.failures,
+        wrong: texts.wrong,
+    })
+}
+
+/// Parses and lowers `file`, which `session` expanded as `expanded`, with
+/// what is `in_force` before it, and leaves there what is after it. Hands
+/// back its HIR, its summary and its marks if `summarize`, and what the
+/// expansion and the parser reported.
+fn lowered_after(
+    session: &Session,
+    file: SourceId,
+    expanded: &Expanded,
+    in_force: &mut InForce,
+    summarize: bool,
+) -> (Arc<Hir>, Option<Summarized>, Vec<Diagnostic>) {
+    let parsed = parse_expanded(session, &expanded.tokens);
+    let mut found = expanded.diagnostics.clone();
     found.extend(parsed.diagnostics.iter().cloned());
-    let hir = lower(&parsed);
+    let (hir, after) = lower_after(&parsed, *in_force);
+    *in_force = after;
     let summary = summarize.then(|| {
-        let summary = Summary::new(opened.session.origins(), opened.file, &parsed);
-        (summary, marks(opened.session.origins(), &parsed))
+        let summary = Summary::new(session.origins(), file, &parsed);
+        (summary, marks(session.origins(), &parsed))
     });
-    let origins = Arc::new(opened.session.into_origins());
-    let recorded = Recorded {
-        calls: expanded.calls.into(),
-        skipped: expanded.skipped.into(),
-    };
-    Ok((Arc::new(hir), origins, summary, found, recorded))
+    (Arc::new(hir), summary, found)
 }
 
 /// Writes what was rendered of each file, in order, once `out` is flushed,

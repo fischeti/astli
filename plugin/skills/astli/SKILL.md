@@ -33,7 +33,9 @@ astli check +incdir+include rtl/*.sv
 ```
 
 `-f` resolves a filelist's paths from the working directory, `-F` from the
-filelist's own directory.
+filelist's own directory. Each file is its own compilation unit; if a
+filelist relies on macros or `$unit` declarations of a file before, which shows
+as `undefined-macro` errors, add `--single-unit` to `check`, `lint` or `elab`.
 
 ## Formatting
 

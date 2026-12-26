@@ -104,7 +104,7 @@ pub use hir::{
     Port, Process, Property, PropertyArm, PropertySpec, Scope, ScopeId, ScopeKind, Stmt, StmtId,
     StmtKind, Symbol, SymbolId, SymbolKind, Timing, Type, TypeKind, With,
 };
-pub use lower::lower;
+pub use lower::{InForce, lower, lower_after};
 pub use resolve::{Names, Resolution, Searched};
 pub use sites::{Site, SiteKind, Sites};
 pub use types::{

@@ -28,7 +28,7 @@ use astli_text::{Diagnostic, Origins, Span};
 use usage_rs::{Args, RunWith};
 
 use crate::analysis::{self, Analysis, Elaborated};
-use crate::cli::{BuildArgs, FeatureArgs, PackageArg, Sources};
+use crate::cli::{BuildArgs, FeatureArgs, PackageArg, Sources, UnitArgs};
 use crate::cmd::{self, Ctx, Outcome};
 use crate::discovery::{Plan, Whose};
 use crate::error::{Error, Result};
@@ -48,6 +48,8 @@ const PREVIEW: &str = "`astli elab` is a preview: what it writes may change in a
 pub struct Elab {
     #[usage(flatten)]
     pub sources: Sources,
+    #[usage(flatten)]
+    pub unit: UnitArgs,
     #[usage(flatten)]
     pub package: PackageArg,
     #[usage(flatten)]
@@ -76,8 +78,10 @@ impl RunWith<Ctx<'_>> for Elab {
 
     fn run_with(self, ctx: Ctx<'_>) -> Result {
         let Ctx { out, run } = ctx;
+        let one_unit = self.unit.one(&self.sources)?;
         let target = cmd::choose(self.package.package.as_deref(), self.sources.named())?;
         let mut plan = Plan::new(&target, &self.sources, &self.features, &self.build, run)?;
+        plan.one_unit = one_unit;
         let tops = Chosen::of(&plan, &self.top)?;
         if tops.tops.is_empty() {
             return Err(Error::failed("name a top to elaborate from with --top"));

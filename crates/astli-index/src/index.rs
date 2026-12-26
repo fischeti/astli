@@ -34,6 +34,8 @@ pub struct Index {
     /// Every declaration of each name declared more than once, by name in
     /// the order first declared.
     redeclared: Vec<Vec<(usize, usize)>>,
+    /// Whether the files are one compilation unit.
+    one_unit: bool,
 }
 
 /// A name more than one declaration declares.
@@ -138,6 +140,19 @@ impl Index {
             dependencies,
             bound,
             redeclared,
+            one_unit: false,
+        }
+    }
+
+    /// The index of `summaries`, those of the files of one compilation unit.
+    /// What one [shares](Summary::shares) with the unit any of the others
+    /// may use, and no reference says so, so each such file is reached
+    /// whatever the tops, and so is one that declares nothing, whose macros
+    /// are what it is there for.
+    pub fn one_unit(summaries: Vec<Summary>) -> Index {
+        Index {
+            one_unit: true,
+            ..Index::new(summaries)
         }
     }
 
@@ -182,16 +197,15 @@ impl Index {
     /// order indexed: what they depend on, and what binds into them.
     ///
     /// An encrypted file is reached whatever the tops, since what it declares
-    /// is hidden, and so is every file it needs.
+    /// is hidden, and so is every file it needs; and in one compilation unit,
+    /// a file that shares what it declares, or declares nothing.
     pub fn reachable(&self, tops: &[impl AsRef<str>]) -> Result<Vec<usize>, UnknownTop> {
         let mut reached = vec![false; self.summaries.len()];
         let mut open = self.resolve(tops)?;
-        let encrypted = self.summaries.iter().enumerate();
-        open.extend(
-            encrypted
-                .filter(|(_, summary)| summary.encrypted)
-                .map(|(file, _)| file),
-        );
+        let always = |it: &Summary| {
+            it.encrypted || (self.one_unit && (it.shares || it.declarations.is_empty()))
+        };
+        open.extend((0..self.summaries.len()).filter(|&file| always(&self.summaries[file])));
         while let Some(file) = open.pop() {
             if !std::mem::replace(&mut reached[file], true) {
                 open.extend(self.next(file).map(|(next, _)| next));

@@ -194,14 +194,28 @@ pub fn renamed(root: &SyntaxNode, rename: impl Fn(&str) -> Option<String>) -> St
 /// one.
 pub(crate) fn stub(root: &SyntaxNode) -> bool {
     let items = top_level(root);
-    !items.is_empty()
-        && items.iter().all(|node| {
-            node.kind() == EXTERN_DECL
-                && (significant_child_tokens(node).skip_while(|token| token.kind() != EXTERN_KW))
-                    .nth(1)
-                    .and_then(|keyword| announces(keyword.kind()))
-                    .is_some()
-        })
+    !items.is_empty() && items.iter().all(prototype)
+}
+
+/// Whether `node` is an `extern` declaration of a module, interface, program
+/// or primitive.
+fn prototype(node: &SyntaxNode) -> bool {
+    node.kind() == EXTERN_DECL
+        && (significant_child_tokens(node).skip_while(|token| token.kind() != EXTERN_KW))
+            .nth(1)
+            .and_then(|keyword| announces(keyword.kind()))
+            .is_some()
+}
+
+/// Whether an item at the top level of the tree at `root` declares or
+/// imports what the names of [`names`] do not tell of: anything but a design
+/// element, a package, a class, a `bind` or a time unit.
+pub(crate) fn shares(root: &SyntaxNode) -> bool {
+    top_level(root).iter().any(|node| {
+        !matches!(node.kind(), BIND_DIRECTIVE | TIMEUNIT_DECL)
+            && declares(node.kind()).is_none()
+            && !prototype(node)
+    })
 }
 
 /// The items at the top level of a file, those in each branch of a raw

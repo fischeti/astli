@@ -21,6 +21,13 @@ use crate::value::{Literal, literal};
 /// An expanded tree is what the HIR is for. A raw tree lowers too, its macro
 /// calls and conditionals opaque.
 pub fn lower(parsed: &Parsed) -> Hir {
+    lower_after(parsed, InForce::default()).0
+}
+
+/// Lowers `parsed` as [`lower`] does, after a file of its compilation unit
+/// that left `before` in force, and hands back what it leaves in force for
+/// the next.
+pub fn lower_after(parsed: &Parsed, before: InForce) -> (Hir, InForce) {
     let mut hir = Hir::default();
     let fallback = parsed.root.descendants_with_tokens().find_map(|element| {
         let token = element.into_token()?;
@@ -35,7 +42,7 @@ pub fn lower(parsed: &Parsed) -> Hir {
             members: Vec::new(),
             opaque: false,
         });
-        return hir;
+        return (hir, before);
     };
     let mut lower = Lower {
         parsed,
@@ -44,21 +51,52 @@ pub fn lower(parsed: &Parsed) -> Hir {
         ports: Vec::new(),
         overridable: None,
         directives: directives(parsed),
-        timescale: Timescale::DEFAULT,
-        file_timescale: Timescale::DEFAULT,
+        timescale: before.top_level,
+        before,
         attributes: Vec::new(),
     };
     let root = lower.scope(ScopeKind::File, None, None);
     if let Some(file) = ast::SourceFile::cast(parsed.root.clone()) {
-        lower.file_timescale = Timescale::DEFAULT.declared(&parsed.root);
-        lower.timescale = lower.file_timescale;
+        lower.before.top_level = before.top_level.declared(&parsed.root);
+        lower.timescale = lower.before.top_level;
         for item in file.items() {
             lower.member(root, item);
         }
     }
     lower.includes(root, parsed.root.text_range());
     lower.attribute_values();
-    lower.hir
+    let end = parsed.root.text_range().end();
+    let after = InForce {
+        timescale: lower.timescale_before(end),
+        top_level: lower.before.top_level,
+        implicit_nets: lower.implicit_nets(end),
+    };
+    (lower.hir, after)
+}
+
+/// What one file of a compilation unit leaves in force for the file after
+/// it: nothing, by default, as before a unit's first.
+#[derive(Debug, Clone, Copy)]
+pub struct InForce {
+    /// What the last `` `timescale `` sets, unless a `` `resetall `` came
+    /// after it.
+    timescale: Option<Timescale>,
+    /// What the `timeunit`s and `timeprecision`s outside any design element
+    /// declare, which one after no `` `timescale `` takes.
+    top_level: Timescale,
+    /// Whether the last `` `default_nettype `` lets a net be declared
+    /// implicitly.
+    implicit_nets: bool,
+}
+
+impl Default for InForce {
+    fn default() -> InForce {
+        InForce {
+            timescale: None,
+            top_level: Timescale::DEFAULT,
+            implicit_nets: true,
+        }
+    }
 }
 
 pub(crate) struct Lower<'a> {
@@ -77,9 +115,9 @@ pub(crate) struct Lower<'a> {
     /// The time unit and precision of the design element being lowered, or
     /// of the file's top level.
     timescale: Timescale,
-    /// What the file's top level declares, which a design element after no
-    /// `` `timescale `` takes.
-    file_timescale: Timescale,
+    /// What the files before it in its compilation unit leave in force, with
+    /// what the file's own top level declares.
+    before: InForce,
     /// The attributes met so far, lowered last so that their values'
     /// expressions come after the code's.
     attributes: Vec<Written>,
@@ -230,12 +268,14 @@ impl Lower<'_> {
         if scope != self.hir.root() {
             return self.timescale;
         }
+        self.timescale_before(at).unwrap_or(self.before.top_level)
+    }
+
+    /// What the last `` `timescale `` before `at` sets, if one is in force.
+    fn timescale_before(&self, at: TextSize) -> Option<Timescale> {
         let directives = self.directives.timescales.iter();
         let before = directives.take_while(|(offset, _)| *offset < at);
-        match before.last() {
-            Some((_, Some(timescale))) => *timescale,
-            Some((_, None)) | None => self.file_timescale,
-        }
+        (before.last()).map_or(self.before.timescale, |(_, timescale)| *timescale)
     }
 
     /// Whether the directives before `at` let a net be declared implicitly,
@@ -243,7 +283,7 @@ impl Lower<'_> {
     fn implicit_nets(&self, at: TextSize) -> bool {
         let nettypes = self.directives.nettypes.iter();
         let before = nettypes.take_while(|(offset, _)| *offset < at);
-        before.last().is_none_or(|(_, allows)| *allows)
+        (before.last()).map_or(self.before.implicit_nets, |(_, allows)| *allows)
     }
 
     fn name(&self, token: &SyntaxToken) -> Name {

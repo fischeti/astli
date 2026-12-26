@@ -228,7 +228,10 @@ astli_index::renamed(&parsed.root, |name| Some(format!("p_{name}")));
 
 A `Summary` holds names and `path:line:col` locations, not spans, so it is
 `Send` and outlives its session: summaries are made per file in parallel, as
-each file is its own unit, and one index is built from them. A file is its
+each file is its own unit, and one index is built from them. Files that are
+one unit are expanded in order in one session, each with
+`Session::expand_from` and lowered with `lower_after`, and their summaries
+and HIRs make an `Index::one_unit` and a `Design::one_unit`. A file is its
 position in the summaries. `Summary::new` reads a tree in either mode,
 with the `Origins` its spans resolve against, the one part of a session it
 needs; `summarize` expands and parses first, which is what a filelist needs.
