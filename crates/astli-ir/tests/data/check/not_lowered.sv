@@ -4,7 +4,7 @@ module top (
   input logic clk, clk_b, rst_n, a, b,
   input logic [7:0] d,
   input logic [2:0] n,
-  output logic [7:0] ended, picked, loaded, waited, twice, gated,
+  output logic [7:0] ended, picked, loaded, waited, twice, gated, risen, beside, cleared,
   output logic gate, either, inverted, again, bit_of,
   output wire pad
 );
@@ -29,6 +29,16 @@ module top (
   always_ff @(posedge clk or negedge rst_n)
     if (!rst_n) loaded <= d;
     else loaded <= ~d;
+  // Data at the reset's edge too: the wrong level is tested, or a register
+  // stands beside the `if` that tests it.
+  always_ff @(posedge clk or negedge rst_n)
+    if (rst_n) risen <= '0;
+    else risen <= d;
+  always_ff @(posedge clk or negedge rst_n) begin
+    beside <= d;
+    if (!rst_n) cleared <= '0;
+    else cleared <= d;
+  end
   always @(posedge clk) begin
     @(posedge clk);
     waited <= d;
