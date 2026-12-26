@@ -59,6 +59,7 @@ fn malformed(root: &SyntaxNode) -> Option<String> {
                     CASE_KW,
                     CASEX_KW,
                     CASEZ_KW,
+                    RANDCASE_KW,
                     UNIQUE_KW,
                     UNIQUE0_KW,
                     PRIORITY_KW,
