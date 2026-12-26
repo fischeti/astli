@@ -55,49 +55,45 @@ module top at top
   %31: 8 = concat %29 %30
   %32: 12 = 12'd2385
   %33: 2 = n
-  %34: 2 = 2'd0
-  %35: 4 = concat %34 %33
-  %36: 4 = 4'd4
-  %37: 4 = mul %35 %36
-  %38: 4 = pick %32 at %37
-  %39: 4 = a[3:0]
-  %40: 4 = a[7:4]
-  %41: 8 = concat %39 %40
-  %42: 1 = a[0]
-  %43: 1 = a[1]
-  %44: 1 = a[2]
-  %45: 1 = a[3]
-  %46: 1 = a[4]
-  %47: 1 = a[5]
-  %48: 1 = a[6]
-  %49: 1 = a[7]
-  %50: 8 = concat %42 %43 %44 %45 %46 %47 %48 %49
-  %51: 4 = a[3:0]
-  %52: 4 = a[7:4]
-  %53: 8 = concat %51 %52
-  %54: 4 = b[3:0]
-  %55: 4 = b[7:4]
-  %56: 8 = concat %54 %55
-  %57: 4 = a[7:4]
-  %58: 4 = a[3:0]
-  %59: 8 = b
-  %60: 1 = c
-  %61: 8 = b
-  %62: 8 = 8'd255
-  %63: 8 = mux %60 %61 %62
-  %64: 2 = a[1:0]
-  %65: 1 = c
-  %66: 3 = concat 3*%65
-  %67: 3 = 3'd5
-  %68: 8 = concat %64 %66 %67
-  %69: 16 = concat 2*%68
-  %70: 4 = a[3:0]
-  %71: 1 = a[3]
-  %72: 8 = concat 4*%71 %70
-  %73: 3 = w[6:4]
-  %74: 5 = 5'd0
-  %75: 8 = concat %74 %73
-  %76: 8 = add %72 %75
+  %34: 4 = pick %32 at %33*4
+  %35: 4 = a[3:0]
+  %36: 4 = a[7:4]
+  %37: 8 = concat %35 %36
+  %38: 1 = a[0]
+  %39: 1 = a[1]
+  %40: 1 = a[2]
+  %41: 1 = a[3]
+  %42: 1 = a[4]
+  %43: 1 = a[5]
+  %44: 1 = a[6]
+  %45: 1 = a[7]
+  %46: 8 = concat %38 %39 %40 %41 %42 %43 %44 %45
+  %47: 4 = a[3:0]
+  %48: 4 = a[7:4]
+  %49: 8 = concat %47 %48
+  %50: 4 = b[3:0]
+  %51: 4 = b[7:4]
+  %52: 8 = concat %50 %51
+  %53: 4 = a[7:4]
+  %54: 4 = a[3:0]
+  %55: 8 = b
+  %56: 1 = c
+  %57: 8 = b
+  %58: 8 = 8'd255
+  %59: 8 = mux %56 %57 %58
+  %60: 2 = a[1:0]
+  %61: 1 = c
+  %62: 3 = concat 3*%61
+  %63: 3 = 3'd5
+  %64: 8 = concat %60 %62 %63
+  %65: 16 = concat 2*%64
+  %66: 4 = a[3:0]
+  %67: 1 = a[3]
+  %68: 8 = concat 4*%67 %66
+  %69: 3 = w[6:4]
+  %70: 5 = 5'd0
+  %71: 8 = concat %70 %69
+  %72: 8 = add %68 %71
   assign %10: assign at 39:10
     reads w, n[0]
     writes members
@@ -116,36 +112,36 @@ module top at top
   assign %31: assign at 44:10
     reads a
     writes by_place
-  assign %38: assign at 45:10
+  assign %34: assign at 45:10
     reads n
     writes looked_up
-  assign %41: assign at 46:10
+  assign %37: assign at 46:10
     reads a
     writes forward
-  assign %50: assign at 47:10
+  assign %46: assign at 47:10
     reads a
     writes reversed
-  assign %53: assign at 48:10
+  assign %49: assign at 48:10
     reads a
     writes nibbles
-  assign %56: assign at 49:10
+  assign %52: assign at 49:10
     reads b
     writes from_array
-  assign %57: assign at 50:10
+  assign %53: assign at 50:10
     reads a[7:4]
     writes to_first
-  assign %58: assign at 50:10
+  assign %54: assign at 50:10
     reads a[3:0]
     writes to_second
-  assign %59: assign at 51:10
+  assign %55: assign at 51:10
     reads b
     writes copied
-  assign %63: assign at 51:22
+  assign %59: assign at 51:22
     reads b, c
     writes chosen
-  assign %69: assign at 52:10
+  assign %65: assign at 52:10
     reads a[1:0], c
     writes repeated
-  assign %76: assign at 53:10
+  assign %72: assign at 53:10
     reads w[6:4], a[3:0]
     writes cast

@@ -218,32 +218,36 @@ impl Values {
         self.push(Op::Concat(parts), width, source)
     }
 
-    /// `width` bits of `of` from the one `at` names up.
-    pub fn pick(&mut self, of: ValueId, at: ValueId, width: u64, source: Source) -> ValueId {
-        self.push(Op::Pick { of, at }, width, source)
+    /// `width` bits of `of` from row `at` up, each row `row` bits.
+    pub fn pick(
+        &mut self,
+        of: ValueId,
+        at: ValueId,
+        row: u64,
+        width: u64,
+        source: Source,
+    ) -> ValueId {
+        self.push(Op::Pick { of, at, row }, width, source)
     }
 
-    /// `of`, its bits from the one `at` names up replaced by `with`'s.
-    pub fn put(&mut self, of: ValueId, at: ValueId, with: ValueId, source: Source) -> ValueId {
-        self.push(Op::Put { of, at, with }, self.width(of), source)
-    }
-
-    /// [`put`](Self::put) at a bit known.
-    pub fn replace(&mut self, of: ValueId, low: i128, with: ValueId, source: Source) -> ValueId {
-        let has = i128::from(self.width(of));
-        let end = low + i128::from(self.width(with));
-        let (from, to) = (low.clamp(0, has), end.clamp(0, has));
-        let mut parts = Vec::new();
-        if to < has {
-            parts.push(self.extract(of, to as u64, (has - to) as u64, source));
-        }
-        if from < to {
-            parts.push(self.extract(with, (from - low) as u64, (to - from) as u64, source));
-        }
-        if from > 0 {
-            parts.push(self.extract(of, 0, from as u64, source));
-        }
-        self.concat(parts, source)
+    /// `of`, its bits from bit `low` of row `at` up replaced by `with`'s.
+    pub fn put(
+        &mut self,
+        of: ValueId,
+        at: ValueId,
+        row: u64,
+        low: u64,
+        with: ValueId,
+        source: Source,
+    ) -> ValueId {
+        let op = Op::Put {
+            of,
+            at,
+            row,
+            low,
+            with,
+        };
+        self.push(op, self.width(of), source)
     }
 
     /// `of`, truncated or extended on the left to `width`: by its sign bit

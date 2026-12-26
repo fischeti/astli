@@ -100,7 +100,8 @@ pub(crate) struct Held {
     /// written holds what it did before.
     clocked: bool,
     /// Signals of which bits that an index picks were written, and so the
-    /// rest as it was.
+    /// rest as it was. From there on a path that writes nothing is one that
+    /// writes what they hold, so that each write is in their data once.
     picked: FxHashSet<SignalId>,
     /// What is run now, outermost first, and how many branches were open
     /// before each.
@@ -161,9 +162,22 @@ impl Held {
         source: Source,
     ) -> Option<ValueId> {
         let track = self.tracks.get(&(variable, seen));
+        let track = track.map_or(&[][..], |track| track);
+        self.read_of(values, variable, track, bits, source)
+    }
+
+    /// [`read`](Self::read), where `track` is what was written.
+    fn read_of(
+        &self,
+        values: &mut Values,
+        variable: Variable,
+        track: &[Piece],
+        bits: Range<u64>,
+        source: Source,
+    ) -> Option<ValueId> {
         let mut parts = Vec::new();
         let mut low = bits.start;
-        for piece in track.into_iter().flatten() {
+        for piece in track {
             let (from, to) = (piece.bits.start.max(low), piece.bits.end.min(bits.end));
             if from >= to {
                 continue;
@@ -422,12 +436,50 @@ impl Held {
                 let each = arms.iter().map(|(_, arm)| arm.get(&key).unwrap_or(&base));
                 fill(values, &mut after, each, source);
             }
+            let picked = matches!(key.0, Variable::Signal(signal) if self.picked.contains(&signal));
             for (condition, arm) in arms.iter().rev() {
                 let arm = arm.get(&key).unwrap_or(&base);
-                after = self.join(values, *condition, arm, &after, source);
+                let joined = picked
+                    .then(|| self.join_picked(values, *condition, key.0, arm, &after, source));
+                after = match joined.flatten() {
+                    Some(joined) => joined,
+                    None => self.join(values, *condition, arm, &after, source),
+                };
             }
             *self.edit(key) = after;
         }
+    }
+
+    /// [`join`](Self::join) for a signal an index picked bits of: a bit that
+    /// either path wrote is written on both, with what it held where one did
+    /// not, and bits that touch stay one value.
+    fn join_picked(
+        &self,
+        values: &mut Values,
+        condition: ValueId,
+        variable: Variable,
+        then: &Track,
+        other: &Track,
+        source: Source,
+    ) -> Option<Track> {
+        let mut runs: Vec<Range<u64>> = Vec::new();
+        for (bits, ..) in split(then, other) {
+            match runs.last_mut() {
+                Some(run) if run.end == bits.start => run.end = bits.end,
+                _ => runs.push(bits),
+            }
+        }
+        let mut joined = Track::with_capacity(runs.len());
+        for bits in runs {
+            let one = self.read_of(values, variable, then, bits.clone(), source)?;
+            let two = self.read_of(values, variable, other, bits.clone(), source)?;
+            joined.push(Piece {
+                bits,
+                value: values.mux(condition, one, two, source),
+                when: When::Always,
+            });
+        }
+        Some(joined)
     }
 
     /// `then` where `condition` is 1, else `other`.

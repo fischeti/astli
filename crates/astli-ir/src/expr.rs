@@ -412,8 +412,9 @@ impl<'b, 'a> Run<'b, 'a> {
         Some(Read::Value(match start {
             Start::Bit(low) => self.values.window(of, low, width, source),
             Start::Element(index, signed, position) => {
+                let row = position.element;
                 let (of, index, _) = self.aim(of, index, signed, position, source)?;
-                self.values.pick(of, index, width, source)
+                self.values.pick(of, index, row, width, source)
             }
         }))
     }
@@ -935,8 +936,8 @@ impl<'b, 'a> Run<'b, 'a> {
     }
 
     /// Where the elements at `position` of the index `at` are in `of`: the
-    /// index taken to the bit it means at a width where none it can hold
-    /// wraps around to a bit `of` has, and `of` with as many undefined bits
+    /// index taken to the row it means at a width where none it can hold
+    /// wraps around to a row `of` has, and `of` with as many undefined bits
     /// below it as is given last.
     fn aim(
         &mut self,
@@ -970,13 +971,13 @@ impl<'b, 'a> Run<'b, 'a> {
             position.offset += i128::from(below);
         }
         let (first, last) = reach(&position);
-        let element = i128::from(position.element);
+        let rows = i128::from(values.width(of) / position.element);
         // What is below the first must wrap to past the end.
         let wrapped = match first < 0 {
-            true => i128::from(values.width(of)) - 1 - first * element,
+            true => rows - 1 - first,
             false => 0,
         };
-        let most = wrapped.max(last * element).max(0);
+        let most = wrapped.max(last).max(0);
         let needed = u64::from(i128::BITS - most.leading_zeros());
         let width = needed.max(has) + has.saturating_sub(64);
         let mut index = values.resize(at, width, signed, source);
@@ -988,11 +989,6 @@ impl<'b, 'a> Run<'b, 'a> {
                 true => values.binary(Binary::Sub, offset, index, source),
                 false => values.binary(Binary::Add, index, offset, source),
             };
-        }
-        if position.element != 1 {
-            let element = Bits::from_u64(small, false, position.element);
-            let element = values.constant(element, source);
-            index = values.binary(Binary::Mul, index, element, source);
         }
         Some((of, index, under))
     }
@@ -1171,18 +1167,26 @@ impl<'b, 'a> Run<'b, 'a> {
         for (part, width) in parts {
             low -= width;
             let value = self.values.extract(value, low, width, source);
-            self.give(part, seen, value, source)?;
+            self.give(part, seen, 0, value, source)?;
         }
         Some(())
     }
 
-    /// Gives `target`, no concatenation, the value `value`. Where an index
-    /// picks its bits, what they are part of is given what it holds with
-    /// them replaced.
-    fn give(&mut self, target: ExprId, seen: Seen, value: ValueId, source: Source) -> Option<()> {
+    /// Gives the bits of `target`, no concatenation, from `low` up the value
+    /// `value`. Where an index picks its bits, what they are part of is given
+    /// what it holds with them replaced.
+    fn give(
+        &mut self,
+        target: ExprId,
+        seen: Seen,
+        low: u64,
+        value: ValueId,
+        source: Source,
+    ) -> Option<()> {
+        let width = self.values.width(value);
         if let Some(variable) = self.variable(target) {
-            let bits = self.whole(variable, target)?;
-            return self.write(variable, seen, bits, value, source);
+            let first = self.whole(variable, target)?.start + low;
+            return self.write(variable, seen, first..first + width, value, source);
         }
         let (ExprKind::Select { base, .. } | ExprKind::Member { base, .. }) =
             self.typed[target].kind
@@ -1190,20 +1194,21 @@ impl<'b, 'a> Run<'b, 'a> {
             return None;
         };
         let within = self.read(base, seen)?;
-        let start = self.start(target)?;
-        if let (Read::Bits(variable, bits), Start::Bit(low)) = (&within, &start) {
-            // What is outside its bounds is not written.
-            let (has, width) = (bits.end - bits.start, self.values.width(value));
-            let from = (*low).clamp(0, has.into());
-            let to = (low + i128::from(width)).clamp(0, has.into());
-            if from == to {
-                return Some(());
+        let (index, signed, position) = match self.start(target)? {
+            Start::Bit(at) => {
+                // What is outside its bounds is not written.
+                let (has, at) = (self.width(base)?.into(), at + i128::from(low));
+                let from = at.clamp(0, has);
+                let to = (at + i128::from(width)).clamp(0, has);
+                if from == to {
+                    return Some(());
+                }
+                let (skipped, taken) = ((from - at) as u64, (to - from) as u64);
+                let value = self.values.extract(value, skipped, taken, source);
+                return self.give(base, seen, from as u64, value, source);
             }
-            let value =
-                (self.values).extract(value, (from - low) as u64, (to - from) as u64, source);
-            let bits = bits.start + from as u64..bits.start + to as u64;
-            return self.write(*variable, seen, bits, value, source);
-        }
+            Start::Element(index, signed, position) => (index, signed, position),
+        };
         let of = match within {
             Read::Bits(variable, bits) => {
                 match (self.held).around(self.values, variable, seen, bits, source) {
@@ -1217,16 +1222,11 @@ impl<'b, 'a> Run<'b, 'a> {
             }
             Read::Value(of) => of,
         };
-        let has = self.values.width(of);
-        let value = match start {
-            Start::Bit(low) => self.values.replace(of, low, value, source),
-            Start::Element(index, signed, position) => {
-                let (of, index, under) = self.aim(of, index, signed, position, source)?;
-                let put = self.values.put(of, index, value, source);
-                self.values.extract(put, under, has, source)
-            }
-        };
-        self.give(base, seen, value, source)
+        let (has, row) = (self.values.width(of), position.element);
+        let (of, index, under) = self.aim(of, index, signed, position, source)?;
+        let put = self.values.put(of, index, row, low, value, source);
+        let value = self.values.extract(put, under, has, source);
+        self.give(base, seen, 0, value, source)
     }
 
     pub fn write(

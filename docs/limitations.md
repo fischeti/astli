@@ -1068,15 +1068,14 @@ the module reads and writes through it is `beyond` the module. So it is with
 an array of interfaces of more than one dimension. **Revisit when** a top
 to be lowered has one. **Where** `astli-ir/src/scopes.rs`
 
-### A memory is one register
+### A memory is printed as one register
 
-An array that a clock writes at an index is one register as wide as all its
-words, and `elab --verilog` prints it so. A tool that reads the Verilog finds
-no memory in it: a RAM becomes flip-flops, and Yosys runs out of time or
-memory on one of 32,768 bits, as Vortex and BlackParrot have. **Revisit
-when** a design with such a memory is to be synthesized from the Verilog, or
-another reader of the graph needs the rows. **Where**
-`astli-ir/src/process.rs`, `astli-ir/src/verilog.rs`
+The graph writes and reads an array by row, but `elab --verilog` prints it as
+one register as wide as all its words. A tool that reads the Verilog finds no
+memory in it: a RAM becomes flip-flops, and Yosys runs out of time or memory
+on one of 32,768 bits, as Vortex and BlackParrot have. **Revisit when** a
+design with such a memory is to be synthesized from the Verilog. **Where**
+`astli-ir/src/verilog.rs`
 
 ### A name into another module is not followed
 

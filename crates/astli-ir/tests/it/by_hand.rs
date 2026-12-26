@@ -274,7 +274,7 @@ endmodule
             ("nibble", 4, a),
             ("over", 4, w),
         ] {
-            let value = hand.value(width, Op::Pick { of, at: i });
+            let value = hand.value(width, Op::Pick { of, at: i, row: 1 });
             hand.assign(name, value);
         }
         let sliced = Op::Read {
@@ -299,7 +299,16 @@ endmodule
             if name == "put_alone" {
                 with = hand.value(2, Op::Extract { of: w, low: 1 });
             }
-            let value = hand.value(width, Op::Put { of, at: i, with });
+            let value = hand.value(
+                width,
+                Op::Put {
+                    of,
+                    at: i,
+                    row: 1,
+                    low: 0,
+                    with,
+                },
+            );
             hand.assign(name, value);
         }
         let undef = hand.value(12, Op::Undef);

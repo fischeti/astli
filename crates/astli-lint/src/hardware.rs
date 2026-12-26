@@ -454,8 +454,8 @@ fn operands(op: &Op) -> Vec<ValueId> {
             other,
         } => vec![*select, *then, *other],
         Op::Concat(parts) => parts.clone(),
-        Op::Pick { of, at } => vec![*of, *at],
-        Op::Put { of, at, with } => vec![*of, *at, *with],
+        Op::Pick { of, at, .. } => vec![*of, *at],
+        Op::Put { of, at, with, .. } => vec![*of, *at, *with],
     }
 }
 
