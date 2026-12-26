@@ -236,9 +236,13 @@ impl Built {
     /// package: like a package's, one body whatever reaches it.
     pub(crate) fn top_level(elaboration: &Elaboration, file: FileId) -> Built {
         let mut built = Built::default();
-        let root = elaboration.design()[file].root();
-        built.alone(elaboration, elaboration.default_body(file, root), "$unit");
+        built.outermost(elaboration, file);
         built
+    }
+
+    fn outermost(&mut self, elaboration: &Elaboration, file: FileId) {
+        let root = elaboration.design()[file].root();
+        self.alone(elaboration, elaboration.default_body(file, root), "$unit");
     }
 
     /// Adds `body`'s frames, and not what its instances build.
@@ -248,27 +252,33 @@ impl Built {
         self.frame(elaboration, body, name, path, None, true, instances, 0);
     }
 
-    /// Each package the design declares, built once. A package has no
+    /// Each package the design declares, built once, and the top level of
+    /// each file that declares a function or a task there. Neither has
     /// parameters, so what it declares has one value whatever reaches it,
     /// and needs no top to be built.
     pub fn packages(elaboration: &Elaboration) -> Built {
-        let mut packages = Vec::new();
+        let (mut packages, mut files) = (Vec::new(), Vec::new());
         for (file, hir) in elaboration.design().files() {
             for member in &hir[hir.root()].members {
-                if let Member::Declare(symbol) = member
-                    && let SymbolKind::Definition {
+                let &Member::Declare(symbol) = member else {
+                    continue;
+                };
+                match hir[symbol].kind {
+                    SymbolKind::Definition {
                         keyword: PACKAGE_KW,
                         ..
-                    } = hir[*symbol].kind
-                {
-                    packages.push(SymbolRef {
-                        file,
-                        symbol: *symbol,
-                    });
+                    } => packages.push(SymbolRef { file, symbol }),
+                    SymbolKind::Subroutine { .. } => files.push(file),
+                    _ => {}
                 }
             }
         }
-        Built::at_defaults(elaboration, &packages)
+        files.dedup();
+        let mut built = Built::at_defaults(elaboration, &packages);
+        for file in files {
+            built.outermost(elaboration, file);
+        }
+        built
     }
 
     /// Each body the tops build, once however often it is instantiated,

@@ -1,5 +1,6 @@
-// Functions and tasks, each inlined: of the module and of packages, their
-// arguments, how they return, and what they read and write.
+// Functions and tasks, each inlined: of the module, of packages and of no
+// module at all, their arguments, how they return, and what they read and
+// write.
 package pkg;
   localparam int unsigned Bias[2] = '{3, 5};
   typedef struct packed {
@@ -23,13 +24,20 @@ package pkg;
   endfunction
 endpackage
 
+function automatic logic [7:0] mirror(logic [7:0] v);
+  foreach (v[i]) mirror[i] = v[7-i];
+endfunction
+function automatic logic [7:0] outermost(logic [7:0] v);
+  return mirror(pkg::mul2(v));
+endfunction
+
 module top (
   input logic clk, a, b,
   input logic [7:0] x, y,
   input logic signed [3:0] s,
   output logic [7:0] assigned, defaulted, early, named, ones, looped,
   output logic [7:0] seen, high, low, swapped_x, swapped_y, stepped,
-  output logic [7:0] chosen, raised, connected,
+  output logic [7:0] chosen, raised, connected, outside,
   output logic signed [7:0] extended,
   output pkg::word_t packed_o,
   output logic [7:0] registered
@@ -37,6 +45,7 @@ module top (
   logic [7:0] shared;
 
   assign assigned = pkg::mul4(x) ^ pkg::mul2(y);
+  assign outside = outermost(x) ^ mirror(y);
   assign defaulted = pkg::pack(a);
   assign packed_o = pkg::pack(.data(x[6:0]), .valid(b));
   assign raised = 8'(pkg::power(x[2:0])) + 8'(2 ** y[2:0]) + 8'(2 ** s);
