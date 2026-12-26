@@ -5,13 +5,18 @@ use std::fmt::Write;
 use astli_sema::{Bit, FileId, SymbolKind, SymbolRef};
 use astli_syntax::SyntaxKind::*;
 use astli_syntax::spelled_name;
-use astli_text::Span;
+use astli_text::{Code, Diagnostic, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::check::unlowered;
 use crate::{
     Binary, Bits, Direction, Edge, Link, Module, ModuleId, Modules, NodeKind, Of, Op, Part,
-    SignalId, Value, ValueId, Why,
+    SignalId, Source, Stopped, Value, ValueId, What, Why,
 };
+
+/// What the Verilog of a module cannot say, an error where the module is not
+/// printed for it and a warning where it is printed without it.
+pub const NOT_PRINTED: Code = Code("not-printed");
 
 /// Prints the modules of a [`Modules`] as Verilog, one for each: a
 /// definition built with two sets of parameters is two, the second named
@@ -23,7 +28,7 @@ use crate::{
 /// tool may take for any value.
 ///
 /// A module is printed whole or not at all: whatever of it is not lowered
-/// is a [`Refusal`]. It stands with the modules it instantiates, each
+/// is an error of its own. It stands with the modules it instantiates, each
 /// printed, or refused, on its own.
 pub struct Printer<'a> {
     modules: &'a Modules<'a>,
@@ -35,17 +40,10 @@ pub struct Printer<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Verilog {
     pub text: String,
-    /// The nodes, by their place, that only simulation runs and that write
-    /// something, as `$readmemh` in an `initial` does. None is in the text.
-    pub left_out: Vec<usize>,
-}
-
-/// What a module holds that cannot be printed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Refusal {
-    pub file: FileId,
-    pub span: Span,
-    pub message: String,
+    /// A warning, with its file, for each node that only simulation runs and
+    /// that writes a signal of the module, as `$readmemh` in an `initial`
+    /// does. None is in the text.
+    pub left_out: Vec<(FileId, Diagnostic)>,
 }
 
 impl<'a> Printer<'a> {
@@ -90,13 +88,14 @@ impl<'a> Printer<'a> {
             .collect()
     }
 
-    /// `module`, or everything in it that cannot be printed.
+    /// `module`, or an error, with its file, for everything in it that
+    /// cannot be printed.
     ///
     /// # Panics
     ///
     /// If the graph breaks what [`Value`] and [`Node`](crate::Node) promise
     /// of widths, or of what a node writes.
-    pub fn print(&self, module: &Module) -> Result<Verilog, Vec<Refusal>> {
+    pub fn print(&self, module: &Module) -> Result<Verilog, Vec<(FileId, Diagnostic)>> {
         let mut print = Print::new(self, module);
         print.module();
         match print.refused.is_empty() {
@@ -150,8 +149,8 @@ struct Print<'p> {
     wires: Vec<Option<String>>,
     /// The signals of no fixed size already refused.
     unsized_: FxHashSet<SignalId>,
-    refused: Vec<Refusal>,
-    left_out: Vec<usize>,
+    refused: Vec<(FileId, Diagnostic)>,
+    left_out: Vec<(FileId, Diagnostic)>,
     out: String,
 }
 
@@ -228,11 +227,18 @@ impl<'p> Print<'p> {
     }
 
     fn refuse(&mut self, file: FileId, span: Span, message: String) {
-        self.refused.push(Refusal {
-            file,
-            span,
-            message,
-        });
+        let error = Diagnostic::error(NOT_PRINTED, span, message);
+        self.refused.push((file, error));
+    }
+
+    /// Refuses what stands at `within`, which `stopped` keeps from being
+    /// lowered, with `message` where that has no error of its own.
+    fn refuse_opaque(&mut self, stopped: Stopped, within: Source, message: String) {
+        let Stopped { why, source } = stopped;
+        match unlowered(why, source, within) {
+            Some(error) => self.refused.push((source.file, error)),
+            None => self.refuse(within.file, within.span, message),
+        }
     }
 
     fn refuse_symbol(&mut self, symbol: SymbolRef, message: String) {
@@ -517,12 +523,19 @@ impl<'p> Print<'p> {
                     Why::Undecided => "which arm of this is built is not known".to_string(),
                     Why::Unread(construct) => format!("this {construct} is not lowered"),
                 };
-                self.refuse(node.source.file, node.source.span, message);
+                self.refuse_opaque(*stopped, node.source, message);
                 return;
             }
             NodeKind::Simulation => {
-                if !node.uses.writes.is_empty() || node.uses.beyond {
-                    self.left_out.push(id);
+                if !node.uses.writes.is_empty() {
+                    let what = match node.what {
+                        What::Initial => "this initial value".to_string(),
+                        what => format!("what this `{}` writes", what.name()),
+                    };
+                    let message = format!("{what} is left out of the Verilog");
+                    let warning = Diagnostic::warning(NOT_PRINTED, node.source.span, message)
+                        .pointing("left out");
+                    self.left_out.push((node.source.file, warning));
                 }
                 return;
             }
@@ -612,12 +625,12 @@ impl<'p> Print<'p> {
                 .position(|name| *name == *connection.port)
                 .expect("a connection is of a port");
             let text = match &connection.link {
-                Link::Opaque(_) => {
+                Link::Opaque(stopped) => {
                     let message = format!(
                         "what `{}` of `{}` is connected to is not lowered",
                         connection.port, instance.name
                     );
-                    self.refuse_symbol(instance.symbol, message);
+                    self.refuse_opaque(*stopped, stopped.source, message);
                     continue;
                 }
                 Link::In(value) => self.operand(*value),
