@@ -113,7 +113,10 @@ of their own, each with its enable:
 - Which of two edges is the reset is found by trying: the process is run with
   the one signal at the level its edge leads to, then at the other, and
   neither run may read the other signal. The first must give each register it
-  writes a constant. A register it does not write holds while the reset does.
+  writes a constant, which it may read from signals of the module that
+  constants drive. One that comes in through a port differs between instances
+  that share the module, and leaves the process opaque. A register it does not
+  write holds while the reset does.
 - A `break`, a `continue` or a `return` that only some paths reach is a
   branch: the other paths go on alone, and join those that left at the end
   of the loop, the iteration or the call. So a count holds a constant on the

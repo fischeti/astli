@@ -1,9 +1,10 @@
 // What stays opaque beside processes: a value left floating, and a target
 // that is not known before it runs. What reads or writes part of a signal
 // and part past its end has the part there is. That is here, as are a `$` in
-// a set, narrow elements in one, a struct that is not packed and a `bit` that
-// is not written: some Verilator takes each wrong or not at all, and
-// simulates no module that is not lowered whole.
+// a set, narrow elements in one, a struct that is not packed, a `bit` that is
+// not written and a reset that says nothing of some selectors: some Verilator
+// takes each wrong or not at all, and simulates no module that is not lowered
+// whole.
 module top (
   input logic [7:0] a,
   input logic [2:0] n,
@@ -14,7 +15,9 @@ module top (
   output logic [7:0] target,
   output logic [3:0] past_end, below_start, across,
   output logic anywhere, open,
-  output logic [4:0] through
+  output logic [4:0] through,
+  input logic clk, rst_n,
+  output logic [7:0] either
 );
   typedef struct {
     logic [2:0] id;
@@ -49,6 +52,14 @@ module top (
     return t;
   endfunction
   assign unset = sparse(n[0]);
+  // It resets to the constant that every arm gives.
+  always_ff @(posedge clk or negedge rst_n)
+    if (!rst_n)
+      unique case (n)
+        3'd0: either <= 8'h77;
+        3'd2: either <= 8'h77;
+      endcase
+    else either <= a;
 endmodule
 
 module leaf (input logic [7:0] a, output logic [7:0] y);

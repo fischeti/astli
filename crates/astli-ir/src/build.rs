@@ -20,18 +20,26 @@ impl Values {
     /// Gives `f` each read of a signal `value` is computed from, and the bits
     /// it reads.
     pub fn reads(&mut self, value: ValueId, mut f: impl FnMut(SignalId, Range<u64>)) {
+        for value in self.below(value) {
+            let Value { op, width, .. } = &self.0[value.index()];
+            if let Op::Read { signal, low } = *op {
+                f(signal, low..low + width);
+            }
+        }
+    }
+
+    /// `value` and each value it is made of, once.
+    pub fn below(&mut self, value: ValueId) -> Vec<ValueId> {
         let mut seen = FxHashSet::default();
+        let mut found = Vec::new();
         let mut open = vec![value];
         while let Some(value) = open.pop() {
-            if !seen.insert(value) {
-                continue;
+            if seen.insert(value) {
+                found.push(value);
+                (self.0[value.index()].op).operands(|operand| open.push(*operand));
             }
-            let Value { op, width, .. } = &mut self.0[value.index()];
-            if let Op::Read { signal, low } = *op {
-                f(signal, low..low + *width);
-            }
-            op.operands(|operand| open.push(*operand));
         }
+        found
     }
 
     /// Whether `value` is made of constants alone.
@@ -137,6 +145,27 @@ impl Values {
                 };
                 self.push(op, self.width(then), source)
             }
+        }
+    }
+
+    /// What `op` makes of its operands, once some of them are known: folded,
+    /// and an arm of a mux that is not defined taken to be the other.
+    pub fn folded(&mut self, op: Op, width: u64, source: Source) -> ValueId {
+        let undefined = |id: ValueId| self.0[id.index()].op == Op::Undef;
+        match op {
+            Op::Not(of) => self.not(of, source),
+            Op::Parity(of) => self.parity(of, source),
+            Op::Binary { op, lhs, rhs } => self.binary(op, lhs, rhs, source),
+            Op::Mux { then, other, .. } if undefined(then) => other,
+            Op::Mux { then, other, .. } if undefined(other) => then,
+            Op::Mux {
+                select,
+                then,
+                other,
+            } => self.mux(select, then, other, source),
+            Op::Extract { of, low } => self.extract(of, low, width, source),
+            Op::Concat(parts) => self.concat(parts, source),
+            op => self.push(op, width, source),
         }
     }
 

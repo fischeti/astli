@@ -10,14 +10,16 @@
 // 51:5: astli does not lower a static variable's initial value to hardware
 // 53:3: astli does not lower a process that waits for more than two edges to hardware
 // 57:3: astli does not lower an asynchronous reset to a value that is no constant to hardware
-// 60:3: astli does not lower an asynchronous reset to a value that is no constant to hardware
-// 63:3: a process that waits for an edge of two signals and tests neither is not synthesizable
-// 64:3: astli does not lower a register of both edges of its clock to hardware
-// 65:3: astli does not lower an event with an `iff` to hardware
-// 67:5: astli does not lower a wait within a process to hardware
-// 70:25: a `fork` is not synthesizable
-// 73:15: a `force` is not synthesizable
-// 74:34: astli does not lower a `z` to hardware
-// 76:5: astli does not lower an assertion that writes a variable to hardware
-// 79:12: a call only simulation runs is not synthesizable
-// 82:12: a named event is not synthesizable
+// 63:3: astli does not lower an asynchronous reset to a value that is no constant to hardware
+// 66:3: astli does not lower an asynchronous reset to a value that is no constant to hardware
+// 69:3: astli does not lower an asynchronous reset to a value that is no constant to hardware
+// 72:3: a process that waits for an edge of two signals and tests neither is not synthesizable
+// 73:3: astli does not lower a register of both edges of its clock to hardware
+// 74:3: astli does not lower an event with an `iff` to hardware
+// 76:5: astli does not lower a wait within a process to hardware
+// 79:25: a `fork` is not synthesizable
+// 82:15: a `force` is not synthesizable
+// 83:34: astli does not lower a `z` to hardware
+// 85:5: astli does not lower an assertion that writes a variable to hardware
+// 88:12: a call only simulation runs is not synthesizable
+// 91:12: a named event is not synthesizable
