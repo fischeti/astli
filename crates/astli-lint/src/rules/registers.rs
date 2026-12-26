@@ -7,13 +7,14 @@
 //! the `always_ff`.
 
 use astli_sema::{
-    BodyId, Elaboration, Event, ExprId, ExprKind, Hir, Member, Names, Node, Resolution, Scope,
-    StmtId, StmtKind, SymbolKind, Timing, Value, is_constant_function, is_type_query,
+    BodyId, Elaboration, Event, ExprId, ExprKind, Hir, Literal, Member, Names, Node, Resolution,
+    Scope, StmtId, StmtKind, SymbolKind, Timing, Value, is_constant_function, is_type_query,
 };
-use astli_syntax::SyntaxKind::{ALWAYS_FF_KW, AMP_AMP, BANG, EQ, LT_EQ, PIPE_PIPE, TILDE};
+use astli_syntax::SyntaxKind::{
+    ALWAYS_FF_KW, AMP_AMP, BANG, BANG_EQ, EQ, EQ_EQ, LT_EQ, PIPE_PIPE, TILDE,
+};
 use astli_text::Span;
 
-use super::resets::{self, same};
 use crate::rule::DesignCx;
 
 /// A register's next value computed in `always_comb` leaves `always_ff` a
@@ -162,9 +163,8 @@ impl<'a> Walk<'a> {
                 else_branch,
                 ..
             } => {
-                let reset = resets::tested(hir, *condition).is_some_and(|(signal, _)| {
-                    self.resets.iter().any(|it| same(hir, it.expr, signal))
-                });
+                let reset = signal_tested(hir, *condition)
+                    .is_some_and(|signal| self.resets.iter().any(|it| same(hir, it.expr, signal)));
                 let then = then_branch.map_or(Load::Nothing, |it| self.loads(it));
                 let otherwise = else_branch.map_or(Load::Nothing, |it| self.loads(it));
                 let path = match reset {
@@ -547,5 +547,61 @@ fn conditional(constant: bool, load: Load) -> Load {
     match load {
         Load::Constant if !constant => Load::Data,
         _ => load,
+    }
+}
+
+/// The signal `condition` tests alone, at either level: under `!` or `~`,
+/// or compared with 0 or 1.
+fn signal_tested(hir: &Hir, condition: ExprId) -> Option<ExprId> {
+    match hir[condition].kind {
+        ExprKind::Unary {
+            op: BANG | TILDE,
+            operand,
+        } => signal_tested(hir, operand),
+        ExprKind::Binary {
+            op: EQ_EQ | BANG_EQ,
+            lhs,
+            rhs,
+        } => match (is_bit(hir, lhs), is_bit(hir, rhs)) {
+            (false, true) => signal_tested(hir, lhs),
+            (true, false) => signal_tested(hir, rhs),
+            _ => None,
+        },
+        ExprKind::Name(_) | ExprKind::Member { .. } | ExprKind::Select { .. } => Some(condition),
+        _ => None,
+    }
+}
+
+/// Whether `expr` is a literal of 0 or 1.
+fn is_bit(hir: &Hir, expr: ExprId) -> bool {
+    let ExprKind::Literal { value, .. } = &hir[expr].kind else {
+        return false;
+    };
+    matches!(&**value, Literal::Bits(bits)
+        if !bits.has_unknown() && matches!(bits.to_u64(), Some(0 | 1)))
+}
+
+/// Whether `a` and `b` name the same signal: a name, a member of one, or a
+/// select of one by the same index.
+fn same(hir: &Hir, a: ExprId, b: ExprId) -> bool {
+    match (&hir[a].kind, &hir[b].kind) {
+        (ExprKind::Name(a), ExprKind::Name(b))
+        | (ExprKind::Literal { text: a, .. }, ExprKind::Literal { text: b, .. }) => a == b,
+        (ExprKind::Member { base: a, name: x }, ExprKind::Member { base: b, name: y }) => {
+            x.text == y.text && same(hir, *a, *b)
+        }
+        (
+            ExprKind::Select {
+                base: a,
+                index: i,
+                range: None,
+            },
+            ExprKind::Select {
+                base: b,
+                index: j,
+                range: None,
+            },
+        ) => same(hir, *a, *b) && same(hir, *i, *j),
+        _ => false,
     }
 }

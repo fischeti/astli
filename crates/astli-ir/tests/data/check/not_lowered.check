@@ -8,8 +8,10 @@
 27:3: error[unsupported-construct] astli does not lower a memory that another process writes too to hardware
 28:3: error[unsupported-construct] astli does not lower a memory that another process writes too to hardware
 29:3: error[unsupported-construct] astli does not lower an asynchronous reset to a value that is no constant to hardware
-33:5: error[unsupported-construct] astli does not lower a wait within a process to hardware, in this 32:3
-36:3: error[unsupported-construct] astli does not lower a register of both edges of its clock to hardware
-37:3: error[unsupported-construct] astli does not lower an event with an `iff` to hardware
-43:11: error[unsupported-construct] astli does not lower a primitive's table to hardware
-54:12: error[unsupported-construct] astli does not lower a block's variable that is read before it is written to hardware, in this 51:3
+34:3: error[unsupported-construct] astli does not lower an asynchronous reset to a value that is no constant to hardware
+37:3: error[unsupported-construct] astli does not lower an asynchronous reset to a value that is no constant to hardware
+43:5: error[unsupported-construct] astli does not lower a wait within a process to hardware, in this 42:3
+46:3: error[unsupported-construct] astli does not lower a register of both edges of its clock to hardware
+47:3: error[unsupported-construct] astli does not lower an event with an `iff` to hardware
+53:11: error[unsupported-construct] astli does not lower a primitive's table to hardware
+64:12: error[unsupported-construct] astli does not lower a block's variable that is read before it is written to hardware, in this 61:3

@@ -476,13 +476,6 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
-        name: "async-reset-style",
-        group: Group::Restriction,
-        summary: "a flop's asynchronous reset not the whole of its process, an `if` on the reset alone at the level its edge leads to",
-        check: Check::Design(resets::async_reset_style),
-        options: &[],
-    },
-    Rule {
         name: "clock-crossing",
         group: Group::Restriction,
         summary: "a register whose data one on another clock takes without two flops in a row, or that resets one there without a synchronizer",
