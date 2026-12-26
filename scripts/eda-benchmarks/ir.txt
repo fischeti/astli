@@ -17,11 +17,11 @@ $ astli elab --ir --top ibex_full_synth -F ibex/variants/full/filelist.f
 $ astli elab --ir --top ita -F ita/variants/default/filelist.f
 30 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top mempool_system -F mempool/variants/minpool/filelist.f
-506 modules; opaque: 15 processes, 0 assignments, 0 connections, 0 others; 1 reach beyond their module
+506 modules; opaque: 7 processes, 0 assignments, 0 connections, 0 others; 1 reach beyond their module
 $ astli elab --ir --top mempool_system -F mempool/variants/mempool/filelist.f
-520 modules; opaque: 15 processes, 0 assignments, 0 connections, 0 others; 1 reach beyond their module
+520 modules; opaque: 7 processes, 0 assignments, 0 connections, 0 others; 1 reach beyond their module
 $ astli elab --ir --top mempool_system -F mempool/variants/terapool/filelist.f
-554 modules; opaque: 15 processes, 0 assignments, 0 connections, 0 others; 1 reach beyond their module
+554 modules; opaque: 7 processes, 0 assignments, 0 connections, 0 others; 1 reach beyond their module
 $ astli elab --ir --top NV_nvdla -F nvdla/variants/top/filelist.f
 461 modules; opaque: 0 processes, 0 assignments, 8 connections, 0 others; 0 reach beyond their module
 $ astli elab --ir --top opope_wrap -F opope/variants/default/filelist.f

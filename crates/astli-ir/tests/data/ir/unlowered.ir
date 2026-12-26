@@ -16,6 +16,9 @@ module top at top
   output anywhere: logic
   output open: logic
   output through: logic [4:0]
+  input clk: logic
+  input rst_n: logic
+  output either: logic [7:0]
   var o: open_t
   var from_pattern: open_t
   %0: 8 = a
@@ -86,55 +89,62 @@ module top at top
   %65: 4 = mux %62 %63 %64
   %66: 4 = 4'd0
   %67: 8 = concat %66 %65
-  %68: 8 = a
-  %69: 8 = not %68
-  assign %1: assign at 27:10
+  %68: 1 = clk
+  %69: 1 = rst_n
+  %70: 8 = a
+  %71: 8 = a
+  %72: 8 = not %71
+  %73: 8 = 8'd119
+  assign %1: assign at 30:10
     reads a
     writes called
-  opaque: assign at 28:10
+  opaque: assign at 31:10
     reads a[1:0]
     writes floating
-  opaque: assign at 29:10
+  opaque: assign at 32:10
     reads a[0], n
     writes target[?]
-  assign %4: assign at 30:10
+  assign %4: assign at 33:10
     reads a[7:6]
     writes past_end
-  assign %7: assign at 31:10
+  assign %7: assign at 34:10
     reads a[1:0]
     writes below_start
-  assign %14: assign at 32:10
+  assign %14: assign at 35:10
     reads a, i
     writes across
-  assign %24: assign at 33:10
+  assign %24: assign at 36:10
     reads a, g
     writes anywhere
-  assign %29: assign at 34:10
+  assign %29: assign at 37:10
     reads i
     writes open
-  assign %34: assign at 35:10
+  assign %34: assign at 38:10
     reads a
     writes from_pattern
-  assign %35: assign at 36:10
+  assign %35: assign at 39:10
     reads from_pattern[2:0]
     writes o[2:0]
-  assign %36: assign at 36:34
+  assign %36: assign at 39:34
     reads from_pattern[12:3]
     writes o[12:3]
-  assign %45: assign at 37:10
+  assign %45: assign at 40:10
     reads n[0], o
     writes through
-  assign %55: always_comb at 39:3
+  assign %55: always_comb at 42:3
     reads a, n[0], i
     writes sliced
-  assign %61: always_comb at 39:3
+  assign %61: always_comb at 42:3
     reads n[1:0]
     writes shifted
-  assign %67: assign at 51:10
+  assign %67: assign at 54:10
     reads a[3:0], n[0]
     writes unset
+  reg posedge %68 %70, reset negedge %69 %73: always_ff at 56:3
+    reads a, clk, rst_n
+    writes either
   instance u_leaf: leaf at top.u_leaf
-    input a = %69
+    input a = %72
       reads a
     output y to given
       writes given
@@ -142,6 +152,6 @@ module leaf at top.u_leaf
   input a: logic [7:0]
   output y: logic [7:0]
   %0: 8 = a
-  assign %0: assign at 55:10
+  assign %0: assign at 66:10
     reads a
     writes y
