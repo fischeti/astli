@@ -15,8 +15,10 @@ use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
 use crate::build::Values;
+use crate::constants::Constants;
 use crate::expr::{Run, fixed, flat};
 use crate::frames::{Body, Frames, Packages};
+use crate::process::VARYING_RESET;
 use crate::scopes::{At, Named, PortOf, Scopes, direction};
 use crate::uses::{Accesses, Gathered, names_below};
 use crate::{
@@ -196,7 +198,7 @@ impl<'a> Modules<'a> {
             nodes: Vec::new(),
             instances: Vec::new(),
             starts: Vec::new(),
-            picks: Vec::new(),
+            unsettled: Vec::new(),
         };
         let frames = Frames::new(self, &lower.scopes);
         for at in lower.scopes.inside().collect::<Vec<_>>() {
@@ -214,7 +216,7 @@ impl<'a> Modules<'a> {
             lower.table(definition.file, declared.name.span);
         }
         lower.kept();
-        lower.contested();
+        lower.settle();
         lower.sweep();
         Module {
             id,
@@ -240,12 +242,13 @@ struct Lower<'a> {
     instances: Vec<Instance>,
     /// The node of each initial value that is a constant, and that constant.
     starts: Vec<(usize, SignalId, ValueId)>,
-    picks: Vec<Pick>,
+    unsettled: Vec<Unsettled>,
 }
 
-/// A process that writes bits an index picks of some signals and holds the
-/// rest, which is what they do only if nothing else drives them.
-struct Pick {
+/// A process that is lowered only if what else drives some signals allows it.
+struct Unsettled {
+    /// Those it writes bits of that an index picks and holds the rest, which
+    /// is what they do only if nothing else drives them.
     signals: FxHashSet<SignalId>,
     /// The nodes it gave.
     nodes: Range<usize>,
@@ -436,7 +439,14 @@ impl<'a> Lower<'a> {
         if drives.is_empty() && left_out.is_empty() {
             left_out.push((source, Gathered::default()));
         }
+        let mut varying = false;
         for (mut kind, signal, bits) in drives {
+            if let NodeKind::Reg {
+                reset: Some(reset), ..
+            } = kind
+            {
+                varying |= !self.values.is_constant(reset.value);
+            }
             let mut found = Gathered::default();
             kind.values(|value| self.reads(*value, &mut found));
             found.write(signal, Bits::Range(bits), true);
@@ -449,8 +459,8 @@ impl<'a> Lower<'a> {
             });
         }
         self.left_out(left_out, (what, driver));
-        if !signals.is_empty() {
-            self.picks.push(Pick {
+        if varying || !signals.is_empty() {
+            self.unsettled.push(Unsettled {
                 signals,
                 nodes: first..self.nodes.len(),
                 at: body.at,
@@ -485,42 +495,85 @@ impl<'a> Lower<'a> {
     }
 
     /// Makes each process opaque that holds what something else drives, as
-    /// each of two that write a memory do.
-    fn contested(&mut self) {
-        let picks = std::mem::take(&mut self.picks);
-        let contested: Vec<Pick> = (picks.into_iter())
-            .filter(|pick| {
-                let own = |node: &usize| pick.nodes.contains(node);
-                let held: Vec<&Part> = (self.nodes[pick.nodes.clone()].iter())
-                    .flat_map(|node| &node.uses.writes)
-                    .filter(|part| pick.signals.contains(&part.signal))
-                    .collect();
-                let nodes = (self.nodes.iter().enumerate())
-                    .filter(|(place, node)| !own(place) && node.kind != NodeKind::Simulation)
-                    .map(|(_, node)| &node.uses);
-                let connections = self.instances.iter().flat_map(|it| &it.connections);
-                (nodes.chain(connections.map(|it| &it.uses)))
-                    .flat_map(|uses| &uses.writes)
-                    .any(|part| held.iter().any(|held| held.overlaps(part)))
-            })
-            .collect();
-        for pick in contested.into_iter().rev() {
-            let node = &self.nodes[pick.nodes.start];
+    /// each of two that write a memory do, or resets a register to a value
+    /// that is no constant.
+    fn settle(&mut self) {
+        let mut constants = None;
+        for process in std::mem::take(&mut self.unsettled).into_iter().rev() {
+            let why = if self.contested(&process) {
+                "a memory that another process writes too"
+            } else if !self.resets(process.nodes.clone(), &mut constants) {
+                VARYING_RESET
+            } else {
+                continue;
+            };
+            let node = &self.nodes[process.nodes.start];
             let (what, driver, source) = (node.what, node.driver, node.source);
-            let found = self.driven(pick.at, pick.file, driver);
-            let shared = Why::Unlowered("a memory that another process writes too");
+            let found = self.driven(process.at, process.file, driver);
+            let why = Why::Unlowered(why);
             let opaque = Node {
-                kind: NodeKind::Opaque(Stopped {
-                    why: shared,
-                    source,
-                }),
+                kind: NodeKind::Opaque(Stopped { why, source }),
                 what,
                 driver,
                 source,
                 uses: found.finish(&self.scopes),
             };
-            self.nodes.splice(pick.nodes, [opaque]);
+            self.nodes.splice(process.nodes, [opaque]);
         }
+    }
+
+    /// Whether anything else drives bits that `process` holds.
+    fn contested(&self, process: &Unsettled) -> bool {
+        let held: Vec<&Part> = (self.nodes[process.nodes.clone()].iter())
+            .flat_map(|node| &node.uses.writes)
+            .filter(|part| process.signals.contains(&part.signal))
+            .collect();
+        if held.is_empty() {
+            return false;
+        }
+        let nodes = (self.nodes.iter().enumerate())
+            .filter(|(place, node)| {
+                !process.nodes.contains(place) && node.kind != NodeKind::Simulation
+            })
+            .map(|(_, node)| &node.uses);
+        let connections = self.instances.iter().flat_map(|it| &it.connections);
+        (nodes.chain(connections.map(|it| &it.uses)))
+            .flat_map(|uses| &uses.writes)
+            .any(|part| held.iter().any(|held| held.overlaps(part)))
+    }
+
+    /// Gives the reset of each register among `nodes` the constant it is;
+    /// whether each is one.
+    fn resets(&mut self, nodes: Range<usize>, constants: &mut Option<Constants>) -> bool {
+        for place in nodes {
+            let NodeKind::Reg {
+                reset: Some(reset), ..
+            } = self.nodes[place].kind
+            else {
+                continue;
+            };
+            if self.values.is_constant(reset.value) {
+                continue;
+            }
+            let constants = constants.get_or_insert_with(|| {
+                Constants::new(&self.scopes.ports, &self.nodes, &self.instances)
+            });
+            let Some(value) = constants.of(&mut self.values, reset.value) else {
+                return false;
+            };
+            let mut kind = self.nodes[place].kind;
+            if let NodeKind::Reg {
+                reset: Some(reset), ..
+            } = &mut kind
+            {
+                reset.value = value;
+            }
+            let mut found = Gathered::default();
+            kind.values(|value| self.reads(*value, &mut found));
+            self.nodes[place].kind = kind;
+            self.nodes[place].uses.reads = found.finish(&self.scopes).reads;
+        }
+        true
     }
 
     /// The processes, assignments and initialisers `body` holds.

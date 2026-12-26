@@ -9,7 +9,8 @@ module top (
   output logic [7:0] plain_o, enabled_o, sync_o, async_o, high_o, cleared_o,
   output logic [7:0] unreset_o, split_o, blocked_o, held_o, swapped_o, last_o,
   output logic [7:0] delayed_o, only_reset_o,
-  output logic falling_o, seen_o
+  output logic falling_o, seen_o,
+  output logic [7:0] tied_o, chained_o, fields_o[2]
 );
   localparam logic [7:0] INIT = 8'h5a;
 
@@ -40,6 +41,29 @@ module top (
       split_o <= b_i;
       if (en_i) held_o <= a_i;
     end
+
+  // A reset to what a signal holds, or an operation makes of it, is one to a
+  // constant where constants drive the signal, through others or in parts.
+  typedef struct packed { logic [3:0] hi, lo; } pair_t;
+  wire [7:0] tied = 8'h3c;
+  logic [7:0] first, second;
+  pair_t [1:0] pairs;
+  assign second = first;
+  always_comb first = 8'h21;
+  assign pairs[1] = '{hi: 4'h1, lo: 4'h2}, pairs[0].hi = 4'h3, pairs[0].lo = second[3:0];
+  always_ff @(posedge clk_i or negedge rst_ni)
+    if (!rst_ni) begin
+      tied_o <= ~tied + 8'd1;
+      chained_o <= second;
+    end else begin
+      tied_o <= a_i;
+      chained_o <= b_i;
+    end
+  for (genvar i = 0; i < 2; i++) begin : gen_field
+    always_ff @(posedge clk_i or negedge rst_ni)
+      if (!rst_ni) fields_o[i] <= {pairs[i].lo, pairs[i].hi};
+      else fields_o[i] <= a_i;
+  end
 
   // The two halves have an enable each, and what is blocking is a register
   // too.
