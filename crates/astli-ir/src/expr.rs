@@ -410,13 +410,17 @@ impl<'b, 'a> Run<'b, 'a> {
             Read::Bits(variable, bits) => self.hold(variable, seen, bits, source)?,
             Read::Value(of) => of,
         };
-        Some(Read::Value(match start {
+        let value = match start {
             Start::Bit(low) => self.values.window(of, low, width, source),
             Start::Element(index, signed, position) => {
                 let row = position.element;
                 let (of, index, _) = self.aim(of, index, signed, position, source)?;
                 self.values.pick(of, index, row, width, source)
             }
+        };
+        Some(Read::Value(match typed[expr].ty.four_state() {
+            true => value,
+            false => self.values.settled(value, source),
         }))
     }
 
@@ -1076,6 +1080,10 @@ impl<'b, 'a> Run<'b, 'a> {
         source: Source,
     ) -> Option<ValueId> {
         let width = fixed(to)?;
+        let of = match from.four_state() && !to.four_state() {
+            true => self.values.settled(of, source),
+            false => of,
+        };
         let has = self.values.width(of);
         match (from, to) {
             (Ty::Packed(from), Ty::Packed(to)) => match how {

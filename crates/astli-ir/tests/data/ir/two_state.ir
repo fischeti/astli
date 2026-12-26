@@ -1,0 +1,195 @@
+module top at top
+  input clk: logic
+  input a: logic
+  input at: logic [2:0]
+  input s: logic signed [2:0]
+  input x: logic [7:0]
+  input cells: logic [2:0] [3:0]
+  output floating: logic
+  output given: bit
+  output chosen: bit
+  output from_logic: bit
+  output joined: bit [3:0]
+  output from_rows: bit [3:0]
+  output stored: bit [1:0]
+  output past: logic
+  output bit_o: logic
+  output up: logic [1:0]
+  output down: logic [1:0]
+  output exact: logic [3:0]
+  output row: logic [7:0]
+  output signed_row: logic [7:0]
+  output extended: bit signed [31:0]
+  output divided: bit signed [31:0]
+  var rows: array [0:4] of bit [7:0]
+  var vector: bit [5:1]
+  var full: bit [7:0] [3:0]
+  %0: 8 = x
+  %1: 8 = 8'd0
+  %2: 8 = add %0 %1
+  %3: 8 = x
+  %4: 8 = 8'd1
+  %5: 8 = add %3 %4
+  %6: 8 = x
+  %7: 8 = 8'd2
+  %8: 8 = add %6 %7
+  %9: 8 = x
+  %10: 8 = 8'd3
+  %11: 8 = add %9 %10
+  %12: 8 = x
+  %13: 8 = 8'd4
+  %14: 8 = add %12 %13
+  %15: 5 = x[4:0]
+  %16: 8 = x
+  %17: 32 = concat 4*%16
+  %18: 40 = concat %14 %11 %8 %5 %2
+  %19: 1 = 1'd0
+  %20: 1 = a
+  %21: 1 = x[0]
+  %22: 1 = 1'd1
+  %23: 1 = 1'd0
+  %24: 4 = concat %20 %23 %21 %22
+  %25: 1 = a
+  %26: 1 = x[0]
+  %27: 1 = 1'd0
+  %28: 1 = mux %25 %26 %27
+  %29: 8 = x
+  %30: 23 = 23'd0
+  %31: 1 = 1'd0
+  %32: 9 = concat %31 %29
+  %33: 32 = concat %30 %32
+  %34: 8 = x
+  %35: 24 = 24'd0
+  %36: 32 = concat %35 %34
+  %37: 32 = 32'd0
+  %38: 32 = divu %36 %37
+  %39: 1 = clk
+  %40: 1 = a
+  %41: 2 = x[1:0]
+  %42: 2 = 2'd2
+  %43: 2 = mux %40 %41 %42
+  %44: 1 = 1'd0
+  %45: 3 = at
+  %46: 5 = vector
+  %47: 3 = 3'd7
+  %48: 3 = add %45 %47
+  %49: 1 = pick %46 at %48
+  %50: 3 = 3'd5
+  %51: 1 = ltu %48 %50
+  %52: 1 = 1'd0
+  %53: 1 = mux %51 %49 %52
+  %54: 3 = at
+  %55: 5 = vector
+  %56: 1 = 1'd0
+  %57: 6 = concat %55 %56
+  %58: 1 = 1'd0
+  %59: 7 = concat %58 %57
+  %60: 2 = pick %59 at %54
+  %61: 3 = 3'd6
+  %62: 1 = ltu %54 %61
+  %63: 2 = 2'd0
+  %64: 2 = mux %62 %60 %63
+  %65: 3 = at
+  %66: 5 = vector
+  %67: 3 = 3'd7
+  %68: 3 = add %65 %67
+  %69: 1 = 1'd0
+  %70: 6 = concat %66 %69
+  %71: 1 = 1'd0
+  %72: 7 = concat %71 %70
+  %73: 2 = pick %72 at %68
+  %74: 3 = 3'd6
+  %75: 1 = ltu %68 %74
+  %76: 2 = 2'd0
+  %77: 2 = mux %75 %73 %76
+  %78: 3 = at
+  %79: 40 = rows
+  %80: 8 = pick %79 at %78*8
+  %81: 3 = 3'd5
+  %82: 1 = ltu %78 %81
+  %83: 8 = 8'd0
+  %84: 8 = mux %82 %80 %83
+  %85: 3 = s
+  %86: 40 = rows
+  %87: 1 = s[2]
+  %88: 4 = concat %87 %85
+  %89: 8 = pick %86 at %88*8
+  %90: 4 = 4'd5
+  %91: 1 = ltu %88 %90
+  %92: 8 = 8'd0
+  %93: 8 = mux %91 %89 %92
+  %94: 3 = at
+  %95: 1 = 1'd0
+  %96: 4 = concat %95 %94
+  %97: 4 = 4'd3
+  %98: 4 = add %96 %97
+  %99: 8 = x
+  %100: 1 = pick %99 at %98
+  %101: 4 = 4'd8
+  %102: 1 = ltu %98 %101
+  %103: 1 = 1'd0
+  %104: 1 = mux %102 %100 %103
+  %105: 2 = at[1:0]
+  %106: 12 = cells
+  %107: 4 = pick %106 at %105*4
+  %108: 2 = 2'd3
+  %109: 1 = ltu %105 %108
+  %110: 4 = 4'd0
+  %111: 4 = mux %109 %107 %110
+  %112: 3 = at
+  %113: 32 = full
+  %114: 4 = pick %113 at %112*4
+  opaque: assign at 21:10
+    writes floating
+  assign %18: always_comb at 25:3
+    reads x
+    writes rows
+  assign %15: always_comb at 25:3
+    reads x[4:0]
+    writes vector
+  assign %17: always_comb at 25:3
+    reads x
+    writes full
+  assign %19: assign at 30:10
+    writes given
+  assign %24: assign at 31:10
+    reads a, x[0]
+    writes joined
+  assign %28: assign at 32:10
+    reads a, x[0]
+    writes chosen
+  assign %33: assign at 33:10
+    reads x
+    writes extended
+  assign %38: assign at 34:10
+    reads x
+    writes divided
+  reg posedge %39 %43: always_ff at 35:3
+    reads clk, a, x[1:0]
+    writes stored
+  assign %44: assign at 37:10
+    writes past
+  assign %53: assign at 38:10
+    reads at, vector
+    writes bit_o
+  assign %64: assign at 39:10
+    reads at, vector
+    writes up
+  assign %77: assign at 40:10
+    reads at, vector
+    writes down
+  assign %84: assign at 41:10
+    reads at, rows
+    writes row
+  assign %93: assign at 42:10
+    reads s, rows
+    writes signed_row
+  assign %104: assign at 44:10
+    reads at, x
+    writes from_logic
+  assign %111: assign at 45:10
+    reads at[1:0], cells
+    writes from_rows
+  assign %114: assign at 47:10
+    reads at, full
+    writes exact
