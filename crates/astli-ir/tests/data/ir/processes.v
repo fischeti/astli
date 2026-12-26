@@ -1,3 +1,3 @@
 // no top
-// 52:10: this `assign` is not lowered
-// 53:3: this `always` is not lowered
+// 52:31: astli does not lower a `z` to hardware
+// 53:40: astli does not lower a name from outside its module to hardware

@@ -1,6 +1,6 @@
 // no top
-// 28:10: this `assign` is not lowered
-// 29:10: this `assign` is not lowered
+// 28:35: astli does not lower a `z` to hardware
+// 29:10: astli does not lower a target that an index picks outside a process to hardware
 
 module leaf (
   input wire [7:0] a,

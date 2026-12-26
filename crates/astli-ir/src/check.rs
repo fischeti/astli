@@ -52,8 +52,12 @@ pub fn check(
         for &(stopped, within) in &said.opaque {
             let Stopped { why, source } = stopped;
             if told.insert((source.file, source.span))
-                && let Some(diagnostic) = unlowered(why, source, within)
+                && let Some(mut diagnostic) = unlowered(why, source, within)
             {
+                if diagnostic.code == UNSUPPORTED_CONSTRUCT {
+                    diagnostic = diagnostic
+                        .note("a synthesis tool may accept it, but what it builds is not checked");
+                }
                 let built = format!("`{}` is synthesized, and builds it", modules.path(id));
                 found.push((source.file, diagnostic.note(built)));
             }
@@ -89,7 +93,7 @@ impl Said {
 /// The error for what stands at `source`, in the process or the assignment at
 /// `within`, which it keeps from being lowered: none where `check` has its
 /// cause already.
-fn unlowered(why: Why, source: Source, within: Source) -> Option<Diagnostic> {
+pub(crate) fn unlowered(why: Why, source: Source, within: Source) -> Option<Diagnostic> {
     let diagnostic = match why {
         Why::NotHardware(what) => Diagnostic::error(
             NOT_SYNTHESIZABLE,
@@ -102,8 +106,7 @@ fn unlowered(why: Why, source: Source, within: Source) -> Option<Diagnostic> {
             source.span,
             format!("astli does not lower {what} to hardware"),
         )
-        .pointing("not lowered")
-        .note("a synthesis tool may accept it, but what it builds is not checked"),
+        .pointing("not lowered"),
         Why::Unknown | Why::Undecided | Why::Unread(_) => return None,
     };
     Some(

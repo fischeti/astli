@@ -578,8 +578,8 @@ in [`ir.md`](ir.md).
 
 ```rust
 let printer = Printer::new(&modules);  // names each module once, for all it prints
-let verilog = printer.print(&module)?;  // Verilog, or every Refusal
-verilog.text; verilog.left_out;  // the nodes only simulation runs that write something
+let verilog = printer.print(&module)?;  // Verilog, or every error with its file
+verilog.text; verilog.left_out;  // a warning for each write only simulation does
 ```
 
 ```rust
@@ -593,8 +593,9 @@ for (file, diagnostic) in astli_ir::check(&elaboration, &built, &[top]) {
 is checked with; a reader that wants to know of one node or link reads why it
 is `Opaque` instead.
 
-A `Refusal` is a span and a message, one for each thing in the module that
-is not lowered, so a module is printed whole or not at all.
+Printing gives an error for each thing in the module that is not lowered,
+the one `check` gives below a synthesized top where it has one, so a module
+is printed whole or not at all.
 
 ```rust
 let clocks = Clocks::new(&modules);  // lowers and holds every module

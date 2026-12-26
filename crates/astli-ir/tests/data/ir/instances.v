@@ -1,9 +1,9 @@
 // no top
-// 19:3: this `gate` is not lowered
-// 16:9: what `y` of `u_star` is connected to is not lowered
-// 17:9: what `p` of `u_array` is connected to is not lowered
+// 19:3: astli does not lower a gate to hardware
+// 16:20: astli does not lower a target that an index picks outside a process to hardware
+// 17:42: astli does not lower this connection to hardware
 // 18:11: what `missing` is, is not known
-// 23:16: what `a` of `u_bound` is connected to is not lowered
+// 23:28: astli does not lower this connection to hardware
 
 module child (
   input wire a,

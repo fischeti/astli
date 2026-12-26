@@ -99,7 +99,7 @@ pub use clocks::{Clocks, InstanceId, Made, Nets, Origin, Reach, Register};
 pub use crossings::{Crossing, Hazard, Known, RegisterId};
 pub use lower::Modules;
 pub use value::{Binary, Op, Value, ValueId};
-pub use verilog::{Printer, Refusal, Verilog};
+pub use verilog::{NOT_PRINTED, Printer, Verilog};
 
 /// A module, by its place among those of a [`Modules`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

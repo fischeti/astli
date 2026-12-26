@@ -22,10 +22,10 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use astli_ir::{Link, Modules, NodeKind, Printer, Refusal, Source};
+use astli_ir::{Link, Modules, NodeKind, Printer, Source};
 use astli_parse::parse_expanded;
 use astli_preproc::Session;
-use astli_sema::{Built, Design, Elaboration, check, check_built, lower};
+use astli_sema::{Built, Design, Elaboration, FileId, check, check_built, lower};
 use astli_testing::snapshots;
 use astli_text::Diagnostic;
 
@@ -75,9 +75,10 @@ impl Case {
         origins.line_col(at.src_id, at.start).to_string()
     }
 
-    fn refusals(&self, refused: &[Refusal]) -> String {
-        (refused.iter())
-            .map(|it| format!("// {}: {}\n", self.place(it.span), it.message))
+    /// What printing a module said, as comments.
+    fn said(&self, found: &[(FileId, Diagnostic)]) -> String {
+        (found.iter())
+            .map(|(_, it)| format!("// {}: {}\n", self.place(it.at), it.message))
             .collect()
     }
 }
@@ -109,19 +110,10 @@ fn snapshots_verilog() {
                 .ids()
                 .map(|id| modules.lower(id))
                 .map(|module| match printer.print(&module) {
-                    Ok(printed) => {
-                        let mut text = printed.text;
-                        for node in printed.left_out {
-                            let at = case.place(module.nodes[node].source.span);
-                            writeln!(text, "// {at}: left out").unwrap();
-                        }
-                        text
+                    Ok(printed) => printed.text + &case.said(&printed.left_out),
+                    Err(refused) => {
+                        format!("// no {}\n{}", printer.name(module.id), case.said(&refused))
                     }
-                    Err(refused) => format!(
-                        "// no {}\n{}",
-                        printer.name(module.id),
-                        case.refusals(&refused)
-                    ),
                 });
         printed.collect::<Vec<_>>().join("\n")
     });
