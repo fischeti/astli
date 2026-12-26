@@ -126,6 +126,14 @@ fn compare_limbs(a: &[u64], b: &[u64]) -> Ordering {
     Ordering::Equal
 }
 
+/// `limbs` without the zeros above the highest that is not 0. A value may
+/// be millions of bits wide and still small, so what costs more than one
+/// pass over the limbs goes over these alone.
+fn significant(limbs: &[u64]) -> &[u64] {
+    let top = limbs.iter().rposition(|&limb| limb != 0);
+    &limbs[..top.map_or(0, |top| top + 1)]
+}
+
 impl Bits {
     /// The widest value there is. The standard lets a tool limit a vector to
     /// 2^16 bits; past this, a replication or shift that went wrong would
@@ -403,14 +411,13 @@ impl Bits {
 
     pub fn mul(&self, other: &Bits) -> Bits {
         self.arithmetic(other, |a, b| {
-            let count = a.value.len();
-            let mut product = vec![0u64; count];
-            for i in 0..count {
+            let mut product = vec![0u64; a.value.len()];
+            let by = significant(&b.value);
+            for (i, &limb) in significant(&a.value).iter().enumerate() {
                 let mut carry = 0u128;
-                for j in 0..count - i {
-                    let at = &mut product[i + j];
-                    let sum =
-                        u128::from(a.value[i]) * u128::from(b.value[j]) + u128::from(*at) + carry;
+                // One past `by`, for the last carry.
+                for (at, &by) in product[i..].iter_mut().zip(by.iter().chain(&[0])) {
+                    let sum = u128::from(limb) * u128::from(by) + u128::from(*at) + carry;
                     *at = sum as u64;
                     carry = sum >> 64;
                 }
@@ -422,31 +429,39 @@ impl Bits {
     /// The quotient and remainder of the magnitudes, `None` for a divisor
     /// of zero.
     fn divide_unsigned(&self, other: &Bits) -> Option<(Bits, Bits)> {
-        if other.value.iter().all(|&limb| limb == 0) {
-            return None;
-        }
-        if self.value.len() == 1 {
-            let (a, b) = (self.value[0], other.value[0]);
-            return Some((self.with_limbs(vec![a / b]), self.with_limbs(vec![a % b])));
-        }
         let mut quotient = vec![0u64; self.value.len()];
-        let mut remainder = vec![0u64; self.value.len()];
-        for index in (0..self.width).rev() {
-            // remainder = remainder << 1 | bit
-            let mut carry = (self.value[(index / 64) as usize] >> (index % 64)) & 1;
-            for limb in remainder.iter_mut() {
-                let next = *limb >> 63;
-                *limb = (*limb << 1) | carry;
-                carry = next;
+        let mut remainder = match significant(&other.value) {
+            [] => return None,
+            &[divisor] => {
+                let mut remainder = 0;
+                for (at, &limb) in quotient.iter_mut().zip(&self.value).rev() {
+                    let current = u128::from(remainder) << 64 | u128::from(limb);
+                    *at = (current / u128::from(divisor)) as u64;
+                    remainder = (current % u128::from(divisor)) as u64;
+                }
+                vec![remainder]
             }
-            // A remainder past the width cannot be, as it stays below the
-            // divisor, which fits.
-            if carry == 1 || compare_limbs(&remainder, &other.value) != Ordering::Less {
-                let inverted: Vec<u64> = other.value.iter().map(|limb| !limb).collect();
-                remainder = add_limbs(&remainder, &inverted, true);
-                quotient[(index / 64) as usize] |= 1 << (index % 64);
+            divisor => {
+                let inverted: Vec<u64> = divisor.iter().map(|limb| !limb).collect();
+                let mut remainder = vec![0u64; divisor.len()];
+                for index in (0..self.needed()).rev() {
+                    // remainder = remainder << 1 | bit
+                    let mut carry = (self.value[(index / 64) as usize] >> (index % 64)) & 1;
+                    for limb in remainder.iter_mut() {
+                        let next = *limb >> 63;
+                        *limb = (*limb << 1) | carry;
+                        carry = next;
+                    }
+                    // The bit shifted out is one the subtraction borrows.
+                    if carry == 1 || compare_limbs(&remainder, divisor) != Ordering::Less {
+                        remainder = add_limbs(&remainder, &inverted, true);
+                        quotient[(index / 64) as usize] |= 1 << (index % 64);
+                    }
+                }
+                remainder
             }
-        }
+        };
+        remainder.resize(self.value.len(), 0);
         Some((self.with_limbs(quotient), self.with_limbs(remainder)))
     }
 
@@ -878,6 +893,19 @@ mod tests {
             u(130, 1 << 40).mul(&u(130, 1 << 40)),
             u(130, 1).shl(&u(8, 80))
         );
+        // A divisor of two limbs, and a carry past the last limb of one.
+        let ones = u(192, 0).not();
+        let divisor = u(192, 1).shl(&u(8, 100)).add(&u(192, 7));
+        assert_eq!(
+            (ones.div(&divisor).mul(&divisor)).add(&ones.rem(&divisor)),
+            ones
+        );
+        assert_eq!(ones.rem(&divisor).compare(&divisor), Some(Ordering::Less));
+        assert_eq!(ones.mul(&ones), u(192, 1));
+        // The cost is of the bits a value uses, not of those it has.
+        let wide = Bits::MAX_WIDTH;
+        assert_eq!(u(wide, 1000).div(&u(wide, 7)), u(wide, 142));
+        assert_eq!(u(wide, 1000).mul(&u(wide, 7)), u(wide, 7000));
     }
 
     #[test]
