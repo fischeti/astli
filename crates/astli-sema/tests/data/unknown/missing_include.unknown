@@ -1,4 +1,5 @@
 4:3: opaque include ()
+25:3: opaque include ()
 14:1: opaque include ()
 m
   5:18: H = opaque include at 4:3
@@ -9,3 +10,5 @@ m
 n
   17:18: P = opaque include at 14:1
   19:18: Q = opaque include at 14:1
+inherits
+  32:18: P = opaque include at 25:3

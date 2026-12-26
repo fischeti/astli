@@ -18,3 +18,16 @@ module n;
   import missing_pkg::*;
   localparam int Q = Q_FROM_PACKAGE;
 endmodule
+
+// One a class does not follow hides what it would have declared from the
+// class and those extending it.
+class base;
+  `include "missing_members.svh"
+endclass
+
+class derived extends base;
+endclass
+
+module inherits;
+  localparam int P = derived::INHERITED;
+endmodule

@@ -49,31 +49,14 @@ pub fn lower(parsed: &Parsed) -> Hir {
         attributes: Vec::new(),
     };
     let root = lower.scope(ScopeKind::File, None, None);
-    let mut definitions = Vec::new();
     if let Some(file) = ast::SourceFile::cast(parsed.root.clone()) {
         lower.file_timescale = Timescale::DEFAULT.declared(&parsed.root);
         lower.timescale = lower.file_timescale;
         for item in file.items() {
-            if matches!(
-                item,
-                ast::Item::ModuleDecl(_)
-                    | ast::Item::InterfaceDecl(_)
-                    | ast::Item::ProgramDecl(_)
-                    | ast::Item::PackageDecl(_)
-            ) {
-                definitions.push(own_range(item.syntax()));
-            }
             lower.member(root, item);
         }
     }
-    // A definition holds what it misses itself.
-    let includes = std::mem::take(&mut lower.directives.includes);
-    for include in includes {
-        let at = include.text_range().start();
-        if !definitions.iter().any(|range| range.contains(at)) {
-            lower.include(root, &include);
-        }
-    }
+    lower.includes(root, parsed.root.text_range());
     lower.attribute_values();
     lower.hir
 }
@@ -337,12 +320,24 @@ impl Lower<'_> {
         self.region(scope, Vec::new(), span, construct, Holds::Nothing)
     }
 
-    /// An `` `include `` not followed, a region in `scope` that may declare
-    /// anything there.
-    fn include(&mut self, scope: ScopeId, directive: &SyntaxToken) {
-        let span = self.token_span(directive);
-        let opaque = self.region(scope, Vec::new(), span, Construct::Include, Holds::Nothing);
-        self.push(scope, Member::Opaque(opaque));
+    /// Makes each `` `include `` not followed in `range`, that of `scope`, a
+    /// region there, which may declare anything. Called once the definitions
+    /// and classes inside `scope` are lowered, so each has taken its own.
+    fn includes(&mut self, scope: ScopeId, range: rowan::TextRange) {
+        let includes: Vec<SyntaxToken> = (self.directives.includes)
+            .extract_if(.., |include| range.contains(include.text_range().start()))
+            .collect();
+        let regions: Vec<Member> = (includes.iter())
+            .map(|include| {
+                let span = self.token_span(include);
+                let region =
+                    self.region(scope, Vec::new(), span, Construct::Include, Holds::Nothing);
+                Member::Opaque(region)
+            })
+            .collect();
+        let scope = &mut self.hir.scopes[scope.index()];
+        scope.opaque |= !regions.is_empty();
+        scope.members.splice(..0, regions);
     }
 
     fn opaque_member(&mut self, scope: ScopeId, node: &SyntaxNode) {
@@ -810,15 +805,6 @@ impl Lower<'_> {
         let outer_timescale = self.timescale;
         let at = keyword.text_range().start();
         self.timescale = self.timescale_at(scope, at).declared(node);
-        // What an include not followed would have declared is unknown.
-        let range = own_range(node);
-        let includes: Vec<SyntaxToken> = (self.directives.includes.iter())
-            .filter(|include| range.contains(include.text_range().start()))
-            .cloned()
-            .collect();
-        for include in includes {
-            self.include(body, &include);
-        }
 
         let outer_ports = std::mem::take(&mut self.ports);
         let outer_overridable = self.overridable;
@@ -853,6 +839,7 @@ impl Lower<'_> {
         for item in items {
             self.member(body, item);
         }
+        self.includes(body, own_range(node));
         let overridable = |symbol: SymbolId| match &self.hir[symbol].kind {
             SymbolKind::Parameter(parameter) => !parameter.is_local(),
             _ => false,
@@ -955,6 +942,7 @@ impl Lower<'_> {
         for item in decl.items() {
             self.member(body, item);
         }
+        self.includes(body, own_range(decl.syntax()));
         self.ports = outer_ports;
         self.overridable = outer_overridable;
     }
