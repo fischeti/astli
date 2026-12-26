@@ -141,7 +141,7 @@ A value is written as a SystemVerilog literal, with `integer` beside it where it
 
 ### The hardware as a graph
 
-`astli elab --ir` writes the hardware each module describes: its ports and signals, what drives each of them, and what each port of its instances is connected to. Generate blocks and interfaces are flattened into the module, so a signal is named through them, as `gen_lane[0].bus.valid`. An assignment and a connection are given as the operations that compute their value, each a line of its own with its width. A process is given as the registers (`reg`), latches (`latch`) and assignments it describes, whatever its keyword is. A process with a loop, a function call or an index computed on the left of an assignment is `opaque`: the graph says which bits it reads and writes, not what it computes. So is an assignment that calls a function.
+`astli elab --ir` writes the hardware each module describes: its ports and signals, what drives each of them, and what each port of its instances is connected to. Generate blocks and interfaces are flattened into the module, so a signal is named through them, as `gen_lane[0].bus.valid`. An assignment and a connection are given as the operations that compute their value, each a line of its own with its width. A process is given as the registers (`reg`), latches (`latch`) and assignments it describes, whatever its keyword is. What `astli` can't turn into hardware, such as a `fork` or a write of `'z`, is `opaque`: the graph says which bits it reads and writes, not what it computes.
 
 ```console
 $ astli elab --ir -f src.f --top counter
@@ -164,5 +164,23 @@ module counter at counter
     writes last_o
 ```
 
+### The design as plain Verilog
+
+`astli elab --verilog` writes that hardware as Verilog-2005, for a tool that reads less SystemVerilog than `astli` does, such as Yosys or Icarus Verilog:
+
+```console
+$ astli elab --verilog -f src.f --top soc_top -D SYNTHESIS > soc_top.v
+$ yosys -p "read_verilog soc_top.v; synth -top soc_top"
+```
+
+Every type, parameter, interface, generate block, loop, and function is worked out already. What the tool reads differs from the source in a few ways:
+
+- Each port and signal is one vector of its bits, whatever its type. A packed value keeps its bit order. In an unpacked array the element at the left bound is lowest, and in an unpacked struct the first member.
+- A signal of an interface or a generate block is named through it, as `\bus.valid `.
+- A module built with two sets of parameters is two modules, the second named `fifo_1`.
+- A memory is one register as wide as all its words, so a synthesis tool finds no RAM in it, and may be slow on a large one.
+
+A module that holds something `astli` can't turn into hardware is not written, nor one with an instance of a module no file declares. Each cause is an error, and the run fails, though the other modules are still written. `-D SYNTHESIS` leaves out code a project guards for simulation. An `initial` that sets a signal, as with `$readmemh`, and a variable's initial value are left out with a warning.
+
 !!! warning "A preview"
-    `astli elab` is a preview: what it writes, the tree, the JSON and the graph alike, may change in any release. Each run says so in a note, which `-q` leaves out.
+    `astli elab` is a preview: what it writes, the tree, the JSON, the graph and the Verilog alike, may change in any release. Each run says so in a note, which `-q` leaves out.

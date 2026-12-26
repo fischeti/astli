@@ -478,7 +478,7 @@ pub static RULES: &[Rule] = &[
     Rule {
         name: "clock-crossing",
         group: Group::Restriction,
-        summary: "a register whose data one on another clock takes without two flops in a row",
+        summary: "a register whose data one on another clock takes without two flops in a row, or that resets one there without a synchronizer",
         check: Check::Hardware(clocks::clock_crossing),
         options: &[CROSSING_SAFE],
     },

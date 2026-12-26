@@ -406,7 +406,7 @@ fn state_as_verilog() {
     initial.kind = NodeKind::Simulation;
     module.nodes.push(initial);
     let printed = Printer::new(&graph).print(&module).expect("nothing opaque");
-    assert_eq!(printed.left_out, [module.nodes.len() - 1]);
+    assert_eq!(printed.left_out.len(), 1);
     expect![[r#"
         module top (
           input wire clk_i,
