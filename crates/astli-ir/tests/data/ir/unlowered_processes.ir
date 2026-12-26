@@ -57,41 +57,41 @@ module top at top
   opaque: always_comb at 48:3
     reads x
     writes started
-  opaque: always_ff at 52:3
+  opaque: always_ff at 53:3
     reads clk, rst_n, set_n, x
     writes set
-  opaque: always_ff at 56:3
+  opaque: always_ff at 57:3
     reads clk, rst_n, x, y
     writes loaded
-  opaque: always_ff at 59:3
+  opaque: always_ff at 60:3
     reads clk, rst_n, x
     writes wrong_level
-  opaque: always_ff at 62:3
+  opaque: always_ff at 63:3
     reads clk, rst_n, x
     writes untested
-  opaque: always_ff at 63:3
+  opaque: always_ff at 64:3
     reads clk, x
     writes both
-  opaque: always_ff at 64:3
+  opaque: always_ff at 65:3
     reads clk, a, x
     writes gated
-  opaque: always at 65:3
+  opaque: always at 66:3
     reads clk, x
     writes waited
-  opaque: always at 69:3
+  opaque: always at 70:3
     reads clk, x
     writes forked
-  opaque: always at 72:3
+  opaque: always at 73:3
     reads a
-  opaque: always_comb at 73:3
+  opaque: always_comb at 74:3
     reads a, x
     writes floating
-  opaque: always at 74:3
+  opaque: always at 75:3
     reads clk, a, counted
     writes counted
-  opaque: always at 77:3
+  opaque: always at 78:3
     reads clk, x
     writes returned, file
-  opaque: always at 81:3
+  opaque: always at 82:3
     reads x, go
     writes given
