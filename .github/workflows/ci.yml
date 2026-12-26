@@ -110,7 +110,7 @@ jobs:
   # The corpus gates: real code at the commits `fetch-corpus.sh` pins, held
   # to the ratchets the `corpus_*` tests name. The repos are fetched each run
   # rather than cached, since the cache is the builds'; only the benchmark
-  # designs' tarballs, 17 MB together, are kept. Without `slang` on the path, the
+  # designs' tarballs, 55 MB together, are kept. Without `slang` on the path, the
   # formatter's comparison with it skips.
   corpus:
     runs-on: ubuntu-latest

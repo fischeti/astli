@@ -1,10 +1,78 @@
+$ cd designs/ara && astli elab --ir --top ara_synth -f variants/default/synth.f
+157 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/blackparrot && astli elab --ir --top wrapper -f variants/unicore/synth.f
-502 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+505 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/boom && astli elab --ir --top ChipTop -f variants/smallv3/synth.f
 575 modules; opaque: 0 processes, 1 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/bsg-manycore && astli elab --ir --top bsg_manycore_pod_ruche_array -f variants/pod_1x1_4x2y/synth.f
+414 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/bsg-manycore && astli elab --ir --top bsg_manycore_pod_ruche_array -f variants/pod_1x1/synth.f
+415 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/caliptra && astli elab --ir --top caliptra_top -f variants/core/synth.f
+916 modules; opaque: 82 processes, 147 assignments, 205 connections, 115 others; 331 reach beyond their module
+$ cd designs/cheshire && astli elab --ir --top cheshire_synth -f variants/default/synth.f
+738 modules; opaque: 1 processes, 0 assignments, 26 connections, 0 others; 11 reach beyond their module
+$ cd designs/cv32e40p && astli elab --ir --top cv32e40p_core -f variants/default/synth.f
+24 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/cva6 && astli elab --ir --top cva6 -f variants/default/synth.f
+143 modules; opaque: 0 processes, 0 assignments, 26 connections, 0 others; 11 reach beyond their module
+$ cd designs/cvfpu && astli elab --ir --top cvfpu_fp32_fma_synth -f variants/fp32_fma/synth.f
+5 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/cvfpu && astli elab --ir --top cvfpu_full_synth -f variants/full/synth.f
+158 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/gemmini && astli elab --ir --top ChipTop -f variants/rocket16x16/synth.f
+597 modules; opaque: 0 processes, 1 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/ibex && astli elab --ir --top ibex_minimal_synth -f variants/minimal/synth.f
+31 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/ibex && astli elab --ir --top ibex_full_synth -f variants/full/synth.f
+57 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/ita && astli elab --ir --top ita -f variants/default/synth.f
+30 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/mempool && astli elab --ir --top mempool_system -f variants/minpool/synth.f
+470 modules; opaque: 15 processes, 0 assignments, 0 connections, 0 others; 1 reach beyond their module
+$ cd designs/mempool && astli elab --ir --top mempool_system -f variants/mempool/synth.f
+484 modules; opaque: 15 processes, 0 assignments, 0 connections, 0 others; 1 reach beyond their module
+$ cd designs/mempool && astli elab --ir --top mempool_system -f variants/terapool/synth.f
+517 modules; opaque: 15 processes, 0 assignments, 0 connections, 0 others; 1 reach beyond their module
+$ cd designs/naxriscv && astli elab --ir --top NaxRiscv -f variants/rv64/synth.f
+37 modules; opaque: 2 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/nvdla && astli elab --ir --top NV_nvdla -f variants/top/synth.f
+461 modules; opaque: 0 processes, 0 assignments, 8 connections, 0 others; 0 reach beyond their module
+$ cd designs/occamy && astli elab --ir --top occamy_top -f variants/full/synth.f
+1527 modules; opaque: 18 processes, 25 assignments, 3 connections, 0 others; 29 reach beyond their module
+$ cd designs/occamy && astli elab --ir --top occamy_top -f variants/q2c2/synth.f
+1515 modules; opaque: 18 processes, 25 assignments, 3 connections, 0 others; 29 reach beyond their module
 $ cd designs/opentitan && astli elab --ir --top chip_earlgrey_asic -f variants/earlgrey/synth.f
 1707 modules; opaque: 9 processes, 29 assignments, 0 connections, 802 others; 802 reach beyond their module
+$ cd designs/opope && astli elab --ir --top opope_wrap -f variants/default/synth.f
+44 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/pulp_c910 && astli elab --ir --top pulp_c910_synth -f variants/default/synth.f
+462 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/redmule && astli elab --ir --top redmule_synth -f variants/default/synth.f
+61 modules; opaque: 2 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/saturn && astli elab --ir --top ChipTop -f variants/rocketv256d128/synth.f
+592 modules; opaque: 0 processes, 1 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/serial_link && astli elab --ir --top serial_link_synth -f variants/default/synth.f
+37 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/snitch_cluster && astli elab --ir --top snitch_cluster_wrapper -f variants/minimal/synth.f
+516 modules; opaque: 2 processes, 2 assignments, 0 connections, 0 others; 4 reach beyond their module
+$ cd designs/snitch_cluster && astli elab --ir --top snitch_cluster_default_synth -f variants/default/synth.f
+550 modules; opaque: 2 processes, 2 assignments, 0 connections, 0 others; 4 reach beyond their module
+$ cd designs/snitch_cluster && astli elab --ir --top snitch_cluster_default_synth -f variants/default_latch/synth.f
+551 modules; opaque: 2 processes, 2 assignments, 0 connections, 0 others; 4 reach beyond their module
+$ cd designs/snitch_cluster && astli elab --ir --top snitch_cluster_occamy_synth -f variants/occamy/synth.f
+550 modules; opaque: 2 processes, 2 assignments, 0 connections, 0 others; 4 reach beyond their module
+$ cd designs/spatz && astli elab --ir --top spatz_cluster_wrapper -f variants/default/synth.f
+474 modules; opaque: 2 processes, 0 assignments, 0 connections, 0 others; 2 reach beyond their module
+$ cd designs/spi_host && astli elab --ir --top spi_host_synth -f variants/default/synth.f
+45 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/taxi && astli elab --ir --top taxi_eth_phy_10g -f variants/eth_phy_10g/synth.f
+14 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/taxi && astli elab --ir --top fpga_core -f variants/kc705_gmii/synth.f
+57 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/vortex && astli elab --ir --top Vortex -f variants/default/synth.f
 518 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/wally && astli elab --ir --top wallypipelinedcorewrapper -f variants/rv64gc/synth.f
 269 modules; opaque: 2 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+$ cd designs/xiangshan && astli elab --ir --top XSTop -f variants/minimal/synth.f
+1530 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module

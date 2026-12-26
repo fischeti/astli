@@ -16,7 +16,8 @@
 //! and the diff is the review. Every error the EDA benchmarks' file holds is
 //! one `slang` reports too, without the flags the benchmarks' own flow
 //! passes it. `rtl-bench` elaborates every variant with `slang` in its CI,
-//! so every error its file holds is a gap in astli.
+//! with the flags its manifest lists for it, so an error its file holds is
+//! one those flags allow, or a gap in astli.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -167,6 +168,13 @@ fn rtl_bench() -> Option<(PathBuf, Vec<Variant>)> {
             .flatten()
         {
             unshown.extend(["-D".to_owned(), format!("{name}={}", string(value))]);
+        }
+        for (name, value) in (variant.get("parameters"))
+            .and_then(toml::Value::as_table)
+            .into_iter()
+            .flatten()
+        {
+            unshown.extend(["-G".to_owned(), format!("{name}={}", string(value))]);
         }
         variants.push(Variant {
             shown: vec![

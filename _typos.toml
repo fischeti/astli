@@ -1,3 +1,5 @@
-# The EDA vendor, which the portability lint rules name.
 [default.extend-words]
+# The EDA vendor, which the portability lint rules name.
 synopsys = "synopsys"
+# NaxRiscv, a design of `rtl-bench`.
+nax = "nax"

@@ -313,13 +313,23 @@ file's check, or with tops by the build's.
 - **`rtl-bench`:** craft-eda's benchmark designs, upstream RTL kept as
   written and generated RTL as its generator wrote it, each variant with
   its filelist, top, include directories and defines, are fetched beside
-  the corpus too. Their own CI elaborates each with `slang`, so every error
-  `scripts/rtl-bench/check.txt` holds is astli's. At v0.1.0 all but
-  OpenTitan check without an error. It lists `prim_assert.sv` among its
-  sources for its macros to reach the files after it, which needs one
-  compilation unit ([D17](plan.md#4-decisions)). Wally lists wrappers of
-  TSMC memory macros its configuration never instantiates, and no stub
-  declares the macros, so `check` only warns of them ([S65](#decisions)).
+  the corpus too. At v0.2.0 they are 39 variants of 29 designs in
+  SystemVerilog or Verilog, and 30 check without an error. Their own CI
+  elaborates each with `slang`, so an error `scripts/rtl-bench/check.txt`
+  holds is either one the flags it gives `slang` allow, or astli's:
+
+  - The errors of 7 variants `slang` reports too without those flags. An
+    instance of a module the filelist lacks, in cva6, Cheshire, Occamy and
+    NVDLA, stands in a `translate_off` region the flags skip; the others
+    are ibex's and RedMulE's, as in the EDA benchmarks, and the two
+    interfaces Occamy declares twice.
+  - Those of Caliptra and OpenTitan are astli's. They list files of macros
+    among their sources for the macros to reach the files after them, which
+    needs one compilation unit ([D17](plan.md#4-decisions)).
+
+  Wally lists wrappers of TSMC memory macros its configuration never
+  instantiates, and no stub declares the macros, so `check` only warns of
+  them ([S65](#decisions)).
 
 - **Mistakes:** the corpus compiles, so it cannot show an error `check`
   misses. `scripts/check-mutants.py` makes one mistake at a time in a
