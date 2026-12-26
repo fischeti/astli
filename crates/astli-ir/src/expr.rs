@@ -665,8 +665,7 @@ impl<'b, 'a> Run<'b, 'a> {
         })
     }
 
-    /// `of` to the power of `to`, each with whether it is signed: of
-    /// constants, as those a loop counts are, or a power of two.
+    /// `of` to the power of `to`, each with whether it is signed.
     fn power(
         &mut self,
         of: ValueId,
@@ -675,22 +674,55 @@ impl<'b, 'a> Run<'b, 'a> {
         source: Source,
     ) -> Option<ValueId> {
         let values = &mut *self.values;
-        let base = values.known(of)?.clone().with_signed(signed.0);
-        if let Some(to) = values.known(to) {
-            let raised = base.pow(&to.clone().with_signed(signed.1));
-            return Some(match raised.has_unknown() {
-                true => values.undef(raised.width().into(), source),
-                false => values.constant(raised, source),
-            });
+        let width = values.width(of);
+        let one = values.filled(true, 1, source);
+        let one = values.resize(one, width, false, source);
+        let base = values.known(of).map(|of| of.clone().with_signed(signed.0));
+        if let Some(base) = base {
+            if let Some(to) = values.known(to) {
+                let raised = base.pow(&to.clone().with_signed(signed.1));
+                return Some(match raised.has_unknown() {
+                    true => values.undef(width, source),
+                    false => values.constant(raised, source),
+                });
+            }
+            if base.to_i64() == Some(2) {
+                // A negative power is 0, as a shift by what its bits are is.
+                let to = values.resize(to, width.max(values.width(to)), signed.1, source);
+                return self.shift(LT_LT, one, to, false, source);
+            }
         }
-        if base.to_i64() != Some(2) {
-            return None;
+        // A factor for each bit of the exponent, squared from one to the next.
+        let (mut square, mut raised) = (of, one);
+        for bit in 0..values.width(to) {
+            if bit > 0 {
+                square = values.binary(Binary::Mul, square, square, source);
+            }
+            let taken = values.extract(to, bit, 1, source);
+            let factor = values.mux(taken, square, one, source);
+            raised = match (raised == one, factor == one) {
+                (true, _) => factor,
+                (_, true) => raised,
+                _ => values.binary(Binary::Mul, raised, factor, source),
+            };
         }
-        // A negative power is 0, as a shift by what its bits are is.
-        let width = values.width(of).max(values.width(to));
-        let one = values.constant(Bits::from_u64(base.width(), false, 1), source);
-        let to = values.resize(to, width, signed.1, source);
-        self.shift(LT_LT, one, to, false, source)
+        if !signed.1 {
+            return Some(raised);
+        }
+        // To a negative power 1 stays, -1 is 1 where that is even, and any
+        // other is 0. That includes 0, of which the source defines none.
+        let mut unit = values.binary(Binary::Eq, of, one, source);
+        if signed.0 {
+            let minus_one = values.filled(true, width, source);
+            let is = values.binary(Binary::Eq, of, minus_one, source);
+            unit = values.binary(Binary::Or, unit, is, source);
+        }
+        let odd = values.extract(to, 0, 1, source);
+        let kept = values.mux(odd, of, one, source);
+        let zero = values.filled(false, width, source);
+        let inverse = values.mux(unit, kept, zero, source);
+        let negative = values.extract(to, values.width(to) - 1, 1, source);
+        Some(values.mux(negative, inverse, raised, source))
     }
 
     /// A shift, its amount brought to the width of what it shifts, `signed`

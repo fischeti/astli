@@ -21,7 +21,9 @@ module top (
   output logic [4:0] matched,
   output logic [2:0] inside_set,
   output logic [3:0] counted,
-  output logic [2:0] counted_as
+  output logic [2:0] counted_as,
+  output logic [7:0] squared, raised, of_three, never_raised,
+  output logic signed [7:0] signed_raised, inverse
 );
   localparam int Depth = 4;
   assign sum = a + b;
@@ -30,6 +32,10 @@ module top (
   assign signed_quotient = s / t, signed_remainder = s % t;
   assign left = a << n, right = a >> n, wide_amount = 8'd1 << {a, n};
   assign arithmetic = s >>> n;
+  // A factor for each bit of the exponent that is no constant 0. To a
+  // negative power only 1 and -1 are not 0.
+  assign squared = a ** 2, raised = a ** n, of_three = 3 ** n, never_raised = a ** 0;
+  assign signed_raised = s ** t, inverse = s ** -3;
   // One unsigned operand makes all of it unsigned.
   assign unsigned_context = (s >>> n) | a;
   assign compared = {a < b, a >= b, s <= t, s > t, a == s, a != 8'(t)};
