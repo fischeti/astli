@@ -71,8 +71,9 @@ the signal's bits, `Read`, and a constant select of one reads those alone.
   function, `$clog2`. The arm of a `?:` that a constant rules out is not
   lowered, nor is the right of an `&&` whose left is 0, as either may select
   what the parameters leave out.
-- `**` is a shift where its base is the constant 2, and is not lowered where
-  neither that nor its exponent is a constant.
+- `**` is a shift where its base is the constant 2. Any other is a product of
+  a factor for each bit of the exponent, the base squared once more for each,
+  or 1 where the bit is 0. So a constant exponent gives as many as it has ones.
 - An `x` or a `z` in the pattern of `==?` or `inside` masks its bit. `===` with
   a constant that has one is 0 (I3).
 
