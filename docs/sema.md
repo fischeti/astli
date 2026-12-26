@@ -195,7 +195,7 @@ file's check, or with tops by the build's.
   import's arguments are not signals, and an argument to a method through
   a handle may be an output, so neither is reported.
 - **Resolution:** each corpus repository resolves as one design with 450
-  names undeclared and 26,508 unknown, a ratchet in
+  names undeclared and 26,588 unknown, a ratchet in
   `astli-sema/tests/it/gates.rs`; the undeclared are stale testbenches, code a
   missing define makes whole, uses of repositories the corpus lacks, and
   names another file of the same unit supplies
@@ -204,7 +204,7 @@ file's check, or with tops by the build's.
   simulator supplies it; without it, 50,488 names were unknown, most of
   them in classes that extend UVM's, and 3.7% of names landed in an opaque
   region, nearly all in calls of UVM's macros. With it, 1.7% do, and
-  94,558 members are found through a class, from 25,223. What stays unknown is mostly a
+  96,403 members are found through a class, from 25,223. What stays unknown is mostly a
   dependency the corpus lacks, as cva6's `fpnew_pkg`, the `std` package's
   `process` and `randomize`, which sema does not model, and the members of
   a class that extends its own type parameter, as UVM's `uvm_reg_sequence`
@@ -263,17 +263,18 @@ file's check, or with tops by the build's.
 
 - **Constants:** `scripts/consts-oracle.py` compares the value of each
   parameter and enum member with `slang`'s, through `pyslang`, each
-  repository one design at its defaults. Of the 28,413 values `slang`
-  computes over the corpus, 28,026 agree, none differ, and astli leaves 387
+  repository one design at its defaults. Of the 28,466 values `slang`
+  computes over the corpus, 27,782 agree, none differ, and astli leaves 387
   unknown: members of packages two files declare, macros only a build
   defines, what is computed from them, and five `$sformatf("%m")`
-  ([S45](#decisions)). An aggregate astli knows only in
-  part counts as unknown. Of all 52,414 constants the corpus declares,
-  47,871 evaluate; those of a parameterized class, which each
+  ([S45](#decisions)). The other 297, nearly all in cva6's testbench, are
+  declared where astli lists no constant. An aggregate astli knows only in
+  part counts as unknown. Of all 52,529 constants the corpus declares,
+  47,972 evaluate; those of a parameterized class, which each
   specialization gives its own ([S9](#decisions)), do not.
   Measured at `axi` `70b8e54fd4`, `cheshire` `6c6dd5e834`, `common_cells`
   `e73baaec2c`, `cva6` `742dc82a0c`, `FlooNoC` `c48b645607`, `iDMA`
-  `a6b1d6657c`, `ibex` `a896ef2277`, `opentitan` `478afb033b`,
+  `a6b1d6657c`, `ibex` `35c95d7a13`, `opentitan` `478afb033b`,
   `snitch_cluster` `8142c0f2da`.
 
 - **Tree:** `scripts/tree-oracle.py` compares the instance tree `astli
