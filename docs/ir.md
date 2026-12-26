@@ -148,9 +148,13 @@ lowering. Printing is lossless but for `undef`, printed as `x`:
 - A register or a latch is a `reg` of its own that is assigned to its part,
   as other bits of the signal may have another driver.
 - What is opaque cannot be printed, nor an instance of an unknown module, nor
-  a signal with no fixed size: each is an error that names it, and the module
-  is not written. A simulation node is left out, and listed where it writes
-  something, as `$readmemh` in an `initial` does.
+  a signal with no fixed size: each is an error that says what stopped it
+  (I12), and the module is not written. A simulation node is left out, with a
+  warning where it writes a signal, as `$readmemh` in an `initial` does.
+
+`elab --verilog` writes the same for a design, so that a tool that reads less
+SystemVerilog than astli, as Yosys, is given one it can. It writes the modules
+that print even where others do not, and fails.
 
 The comparison builds each module that prints, with everything below it, with
 the parameters it has in the design. Its ports are packed as I9 says and an
