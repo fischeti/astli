@@ -6,7 +6,8 @@
 //! and what sema cannot decide or find. With `--json` it writes the design
 //! instead: each body the tops build once, with its parameters and ports,
 //! and the tree as instances pointing at bodies. With `--ir` it writes the
-//! word IR of each module the tops build.
+//! word IR of each module the tops build, and with `--verilog` that as plain
+//! Verilog, for a tool that reads less SystemVerilog.
 //!
 //! With no file named, the design is the package the current directory is
 //! in and its dependencies, as `check` reads it, and the tops are those
@@ -14,16 +15,16 @@
 //!
 //! What it writes is a preview, and may change in any release.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::sync::Arc;
 
-use astli_ir::{Modules, Source};
+use astli_ir::{Modules, Printer, Source};
 use astli_sema::{
     BodyEntry, Built, ChildEntry, Connected, Connection, EntryKind, FileId, Hierarchy,
     ParameterEntry, ParameterValue, PortEntry, Value,
 };
-use astli_text::{Origins, Span};
+use astli_text::{Diagnostic, Origins, Span};
 use usage_rs::{Args, RunWith};
 
 use crate::analysis::{self, Analysis, Elaborated};
@@ -32,7 +33,7 @@ use crate::cmd::{self, Ctx, Outcome};
 use crate::discovery::{Plan, Whose};
 use crate::error::{Error, Result};
 use crate::json::Json;
-use crate::render::{self, Report};
+use crate::render::{self, Out, Report, have, plural};
 use crate::term;
 use crate::tops::{Chosen, Flags};
 
@@ -42,7 +43,7 @@ const PREVIEW: &str = "`astli elab` is a preview: what it writes may change in a
 /// Inspect the elaborated instance hierarchy for a top-level module (preview)
 #[derive(Args)]
 #[usage(
-    after_help = "A preview: what it writes, the tree, the JSON and the IR alike, may change in any release."
+    after_help = "A preview: what it writes, the tree, the JSON, the IR and the Verilog alike, may change in any release."
 )]
 pub struct Elab {
     #[usage(flatten)]
@@ -63,6 +64,9 @@ pub struct Elab {
     /// Write the hardware each module built describes: its signals, what drives them, and its instances
     #[usage(long, conflicts("--json"))]
     pub ir: bool,
+    /// Write the hardware each module built describes as plain Verilog, for tools that read less SystemVerilog
+    #[usage(long, conflicts("--json", "--ir"))]
+    pub verilog: bool,
     #[usage(flatten)]
     pub build: BuildArgs,
 }
@@ -92,12 +96,19 @@ impl RunWith<Ctx<'_>> for Elab {
             .collect();
         let rendered = render::reports(reported, |(origins, found)| Report::of(origins, &found))?;
         let reported = analysis::write(out, rendered)?;
-        let written = match (self.json, self.ir) {
-            (true, _) => design(&analysis).to_string(),
-            (_, true) => ir(&analysis),
-            _ => (analysis.tops.iter())
+        let mut refused = None;
+        let written = if self.json {
+            design(&analysis).to_string()
+        } else if self.ir {
+            ir(&analysis)
+        } else if self.verilog {
+            let (text, tally) = verilog(out, &analysis)?;
+            refused = tally;
+            text
+        } else {
+            (analysis.tops.iter())
                 .map(|top| analysis.elaboration.dump(top.body))
-                .collect(),
+                .collect()
         };
         out.write_all(written.as_bytes()).map_err(Error::Output)?;
         // An error a file holds still leaves a tree to print, but a file
@@ -108,14 +119,60 @@ impl RunWith<Ctx<'_>> for Elab {
         }
         .finish_with(analysis.unread);
         analysis.leak();
-        finished
+        finished.and(refused.map_or(Ok(()), Err))
     }
+}
+
+/// The Verilog of each module the tops build, less those that hold what does
+/// not lower, each reported, and an error counting them if there are any.
+fn verilog(out: &mut Out, analysis: &Analysis) -> Result<(String, Option<Error>)> {
+    let built = Built::new(&analysis.elaboration, &analysis.bodies());
+    let modules = Modules::new(&analysis.elaboration, &built);
+    let printer = Printer::new(&modules);
+    let printed = modules.each(|module| (module.id, printer.print(&module)));
+    let count = printed.len();
+    let mut texts = Vec::with_capacity(count);
+    let mut found: Vec<Vec<Diagnostic>> = vec![Vec::new(); analysis.files.len()];
+    // One place is in each module its definition is built as.
+    let mut told = HashSet::new();
+    for (id, printed) in printed {
+        let name = printer.name(id).trim_end();
+        let (said, note) = match printed {
+            Ok(verilog) => {
+                texts.push(verilog.text);
+                (verilog.left_out, None)
+            }
+            Err(refused) => (refused, Some(format!("so `{name}` is not written"))),
+        };
+        for (file, mut diagnostic) in said {
+            if told.insert((diagnostic.at, diagnostic.message.clone())) {
+                diagnostic.notes.extend(note.clone());
+                found[file.index()].push(diagnostic);
+            }
+        }
+    }
+    let found = (analysis.origins.iter().zip(found))
+        .map(|(origins, mut found)| {
+            found.sort_by_key(|it| (it.at.src_id, it.at.start));
+            (&**origins, found)
+        })
+        .collect();
+    let rendered = render::reports(found, |(origins, found)| Report::of(origins, &found))?;
+    analysis::write(out, rendered)?;
+    let refused = count - texts.len();
+    let tally = (refused > 0).then(|| {
+        Error::tally(format!(
+            "{refused} of {} {} what cannot be written as Verilog",
+            plural(count, "module"),
+            have(refused),
+        ))
+    });
+    Ok((texts.join("\n"), tally))
 }
 
 /// The word IR of each module the tops build.
 fn ir(analysis: &Analysis) -> String {
-    let bodies: Vec<_> = analysis.tops.iter().map(|top| top.body).collect();
-    let built = Built::new(&analysis.elaboration, &bodies);
+    let built = Built::new(&analysis.elaboration, &analysis.bodies());
     let modules = Modules::new(&analysis.elaboration, &built);
     let origins: HashMap<FileId, &Origins> = (analysis.files.iter().copied())
         .zip(analysis.origins.iter().map(|it| &**it))

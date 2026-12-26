@@ -121,6 +121,35 @@ fn elab_writes_the_design_as_json() {
     assert!(graph.contains("opaque: gate at d.sv:"), "{graph}");
     assert!(!graph.contains("module bus_if"), "{graph}");
 
+    // As Verilog it is short of the module that holds what does not lower,
+    // which is an error.
+    let verilog = driver(&fixture).args(["elab", "d.sv", "--top", "top", "--verilog"]);
+    assert!(!verilog.status.success());
+    expect_test::expect![[r#"
+        module leaf (
+          input wire [3:0] a,
+          output wire y
+        );
+        endmodule
+
+        module leaf_1 (
+          input wire a,
+          output wire y,
+          inout wire \bus.clk 
+        );
+        endmodule
+    "#]]
+    .assert_eq(&stdout(&verilog));
+    let said = stderr(&verilog);
+    for expected in [
+        "[unsupported-construct] Error: astli does not lower a gate to hardware",
+        "[not-printed] Error: what `absent` is, is not known",
+        "so `top` is not written",
+        "error: 1 of 3 modules has what cannot be written as Verilog",
+    ] {
+        assert!(said.contains(expected), "{expected}: {said}");
+    }
+
     let output = driver(&fixture).args(["elab", "d.sv", "--top", "top", "--json"]);
 
     // The design is written whatever the files hold, and that it may
