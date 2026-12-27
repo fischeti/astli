@@ -4,6 +4,7 @@
 //! dev-dependency, and one that depended back would be built twice, with the
 //! types of the two builds never agreeing.
 
+pub mod benchmarks;
 pub mod corpus;
 pub mod fixture;
 pub mod snapshots;

@@ -370,8 +370,8 @@ The commits are those `scripts/fetch-corpus.sh` pins.
   which nextest does not run; no hook runs tests.** The plain run takes
   seconds, so adding it to pre-push costs almost nothing when it is wanted.
 - **Performance is measured on real designs, whole runs.**
-  `scripts/codspeed/main.yml` lists `astli` commands over the EDA benchmark
-  designs, and CodSpeed runs them in CPU simulation on every push to
+  `scripts/codspeed/main.yml` lists `astli` commands over designs of
+  `rtl-bench`, and CodSpeed runs them in CPU simulation on every push to
   `main`. Simulation counts each run's work on one thread, the same on
   every runner, so a change that does more work shows however small; it
   cannot show how work spreads over threads. It is some 240 times slower

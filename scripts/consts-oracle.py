@@ -3,7 +3,7 @@
 repository with slang's.
 
     scripts/consts-oracle.py corpus/axi [--show N]
-    scripts/consts-oracle.py -F eda-benchmarks/ibex/variants/full/filelist.f
+    scripts/consts-oracle.py -F rtl-bench/designs/ibex/variants/full/filelist.f
 
 astli's come from the `consts` example of astli-sema, every definition at its
 defaults, over a repository or a filelist; slang's from pyslang (`pip

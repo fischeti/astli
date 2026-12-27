@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use astli_parse::parse_expanded;
 use astli_preproc::{Build, Session};
-use astli_testing::corpus;
+use astli_testing::{benchmarks, corpus};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -653,83 +653,25 @@ struct Variant {
     parameters: Vec<(String, TopSetting)>,
 }
 
-/// Each variant of the EDA benchmarks and of `rtl-bench`, those fetched.
+/// Each variant of `rtl-bench`, none if it was never fetched.
 fn variants() -> Vec<Variant> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut variants = Vec::new();
-    // `<design>.<variant>.TOP := <top>`, one line each; a filelist's paths
-    // are relative to it.
-    let benchmarks = root.join("eda-benchmarks");
-    match std::fs::read_to_string(benchmarks.join("targets.mk")) {
-        Ok(targets) => {
-            for (target, top) in targets.lines().filter_map(|line| {
-                let (target, top) = line.split_once(".TOP :=")?;
-                Some((target.trim(), top.trim()))
-            }) {
-                let (design, variant) = target.split_once('.').expect("<design>.<variant>");
-                let dir = benchmarks.join(design).join("variants").join(variant);
-                variants.push(listed(&dir.join("filelist.f"), &dir, Build::new(), top));
+    let (root, variants) = benchmarks::variants().unwrap_or_default();
+    (variants.into_iter())
+        .map(|variant| {
+            let listed = variant.listed(&root);
+            let build = (listed.include_dirs.into_iter()).fold(Build::new(), Build::include_dir);
+            let build = (listed.defines.into_iter())
+                .fold(build, |build, (name, body)| build.define(name, body));
+            Variant {
+                units: listed.files,
+                build,
+                top: variant.top,
+                parameters: (variant.parameters.into_iter())
+                    .map(|(name, value)| (name, TopSetting::Literal(value)))
+                    .collect(),
             }
-        }
-        Err(_) => eprintln!("skipping: run scripts/fetch-corpus.sh to populate eda-benchmarks/"),
-    }
-    // Each SystemVerilog variant of `MANIFEST.toml`, its paths the
-    // package's, but its filelist's, which are its design's.
-    let package = root.join("rtl-bench");
-    match std::fs::read_to_string(package.join("MANIFEST.toml")) {
-        Ok(manifest) => {
-            let manifest: toml::Table = manifest.parse().expect("MANIFEST.toml parses");
-            let text = |value: &toml::Value| value.as_str().expect("a string").to_owned();
-            for variant in manifest["variant"].as_array().expect("[[variant]]") {
-                let language = text(&variant["language"]);
-                if !(language.starts_with("sv-") || language.starts_with("verilog-")) {
-                    continue;
-                }
-                let mut build = Build::new();
-                for dir in variant["include_dirs"].as_array().expect("include_dirs") {
-                    build = build.include_dir(package.join(text(dir)));
-                }
-                let defines = variant.get("defines").and_then(toml::Value::as_table);
-                for (name, value) in defines.into_iter().flatten() {
-                    build = build.define(name, text(value));
-                }
-                let design = package.join("designs").join(text(&variant["design"]));
-                let filelist = package.join(text(&variant["synthesis_files"]));
-                let mut listed = listed(&filelist, &design, build, &text(&variant["top"]));
-                let parameters = variant.get("parameters").and_then(toml::Value::as_table);
-                for (name, value) in parameters.into_iter().flatten() {
-                    let setting = TopSetting::Literal(text(value));
-                    listed.parameters.push((name.clone(), setting));
-                }
-                variants.push(listed);
-            }
-        }
-        Err(_) => eprintln!("skipping: run scripts/fetch-corpus.sh to populate rtl-bench/"),
-    }
-    variants
-}
-
-/// The variant `filelist` lists, its paths relative to `base`, with its
-/// `+incdir+` and `+define+` added to `build`.
-fn listed(filelist: &Path, base: &Path, mut build: Build, top: &str) -> Variant {
-    let text = std::fs::read_to_string(filelist).expect("a variant has a filelist");
-    let mut units = Vec::new();
-    for line in text.lines().map(str::trim).filter(|it| !it.is_empty()) {
-        if let Some(dir) = line.strip_prefix("+incdir+") {
-            build = build.include_dir(base.join(dir));
-        } else if let Some(define) = line.strip_prefix("+define+") {
-            let (name, body) = define.split_once('=').unwrap_or((define, "1"));
-            build = build.define(name, body);
-        } else if !line.starts_with("//") {
-            units.push(base.join(line));
-        }
-    }
-    Variant {
-        units,
-        build,
-        top: top.to_string(),
-        parameters: Vec::new(),
-    }
+        })
+        .collect()
 }
 
 impl Variant {

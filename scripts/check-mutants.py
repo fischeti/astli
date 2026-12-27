@@ -8,9 +8,8 @@
     cargo build --release && scripts/check-mutants.py [ibex/full ...] [--per N] [--seed S] [--show N]
 
 The corpus compiles, so it cannot show an error `check` misses. Each design
-here is one of PULP's EDA benchmarks, a variant `scripts/eda-benchmarks/
-check.txt` names with its top and filelist, copied to a scratch directory
-so the mutants never touch `eda-benchmarks/`. From what slang elaborates of
+here is a variant of `rtl-bench`, copied to a scratch directory so the
+mutants never touch `rtl-bench/`. From what slang elaborates of
 it, through pyslang, the script finds the places a mistake of each kind
 could be made, samples `--per` of each, and makes each mistake alone:
 
@@ -42,6 +41,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -49,10 +49,7 @@ from pathlib import Path
 import pyslang
 
 ROOT = Path(__file__).resolve().parent.parent
-BENCHMARKS = ROOT / "eda-benchmarks"
-COMMAND = re.compile(
-    r"^\$ astli check --top (\S+) -F ((\S+)/variants/(\S+)/filelist\.f)$"
-)
+BENCHMARKS = ROOT / "rtl-bench"
 DIAGNOSTIC = re.compile(r"^(.+?):(\d+):\d+: (error|warning)\[([\w-]+)\]: (.*)$")
 WORD = re.compile(rb"[A-Za-z_][A-Za-z0-9_$]*")
 
@@ -109,14 +106,19 @@ class Mutant:
 
 
 def variants() -> dict[str, tuple[str, str]]:
-    """Each variant `check.txt` names, as `design/variant`, with its top and
-    its filelist relative to `eda-benchmarks/`."""
-    found = {}
-    for line in (ROOT / "scripts/eda-benchmarks/check.txt").read_text().splitlines():
-        match = COMMAND.match(line)
-        if match:
-            found[f"{match[3]}/{match[4]}"] = (match[1], match[2])
-    return found
+    """Each variant its top and filelist are enough to build, as
+    `design/variant`, with those two, the filelist relative to `designs/`."""
+    manifest = tomllib.loads((BENCHMARKS / "MANIFEST.toml").read_text())
+    return {
+        f"{it['design']}/{it['variant']}": (
+            it["top"],
+            f"{it['design']}/variants/{it['variant']}/filelist.f",
+        )
+        for it in manifest["variant"]
+        if it["language"].startswith(("sv-", "verilog-"))
+        and not it["single_unit"]
+        and not it["parameters"]
+    }
 
 
 def read_filelist(path: Path) -> list[str]:
@@ -462,7 +464,7 @@ def run(name: str, top: str, filelist: str, args) -> tuple[Counter, list, list]:
     missed, false = [], []
     with tempfile.TemporaryDirectory() as scratch:
         copy = Path(scratch) / design
-        shutil.copytree(BENCHMARKS / design, copy, symlinks=True)
+        shutil.copytree(BENCHMARKS / "designs" / design, copy, symlinks=True)
         flist = Path(scratch) / filelist
         files = read_filelist(flist)
         errors, warnings = slang(files, top)
@@ -548,7 +550,7 @@ def main() -> int:
     failed = False
     for name in args.variants:
         if name not in known:
-            sys.exit(f"{name} is no variant scripts/eda-benchmarks/check.txt names")
+            sys.exit(f"{name} is no variant of rtl-bench this can build")
         counts, missed, false = run(name, *known[name], args)
         total.update(counts)
         print(

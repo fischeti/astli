@@ -1,7 +1,7 @@
-$ cd designs/ara && astli check --top ara_synth -f variants/default/synth.f
+$ cd designs/ara && astli check --top ara_synth -F variants/default/filelist.f
 src/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/main/hardware/src/sldu/sldu.sv:615:73: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-$ cd designs/blackparrot && astli check --top wrapper -f variants/unicore/synth.f
+$ cd designs/blackparrot && astli check --top wrapper -F variants/unicore/filelist.f
 src/bp_common/src/include/bp_common_aviary_pkgdef.svh:45:3: warning[paste-without-operand]: this `` has nothing on one side of it
 src/bp_common/src/include/bp_common_aviary_pkgdef.svh:88:3: warning[paste-without-operand]: this `` has nothing on one side of it
 src/bp_common/src/include/bp_common_aviary_pkgdef.svh:129:3: warning[paste-without-operand]: this `` has nothing on one side of it
@@ -40,12 +40,12 @@ src/bp_me/src/v/cce/bp_cce_gad.sv:156:27: warning[unsized-concat]: an unsized li
 src/bp_me/src/v/cce/bp_cce_msg.sv:842:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/bp_me/src/v/cce/bp_cce_reg.sv:186:19: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/bp_top/src/v/bp_io_complex.sv:53:50: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-$ cd designs/boom && astli check --top ChipTop -f variants/smallv3/synth.f
-$ cd designs/bsg-manycore && astli check --top bsg_manycore_pod_ruche_array -f variants/pod_1x1_4x2y/synth.f
+$ cd designs/boom && astli check --top ChipTop -F variants/smallv3/filelist.f
+$ cd designs/bsg-manycore && astli check --top bsg_manycore_pod_ruche_array -F variants/pod_1x1_4x2y/filelist.f
 src/bsg_manycore/imports/HardFloat/source/HardFloat_rawFN.v:446:3: warning[unknown-definition]: no module, interface or program is called `recFNToRecFN_unsafe`
-$ cd designs/bsg-manycore && astli check --top bsg_manycore_pod_ruche_array -f variants/pod_1x1/synth.f
+$ cd designs/bsg-manycore && astli check --top bsg_manycore_pod_ruche_array -F variants/pod_1x1/filelist.f
 src/bsg_manycore/imports/HardFloat/source/HardFloat_rawFN.v:446:3: warning[unknown-definition]: no module, interface or program is called `recFNToRecFN_unsafe`
-$ cd designs/caliptra && astli check --top caliptra_top -f variants/core/synth.f --single-unit
+$ cd designs/caliptra && astli check --top caliptra_top -F variants/core/filelist.f --single-unit
 src/submodules/adams-bridge/src/abr_prim/rtl/abr_prim_dom_and_2share.sv:69:3: warning[unknown-definition]: no module, interface or program is called `abr_prim_xor2`
 src/submodules/adams-bridge/src/abr_prim/rtl/abr_prim_dom_and_2share.sv:128:3: warning[unknown-definition]: no module, interface or program is called `abr_prim_xor2`
 src/submodules/adams-bridge/src/ntt_top/rtl/ntt_ctrl.sv:686:78: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
@@ -56,7 +56,7 @@ src/src/aes/rtl/aes_sbox_canright_masked.sv:156:3: warning[unknown-definition]: 
 src/src/aes/rtl/aes_sbox_canright_masked.sv:163:3: warning[unknown-definition]: no module, interface or program is called `caliptra_prim_xor2`
 src/src/aes/rtl/aes_sbox_canright_masked.sv:357:3: warning[unknown-definition]: no module, interface or program is called `caliptra_prim_xor2`
 src/src/aes/rtl/aes_sbox_canright_masked.sv:364:3: warning[unknown-definition]: no module, interface or program is called `caliptra_prim_xor2`
-$ cd designs/cheshire && astli check --top cheshire_synth -f variants/default/synth.f
+$ cd designs/cheshire && astli check --top cheshire_synth -F variants/default/filelist.f
 src/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/dependencies/cva6/core/cva6.sv:1805:3: error[unknown-definition]: no module, interface or program is called `instr_tracer`
 src/dependencies/opentitan_peripherals/src/spi_host/rtl/spi_host_reg_top.sv:2402:5: warning[multiple-drivers]: `s_reg_win_req` is driven by instance `i_regs` and by a continuous assignment
@@ -66,40 +66,40 @@ src/dependencies/opentitan_peripherals/src/spi_host/rtl/spi_host_reg_top.sv:2403
 src/dependencies/opentitan_peripherals/src/spi_host/rtl/spi_host_reg_top.sv:2417:20: warning[incompatible-type]: a `reg_bus_req_t [1:0]` does not convert to `array [1:0] of reg_bus_req_t`
 src/dependencies/opentitan_peripherals/src/spi_host/rtl/spi_host_reg_top.sv:2418:20: warning[incompatible-type]: a `array [1:0] of reg_bus_rsp_t` does not convert to `reg_bus_rsp_t [1:0]`
 error: 1 of 434 files has errors
-$ cd designs/cv32e40p && astli check --top cv32e40p_core -f variants/default/synth.f
-$ cd designs/cva6 && astli check --top cva6 -f variants/default/synth.f
+$ cd designs/cv32e40p && astli check --top cv32e40p_core -F variants/default/filelist.f
+$ cd designs/cva6 && astli check --top cva6 -F variants/default/filelist.f
 src/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/main/core/cva6.sv:1806:3: error[unknown-definition]: no module, interface or program is called `instr_tracer`
 error: 1 of 196 files has errors
-$ cd designs/cvfpu && astli check --top cvfpu_fp32_fma_synth -f variants/fp32_fma/synth.f
-$ cd designs/cvfpu && astli check --top cvfpu_full_synth -f variants/full/synth.f
+$ cd designs/cvfpu && astli check --top cvfpu_fp32_fma_synth -F variants/fp32_fma/filelist.f
+$ cd designs/cvfpu && astli check --top cvfpu_full_synth -F variants/full/filelist.f
 src/main/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/main/src/fpnew_opgroup_multifmt_slice.sv:83:7: warning[elaboration-warning]: The DivSqrt unit of C910 (instantiated by DivSqrtSel = THMULTI) does not support FP8, FP8alt. Please use the PULP DivSqrt unit when in need of div/sqrt operations on FP8, FP8alt.
-$ cd designs/gemmini && astli check --top ChipTop -f variants/rocket16x16/synth.f
-$ cd designs/ibex && astli check --top ibex_minimal_synth -f variants/minimal/synth.f
-$ cd designs/ibex && astli check --top ibex_full_synth -f variants/full/synth.f
+$ cd designs/gemmini && astli check --top ChipTop -F variants/rocket16x16/filelist.f
+$ cd designs/ibex && astli check --top ibex_minimal_synth -F variants/minimal/filelist.f
+$ cd designs/ibex && astli check --top ibex_full_synth -F variants/full/filelist.f
 src/main/rtl/ibex_top.sv:756:16: error[multiple-drivers]: `icache_tag_alert` is driven by a continuous assignment in `gen_rams.gen_rams_inner[0].gen_noscramble_rams` and again in `gen_rams.gen_rams_inner[1].gen_noscramble_rams`
 src/main/rtl/ibex_top.sv:757:16: error[multiple-drivers]: `icache_data_alert` is driven by a continuous assignment in `gen_rams.gen_rams_inner[0].gen_noscramble_rams` and again in `gen_rams.gen_rams_inner[1].gen_noscramble_rams`
 error: 1 of 45 files has errors
-$ cd designs/ita && astli check --top ita -f variants/default/synth.f
-$ cd designs/mempool && astli check --top mempool_system -f variants/minpool/synth.f
+$ cd designs/ita && astli check --top ita -F variants/default/filelist.f
+$ cd designs/mempool && astli check --top mempool_system -F variants/minpool/filelist.f
 src/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/main/hardware/src/tcdm_adapter.sv:189:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/main/hardware/src/mempool_system.sv:379:30: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-$ cd designs/mempool && astli check --top mempool_system -f variants/mempool/synth.f
+$ cd designs/mempool && astli check --top mempool_system -F variants/mempool/filelist.f
 src/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/main/hardware/src/tcdm_adapter.sv:189:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/main/hardware/src/mempool_system.sv:379:30: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-$ cd designs/mempool && astli check --top mempool_system -f variants/terapool/synth.f
+$ cd designs/mempool && astli check --top mempool_system -F variants/terapool/filelist.f
 src/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/main/hardware/src/tcdm_adapter.sv:189:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/main/hardware/src/mempool_system.sv:379:30: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-$ cd designs/naxriscv && astli check --top NaxRiscv -f variants/rv64/synth.f
-$ cd designs/nvdla && astli check --top NV_nvdla -f variants/top/synth.f
+$ cd designs/naxriscv && astli check --top NaxRiscv -F variants/rv64/filelist.f
+$ cd designs/nvdla && astli check --top NV_nvdla -F variants/top/filelist.f
 src/main/outdir/nv_small_256_full/vmod/vlibs/NV_CLK_gate_power.v:23:1: error[unknown-definition]: no module, interface or program is called `nv_assert_no_x`
 src/main/outdir/nv_small_256_full/vmod/vlibs/NV_CLK_gate_power.v:26:1: error[unknown-definition]: no module, interface or program is called `nv_assert_no_x`
 error: 1 of 371 files has errors
-$ cd designs/occamy && astli check --top occamy_top -f variants/full/synth.f
+$ cd designs/occamy && astli check --top occamy_top -F variants/full/filelist.f
 src/deps/axi/src/axi_intf.sv:20:11: error[declared-twice]: `AXI_BUS` is declared 2 times and used, so which one it means is unclear
 src/deps/axi/src/axi_intf.sv:269:11: warning[declared-twice]: `AXI_BUS_ASYNC` is declared 2 times and used nowhere
 src/deps/axi/src/axi_intf.sv:410:11: error[declared-twice]: `AXI_LITE` is declared 2 times and used, so which one it means is unclear
@@ -115,7 +115,7 @@ src/occamy/hw/vendor/pulp_platform_opentitan_peripherals/src/spi_host/rtl/spi_ho
 src/occamy/hw/vendor/pulp_platform_opentitan_peripherals/src/spi_host/rtl/spi_host_reg_top.sv:2128:20: warning[incompatible-type]: a `reg_bus_req_t [0:0]` does not convert to `array [0:0] of reg_bus_req_t`
 src/occamy/hw/vendor/pulp_platform_opentitan_peripherals/src/spi_host/rtl/spi_host_reg_top.sv:2129:20: warning[incompatible-type]: a `array [0:0] of reg_bus_rsp_t` does not convert to `reg_bus_rsp_t [0:0]`
 error: 2 names declared more than once are used
-$ cd designs/occamy && astli check --top occamy_top -f variants/q2c2/synth.f
+$ cd designs/occamy && astli check --top occamy_top -F variants/q2c2/filelist.f
 src/deps/axi/src/axi_intf.sv:20:11: error[declared-twice]: `AXI_BUS` is declared 2 times and used, so which one it means is unclear
 src/deps/axi/src/axi_intf.sv:269:11: warning[declared-twice]: `AXI_BUS_ASYNC` is declared 2 times and used nowhere
 src/deps/axi/src/axi_intf.sv:410:11: error[declared-twice]: `AXI_LITE` is declared 2 times and used, so which one it means is unclear
@@ -131,17 +131,17 @@ src/occamy/hw/vendor/pulp_platform_opentitan_peripherals/src/spi_host/rtl/spi_ho
 src/occamy/hw/vendor/pulp_platform_opentitan_peripherals/src/spi_host/rtl/spi_host_reg_top.sv:2128:20: warning[incompatible-type]: a `reg_bus_req_t [0:0]` does not convert to `array [0:0] of reg_bus_req_t`
 src/occamy/hw/vendor/pulp_platform_opentitan_peripherals/src/spi_host/rtl/spi_host_reg_top.sv:2129:20: warning[incompatible-type]: a `array [0:0] of reg_bus_rsp_t` does not convert to `reg_bus_rsp_t [0:0]`
 error: 2 names declared more than once are used
-$ cd designs/opentitan && astli check --top chip_earlgrey_asic -f variants/earlgrey/synth.f --single-unit
-$ cd designs/opope && astli check --top opope_wrap -f variants/default/synth.f
+$ cd designs/opentitan && astli check --top chip_earlgrey_asic -F variants/earlgrey/filelist.f --single-unit
+$ cd designs/opope && astli check --top opope_wrap -F variants/default/filelist.f
 src/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-$ cd designs/pulp_c910 && astli check --top pulp_c910_synth -f variants/default/synth.f
-$ cd designs/redmule && astli check --top redmule_synth -f variants/default/synth.f
+$ cd designs/pulp_c910 && astli check --top pulp_c910_synth -F variants/default/filelist.f
+$ cd designs/redmule && astli check --top redmule_synth -F variants/default/filelist.f
 src/main/rtl/redmule_streamer.sv:245:20: error[incompatible-type]: a `bit [31:0]` does not convert to `fp_format_e`
 src/main/rtl/redmule_streamer.sv:395:21: error[incompatible-type]: a `bit [31:0]` does not convert to `fp_format_e`
 error: 1 of 66 files has errors
-$ cd designs/saturn && astli check --top ChipTop -f variants/rocketv256d128/synth.f
-$ cd designs/serial_link && astli check --top serial_link_synth -f variants/default/synth.f
-$ cd designs/snitch_cluster && astli check --top snitch_cluster_wrapper -f variants/minimal/synth.f
+$ cd designs/saturn && astli check --top ChipTop -F variants/rocketv256d128/filelist.f
+$ cd designs/serial_link && astli check --top serial_link_synth -F variants/default/filelist.f
+$ cd designs/snitch_cluster && astli check --top snitch_cluster_wrapper -F variants/minimal/filelist.f
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:307:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:314:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:315:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
@@ -149,7 +149,7 @@ src/dependencies/axi/src/axi_mcast_demux_mapped.sv:319:33: warning[unsized-conca
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:325:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: warning[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
 src/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-$ cd designs/snitch_cluster && astli check --top snitch_cluster_default_synth -f variants/default/synth.f
+$ cd designs/snitch_cluster && astli check --top snitch_cluster_default_synth -F variants/default/filelist.f
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:307:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:314:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:315:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
@@ -157,7 +157,7 @@ src/dependencies/axi/src/axi_mcast_demux_mapped.sv:319:33: warning[unsized-conca
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:325:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: warning[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
 src/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-$ cd designs/snitch_cluster && astli check --top snitch_cluster_default_synth -f variants/default_latch/synth.f
+$ cd designs/snitch_cluster && astli check --top snitch_cluster_default_synth -F variants/default_latch/filelist.f
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:307:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:314:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:315:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
@@ -165,7 +165,7 @@ src/dependencies/axi/src/axi_mcast_demux_mapped.sv:319:33: warning[unsized-conca
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:325:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: warning[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
 src/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-$ cd designs/snitch_cluster && astli check --top snitch_cluster_occamy_synth -f variants/occamy/synth.f
+$ cd designs/snitch_cluster && astli check --top snitch_cluster_occamy_synth -F variants/occamy/filelist.f
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:307:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:314:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:315:24: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
@@ -173,23 +173,23 @@ src/dependencies/axi/src/axi_mcast_demux_mapped.sv:319:33: warning[unsized-conca
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:325:27: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
 src/dependencies/axi/src/axi_mcast_demux_mapped.sv:510:3: warning[unknown-definition]: no module, interface or program is called `axi_mcast_demux`
 src/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-$ cd designs/spatz && astli check --top spatz_cluster_wrapper -f variants/default/synth.f
+$ cd designs/spatz && astli check --top spatz_cluster_wrapper -F variants/default/filelist.f
 src/dependencies/fpnew/src/fpnew_opgroup_fmt_slice.sv:292:42: warning[unsized-concat]: an unsized literal cannot be part of a concatenation
-$ cd designs/spi_host && astli check --top spi_host_synth -f variants/default/synth.f
+$ cd designs/spi_host && astli check --top spi_host_synth -F variants/default/filelist.f
 src/main/src/spi_host/rtl/spi_host_reg_top.sv:2402:5: warning[multiple-drivers]: `s_reg_win_req` is driven by instance `i_regs` and by a continuous assignment
 src/main/src/spi_host/rtl/spi_host_reg_top.sv:2403:5: warning[assigned-input]: `rdata` is an input of modport `out`, which nothing writes through it
 src/main/src/spi_host/rtl/spi_host_reg_top.sv:2403:5: warning[assigned-input]: `error` is an input of modport `out`, which nothing writes through it
 src/main/src/spi_host/rtl/spi_host_reg_top.sv:2403:5: warning[assigned-input]: `ready` is an input of modport `out`, which nothing writes through it
 src/main/src/spi_host/rtl/spi_host_reg_top.sv:2417:20: warning[incompatible-type]: a `reg_bus_req_t [1:0]` does not convert to `array [1:0] of reg_bus_req_t`
 src/main/src/spi_host/rtl/spi_host_reg_top.sv:2418:20: warning[incompatible-type]: a `array [1:0] of reg_bus_rsp_t` does not convert to `reg_bus_rsp_t [1:0]`
-$ cd designs/taxi && astli check --top taxi_eth_phy_10g -f variants/eth_phy_10g/synth.f
-$ cd designs/taxi && astli check --top fpga_core -f variants/kc705_gmii/synth.f
-$ cd designs/vortex && astli check --top Vortex -f variants/default/synth.f
-$ cd designs/wally && astli check --top wallypipelinedcorewrapper -f variants/rv64gc/synth.f
+$ cd designs/taxi && astli check --top taxi_eth_phy_10g -F variants/eth_phy_10g/filelist.f
+$ cd designs/taxi && astli check --top fpga_core -F variants/kc705_gmii/filelist.f
+$ cd designs/vortex && astli check --top Vortex -F variants/default/filelist.f
+$ cd designs/wally && astli check --top wallypipelinedcorewrapper -F variants/rv64gc/filelist.f
 src/src/generic/mem/ram1p1rwbe_64x128.sv:29:3: warning[unknown-definition]: no module, interface or program is called `TS1N28HPCPSVTB64X128M4SW`
 src/src/generic/mem/ram1p1rwbe_64x22.sv:30:3: warning[unknown-definition]: no module, interface or program is called `TS1N28HPCPSVTB64X44M4SW`
 src/src/generic/mem/ram1p1rwbe_64x44.sv:29:3: warning[unknown-definition]: no module, interface or program is called `TS1N28HPCPSVTB64X44M4SW`
 src/src/generic/mem/ram2p1r1wbe_1024x36.sv:39:3: warning[unknown-definition]: no module, interface or program is called `TSDN28HPCPA1024X68M4MW`
 src/src/generic/mem/ram2p1r1wbe_1024x68.sv:37:3: warning[unknown-definition]: no module, interface or program is called `TSDN28HPCPA1024X68M4MW`
 src/src/generic/mem/ram2p1r1wbe_64x32.sv:37:3: warning[unknown-definition]: no module, interface or program is called `TSDN28HPCPA64X32M4MW`
-$ cd designs/xiangshan && astli check --top XSTop -f variants/minimal/synth.f
+$ cd designs/xiangshan && astli check --top XSTop -F variants/minimal/filelist.f

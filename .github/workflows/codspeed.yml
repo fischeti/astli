@@ -52,8 +52,8 @@ jobs:
       - uses: actions/cache@v6.1.0
         with:
           path: ~/.cache/astli-corpus
-          key: eda-benchmarks-${{ hashFiles('scripts/fetch-corpus.sh') }}
-      - run: scripts/fetch-corpus.sh --eda-benchmarks
+          key: benchmarks-${{ hashFiles('scripts/fetch-corpus.sh') }}
+      - run: scripts/fetch-corpus.sh --rtl-bench
       # The workspace `main.yml` checks, and what its lock names, fetched
       # before anything is measured; a pull request runs none of it.
       - if: github.event_name != 'pull_request'

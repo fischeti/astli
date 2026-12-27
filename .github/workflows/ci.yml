@@ -86,7 +86,7 @@ jobs:
         with:
           path: ~/.cache/astli-corpus
           key: benchmarks-${{ hashFiles('scripts/fetch-corpus.sh') }}
-      - run: scripts/fetch-corpus.sh --eda-benchmarks
+      - run: scripts/fetch-corpus.sh --rtl-bench
       - run: cargo nextest run -p astli-cli -p astli-ir -P verilator
 
   # The conformance suite, at the commit `fetch-corpus.sh` pins. Fails when a
@@ -110,7 +110,7 @@ jobs:
   # The corpus gates: real code at the commits `fetch-corpus.sh` pins, held
   # to the ratchets the `corpus_*` tests name. The repos are fetched each run
   # rather than cached, since the cache is the builds'; only the benchmark
-  # designs' tarballs, 55 MB together, are kept. Without `slang` on the path, the
+  # designs' tarball, 43 MB, is kept. Without `slang` on the path, the
   # formatter's comparison with it skips.
   corpus:
     runs-on: ubuntu-latest
