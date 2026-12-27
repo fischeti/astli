@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
 #
 # Populates the gitignored `corpus/` with real SystemVerilog to test against,
-# `sv-tests/` with the conformance suite `scripts/sv-tests.py` runs,
-# `eda-benchmarks/` with PULP's EDA benchmark designs, and `rtl-bench/` with
-# craft-eda's.
+# `sv-tests/` with the conformance suite `scripts/sv-tests.py` runs, and
+# `rtl-bench/` with craft-eda's benchmark designs.
 # Each repo is pinned, and gets the `astli.toml` and `astli.lock` that
 # `scripts/corpus/` holds for it, if any: a manifest describes one commit of
 # its repo, so the pin moves on purpose, with the manifest in the same
 # commit. Records the commit of each repo in corpus/MANIFEST.
 #
-#     scripts/fetch-corpus.sh [--sv-tests | --eda-benchmarks | --rtl-bench | --repo NAME]
+#     scripts/fetch-corpus.sh [--sv-tests | --rtl-bench | --repo NAME]
 #
-# `--sv-tests` fetches the suite alone, `--eda-benchmarks` and `--rtl-bench`
-# those designs alone, and `--repo` the corpus repo of that name alone, as
-# CI does.
+# `--sv-tests` fetches the suite alone, `--rtl-bench` the benchmark designs
+# alone, and `--repo` the corpus repo of that name alone, as CI does.
 #
 # Deliberately small. Add repos when there is a question they would answer.
 
@@ -43,16 +41,11 @@ svtests="https://github.com/chipsalliance/sv-tests"
 # fails when that list goes stale. Move it on purpose.
 svtests_rev="c4229f3bd5220e6d3ba8f390e5d09c87e462e9c7"
 
-# Designs prepared for synthesis, each variant with its own filelist and
-# top. Kept out of `corpus/` too, since they are patched copies of much of
-# it. Released as a tarball, so pinned by version and checksum.
-benchmarks="https://github.com/pulp-platform/eda-benchmarks"
-benchmarks_version="0.2.0"
-benchmarks_sha256="0ba4f7711e2e841387537f3a7a4f96f95259fc0edfa87cf464182dd8357025b1"
-
-# Upstream RTL as written, each variant with its filelist, top, include
+# Designs to synthesize, each variant with its filelist, top, include
 # directories and defines in `MANIFEST.toml`. Kept out of `corpus/` since
-# much of it is generated, by Chisel and register tools, rather than written.
+# some are copies of what it holds, and much is generated, by Chisel and
+# register tools, rather than written. Released as a tarball, so pinned by
+# version and checksum.
 rtlbench="https://github.com/craft-eda/rtl-bench"
 rtlbench_version="0.2.0"
 rtlbench_sha256="5f9149d445d25e3eb8b6a0e59e1cdc298223903159b634ff0847f3b2b427a788"
@@ -97,16 +90,45 @@ fetch_tarball() {
     tar -xzf "$tarball" -C "$dir" --strip-components 1
 }
 
-fetch_benchmarks() {
-    fetch_tarball "$benchmarks" \
-        "v$benchmarks_version/pulp-benchmarks-v$benchmarks_version.tar.gz" \
-        "$benchmarks_sha256" "$root/eda-benchmarks"
-}
-
 fetch_rtlbench() {
     fetch_tarball "$rtlbench" \
         "v$rtlbench_version/rtl-bench-v$rtlbench_version.tar.gz" \
         "$rtlbench_sha256" "$root/rtl-bench"
+    write_filelists "$root/rtl-bench"
+}
+
+# Writes each variant of the package `$1` a `filelist.f` beside its
+# `synth.f`, which lists its files alone: with the include directories and
+# defines of `MANIFEST.toml` too, and its paths relative to it, so that `-F`
+# is all a tool needs. The manifest is generated, one key to a line.
+write_filelists() {
+    awk -v package="$1" '
+        function quoted(line) {
+            sub(/^[^"]*"/, "", line)
+            sub(/"$/, "", line)
+            return line
+        }
+        /^\[/ { section = $0 }
+        section == "[[variant]]" && $1 == "design" {
+            close(out)
+            design = "designs/" quoted($0) "/"
+        }
+        section == "[[variant]]" && $1 == "synthesis_files" {
+            list = out = package "/" quoted($0)
+            sub(/synth\.f$/, "filelist.f", out)
+            while ((getline line <list) > 0)
+                if (line !~ /^#/) print "../../" line >out
+            close(list)
+        }
+        section == "[[variant]]" && $1 == "include_dirs" {
+            count = split($0, dirs, "\"")
+            for (i = 2; i <= count; i += 2)
+                print "+incdir+../../" substr(dirs[i], length(design) + 1) >out
+        }
+        section == "[variant.defines]" && $2 == "=" {
+            print "+define+" $1 "=" quoted($0) >out
+        }
+    ' "$1/MANIFEST.toml"
 }
 
 # The repo `$1` names, of `repos`, with the manifests `scripts/corpus/`
@@ -122,11 +144,6 @@ fetch_repo() {
             while read -r file; do cp "$overlay/$file" "$corpus/$name/$file"; done
     fi
 }
-
-if [ "${1:-}" = --eda-benchmarks ]; then
-    fetch_benchmarks
-    exit 0
-fi
 
 if [ "${1:-}" = --rtl-bench ]; then
     fetch_rtlbench
@@ -165,7 +182,6 @@ done
 find "$corpus/uvm" -mindepth 1 -maxdepth 1 ! -name src ! -name .git ! -name 'LICENSE*' \
     -exec rm -rf {} +
 
-fetch_benchmarks
 fetch_rtlbench
 
 {
@@ -176,7 +192,6 @@ fetch_rtlbench
         printf '%s\t%s\t%s\n' "$name" "$(git -C "$corpus/$name" rev-parse HEAD)" "$url"
     done
     printf '%s\t%s\t%s\n' sv-tests "$(git -C "$root/sv-tests" rev-parse HEAD)" "$svtests"
-    printf '%s\tv%s\t%s\n' eda-benchmarks "$benchmarks_version" "$benchmarks"
     printf '%s\tv%s\t%s\n' rtl-bench "$rtlbench_version" "$rtlbench"
 } >"$corpus/MANIFEST"
 

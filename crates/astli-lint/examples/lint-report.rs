@@ -11,10 +11,13 @@
 //! file another includes, which is part of that one; those that read what
 //! is built, that design built from every module nothing instantiates.
 //!
-//! PULP's EDA benchmarks, in `eda-benchmarks/` if fetched, count too: each
+//! The benchmark designs in `rtl-bench/`, if fetched, count too: each
 //! variant a design of the files its filelist names, with its directories
-//! and definitions, built from the top it names. Each design of them is
-//! named in the table as `eda-benchmarks/<design>`.
+//! and definitions, built from the top it names, but for one that sets
+//! parameters of its top or whose files are a single compilation unit, which
+//! this does neither of. A hit in a file a tool generated is left out,
+//! since nobody wrote it. Each design of them is named in the table as
+//! `rtl-bench/<design>`.
 //!
 //!     cargo run --release -p astli-lint --example lint-report
 //!     cargo run --release -p astli-lint --example lint-report -- <rule>
@@ -28,7 +31,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::hash::{Hash, Hasher};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use astli_lint::{Config, Group, Layer, Level, Linter, RULES, Waivers, lint};
@@ -36,15 +39,15 @@ use astli_parse::{SyntaxTree, parse_expanded};
 use astli_preproc::{Build, Session};
 use astli_sema::{Built, Design, Elaboration, SymbolKind, SymbolRef, lower};
 use astli_syntax::SyntaxKind::MODULE_KW;
-use astli_testing::corpus as testing;
+use astli_testing::{benchmarks, corpus as testing};
 use regex::Regex;
 use rustc_hash::FxHashMap;
 
 /// Repositories named per rule, most hit first.
 const REPOS: usize = 3;
 
-/// Where `scripts/fetch-corpus.sh` puts PULP's EDA benchmarks.
-const BENCHMARKS: &str = "eda-benchmarks";
+/// Where `scripts/fetch-corpus.sh` puts the benchmark designs.
+const BENCHMARKS: &str = "rtl-bench";
 
 /// One rule's hits.
 #[derive(Default)]
@@ -81,6 +84,7 @@ fn main() {
     for variant in &variants {
         named.extend(&variant.files);
     }
+    named.retain(|path| !path.iter().any(|part| part == "generated"));
     paths.extend(named.into_iter().cloned());
     let roots = [corpus, Path::new(BENCHMARKS)];
     let waiver_files: FxHashMap<_, _> = roots.iter().flat_map(|it| waiver_files(it)).collect();
@@ -337,55 +341,22 @@ struct Variant {
 
 /// Each benchmark variant, none if they were never fetched.
 fn variants() -> Vec<Variant> {
-    let root = Path::new(BENCHMARKS);
-    let Ok(targets) = std::fs::read_to_string(root.join("targets.mk")) else {
-        return Vec::new();
-    };
-    let mut variants = Vec::new();
-    // `<design>.<variant>.TOP := <top>`, one line each.
-    for line in targets.lines() {
-        let Some((target, top)) = line.split_once(".TOP :=") else {
-            continue;
-        };
-        let Some((design, variant)) = target.trim().split_once('.') else {
-            continue;
-        };
-        let dir = root.join(design).join("variants").join(variant);
-        let Ok(filelist) = std::fs::read_to_string(dir.join("filelist.f")) else {
-            continue;
-        };
-        let mut build = Build::new();
-        let mut files = Vec::new();
-        for line in filelist.lines().map(str::trim).filter(|it| !it.is_empty()) {
-            if let Some(include) = line.strip_prefix("+incdir+") {
-                build = build.include_dir(normal(&dir.join(include)));
-            } else if let Some(define) = line.strip_prefix("+define+") {
-                let (name, body) = define.split_once('=').unwrap_or((define, "1"));
-                build = build.define(name, body);
-            } else {
-                files.push(normal(&dir.join(line)));
+    let (_, variants) = benchmarks::variants().unwrap_or_default();
+    (variants.into_iter())
+        .filter(|variant| !variant.single_unit && variant.parameters.is_empty())
+        .map(|variant| {
+            // From here, as the corpus's paths are.
+            let listed = variant.listed(Path::new(BENCHMARKS));
+            let build = (listed.include_dirs.into_iter()).fold(Build::new(), Build::include_dir);
+            let build = (listed.defines.into_iter())
+                .fold(build, |build, (name, body)| build.define(name, body));
+            Variant {
+                top: variant.top,
+                build,
+                files: listed.files,
             }
-        }
-        let top = top.trim().to_string();
-        variants.push(Variant { top, build, files });
-    }
-    variants
-}
-
-/// `path` with each `..` taken back, so that the variants reaching one file
-/// name it alike.
-fn normal(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for part in path.components() {
-        match part {
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::CurDir => {}
-            part => out.push(part),
-        }
-    }
-    out
+        })
+        .collect()
 }
 
 /// The Verilator warnings that find what the rule `code` finds; none for a
@@ -562,7 +533,7 @@ fn repo(path: &Path) -> String {
             it.as_os_str().to_string_lossy().into_owned()
         })
     };
-    match path.strip_prefix(BENCHMARKS) {
+    match path.strip_prefix(Path::new(BENCHMARKS).join("designs")) {
         Ok(inside) => format!("{BENCHMARKS}/{}", first(inside)),
         Err(_) => first(path.strip_prefix("corpus").unwrap_or(path)),
     }

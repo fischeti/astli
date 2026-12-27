@@ -104,8 +104,8 @@ file list, and from 5.024, which first takes it, `--quiet`. It is given no `-j`:
 on in `release`, since they are what a regression checks.
 
 The defaults were measured with Verilator 5.054 on an Apple M1 Pro
-of ten cores, on three testbenches of `eda-benchmarks` 0.2.0's simulation
-archive, each built and run alone, in seconds:
+of ten cores, on three testbenches of the simulation archive of PULP's
+`eda-benchmarks` 0.2.0, each built and run alone, in seconds:
 
 | Flags over Verilator's own | cv32e40p `hello_world` | ita `S128…Gelu` | pulp_c910 `coremark` |
 | --- | --- | --- | --- |

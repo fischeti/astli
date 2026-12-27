@@ -65,17 +65,17 @@ formatter.
   module the explorer page loads; never published, and CI runs it in Node
   through `tests/node.mjs`. A change to what a stage returns updates
   `site/explorer/src/astli.ts`, which types it for the page. `astli-testing` — what the tests and examples share: the corpus
-  walker, the snapshot loop, a temporary directory. A dev-dependency only,
+  walker, the benchmark designs, the snapshot loop, a temporary directory. A dev-dependency only,
   never published.
 - `scripts/fetch-corpus.sh` — populates the gitignored `corpus/` and
-  `sv-tests/`, at the commits it pins, and `eda-benchmarks/`, PULP's EDA
-  benchmark designs, and `rtl-bench/`, craft-eda's, each at the release it
-  pins, and copies in the `astli.toml`
+  `sv-tests/`, at the commits it pins, and `rtl-bench/`, craft-eda's
+  benchmark designs, at the release it pins, writing each variant a
+  `filelist.f` that `-F` reads whole, and copies in the `astli.toml`
   and `astli.lock` `scripts/corpus/` holds for a repo, beside the
   `check.txt` the `corpus_packages` test holds it to;
-  `scripts/eda-benchmarks/check.txt` and `scripts/rtl-bench/check.txt` are
-  what the `corpus_benchmarks` tests hold each benchmark variant to, and the
-  `ir.txt` beside each how much of it the word IR leaves opaque. `scripts/sv-tests.py` scores astli against
+  `scripts/rtl-bench/check.txt` is what the `corpus_benchmarks` tests hold
+  each benchmark variant to, and the `ir.txt` beside it how much of each the
+  word IR leaves opaque. `scripts/sv-tests.py` scores astli against
   `sv-tests/`.
   `scripts/consts-oracle.py` holds a repository's or a filelist's constant
   values to `slang`'s, through `pyslang`, `scripts/tree-oracle.py` its
@@ -87,7 +87,7 @@ formatter.
   it again after an edit to a unit and to a header, and what it keeps
   resident.
 - `scripts/codspeed/` — the performance benchmarks, whole `astli` runs over
-  the EDA benchmark designs: `main.yml`, which CodSpeed measures on every
+  designs of `rtl-bench`: `main.yml`, which CodSpeed measures on every
   push to `main`, and `pr.yml`, the few of them it measures on a pull
   request; `scripts/bench.py` runs either here with hyperfine.
 - `site/` — the user documentation on GitHub Pages, a Zensical project;

@@ -1,10 +1,10 @@
 $schema: https://raw.githubusercontent.com/CodSpeedHQ/codspeed/refs/heads/main/schemas/codspeed.schema.json
 
-# What CodSpeed measures on each push to main: whole `astli` runs over PULP's
-# EDA benchmark designs (`scripts/fetch-corpus.sh --eda-benchmarks`), each
-# from its filelist and top, and over one workspace of `corpus/`. `bench-astli.sh` runs them, from `scripts/`,
-# which the workflow puts on the path with `astli`. `scripts/bench.py` runs
-# the same list locally.
+# What CodSpeed measures on each push to main: whole `astli` runs over
+# designs of `rtl-bench` (`scripts/fetch-corpus.sh --rtl-bench`), each from
+# its filelist and top, and over one workspace of `corpus/`.
+# `bench-astli.sh` runs them, from `scripts/`, which the workflow puts on the
+# path with `astli`. `scripts/bench.py` runs the same list locally.
 #
 # Simulated, they take about 20 minutes, so a pull request runs only those
 # `pr.yml` lists, by the same names, which CodSpeed compares with main's.
@@ -16,9 +16,12 @@ $schema: https://raw.githubusercontent.com/CodSpeedHQ/codspeed/refs/heads/main/s
 # `corpus/`, is a workspace of nine packages, whose runs `--workspace` makes
 # share what they read alike; its dependencies are fetched beforehand, so
 # `--offline` keeps the network out of what is measured.
+#
+# mempool is given the defines that build its FPU and DSP units, which
+# `rtl-bench` leaves out of its manifest.
 
 options:
-  working-directory: ../../eda-benchmarks
+  working-directory: ../../rtl-bench/designs
 
 benchmarks:
   - name: fmt ibex
@@ -34,7 +37,7 @@ benchmarks:
   - name: lint redmule
     exec: bench-astli.sh lint --top redmule_synth -F redmule/variants/default/filelist.f
   - name: lint mempool
-    exec: bench-astli.sh lint --top mempool_system -F mempool/variants/terapool/filelist.f
+    exec: bench-astli.sh lint --top mempool_system -F mempool/variants/terapool/filelist.f -D XPULPIMG=1 -D ZFINX=1 -D ZQUARTERINX=0 -D XDIVSQRT=0
   - name: lint ara
     exec: bench-astli.sh lint --top ara_synth -F ara/variants/default/filelist.f
   - name: check ibex
@@ -42,7 +45,7 @@ benchmarks:
   - name: check redmule
     exec: bench-astli.sh check --top redmule_synth -F redmule/variants/default/filelist.f
   - name: check mempool
-    exec: bench-astli.sh check --top mempool_system -F mempool/variants/terapool/filelist.f
+    exec: bench-astli.sh check --top mempool_system -F mempool/variants/terapool/filelist.f -D XPULPIMG=1 -D ZFINX=1 -D ZQUARTERINX=0 -D XDIVSQRT=0
   - name: check ara
     exec: bench-astli.sh check --top ara_synth -F ara/variants/default/filelist.f
   - name: files ibex
@@ -50,8 +53,8 @@ benchmarks:
   - name: files redmule
     exec: bench-astli.sh files --top redmule_synth -F redmule/variants/default/filelist.f
   - name: files mempool
-    exec: bench-astli.sh files --top mempool_system -F mempool/variants/terapool/filelist.f
+    exec: bench-astli.sh files --top mempool_system -F mempool/variants/terapool/filelist.f -D XPULPIMG=1 -D ZFINX=1 -D ZQUARTERINX=0 -D XDIVSQRT=0
   - name: files ara
     exec: bench-astli.sh files --top ara_synth -F ara/variants/default/filelist.f
   - name: check workspace
-    exec: bench-astli.sh -C ../corpus/snitch_cluster check --workspace --offline
+    exec: bench-astli.sh -C ../../corpus/snitch_cluster check --workspace --offline

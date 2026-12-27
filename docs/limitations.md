@@ -37,7 +37,7 @@ tools skip it, and so does a `slang` behind Yosys by default, but the
 standard gives a comment no meaning, and simulators and Verilator read the
 code: hiding it would hide a testbench's code from the tool checking it.
 So `check` reports what such a region lacks, as cva6's `instr_tracer` in
-the EDA benchmarks, and below a synthesized top what in it is no hardware, as
+the benchmark designs, and below a synthesized top what in it is no hardware, as
 the strings iDMA traces with in MemPool. **Revisit when** a synthesis-only
 build needs these regions gone and an `` `ifndef SYNTHESIS `` cannot stand in.
 **Where** `astli-preproc`

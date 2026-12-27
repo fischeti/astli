@@ -2,7 +2,7 @@
 """Compares the instance tree astli elaborates from a top with slang's.
 
     scripts/tree-oracle.py corpus/axi --top axi_xbar [--top ...] [--show N]
-    scripts/tree-oracle.py -F eda-benchmarks/ibex/variants/full/filelist.f --top ibex_full_synth
+    scripts/tree-oracle.py -F rtl-bench/designs/ibex/variants/full/filelist.f --top ibex_full_synth
 
 The repository is one design, its files as the `consts` example of
 astli-sema selects them; a filelist names its own, with the directories and

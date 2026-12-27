@@ -10,7 +10,7 @@ every core, so that what a change does to how work spreads over threads
 shows too. Given a baseline binary, each benchmark runs it as well, and the
 table says how the first compares.
 
-    scripts/fetch-corpus.sh --eda-benchmarks
+    scripts/fetch-corpus.sh --rtl-bench
     scripts/bench.py target/release/astli [BASELINE] [--serial] [--runs N] [-k TEXT]
                      [--config FILE]
 
