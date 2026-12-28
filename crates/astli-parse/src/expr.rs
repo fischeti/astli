@@ -378,7 +378,12 @@ pub(super) fn primary<T: Tokens>(parser: &mut Parser<T>) -> Option<Completed> {
 
     if kind == TICK_IDENT {
         let marker = parser.start();
-        return preprocessor::any(parser).then(|| parser.complete(marker, NAME_REF));
+        if preprocessor::any(parser) {
+            return Some(parser.complete(marker, NAME_REF));
+        }
+        // A directive in the arguments of a call opened before it is text.
+        parser.abandon(marker);
+        return None;
     }
 
     match kind {
