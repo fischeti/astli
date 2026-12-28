@@ -164,7 +164,8 @@ We take the second, and the first only where the second cannot fit.
   chains in the corpus to 224 that keep it with the last condition. One
   ternary breaks the same way, after its `:`. A chain the input broke stays
   broken even if it fits, since that layout is what lets the guide drop its
-  parentheses. Conditions are not padded to line up their `?`s: the corpus
+  parentheses. A list starts a line for it only if it would not fit flat, so
+  that a chain the formatter broke is laid out the same again. Conditions are not padded to line up their `?`s: the corpus
   is split, 192 to 192.
 - **A line comment inside an expression breaks every group around it**,
   except inside `[…]`, where it breaks only the line it ends: what follows

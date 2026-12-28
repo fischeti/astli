@@ -255,7 +255,7 @@ impl Writer<'_> {
             });
         let separator = match (self.tight, broken) {
             (true, _) => Doc::Space,
-            (false, true) => Doc::HardLine,
+            (false, true) => Doc::KeptLine,
             (false, false) => Doc::Line,
         };
 
