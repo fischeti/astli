@@ -1,0 +1,52 @@
+SOURCE_FILE
+  MODULE_DECL
+    LINE_COMMENT "// The `)` far below closes the call, so the `ifdef between them is one of its"
+    WHITESPACE "\n"
+    LINE_COMMENT "// arguments and opens no region, though an expression starts there."
+    WHITESPACE "\n"
+    MODULE_KW "module"
+    WHITESPACE " "
+    IDENT "m"
+    SEMICOLON ";"
+    CONDITIONAL_REGION
+      CONDITIONAL_BRANCH
+        WHITESPACE "\n"
+        TICK_IDENT "`ifdef"
+        WHITESPACE " "
+        IDENT "S"
+        MACRO_CALL
+          WHITESPACE "\n  "
+          TICK_IDENT "`LOG"
+          MACRO_ARG_LIST
+            L_PAREN "("
+            MACRO_ARG
+      WHITESPACE "\n"
+      TICK_IDENT "`endif"
+    VERBATIM
+      WHITESPACE "\n  "
+      ASSIGN_KW "assign"
+      WHITESPACE " "
+      IDENT "x"
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE "\n"
+      TICK_IDENT "`ifdef"
+      WHITESPACE " "
+      IDENT "A"
+      WHITESPACE "\n    "
+      IDENT "f"
+      L_PAREN "("
+      IDENT "b"
+      R_PAREN ")"
+      SEMICOLON ";"
+    VERBATIM
+      WHITESPACE "\n"
+      TICK_IDENT "`endif"
+    VERBATIM
+      WHITESPACE "\n"
+      R_PAREN ")"
+    EXPR_STMT
+      SEMICOLON ";"
+    WHITESPACE "\n"
+    ENDMODULE_KW "endmodule"
+  WHITESPACE "\n"
