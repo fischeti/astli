@@ -35,6 +35,11 @@ pub(crate) enum Doc {
     SoftLine,
     /// A line break, which no enclosing group can be flat around.
     HardLine,
+    /// A line break kept because the input had it, where the printer could
+    /// have written a [`Doc::Line`]. Whether a fill's part starts on a line is
+    /// asked as if it were one, so that a line the printer broke is laid out
+    /// the same when it is read again.
+    KeptLine,
     /// A line break with one empty line after it. Two never make two empty
     /// lines: they merge like any other separation.
     BlankLine,
@@ -334,7 +339,7 @@ impl Printer {
                 Doc::Text(text) => self.text(text),
                 Doc::Space => self.space(),
                 Doc::Line if mode == Mode::Flat => self.space(),
-                Doc::Line | Doc::HardLine => self.lines(1, indent, anchor),
+                Doc::Line | Doc::HardLine | Doc::KeptLine => self.lines(1, indent, anchor),
                 Doc::SoftLine if mode == Mode::Flat => {}
                 Doc::SoftLine => self.lines(1, indent, anchor),
                 Doc::BlankLine => self.lines(2, indent, anchor),
@@ -530,8 +535,9 @@ impl Printer {
             };
             let text = match doc {
                 Doc::Text(text) => text,
-                Doc::Line | Doc::SoftLine if mode == Mode::Break => return true,
-                Doc::Space | Doc::Line => {
+                Doc::Line | Doc::SoftLine | Doc::KeptLine if mode == Mode::Break => return true,
+                Doc::KeptLine if !first_line => return false,
+                Doc::Space | Doc::Line | Doc::KeptLine => {
                     if let Gap::None = gap {
                         gap = Gap::Space;
                     }
