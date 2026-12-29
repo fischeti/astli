@@ -8,19 +8,28 @@
 //! something gives it a value, and what the source does not define, as a row
 //! past the end of an array, is drawn from a seed. A division by zero is 0.
 
+mod activity;
+mod arms;
+mod c;
+mod code;
+mod cut;
 mod flat;
 mod graph;
+mod jit;
 mod machine;
+mod plan;
 mod wide;
 
-use std::fmt;
+use std::path::Path;
+use std::{fmt, io};
 
 use astli_ir::{Module, ModuleId, Source};
 use astli_sema::{Bit, Bits};
 
+use activity::Activity;
 use flat::{Design, Kind};
 use graph::{Id, Op};
-use machine::Machine;
+use machine::{How, Machine};
 use wide::low;
 
 /// How often what feeds itself is computed again before it counts as never
@@ -59,6 +68,7 @@ impl fmt::Display for Refused {
 pub struct Simulator {
     design: Design,
     machine: Machine,
+    activity: Option<Activity>,
     /// Whether the values are those of the inputs and the registers.
     settled: bool,
 }
@@ -75,14 +85,38 @@ impl Simulator {
         clock: Option<&str>,
     ) -> Result<Simulator, Vec<Refused>> {
         let design = flat::flatten(modules, top, clock)?;
-        let machine = Machine::new(&design);
+        let machine = made(&design, How::Fast);
         let mut simulator = Simulator {
             design,
             machine,
+            activity: None,
             settled: false,
         };
         simulator.start(0);
         Ok(simulator)
+    }
+
+    /// Records which values change from here on, for
+    /// [`optimize`](Self::optimize), and begins anew. The design runs half as
+    /// fast until then, so a stretch of its usual work is enough.
+    pub fn record(&mut self) {
+        self.machine = made(&self.design, How::Recording);
+        self.start(0);
+    }
+
+    /// Makes the design run faster: its code is compiled again, as C in the
+    /// directory `dir`, by the compiler that `CC` names or `cc`. That takes a
+    /// while. It begins anew, as after [`new`](Self::new).
+    ///
+    /// # Errors
+    ///
+    /// If a file can't be written or the compiler not be run, or it fails.
+    pub fn optimize(&mut self, dir: &Path) -> io::Result<()> {
+        self.activity = self.machine.activity.take().or(self.activity.take());
+        let how = How::Optimized(dir, self.activity.as_ref());
+        self.machine = Machine::new(&self.design, how)?;
+        self.start(0);
+        Ok(())
     }
 
     /// Gives each register, and each value that is not defined, one drawn
@@ -147,10 +181,20 @@ impl Simulator {
     ///
     /// If the logic never settles, as that of a ring oscillator.
     pub fn get(&mut self, port: usize) -> Bits {
+        let width = self.design.ports[port].width;
+        Bits::from_words(width, self.words(port))
+    }
+
+    /// As [`get`](Self::get), its words, the lowest first.
+    ///
+    /// # Panics
+    ///
+    /// As [`get`](Self::get) does.
+    pub fn words(&mut self, port: usize) -> &[u64] {
         self.settle();
         let port = &self.design.ports[port];
         let at = self.machine.output(port.value);
-        Bits::from_words(port.width, &self.machine.memory[at..])
+        &self.machine.memory[at..][..wide::words(port.width)]
     }
 
     /// One cycle: the clock rises, each register loads, and it falls.
@@ -160,6 +204,9 @@ impl Simulator {
     /// As [`get`](Self::get) does.
     pub fn clock(&mut self) {
         self.settle();
+        if let Some(activity) = &mut self.machine.activity {
+            activity.look(&self.machine.memory);
+        }
         self.machine.clock();
         // A reset that a register drives takes hold before an input changes.
         self.reset();
@@ -190,4 +237,9 @@ impl Simulator {
         }
         panic!("the resets of the design do not settle");
     }
+}
+
+/// A machine that needs no compiler.
+fn made(design: &Design, how: How) -> Machine {
+    Machine::new(design, how).expect("no file is read or written")
 }

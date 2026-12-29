@@ -49,6 +49,8 @@ indicatif = { version = "0.18", default-features = false, features = ["unicode-w
 # One pool of jobs for the simulator builds `test` runs at once, which their
 # `make` joins.
 jobserver = "0.1"
+# Loads the C that the simulator has compiled.
+libloading = "0.9"
 logos = "0.16"
 lsp-server = "0.10"
 # `Uri` as `url::Url`, which parses a `file:` URI into a path; `url` is built

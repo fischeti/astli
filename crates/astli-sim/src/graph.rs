@@ -110,6 +110,10 @@ impl Index<Id> for Graph {
 }
 
 impl Graph {
+    pub fn ids(&self) -> impl ExactSizeIterator<Item = Id> + use<> {
+        (0..self.values.len() as u32).map(Id)
+    }
+
     pub fn width(&self, id: Id) -> u32 {
         self[id].width
     }

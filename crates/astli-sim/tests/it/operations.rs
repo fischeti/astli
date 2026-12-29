@@ -6,7 +6,7 @@ use astli_ir::Binary;
 use astli_sema::{Bit, Bits};
 use astli_sim::Simulator;
 
-use crate::{Case, Random, port};
+use crate::{Case, Random, both, port};
 
 const WIDTHS: [u32; 12] = [1, 2, 7, 32, 63, 64, 65, 96, 127, 128, 129, 200];
 
@@ -35,6 +35,7 @@ const OPERATIONS: [(&str, Binary); 19] = [
 /// Runs `body`, whose inputs are `a` of `width` bits and `b` of `other`, on
 /// random operands, and gives `check` those and what reads an output.
 fn each_run(
+    name: &str,
     (width, other): (u32, u32),
     outputs: &str,
     body: &str,
@@ -47,18 +48,20 @@ fn each_run(
     );
     let case = Case::of_text(&text);
     let modules = case.modules().each(|it| it);
-    let mut simulator = Simulator::new(&modules, modules[0].id, None).expect("only operations");
+    let simulator = Simulator::new(&modules, modules[0].id, None).expect("only operations");
     let mut random = Random(u64::from(width) << 32 | u64::from(other) | 1);
     let (a_port, b_port) = (port(&simulator, "a"), port(&simulator, "b"));
-    for _ in 0..200 {
-        let (a, b) = (random.bits(width), random.bits(other));
-        simulator.set(a_port, &a);
-        simulator.set(b_port, &b);
-        check(&a, &b, &mut |name| {
-            let port = port(&simulator, name);
-            simulator.get(port)
-        });
-    }
+    both(name, simulator, |simulator| {
+        for _ in 0..200 {
+            let (a, b) = (random.bits(width), random.bits(other));
+            simulator.set(a_port, &a);
+            simulator.set(b_port, &b);
+            check(&a, &b, &mut |name| {
+                let port = port(simulator, name);
+                simulator.get(port)
+            });
+        }
+    });
 }
 
 /// Each operation in a module of its own, whose parent gives it both
@@ -88,24 +91,30 @@ fn an_operation_gives_what_it_folds_to() {
              module operations (input logic [{last}:0] a, b{outputs});\n\
              {body}  assign not_a = ~a;\n  assign odd = ^a;\n"
         );
-        each_run((width, width), &outputs, &body, |a, b, get| {
-            let operand = |name| match name {
-                "a" => a.clone(),
-                "b" => b.clone(),
-                "'0" => Bits::filled(width, false, Bit::Zero),
-                _ => Bits::filled(width, false, Bit::One),
-            };
-            let (a, b) = (operand(first), operand(second));
-            for (at, (text, op)) in OPERATIONS.iter().enumerate() {
-                // A division by zero, which is not defined, is 0.
-                let zero = || Bits::filled(width, false, Bit::Zero);
-                let folded = op.of(&a, &b).unwrap_or_else(zero);
-                let said = format!("{text} of {width} bits, {a:?} and {b:?}");
-                assert_eq!(get(&format!("y{at}")), folded.with_signed(false), "{said}");
-            }
-            assert_eq!(get("not_a"), a.not());
-            assert_eq!(get("odd"), Bits::bit_value(a.reduce_xor()));
-        });
+        each_run(
+            "operations",
+            (width, width),
+            &outputs,
+            &body,
+            |a, b, get| {
+                let operand = |name| match name {
+                    "a" => a.clone(),
+                    "b" => b.clone(),
+                    "'0" => Bits::filled(width, false, Bit::Zero),
+                    _ => Bits::filled(width, false, Bit::One),
+                };
+                let (a, b) = (operand(first), operand(second));
+                for (at, (text, op)) in OPERATIONS.iter().enumerate() {
+                    // A division by zero, which is not defined, is 0.
+                    let zero = || Bits::filled(width, false, Bit::Zero);
+                    let folded = op.of(&a, &b).unwrap_or_else(zero);
+                    let said = format!("{text} of {width} bits, {a:?} and {b:?}");
+                    assert_eq!(get(&format!("y{at}")), folded.with_signed(false), "{said}");
+                }
+                assert_eq!(get("not_a"), a.not());
+                assert_eq!(get("odd"), Bits::bit_value(a.reduce_xor()));
+            },
+        );
     }
 }
 
@@ -144,7 +153,7 @@ fn bits_are_picked_and_put() {
             width - 1,
             width / 3 + 1,
         );
-        each_run((width, bits + row), &outputs, &body, |a, b, get| {
+        each_run("rows", (width, bits + row), &outputs, &body, |a, b, get| {
             let at = b.slice(0, bits).to_u64().expect("a small number") as u32;
             let mut put = a.clone();
             if at < width / row {
@@ -174,21 +183,22 @@ fn registers_load_together() {
         );
         let case = Case::of_text(&text);
         let modules = case.modules().each(|it| it);
-        let mut simulator =
-            Simulator::new(&modules, modules[0].id, Some("clk_i")).expect("one clock");
+        let simulator = Simulator::new(&modules, modules[0].id, Some("clk_i")).expect("one clock");
         let [swap, d, a, b] = ["swap_i", "d_i", "a_o", "b_o"].map(|it| port(&simulator, it));
         let mut random = Random(1);
         let (first, second) = (random.bits(width), random.bits(width).not());
-        for value in [&first, &second] {
-            simulator.set(d, value);
+        both("registers", simulator, |simulator| {
+            simulator.set(swap, &Bits::bit_value(Bit::Zero));
+            for value in [&first, &second] {
+                simulator.set(d, value);
+                simulator.clock();
+            }
+            let held = (simulator.get(a), simulator.get(b));
+            assert_eq!(held, (second.clone(), first.clone()));
+            simulator.set(swap, &Bits::bit_value(Bit::One));
             simulator.clock();
-        }
-        assert_eq!(
-            (simulator.get(a), simulator.get(b)),
-            (second.clone(), first.clone())
-        );
-        simulator.set(swap, &Bits::bit_value(Bit::One));
-        simulator.clock();
-        assert_eq!((simulator.get(a), simulator.get(b)), (first, second));
+            let held = (simulator.get(a), simulator.get(b));
+            assert_eq!(held, (first.clone(), second.clone()));
+        });
     }
 }
