@@ -29,3 +29,17 @@ module nested #(parameter bit Fast = 1'b1) ();
     assign out = 1'b1;
   end
 endmodule
+
+// A `uwire` is a net with one driver only: an assignment, an output or its
+// own initialiser. Each bit has its own.
+module single (input logic a, output uwire o);
+  uwire first = a, twice, joined;
+  uwire [3:0] parts;
+  assign first = a;
+  assign twice = 1'b0;
+  assign twice = 1'b0;
+  sub u_sub (.o(joined));
+  assign joined = a;
+  assign parts[1:0] = 2'b00, parts[3:2] = 2'b11;
+  assign o = a, o = !a;
+endmodule

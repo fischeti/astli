@@ -1,7 +1,7 @@
 //! Variables two things drive where the standard allows one: an
 //! `always_comb`, `always_ff` or `always_latch` block, a continuous
 //! assignment, a gate or an instance's output, and anything else that writes
-//! the same bits.
+//! the same bits. A `uwire` is a net, but may have one driver only as well.
 //!
 //! What drives a signal are the nodes and the instances of its module, but
 //! for an interface's: a port of an interface is a port for each of its
@@ -56,12 +56,13 @@ pub(crate) struct Drives {
 
 impl Drives {
     pub fn of(modules: &Modules, module: &Module) -> Drives {
+        let design = modules.elaboration.design();
         let mut found: BTreeMap<SignalId, Driven> = BTreeMap::new();
         // Each writer's place in its signal's: one process has a node for
         // each part, and a loop builds as many assignments as it turns.
         let mut places: FxHashMap<(SignalId, usize, FileId, Driver), usize> = FxHashMap::default();
         let mut write = |part: &Part, source: Source, driver: Driver, what: What| {
-            if !part.certain || module[part.signal].net {
+            if !part.certain || module[part.signal].resolves(design) {
                 return;
             }
             let Source { frame, file, span } = source;
@@ -108,7 +109,7 @@ impl Drives {
                     if let [part] = &connection.uses.writes[..]
                         && part.certain
                         && part.bits == Bits::All
-                        && !module[part.signal].net
+                        && !module[part.signal].resolves(design)
                     {
                         let given = (instance.name.clone(), inner, SignalId::new(port));
                         handed.push((part.signal, given));
@@ -349,7 +350,7 @@ impl Located<'_> {
     }
 }
 
-/// The error for the variable `name` of the module at `path`, which `first`
+/// The error for the variable, or the `uwire`, `name` of the module at `path`, which `first`
 /// and `second` drive.
 fn diagnostic(
     modules: &Modules,
@@ -376,5 +377,5 @@ fn diagnostic(
     };
     Diagnostic::error(MULTIPLE_DRIVERS, second.at, message)
         .label(first.at, "driven here first")
-        .note("a variable an `always_comb`, `always_ff`, `always_latch`, continuous assignment or output drives may have no other driver")
+        .note("a `uwire`, or a variable an `always_comb`, `always_ff`, `always_latch`, continuous assignment or output drives, may have no other driver")
 }

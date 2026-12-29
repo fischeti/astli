@@ -111,8 +111,8 @@ pub const INVALID_RETURN: Code = Code("invalid-return");
 /// that joins.
 pub const WAITS_IN_FUNCTION: Code = Code("waits-in-function");
 
-/// A variable two things drive, in what is built, where the standard allows
-/// one.
+/// A variable or a `uwire` two things drive, in what is built, where the
+/// standard allows one.
 pub const MULTIPLE_DRIVERS: Code = Code("multiple-drivers");
 
 /// An enum member's value the enum cannot take: a sized literal of another
@@ -681,7 +681,7 @@ pub(crate) fn invalid_operand(op: &str, operand: &Ty, at: Span) -> Diagnostic {
 
 pub(crate) fn multiple_drivers(message: String, at: Span) -> Diagnostic {
     Diagnostic::error(MULTIPLE_DRIVERS, at, message)
-        .note("a variable an `always_comb`, `always_ff`, `always_latch`, continuous assignment or output drives may have no other driver")
+        .note("a `uwire`, or a variable an `always_comb`, `always_ff`, `always_latch`, continuous assignment or output drives, may have no other driver")
 }
 
 /// `task` run in the body at `path`, saying `message` if sema knows what it
