@@ -1,6 +1,7 @@
 # The simulator
 
-> **Status:** designed, nothing is built (M23 in
+> **Status:** a design with one clock runs through Cranelift, from random
+> inputs; the rest is designed (M23 in
 > [`plan.md`](plan.md#5-milestones)). It is an experiment: no command and no
 > published crate depends on it, and no release waits for it (V1).
 
@@ -22,8 +23,8 @@ typed body ─▶ testbench processes
 | # | Decision | Why |
 | --- | --- | --- |
 | V1 | An experiment until it earns a place. It is a crate of its own, `astli-sim`, unpublished and run by its tests and an example; no command names it. The first command that does marks it a preview (C15) and publishes the crate, which promises no API, as `astli-lsp` does (D18) | Nothing of it can then hold back a release, change a version or show in the changelog. A published `astli-cli` cannot depend on an unpublished crate, not even under a feature, so the two go together. |
-| V2 | Two-state. A register that nothing resets starts at a value drawn from a seed. Four-state may come later as a pass that gives each value a second word, and until then `undef` stays in the graph up to the last step, a register's place in the state can hold a second word, and what a testbench reads has a type that can hold unknown bits | A design without the pass is the same code as if there were none, so 0 and 1 pay nothing for it. As a plain rewrite of the graph four-state was 6 to 11 times slower, so it is no default. |
-| V3 | The design comes from the word IR, and a testbench's processes from the typed body. A design with an opaque node is refused, with why | Registers, latches, memories, widths and signs are settled there, and held to the source by simulation; a second lowering would be a second place for the same faults. Delays, events, `fork` and classes never lower, and a simulator reads them as statements. |
+| V2 | Two-state. What a register holds before anything gives it a value, and what the source does not define, as a row past the end of an array, is drawn from a seed. A division by zero is 0, as in Verilator. Four-state may come later as a pass that gives each value a second word, and until then `undef` stays in the graph up to the last step, a register's place in the state can hold a second word, and what a testbench reads has a type that can hold unknown bits | A design without the pass is the same code as if there were none, so 0 and 1 pay nothing for it. As a plain rewrite of the graph four-state was 6 to 11 times slower, so it is no default. |
+| V3 | The design comes from the word IR, and a testbench's processes from the typed body. A design that reads what an opaque node drives is refused, with why | Registers, latches, memories, widths and signs are settled there, and held to the source by simulation; a second lowering would be a second place for the same faults. Delays, events, `fork` and classes never lower, and a simulator reads them as statements. |
 | V4 | Cycle-based: the operations of a clock are sorted once, cut into groups, and a group runs only when a value it reads has changed | In a cycle of CVA6 13.5% of the operations have a changed input, in CV32E40P 23.7%. An order found once needs no event queue. Where most of a design is busy, as in a small core, everything is computed instead. |
 | V5 | The simulator has a graph of its own, of the whole design, and its passes work on that | The word IR is one fixed form, with nothing optimised (D23), since `check`, `lint` and synthesis read it. A code generator can do little of this: it does not know that nothing reads an output, that two modules are copies, or that a group is idle. |
 | V6 | One plan, two outputs with the same layout of the state: Cranelift by default, and C for `--release` | CVA6 starts after 0.5 s through Cranelift, and runs at 304 kHz after 14.5 s through C, where Verilator takes 17 s and runs at 225. C rather than Rust, which compiles as fast, because more machines have a C compiler, and a C++ testbench links with it. |
@@ -36,6 +37,32 @@ typed body ─▶ testbench processes
 Testbench support grows as tests need it: processes that wait, delays, tasks,
 `fork`, queues, simple classes and `$display` first; UVM and a constraint
 solver are not planned.
+
+## What is built
+
+`astli-sim` makes a design with one clock run, in three steps:
+
+1. **One graph of the design.** Its outputs are followed back through the
+   modules, and the next value of each register met is followed in turn, so
+   logic that nothing reads is never met. Equal operations on equal operands
+   are one value, and what a parent ties off is folded. Where logic feeds
+   itself it is cut, and computed again until it settles.
+2. **An order.** Each value is made after its operands, so the order they are
+   made in is one to compute them in. All of them are, each cycle.
+3. **Machine code**, 256 values to a function. A value of at most 64 bits is a
+   machine word, and a wider one a pointer to its words, so that a choice
+   between two memories copies neither. A register wider than 64 bits is
+   written where it is, only the rows that change.
+
+The clock is no value of that graph. Everything is computed while it is low,
+and a register is asked what its own clock is with the design's low and high:
+where it rises, the register loads. A gate made of a latch needs no rule of its
+own then. Two clocks, a falling edge, any other latch, an asynchronous reset to
+what is no constant and an `inout` port are refused.
+
+Its tests hold every operation to the constant the word IR folds it to, and
+whole modules to Verilator, which reads them as `elab --verilog` prints them.
+`cargo run --release -p astli-sim --example simulate` runs a filelist.
 
 ## Measured
 

@@ -1,0 +1,28 @@
+[package]
+name = "astli-sim"
+description = "A simulator on the word IR, an experiment"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# Nothing that is released depends on it (V1 in docs/sim.md).
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+cranelift.workspace = true
+cranelift-jit.workspace = true
+cranelift-module.workspace = true
+cranelift-native.workspace = true
+rustc-hash.workspace = true
+astli-ir.workspace = true
+astli-sema.workspace = true
+
+[dev-dependencies]
+astli-parse.workspace = true
+astli-preproc.workspace = true
+astli-testing.workspace = true
+rayon.workspace = true

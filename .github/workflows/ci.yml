@@ -78,12 +78,21 @@ jobs:
       matrix:
         include:
           - part: cva6, ara
+            packages: -p astli-ir
             tests: test(/verilator_(cva6|ara)_/)
           - part: redmule, cvfpu, opope, ita
+            packages: -p astli-ir
             tests: test(/verilator_(redmule|cvfpu|opope|ita)_/)
           # All that no other part names, so that no test can be left out.
           - part: rest
+            packages: -p astli-cli -p astli-ir
             tests: not test(/verilator_(cva6|ara|redmule|cvfpu|opope|ita)_/)
+          - part: simulator, cva6, ara, cvfpu, opope
+            packages: -p astli-sim
+            tests: test(/verilator_(cva6|ara|cvfpu|opope)_/)
+          - part: simulator, rest
+            packages: -p astli-sim
+            tests: not test(/verilator_(cva6|ara|cvfpu|opope)_/)
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -101,8 +110,11 @@ jobs:
           path: ~/.cache/astli-corpus
           key: benchmarks-${{ hashFiles('scripts/fetch-corpus.sh') }}
       - run: scripts/fetch-corpus.sh --rtl-bench
-      - run: cargo nextest run -p astli-cli -p astli-ir -P verilator -E "$TESTS"
+      - run: |
+          read -ra packages <<< "$PACKAGES"
+          cargo nextest run "${packages[@]}" -P verilator -E "$TESTS"
         env:
+          PACKAGES: ${{ matrix.packages }}
           TESTS: ${{ matrix.tests }}
 
   # The one check that `main` requires of the parts above, whatever they are.

@@ -1,0 +1,193 @@
+//! A simulator on the word IR, an experiment: no command names it, and it is
+//! not published. `docs/sim.md` has its design.
+//!
+//! A [`Simulator`] runs the design below one module, whose only clock is an
+//! input of it: every register loads at the clock's rising edge, unless its
+//! clock is gated then. The design is made one graph, and that machine code
+//! in memory. All values are two-state: what a register holds before
+//! something gives it a value, and what the source does not define, as a row
+//! past the end of an array, is drawn from a seed. A division by zero is 0.
+
+mod flat;
+mod graph;
+mod machine;
+mod wide;
+
+use std::fmt;
+
+use astli_ir::{Module, ModuleId, Source};
+use astli_sema::{Bit, Bits};
+
+use flat::{Design, Kind};
+use graph::{Id, Op};
+use machine::Machine;
+use wide::low;
+
+/// How often what feeds itself is computed again before it counts as never
+/// settling.
+const ROUNDS: usize = 1000;
+
+/// A port of the design, other than its clock.
+#[derive(Debug, Clone)]
+pub struct Port {
+    pub name: String,
+    pub width: u32,
+    pub input: bool,
+    value: Id,
+}
+
+/// Why a design is not simulated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    /// The instance it is in, by its names from below the top down: empty
+    /// for the top itself.
+    pub path: String,
+    pub why: String,
+    pub source: Option<Source>,
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match &*self.path {
+            "" => f.write_str(&self.why),
+            path => write!(f, "in `{path}`: {}", self.why),
+        }
+    }
+}
+
+/// A design as it runs. Its inputs change while the clock is low.
+pub struct Simulator {
+    design: Design,
+    machine: Machine,
+    /// Whether the values are those of the inputs and the registers.
+    settled: bool,
+}
+
+impl Simulator {
+    /// The design below `top`, one of `modules`, which are all there are by
+    /// their ids, as [`Modules::each`](astli_ir::Modules::each) gives them.
+    /// Its input `clock` is its only clock, and `None` for one that has no
+    /// registers. Its inputs are 0, and it begins as [`start`](Self::start)
+    /// with the seed 0 has it.
+    pub fn new(
+        modules: &[Module],
+        top: ModuleId,
+        clock: Option<&str>,
+    ) -> Result<Simulator, Vec<Refused>> {
+        let design = flat::flatten(modules, top, clock)?;
+        let machine = Machine::new(&design);
+        let mut simulator = Simulator {
+            design,
+            machine,
+            settled: false,
+        };
+        simulator.start(0);
+        Ok(simulator)
+    }
+
+    /// Gives each register, and each value that is not defined, one drawn
+    /// from `seed`.
+    pub fn start(&mut self, mut seed: u64) {
+        // SplitMix64, which takes any seed.
+        let mut next = || {
+            seed = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mixed = (seed ^ (seed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            let mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            mixed ^ (mixed >> 31)
+        };
+        for &(at, width) in &self.machine.drawn {
+            for low_bit in (0..width).step_by(64) {
+                let word = next() & low(width - low_bit);
+                self.machine.memory[at + low_bit as usize / 64] = word;
+            }
+        }
+        self.settled = false;
+    }
+
+    /// Gives every bit of every register the value `bit`, 0 or 1.
+    pub fn fill(&mut self, bit: Bit) {
+        for (state, &at) in self.design.states.iter().zip(&self.machine.states) {
+            if let Kind::Register { .. } = state.kind {
+                let filled = Bits::filled(state.width, false, bit);
+                let words = filled.words().expect("a bit that is 0 or 1");
+                self.machine.memory[at..][..words.len()].copy_from_slice(words);
+            }
+        }
+        self.settled = false;
+    }
+
+    /// Its ports but for the clock, in the order the module declares them.
+    pub fn ports(&self) -> &[Port] {
+        &self.design.ports
+    }
+
+    /// Gives the input at `port` of [`ports`](Self::ports) a value of its
+    /// width.
+    ///
+    /// # Panics
+    ///
+    /// If it is no input, or `value` is not as wide or holds an `x`.
+    pub fn set(&mut self, port: usize, value: &Bits) {
+        let port = &self.design.ports[port];
+        assert!(port.input, "`{}` is an input", port.name);
+        assert_eq!(port.width, value.width(), "the width of `{}`", port.name);
+        let Op::State(state) = self.design.graph[port.value].op else {
+            unreachable!("an input is a state");
+        };
+        let at = self.machine.states[state.index()];
+        let words = value.words().expect("a two-state value");
+        self.machine.memory[at..][..words.len()].copy_from_slice(words);
+        self.settled = false;
+    }
+
+    /// What the port at `port` of [`ports`](Self::ports) holds while the
+    /// clock is low.
+    ///
+    /// # Panics
+    ///
+    /// If the logic never settles, as that of a ring oscillator.
+    pub fn get(&mut self, port: usize) -> Bits {
+        self.settle();
+        let port = &self.design.ports[port];
+        let at = self.machine.output(port.value);
+        Bits::from_words(port.width, &self.machine.memory[at..])
+    }
+
+    /// One cycle: the clock rises, each register loads, and it falls.
+    ///
+    /// # Panics
+    ///
+    /// As [`get`](Self::get) does.
+    pub fn clock(&mut self) {
+        self.settle();
+        self.machine.clock();
+        // A reset that a register drives takes hold before an input changes.
+        self.reset();
+        self.settled = false;
+    }
+
+    fn settle(&mut self) {
+        if self.settled {
+            return;
+        }
+        for _ in 0..ROUNDS {
+            self.reset();
+            self.machine.compute();
+            if !self.machine.feed() {
+                self.settled = true;
+                return;
+            }
+        }
+        panic!("the logic of the design does not settle");
+    }
+
+    fn reset(&mut self) {
+        // One may drive another's, and so on, but none is taken back.
+        for _ in 0..ROUNDS {
+            if !self.machine.reset() {
+                return;
+            }
+        }
+        panic!("the resets of the design do not settle");
+    }
+}

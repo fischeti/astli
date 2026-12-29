@@ -20,6 +20,8 @@ allow = [
     # Covers the files of the crate alone. One that astli changed would have
     # to be published.
     "MPL-2.0",
+    # Cranelift's: as Apache-2.0, with less to do for what it compiles.
+    "Apache-2.0 WITH LLVM-exception",
 ]
 
 [bans]
