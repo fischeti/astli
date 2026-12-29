@@ -203,7 +203,7 @@ pub(crate) fn behind(module: &Module, value: ValueId, bits: Range<u64>) -> Vec<B
             Op::Concat(parts) => {
                 pieces(module, parts, &bits).for_each(|(part, bits)| go(part, bits, How::COPY));
             }
-            Op::Mux { arms, other } => {
+            Op::Mux { arms, other, .. } => {
                 // What an arm gives is chosen by each arm before it too.
                 let mut reached = How::COPY;
                 for (at, arm) in arms.iter().enumerate() {

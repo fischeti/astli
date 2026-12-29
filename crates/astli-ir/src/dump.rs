@@ -144,11 +144,16 @@ impl Module {
             Op::Not(of) => format!("not {}", id(*of)),
             Op::Parity(of) => format!("parity {}", id(*of)),
             Op::Binary { op, lhs, rhs } => format!("{} {} {}", op.name(), id(*lhs), id(*rhs)),
-            Op::Mux { arms, other } => {
+            Op::Mux {
+                arms,
+                other,
+                unique,
+            } => {
                 let arms: String = (arms.iter())
                     .map(|arm| format!("{} {} ", id(arm.select), id(arm.then)))
                     .collect();
-                format!("mux {arms}{}", id(*other))
+                let unique = if *unique { "unique " } else { "" };
+                format!("{unique}mux {arms}{}", id(*other))
             }
             Op::Extract { of, low } => format!("extract {}{}", id(*of), bits(*low, width)),
             // One beside itself, as an extended sign bit is, once.

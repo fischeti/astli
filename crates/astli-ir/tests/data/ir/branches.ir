@@ -28,7 +28,12 @@ module top at top
   output sometimes: logic [7:0]
   output silent: logic [7:0]
   output sign: logic [2:0]
+  output decoded: logic [7:0]
+  output untouched: logic [7:0]
+  output alternative: logic [7:0]
+  output guarded: logic [7:0]
   var state: state_t
+  var hot: logic [3:0]
   %0: 2 = sel
   %1: 1 = a
   %2: 4 = y[7:4]
@@ -196,7 +201,7 @@ module top at top
   %164: 8 = x
   %165: 8 = y
   %166: 8 = undef
-  %167: 8 = mux %161 %164 %163 %165 %166
+  %167: 8 = unique mux %161 %164 %163 %165 %166
   %168: 1 = a
   %169: 1 = b
   %170: 8 = x
@@ -211,118 +216,192 @@ module top at top
   %179: 7 = y[7:1]
   %180: 1 = x[0]
   %181: 1 = y[0]
-  %182: 1 = mux %176 %180 %177 %178 %181
+  %182: 1 = unique mux %176 %180 %177 %178 %181
   %183: 7 = x[7:1]
   %184: 7 = mux %176 %183 %179
   %185: 8 = concat %184 %182
-  %186: 8 = x
-  %187: 1 = a
-  %188: 8 = x
-  %189: 8 = 8'd15
-  %190: 8 = mux %187 %188 %189
-  %191: 8 = x
-  %192: 1 = b
-  %193: 8 = y
-  %194: 8 = mux %192 %193 %191
-  %195: 1 = a
-  %196: 8 = x
-  %197: 4 = y[3:0]
-  %198: 1 = b
-  %199: 4 = x[3:0]
-  %200: 1 = a
-  %201: 8 = x
-  %202: 8 = read_back
-  %203: 8 = mux %200 %201 %202
-  %204: 8 = y
-  %205: 8 = xor %203 %204
-  %206: 2 = sel
-  %207: 2 = 2'd0
-  %208: 1 = eq %206 %207
-  %209: 2 = 2'd2
-  %210: 1 = eq %206 %209
-  %211: 8 = x
-  %212: 8 = y
-  %213: 8 = mux %208 %211 %212
-  %214: 1 = or %208 %210
-  %215: 2 = sel
-  %216: 2 = 2'd0
-  %217: 1 = eq %215 %216
-  %218: 2 = 2'd2
-  %219: 1 = eq %215 %218
-  %220: 1 = a
+  %186: 4 = 4'd1
+  %187: 2 = sel
+  %188: 2 = 2'd0
+  %189: 4 = concat %188 %187
+  %190: 4 = shl %186 %189
+  %191: 1 = 1'd1
+  %192: 1 = hot[0]
+  %193: 1 = eq %191 %192
+  %194: 1 = hot[3]
+  %195: 1 = eq %191 %194
+  %196: 1 = or %193 %195
+  %197: 1 = hot[1]
+  %198: 1 = eq %191 %197
+  %199: 8 = x
+  %200: 8 = y
+  %201: 8 = 8'd0
+  %202: 8 = unique mux %196 %199 %198 %200 %201
+  %203: 1 = 1'd1
+  %204: 1 = hot[0]
+  %205: 1 = eq %203 %204
+  %206: 1 = hot[1]
+  %207: 1 = eq %203 %206
+  %208: 4 = y[3:0]
+  %209: 4 = 4'd15
+  %210: 4 = x[3:0]
+  %211: 4 = 4'd15
+  %212: 4 = unique mux %205 %210 %207 %208 %211
+  %213: 4 = x[7:4]
+  %214: 4 = mux %205 %213 %209
+  %215: 8 = concat %214 %212
+  %216: 8 = y
+  %217: 1 = hot[0]
+  %218: 1 = hot[1]
+  %219: 1 = hot[2]
+  %220: 8 = x
   %221: 8 = x
-  %222: 8 = y
-  %223: 8 = mux %217 %221 %222
-  %224: 1 = mux %217 %220 %219
-  assign %0: assign at 18:10
+  %222: 8 = not %221
+  %223: 8 = 8'd0
+  %224: 8 = unique mux %217 %220 %218 %222 %219 %223 %216
+  %225: 8 = x
+  %226: 1 = a
+  %227: 1 = 1'd1
+  %228: 1 = hot[0]
+  %229: 1 = eq %227 %228
+  %230: 1 = hot[1]
+  %231: 1 = eq %227 %230
+  %232: 1 = hot[2]
+  %233: 1 = eq %227 %232
+  %234: 1 = hot[3]
+  %235: 1 = eq %227 %234
+  %236: 8 = y
+  %237: 8 = y
+  %238: 8 = not %237
+  %239: 8 = 8'd0
+  %240: 8 = x
+  %241: 8 = y
+  %242: 8 = add %240 %241
+  %243: 8 = unique mux %229 %236 %231 %238 %233 %239 %235 %242 %225
+  %244: 8 = mux %226 %243 %225
+  %245: 8 = x
+  %246: 1 = a
+  %247: 8 = x
+  %248: 8 = 8'd15
+  %249: 8 = mux %246 %247 %248
+  %250: 8 = x
+  %251: 1 = b
+  %252: 8 = y
+  %253: 8 = mux %251 %252 %250
+  %254: 1 = a
+  %255: 8 = x
+  %256: 4 = y[3:0]
+  %257: 1 = b
+  %258: 4 = x[3:0]
+  %259: 1 = a
+  %260: 8 = x
+  %261: 8 = read_back
+  %262: 8 = mux %259 %260 %261
+  %263: 8 = y
+  %264: 8 = xor %262 %263
+  %265: 2 = sel
+  %266: 2 = 2'd0
+  %267: 1 = eq %265 %266
+  %268: 2 = 2'd2
+  %269: 1 = eq %265 %268
+  %270: 8 = x
+  %271: 8 = y
+  %272: 8 = mux %267 %270 %271
+  %273: 1 = or %267 %269
+  %274: 2 = sel
+  %275: 2 = 2'd0
+  %276: 1 = eq %274 %275
+  %277: 2 = 2'd2
+  %278: 1 = eq %274 %277
+  %279: 1 = a
+  %280: 8 = x
+  %281: 8 = y
+  %282: 8 = mux %276 %280 %281
+  %283: 1 = mux %276 %279 %278
+  assign %0: assign at 19:10
     reads sel
     writes state
-  assign %6: always_comb at 20:3
+  assign %6: always_comb at 21:3
     reads a, x, y[7:4]
     writes partial
-  assign %19: always_comb at 24:3
+  assign %19: always_comb at 25:3
     reads a, b, c, x, y
     writes nested
-  assign %31: always_comb at 30:3
+  assign %31: always_comb at 31:3
     reads sel, x, y
     writes defaulted
-  assign %45: always_comb at 36:3
+  assign %45: always_comb at 37:3
     reads sel, x, y
     writes full
-  assign %63: always_comb at 43:3
+  assign %63: always_comb at 44:3
     reads x[3:0]
     writes wild
-  assign %77: always_comb at 51:3
+  assign %77: always_comb at 52:3
     reads x, y
     writes masked
-  assign %94: always_comb at 57:3
+  assign %94: always_comb at 58:3
     reads x, y
     writes ranged
-  assign %103: always_comb at 63:3
+  assign %103: always_comb at 64:3
     reads s
     writes sign
-  assign %146: always_comb at 71:3
+  assign %146: always_comb at 72:3
     reads a, b, x, y
     writes overlapping
-  assign %158: always_comb at 82:3
+  assign %158: always_comb at 83:3
     reads x, y, state
     writes member
-  assign %167: always_comb at 88:3
+  assign %167: always_comb at 89:3
     reads x, y
     writes one_of
-  assign %173: always_comb at 93:3
+  assign %173: always_comb at 94:3
     reads a, b, x, y
     writes first
-  assign %185: always_comb at 96:3
+  assign %185: always_comb at 97:3
     reads sel, x, y
     writes chained
-  assign %186: always_comb at 102:3
+  assign %190: assign at 106:10
+    reads sel
+    writes hot
+  assign %202: always_comb at 107:3
+    reads x, y, hot[1:0], hot[3]
+    writes decoded
+  assign %215: always_comb at 113:3
+    reads x, y[3:0], hot[1:0]
+    writes untouched
+  assign %224: always_comb at 120:3
+    reads x, y, hot[2:0]
+    writes alternative
+  assign %244: always_comb at 126:3
+    reads a, x, y, hot
+    writes guarded
+  assign %245: always_comb at 137:3
     reads x
     writes chosen
-  assign %190: always at 106:3
+  assign %249: always at 141:3
     reads a, x
     writes listed
-  assign %194: always at 107:3
+  assign %253: always at 142:3
     reads b, x, y
     writes starred
-  latch if %195 %196: always_latch at 114:3
+  latch if %254 %255: always_latch at 149:3
     reads a, x
     writes latched
-  latch if %198 %199: always_comb at 115:3
+  latch if %257 %258: always_comb at 150:3
     reads b, x[3:0]
     writes half[3:0]
-  assign %197: always_comb at 115:3
+  assign %256: always_comb at 150:3
     reads y[3:0]
     writes half[7:4]
-  latch if %200 %201: always_comb at 119:3
+  latch if %259 %260: always_comb at 154:3
     reads a, x
     writes read_back
-  assign %205: always_comb at 119:3
+  assign %264: always_comb at 154:3
     reads a, x, y, read_back
     writes sometimes
-  latch if %214 %213: always_comb at 123:3
+  latch if %273 %272: always_comb at 158:3
     reads sel, x, y
     writes missing
-  latch if %224 %223: always_comb at 128:3
+  latch if %283 %282: always_comb at 163:3
     reads a, sel, x, y
     writes silent

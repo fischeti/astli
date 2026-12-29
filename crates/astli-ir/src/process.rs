@@ -17,7 +17,9 @@ use rustc_hash::FxHashSet;
 
 use crate::build::Values;
 use crate::expr::{CLOCK_READ, Run, fixed, initial};
-use crate::held::{Branch, Held, Pin, Region, Seen, Start, Track, Variable, When, cut, split};
+use crate::held::{
+    Branch, Held, Pin, Promise, Region, Seen, Start, Track, Variable, When, cut, split,
+};
 use crate::uses::{Gathered, names_within};
 use crate::{Binary, Edge, NodeKind, Op, Reset, SignalId, Source, ValueId, Why};
 
@@ -320,11 +322,11 @@ impl<'b> Run<'b, '_> {
                 if !locals.is_empty() {
                     return self.unlowered("a pattern's variable", source);
                 }
-                let complete = matches!(qualifier, Some(UNIQUE_KW | PRIORITY_KW));
+                let mut promise = Promise::of(*qualifier);
                 let mut arms = vec![(self.truth(*condition)?, *then_branch)];
                 let mut rest = *else_branch;
                 // The qualifier speaks for the whole chain.
-                while complete
+                while qualifier.is_some()
                     && let Some(other) = rest
                     && let StmtKind::If {
                         qualifier: None,
@@ -338,8 +340,8 @@ impl<'b> Run<'b, '_> {
                     arms.push((self.truth(*condition)?, *then_branch));
                     rest = *else_branch;
                 }
-                let complete = complete && rest.is_none();
-                self.choose(arms, rest, complete, source)?;
+                promise.complete &= rest.is_none();
+                self.choose(arms, rest, promise, source)?;
             }
             StmtKind::Case { .. } => self.case(stmt, source)?,
             // What synthesis ignores, unless what it runs is seen outside
@@ -861,39 +863,40 @@ impl<'b> Run<'b, '_> {
             arms.push((matched?, item.body));
         }
         let mut rest = default.flatten();
-        let mut complete = default.is_none() && matches!(qualifier, Some(UNIQUE_KW | PRIORITY_KW));
+        let mut promise = Promise::of(*qualifier);
+        promise.complete &= default.is_none();
         let coverage = (self.scopes.elaboration).coverage(typed.body(), typed[stmt].hir);
         if let Some(coverage) = coverage
             && coverage.unmatched().is_none()
             && !coverage.items().iter().flatten().any(|item| item.partial)
         {
-            complete = true;
+            promise.complete = true;
             // Where no value is left, the last item takes what the others
             // do not.
             let width = typed[*selector].own.packed()?.width;
             let every = 1usize.checked_shl(width) == Some(coverage.len());
             if every && let Some((_, last)) = arms.pop() {
                 rest = last;
-                complete = false;
+                promise.complete = false;
             }
         }
-        self.choose(arms, rest, complete, source)
+        self.choose(arms, rest, promise, source)
     }
 
     /// Runs the first of `arms` whose condition is 1, or else `rest`, which
-    /// is not reached if the arms are `complete`.
+    /// is not reached if they `promise` to be complete.
     fn choose(
         &mut self,
         arms: Vec<(ValueId, Option<StmtId>)>,
         mut rest: Option<StmtId>,
-        mut complete: bool,
+        mut promise: Promise,
         source: Source,
     ) -> Option<()> {
         let mut taken = Vec::new();
         for (condition, body) in arms {
             match self.values.known(condition).map(|bits| bits.bit(0)) {
                 Some(Bit::One) => {
-                    (rest, complete) = (body, false);
+                    (rest, promise.complete) = (body, false);
                     break;
                 }
                 Some(_) => {}
@@ -907,7 +910,7 @@ impl<'b> Run<'b, '_> {
             .map(|(condition, body)| Some((condition, self.branch(body, source)?)))
             .collect::<Option<Vec<_>>>()?;
         let rest = self.branch(rest, source)?;
-        (self.held).choose(self.values, &taken, &rest, complete, source);
+        (self.held).choose(self.values, &taken, &rest, promise, source);
         Some(())
     }
 

@@ -11,7 +11,8 @@ module top #(parameter bit WIDE = 0) (
   output logic [7:0] partial, nested, defaulted, full, wild, masked, ranged, overlapping,
   output logic [7:0] member, one_of, first, chained, chosen, listed, starred,
   output logic [7:0] latched, half, read_back, missing, sometimes, silent,
-  output logic [2:0] sign
+  output logic [2:0] sign,
+  output logic [7:0] decoded, untouched, alternative, guarded
 );
   typedef enum logic [1:0] {Idle, Busy, Done} state_t;
   state_t state;
@@ -97,6 +98,40 @@ module top #(parameter bit WIDE = 0) (
     chained = y;
     unique if (sel == 2'd1) chained = x;
     else if (sel[1]) chained[0] = 1'b0;
+  end
+
+  // `unique` and `unique0` say that no two items match, whatever they compare,
+  // and `priority` does not. Of a single item it says nothing.
+  logic [3:0] hot;
+  assign hot = 4'd1 << sel;
+  always_comb
+    unique case (1'b1)
+      hot[0], hot[3]: decoded = x;
+      hot[1]: decoded = y;
+      default: decoded = '0;
+    endcase
+  always_comb begin
+    untouched = '1;
+    unique0 case (1'b1)
+      hot[0]: untouched = x;
+      hot[1]: untouched[3:0] = y[3:0];
+    endcase
+  end
+  always_comb begin
+    alternative = y;
+    unique0 if (hot[0]) alternative = x;
+    else if (hot[1]) alternative = ~x;
+    else if (hot[2]) alternative = '0;
+  end
+  always_comb begin
+    guarded = x;
+    if (a)
+      unique case (1'b1)
+        hot[0]: guarded = y;
+        hot[1]: guarded = ~y;
+        hot[2]: guarded = '0;
+        hot[3]: guarded = x + y;
+      endcase
   end
 
   always_comb

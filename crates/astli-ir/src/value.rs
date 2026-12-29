@@ -54,7 +54,16 @@ pub enum Op {
     /// The value of the first of `arms`, of which there is one at least,
     /// whose condition is 1, or `other` where none is. A `case` is one, with
     /// an arm for each item, and an `if` has one arm.
-    Mux { arms: Vec<Arm>, other: ValueId },
+    ///
+    /// Where it is `unique`, the source says by that keyword or `unique0`
+    /// that no two of the conditions are 1 at once. Nothing has checked it,
+    /// and in a branch that is not taken they may be. So a reader may take
+    /// any value where two are 1, but not that this never happens.
+    Mux {
+        arms: Vec<Arm>,
+        other: ValueId,
+        unique: bool,
+    },
     /// The bits of `of` from `low` up, all of them bits it has.
     Extract { of: ValueId, low: u64 },
     /// The operands side by side, the most significant first.
@@ -124,7 +133,7 @@ impl Op {
                 f(lhs);
                 f(rhs);
             }
-            Op::Mux { arms, other } => {
+            Op::Mux { arms, other, .. } => {
                 for arm in arms {
                     f(&mut arm.select);
                     f(&mut arm.then);

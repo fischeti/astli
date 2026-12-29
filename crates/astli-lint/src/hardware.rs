@@ -582,7 +582,9 @@ fn held(module: &Module, node: &Node) -> Box<str> {
 /// would make it a gate.
 fn selects(module: &Module, value: ValueId) -> bool {
     match module[value].op {
-        Op::Mux { ref arms, other } => {
+        Op::Mux {
+            ref arms, other, ..
+        } => {
             let mut given = arms.iter().map(|arm| arm.then).chain([other]);
             !given.any(|value| constant(module, value))
         }
@@ -605,7 +607,7 @@ fn operands(op: &Op) -> Vec<ValueId> {
         Op::Constant(_) | Op::Undef | Op::Read { .. } => vec![],
         Op::Not(of) | Op::Parity(of) | Op::Extract { of, .. } => vec![*of],
         Op::Binary { lhs, rhs, .. } => vec![*lhs, *rhs],
-        Op::Mux { arms, other } => (arms.iter())
+        Op::Mux { arms, other, .. } => (arms.iter())
             .flat_map(|arm| [arm.select, arm.then])
             .chain([*other])
             .collect(),
@@ -794,7 +796,9 @@ impl<'m> Resets<'m> {
                     Op::Read { signal, .. } if signal == held => return true,
                     _ => open.push(of),
                 },
-                Op::Mux { ref arms, other } => {
+                Op::Mux {
+                    ref arms, other, ..
+                } => {
                     open.extend(arms.iter().map(|arm| arm.then));
                     open.push(other);
                 }
@@ -880,7 +884,9 @@ impl<'m> Resets<'m> {
                 continue;
             }
             match self.module[value].op {
-                Op::Mux { ref arms, other } => {
+                Op::Mux {
+                    ref arms, other, ..
+                } => {
                     for (at, arm) in arms.iter().enumerate() {
                         let last = at + 1 == arms.len();
                         let gives =

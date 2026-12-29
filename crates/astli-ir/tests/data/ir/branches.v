@@ -27,9 +27,14 @@ module top (
   output wire [7:0] missing,
   output wire [7:0] sometimes,
   output wire [7:0] silent,
-  output wire [2:0] sign
+  output wire [2:0] sign,
+  output wire [7:0] decoded,
+  output wire [7:0] untouched,
+  output wire [7:0] alternative,
+  output wire [7:0] guarded
 );
   wire [1:0] state;
+  wire [3:0] hot;
   wire [3:0] v5 = a ? y[7:4] : x[3:0];
   wire [7:0] v6 = {x[7:4], v5};
   wire [7:0] v11 = b ? x : y;
@@ -100,18 +105,40 @@ module top (
   wire v182 = v176 ? x[0] : sel[1] ? 1'h0 : y[0];
   wire [6:0] v184 = v176 ? x[7:1] : y[7:1];
   wire [7:0] v185 = {v184, v182};
-  wire [7:0] v190 = a ? x : 8'hf;
-  wire [7:0] v194 = b ? y : x;
-  wire [7:0] v203 = a ? x : read_back;
-  wire [7:0] v205 = v203 ^ y;
-  wire v208 = sel == 2'h0;
-  wire v210 = sel == 2'h2;
-  wire [7:0] v213 = v208 ? x : y;
-  wire v214 = v208 | v210;
-  wire v217 = sel == 2'h0;
-  wire v219 = sel == 2'h2;
-  wire [7:0] v223 = v217 ? x : y;
-  wire v224 = v217 ? a : v219;
+  wire [3:0] v189 = {2'h0, sel};
+  wire [3:0] v190 = 4'h1 << v189;
+  wire v193 = 1'h1 == hot[0];
+  wire v195 = 1'h1 == hot[3];
+  wire v196 = v193 | v195;
+  wire v198 = 1'h1 == hot[1];
+  wire [7:0] v202 = v196 ? x : v198 ? y : 8'h0;
+  wire v205 = 1'h1 == hot[0];
+  wire v207 = 1'h1 == hot[1];
+  wire [3:0] v212 = v205 ? x[3:0] : v207 ? y[3:0] : 4'hf;
+  wire [3:0] v214 = v205 ? x[7:4] : 4'hf;
+  wire [7:0] v215 = {v214, v212};
+  wire [7:0] v222 = ~x;
+  wire [7:0] v224 = hot[0] ? x : hot[1] ? v222 : hot[2] ? 8'h0 : y;
+  wire v229 = 1'h1 == hot[0];
+  wire v231 = 1'h1 == hot[1];
+  wire v233 = 1'h1 == hot[2];
+  wire v235 = 1'h1 == hot[3];
+  wire [7:0] v238 = ~y;
+  wire [7:0] v242 = x + y;
+  wire [7:0] v243 = v229 ? y : v231 ? v238 : v233 ? 8'h0 : v235 ? v242 : x;
+  wire [7:0] v244 = a ? v243 : x;
+  wire [7:0] v249 = a ? x : 8'hf;
+  wire [7:0] v253 = b ? y : x;
+  wire [7:0] v262 = a ? x : read_back;
+  wire [7:0] v264 = v262 ^ y;
+  wire v267 = sel == 2'h0;
+  wire v269 = sel == 2'h2;
+  wire [7:0] v272 = v267 ? x : y;
+  wire v273 = v267 | v269;
+  wire v276 = sel == 2'h0;
+  wire v278 = sel == 2'h2;
+  wire [7:0] v282 = v276 ? x : y;
+  wire v283 = v276 ? a : v278;
   assign state = sel;
   assign partial = v6;
   assign nested = v19;
@@ -126,29 +153,34 @@ module top (
   assign one_of = v167;
   assign first = v173;
   assign chained = v185;
+  assign hot = v190;
+  assign decoded = v202;
+  assign untouched = v215;
+  assign alternative = v224;
+  assign guarded = v244;
   assign chosen = x;
-  assign listed = v190;
-  assign starred = v194;
-  reg [7:0] r17;
-  always @*
-    if (a) r17 = x;
-  assign latched = r17;
-  reg [3:0] r18;
-  always @*
-    if (b) r18 = x[3:0];
-  assign half[3:0] = r18;
-  assign half[7:4] = y[3:0];
-  reg [7:0] r20;
-  always @*
-    if (a) r20 = x;
-  assign read_back = r20;
-  assign sometimes = v205;
+  assign listed = v249;
+  assign starred = v253;
   reg [7:0] r22;
   always @*
-    if (v214) r22 = v213;
-  assign missing = r22;
-  reg [7:0] r23;
+    if (a) r22 = x;
+  assign latched = r22;
+  reg [3:0] r23;
   always @*
-    if (v224) r23 = v223;
-  assign silent = r23;
+    if (b) r23 = x[3:0];
+  assign half[3:0] = r23;
+  assign half[7:4] = y[3:0];
+  reg [7:0] r25;
+  always @*
+    if (a) r25 = x;
+  assign read_back = r25;
+  assign sometimes = v264;
+  reg [7:0] r27;
+  always @*
+    if (v273) r27 = v272;
+  assign missing = r27;
+  reg [7:0] r28;
+  always @*
+    if (v283) r28 = v282;
+  assign silent = r28;
 endmodule
