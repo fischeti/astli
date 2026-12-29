@@ -1,0 +1,55 @@
+name: Fuzz
+
+on:
+  schedule:
+    # Before the working day in Europe, off the full hour, when GitHub drops
+    # the fewest scheduled runs.
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: The seed of an earlier run, to repeat it
+      seconds:
+        description: How long to make inputs for
+        default: "3000"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # What only a debug build checks is worth a slower run here.
+  CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: true
+  CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: true
+
+jobs:
+  # Fails on a failure that `crates/astli-fuzz/known/` does not hold, and its
+  # log has the smallest input found for each.
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+      - uses: Swatinem/rust-cache@v2.9.3
+      # The key moves with the script, and so with the pin.
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/astli-corpus
+          key: benchmarks-${{ hashFiles('scripts/fetch-corpus.sh') }}
+      - run: scripts/fetch-corpus.sh
+      - run: cargo build --release -p astli-fuzz
+      - name: Every fetched file as it is
+        run: target/release/astli-fuzz files
+      - name: Random inputs
+        if: ${{ !cancelled() }}
+        run: target/release/astli-fuzz random "$TIME" "$SEED"
+        env:
+          TIME: ${{ inputs.seconds || 3000 }}
+          # Another each night, and one a later run can be given.
+          SEED: ${{ inputs.seed || github.run_id }}
+      # What a run that ended early was at.
+      - if: ${{ failure() }}
+        run: tail -n +1 target/fuzz/*.sv || true
