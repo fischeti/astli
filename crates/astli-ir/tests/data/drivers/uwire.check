@@ -1,0 +1,7 @@
+11:14: error[multiple-drivers] `top.bus.ready` is driven by a continuous assignment in `top` and by a continuous assignment in `top.u_leaf`, driven here first 36:14
+18:10: error[multiple-drivers] `first` is driven by a continuous assignment and by a continuous assignment, driven here first 15:9
+20:10: error[multiple-drivers] `twice` is driven by a continuous assignment and by a continuous assignment, driven here first 19:10
+22:10: error[multiple-drivers] `joined` is driven by instance `u_leaf` and by a continuous assignment, driven here first 21:19
+25:12: error[multiple-drivers] `gated` is driven by instance `g_and` and by a continuous assignment, driven here first 23:14
+30:33: error[multiple-drivers] `overlap` is driven by a continuous assignment and by a continuous assignment, driven here first 30:10
+34:20: error[multiple-drivers] `port` is driven by a continuous assignment and by a continuous assignment, driven here first 34:10

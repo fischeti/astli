@@ -1,7 +1,7 @@
 //! Variables two things drive where the standard allows one: an
 //! `always_comb`, `always_ff` or `always_latch` block, a continuous
 //! assignment or an instance's output, and anything else that writes the
-//! same bits.
+//! same bits. A `uwire` is a net, but may have one driver only as well.
 //!
 //! Only a definition no top reaches is compared here: at its parameters'
 //! defaults, with every generate arm, and only drivers that exist together
@@ -58,7 +58,7 @@ impl Drivers {
             if matches!(access.write, None | Some(Write::Reference))
                 || !access.certain
                 || !drivers.arms.contains_key(&access.driver)
-                || !variable(design, access.symbol)
+                || !(variable(design, access.symbol) || uwire(design, access.symbol))
             {
                 continue;
             }
@@ -96,6 +96,11 @@ impl Drivers {
                     SymbolKind::Definition { scope, .. } => {
                         self.place(hir, *scope, arms);
                         continue;
+                    }
+                    // A net's initialiser drives it, and a variable's does not.
+                    SymbolKind::Net(_) => vec![Driver::Init(*symbol)],
+                    SymbolKind::Port(port) if port.keyword == Some(UWIRE_KW) => {
+                        vec![Driver::Init(*symbol)]
                     }
                     _ => continue,
                 },
@@ -158,7 +163,7 @@ impl Drivers {
                 Some(kind) => format!("an `{}`", kind.keyword_text().unwrap_or("always")),
                 None => "a process".to_string(),
             },
-            Driver::Assign(_) => "a continuous assignment".to_string(),
+            Driver::Assign(_) | Driver::Init(_) => "a continuous assignment".to_string(),
             Driver::Instance(symbol) => match (&*hir[symbol].name.text, &hir[symbol].kind) {
                 ("", SymbolKind::Instance(instance)) => {
                     format!("an unnamed instance of `{}`", instance.definition.text)
@@ -440,8 +445,17 @@ fn in_interface(design: &Design, at: SymbolRef) -> bool {
         })
 }
 
+/// Whether `symbol` is a net of type `uwire`.
+fn uwire(design: &Design, symbol: SymbolRef) -> bool {
+    match &design.symbol(symbol).kind {
+        SymbolKind::Net(net) => net.keyword == Some(UWIRE_KW),
+        SymbolKind::Port(port) => port.keyword == Some(UWIRE_KW),
+        _ => false,
+    }
+}
+
 /// Whether `symbol` is a variable, of which the standard allows one driver
-/// of these kinds; a net may have many.
+/// of these kinds; a net but a `uwire` may have many.
 fn variable(design: &Design, symbol: SymbolRef) -> bool {
     match &design.symbol(symbol).kind {
         SymbolKind::Variable(_) => true,

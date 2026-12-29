@@ -196,7 +196,8 @@ pub struct Signal {
     /// Its name in the module, through the generate blocks and interfaces
     /// it is declared in: `gen_lane[0].valid`, `bus.valid`.
     pub name: Box<str>,
-    /// Whether it is a net, which may have many drivers, or a variable.
+    /// Whether it is a net, which may have many drivers but for a `uwire`,
+    /// or a variable.
     pub net: bool,
     pub ty: Ty,
     pub declared: SymbolRef,
@@ -207,6 +208,11 @@ impl Signal {
     /// queue, or a type sema does not know.
     pub fn width(&self) -> Option<u64> {
         self.ty.bits()
+    }
+
+    /// Whether it may have many drivers, as a net may but for a `uwire`.
+    fn resolves(&self, design: &Design) -> bool {
+        self.net && self.net_type(design) != Some(SyntaxKind::UWIRE_KW)
     }
 
     /// The keyword of the net type it is declared with, if it is with one.

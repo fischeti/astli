@@ -1118,6 +1118,15 @@ through an interface port does too. So `multiple-drivers` compares what is
 written this way with nothing. **Revisit when** a design meant for synthesis
 has one. **Where** `astli-ir/src/uses.rs`
 
+### Some drivers of a `uwire` are not counted
+
+A `uwire` may have one driver, and `multiple-drivers` compares those written
+in its module and the outputs connected to it. It does not count what an
+`inout` port joins to it, or what is connected to an input port that the
+module assigns as well. A net declared by its use alone, or a port without a
+net type, under `` `default_nettype uwire `` is taken for a `wire`. **Revisit
+when** a design has one. **Where** `astli-ir/src/drivers.rs`
+
 ### What only may drive a signal counts only where nothing else drives it
 
 The ports of an instance of an unknown module have no direction, so each
