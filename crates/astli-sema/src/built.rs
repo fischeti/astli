@@ -220,11 +220,12 @@ impl Built {
 
     /// Each of `definitions` built at its parameters' defaults, with the
     /// generate blocks built in it but not what its instances build: of a
-    /// definition no top reaches, the one body sure to be its own.
+    /// definition no top reaches, the one body sure to be its own. Each
+    /// builds at most [`Elaboration::ALONE`] blocks.
     pub(crate) fn at_defaults(elaboration: &Elaboration, definitions: &[SymbolRef]) -> Built {
         let mut built = Built::default();
         for &definition in definitions {
-            if let Some(body) = elaboration.body(definition) {
+            if let Some(body) = elaboration.alone(definition) {
                 let name = &elaboration.design().symbol(definition).name.text;
                 built.alone(elaboration, body, name);
             }
@@ -249,6 +250,7 @@ impl Built {
     fn alone(&mut self, elaboration: &Elaboration, body: BodyId, name: &str) {
         let (name, path) = (name.into(), name.into());
         let instances = &mut Vec::new();
+        self.blocks = Blocks::up_to(Elaboration::ALONE);
         self.frame(elaboration, body, name, path, None, true, instances, 0);
     }
 

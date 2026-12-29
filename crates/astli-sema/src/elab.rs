@@ -170,6 +170,8 @@ pub struct Elaboration {
     /// The body of each top that such a path reaches into, or that has
     /// parameters set, by its definition and the text each is set to.
     tops: Shards<(SymbolRef, Vec<(SymbolId, String)>), BodyId>,
+    /// The body [`alone`](Elaboration::alone) gives each definition.
+    alone: Shards<SymbolRef, BodyId>,
 }
 
 /// Where an expression is evaluated: in a body, and in the run of a
@@ -208,23 +210,37 @@ impl Cx<'_> {
 }
 
 /// The generate blocks one walk of the tree has entered, up to
-/// [`Elaboration::BLOCKS`]. A walk that goes through a block once for each
-/// path to it is charged for it once, so a walk of the tree and one of its
-/// bodies agree on where they stop.
-#[derive(Debug, Default)]
+/// [`Elaboration::BLOCKS`], or fewer in a definition no top builds. A walk
+/// that goes through a block once for each path to it is charged for it
+/// once, so a walk of the tree and one of its bodies agree on where they
+/// stop.
+#[derive(Debug)]
 pub struct Blocks {
     entered: FxHashSet<BodyId>,
+    limit: usize,
+}
+
+impl Default for Blocks {
+    fn default() -> Self {
+        Blocks::up_to(Elaboration::BLOCKS)
+    }
 }
 
 impl Blocks {
+    pub(crate) fn up_to(limit: usize) -> Blocks {
+        Blocks {
+            entered: FxHashSet::default(),
+            limit,
+        }
+    }
+
     /// Whether the walk may enter the generate block `body`: one it entered
-    /// before, or one more while it has entered fewer than
-    /// [`Elaboration::BLOCKS`].
+    /// before, or one more while it has entered fewer than its limit.
     pub fn enter(&mut self, body: BodyId) -> bool {
         if self.entered.contains(&body) {
             return true;
         }
-        self.entered.len() < Elaboration::BLOCKS && self.entered.insert(body)
+        self.entered.len() < self.limit && self.entered.insert(body)
     }
 
     /// Whether the walk entered the generate block `body`.
@@ -352,6 +368,12 @@ impl Elaboration {
     /// what a walk enters depends on the walk alone.
     pub const BLOCKS: usize = 1 << 22;
 
+    /// How many generate blocks a definition checked [`alone`](Self::alone)
+    /// builds, and each loop in it: its defaults may be values it is never
+    /// built with, such as a string that marks a parameter as not set, whose
+    /// number makes a loop endless in effect.
+    pub(crate) const ALONE: usize = 1 << 13;
+
     /// An elaboration of `design` in which every `bind` applies, as though
     /// each definition were elaborated.
     pub fn new(design: Arc<Design>) -> Elaboration {
@@ -391,6 +413,7 @@ impl Elaboration {
             deferred: Memo::default(),
             absolute: OnceLock::new(),
             tops: Shards::default(),
+            alone: Shards::default(),
         }
     }
 

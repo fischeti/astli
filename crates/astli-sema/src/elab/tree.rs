@@ -24,7 +24,7 @@ use crate::value::{Bit, Bits, Value};
 /// How many iterations a generate loop may build before sema calls it
 /// undecided: more than any design's, and soon reached by one that never
 /// ends.
-const ITERATIONS: u32 = 1 << 16;
+const ITERATIONS: usize = 1 << 16;
 
 /// An instance a `bind` adds, and the definition holding the `bind`: `None`
 /// for one at a file's top level, which applies wherever the file is
@@ -1096,6 +1096,45 @@ impl Elaboration {
         }
     }
 
+    /// The body of `definition` at its defaults, to check it where nothing
+    /// is known to build it: [`body`](Self::body)'s, but its loops stop
+    /// sooner, at [`Elaboration::ALONE`] blocks. A package's is `body`'s own.
+    pub(crate) fn alone(&self, definition: SymbolRef) -> Option<BodyId> {
+        let defaults = self.body(definition)?;
+        if matches!(
+            self.design.symbol(definition).kind,
+            SymbolKind::Definition {
+                keyword: PACKAGE_KW,
+                ..
+            }
+        ) {
+            return Some(defaults);
+        }
+        let (file, scope) = self.scope(defaults);
+        let mut alone = self.alone.shard(&definition);
+        Some(*alone.entry(definition).or_insert_with(|| {
+            self.new_body(Body {
+                file,
+                scope,
+                parent: None,
+                given: FxHashMap::default(),
+                passed: Vec::new(),
+            })
+        }))
+    }
+
+    /// How many blocks a generate loop in `body` may build.
+    fn turns(&self, body: BodyId) -> usize {
+        let root = std::iter::successors(Some(body), |&it| self.parent(it)).last();
+        let root = root.unwrap_or(body);
+        let (file, scope) = self.scope(root);
+        let definition = (self.design[file][scope].owner).map(|symbol| SymbolRef { file, symbol });
+        match definition.and_then(|it| self.alone.get(&it)) {
+            Some(alone) if alone == root => Elaboration::ALONE,
+            _ => ITERATIONS,
+        }
+    }
+
     /// Builds a block for each iteration of a generate loop, `name[i]`.
     fn unroll(
         &self,
@@ -1122,7 +1161,7 @@ impl Elaboration {
         let mut built = Vec::new();
         // Each step runs over one variable, the genvar.
         let run = Run::default();
-        for _ in 0..ITERATIONS {
+        for _ in 0..self.turns(cx.body) {
             // The header's own body holds the genvar's value for this
             // iteration, and the block is built inside it.
             let mut given = FxHashMap::default();
