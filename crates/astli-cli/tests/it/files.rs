@@ -468,6 +468,14 @@ fn files_leaves_out_a_stub_for_cells_a_library_supplies() {
     assert_eq!(stdout(&quiet), "top.sv\nmixed.sv\n");
     assert!(stderr(&quiet).is_empty(), "{}", stderr(&quiet));
 
+    // The Verilog of the design leaves them out too, and nothing is short.
+    let verilog =
+        driver(&fixture).args([&["elab"][..], &files[..], &["--top", "top", "--verilog"]].concat());
+    assert!(verilog.status.success(), "{}", stderr(&verilog));
+    let written = stdout(&verilog);
+    assert!(written.contains("  AND2_X1 u_and ("), "{written}");
+    assert_eq!(written.matches("endmodule").count(), 1, "{written}");
+
     // With the body listed too, the `extern` may be what its `.*` reads.
     fixture.file(
         "and2.sv",

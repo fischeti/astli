@@ -178,6 +178,7 @@ Every type, parameter, interface, generate block, loop, and function is worked o
 - Each port and signal is one vector of its bits, whatever its type. A packed value keeps its bit order. In an unpacked array the element at the left bound is lowest, and in an unpacked struct the first member.
 - A signal of an interface or a generate block is named through it, as `\bus.valid `.
 - A module built with two sets of parameters is two modules, the second named `fifo_1`.
+- An `extern module` is not written, since a library holds it. Its instances keep its name and are given the parameters that differ from their defaults, as in `sram #(.NumWords(32'd256)) u_mem (...)`.
 - A memory is one register as wide as all its words, so a synthesis tool finds no RAM in it, and may be slow on a large one.
 
 A module that holds something `astli` can't turn into hardware is not written, nor one with an instance of a module no file declares. Each cause is an error, and the run fails, though the other modules are still written. `-D SYNTHESIS` leaves out code a project guards for simulation. An `initial` that sets a signal, as with `$readmemh`, and a variable's initial value are left out with a warning.
