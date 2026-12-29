@@ -35,6 +35,8 @@ formatter.
   filelist, and the package model it grows into.
 - [`docs/build.md`](docs/build.md) — `build` and `run`: driving a simulator,
   what is cached where, and profiles.
+- [`docs/sim.md`](docs/sim.md) — the simulator on the word IR, an experiment
+  no command or release depends on: its design, and what it was measured at.
 - [`docs/cli.md`](docs/cli.md) — what the driver writes to the terminal
   besides its results: problems, status, progress, colour.
 - [`docs/lsp.md`](docs/lsp.md) — the language server: what each request
