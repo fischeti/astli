@@ -68,8 +68,22 @@ jobs:
 
   # Builds with Verilator from Ubuntu's archive, older than most installs,
   # so that the oldest version a user is likely to have is the one tested.
-  verilator:
+  # Simulating the benchmark designs takes many minutes of every core, so they
+  # are spread over machines, each with about as much to do.
+  verilator-part:
+    name: verilator (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: cva6, ara
+            tests: test(/verilator_(cva6|ara)_/)
+          - part: redmule, cvfpu, opope, ita
+            tests: test(/verilator_(redmule|cvfpu|opope|ita)_/)
+          # All that no other part names, so that no test can be left out.
+          - part: rest
+            tests: not test(/verilator_(cva6|ara|redmule|cvfpu|opope|ita)_/)
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -87,7 +101,20 @@ jobs:
           path: ~/.cache/astli-corpus
           key: benchmarks-${{ hashFiles('scripts/fetch-corpus.sh') }}
       - run: scripts/fetch-corpus.sh --rtl-bench
-      - run: cargo nextest run -p astli-cli -p astli-ir -P verilator
+      - run: cargo nextest run -p astli-cli -p astli-ir -P verilator -E "$TESTS"
+        env:
+          TESTS: ${{ matrix.tests }}
+
+  # The one check that `main` requires of the parts above, whatever they are.
+  # It runs after a failure too, since a skipped check would count as passed.
+  verilator:
+    needs: verilator-part
+    if: ${{ always() }}
+    runs-on: ubuntu-slim
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.verilator-part.result }}
 
   # The conformance suite, at the commit `fetch-corpus.sh` pins. Fails when a
   # test starts failing, or one expected to fail starts passing.

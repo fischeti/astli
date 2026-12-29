@@ -366,9 +366,10 @@ The commits are those `scripts/fetch-corpus.sh` pins.
   everything (`.config/nextest.toml`).
 - **Always pass `--workspace`.** `default-members` is the driver, so without
   it cargo tests only that crate, and doesn't say so.
-- **CI runs every profile, each in a job of its own, and the doctests,
-  which nextest does not run; no hook runs tests.** The plain run takes
-  seconds, so adding it to pre-push costs almost nothing when it is wanted.
+- **CI runs every profile, each in a job of its own, Verilator's spread over
+  several machines, and the doctests, which nextest does not run; no hook
+  runs tests.** The plain run takes seconds, so adding it to pre-push costs
+  almost nothing when it is wanted.
 - **Performance is measured on real designs, whole runs.**
   `scripts/codspeed/main.yml` lists `astli` commands over designs of
   `rtl-bench`, and CodSpeed runs them in CPU simulation on every push to
