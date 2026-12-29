@@ -279,6 +279,9 @@ same on the benchmarks.
 - `inferred-latch`, from each `Latch` that an `always_comb` or an `always @*`
   gives and that hardware reads. One that nothing reads is a temporary: a
   read after the write takes the value written, not the signal.
+- `incomplete-sensitivity`, from what the nodes of a process without a clock
+  read. The graph follows all of it and keeps nothing of the list, which the
+  rule reads from the source.
 - `clock-crossing`, from `Clocks::crossings`.
 - `reset-in-logic`, `reset-kind` and `forbid-derived-clock`, from
   `Clocks`' nets. Of what an opaque node does with a clock or a reset they say

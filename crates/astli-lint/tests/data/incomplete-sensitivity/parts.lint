@@ -1,0 +1,3 @@
+23:3: [incomplete-sensitivity] `a_i[7:4]` is read but missing from the sensitivity list (list every signal it reads, or use `always_comb`)
+26:3: [incomplete-sensitivity] `entry.data` is read but missing from the sensitivity list (list every signal it reads, or use `always_comb`)
+29:3: [incomplete-sensitivity] `at_i` is read but missing from the sensitivity list (list every signal it reads, or use `always_comb`)

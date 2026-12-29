@@ -124,7 +124,7 @@ pub(super) fn definition_body(cx: &DesignCx, scope: ScopeId) -> Option<astli_sem
 }
 
 /// The bits of `needed` none of `have` covers, lowest first.
-fn missing(mut needed: Vec<Range<u64>>, have: &[Range<u64>]) -> Vec<Range<u64>> {
+pub(crate) fn missing(mut needed: Vec<Range<u64>>, have: &[Range<u64>]) -> Vec<Range<u64>> {
     let mut have = have.to_vec();
     have.sort_by_key(|it| it.start);
     needed.sort_by_key(|it| it.start);
@@ -156,23 +156,40 @@ fn missing(mut needed: Vec<Range<u64>>, have: &[Range<u64>]) -> Vec<Range<u64>> 
     merged
 }
 
-/// The bits `missed` of `name`, of type `ty`, as the selects and members
-/// that name them, with the verb that agrees: "`a[7:4]` is", "`a[1]` and
-/// `a[3]` are".
+/// The bits `missed` of `name`, of type `ty`, with the verb that agrees:
+/// "`a` is", "`a[7:4]` is", "`a[1]` and `a[3]` are".
 pub(super) fn described(name: &str, ty: &Ty, missed: &[Range<u64>]) -> Option<String> {
-    let mut parts = Vec::new();
-    for part in missed {
-        named(name.to_string(), ty, part.clone(), &mut parts);
-    }
+    listed(&parts(name, ty, missed), "parts of it")
+}
+
+/// `parts` with the verb that agrees, those past the first few as so many
+/// more of `what`.
+pub(super) fn listed(parts: &[String], what: &str) -> Option<String> {
     Some(match parts.split_last()? {
         (last, []) => format!("{last} is"),
         (last, rest) if rest.len() < 4 => format!("{} and {last} are", rest.join(", ")),
         (_, rest) => format!(
-            "{} and {} more parts of it are",
+            "{} and {} more {what} are",
             rest[..3].join(", "),
             parts.len() - 3
         ),
     })
+}
+
+/// The bits `bits` of `name`, of type `ty`, as the selects and members that
+/// name them, or its name alone if they are all of it.
+pub(super) fn parts(name: &str, ty: &Ty, bits: &[Range<u64>]) -> Vec<String> {
+    if let [all] = bits
+        && all.start == 0
+        && ty.bits() == Some(all.end)
+    {
+        return vec![format!("`{name}`")];
+    }
+    let mut parts = Vec::new();
+    for part in bits {
+        named(name.to_string(), ty, part.clone(), &mut parts);
+    }
+    parts
 }
 
 /// The bits `part` of `name`, of type `ty`, as the selects and members

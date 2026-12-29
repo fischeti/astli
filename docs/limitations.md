@@ -381,6 +381,19 @@ hierarchical name in the same file reads from another module.
 **Revisit when** a finding is hard to trace to its path in real code.
 **Where** `astli-lint/src/hardware.rs` (`latches`)
 
+### `incomplete-sensitivity` tells signals apart by their declaration
+
+As for `inferred-latch`, a process that does not lower is not judged. A list
+names declarations, so two instances of one interface, or two blocks of one
+generate loop, have the same signals: `always @(a.valid)` that reads
+`b.valid` as well is not reported. A list that names an operation, `a & b`,
+counts as waiting for each operand, though a change of one may leave the
+result as it was, and one that names any bit of what an index picks from
+counts as naming the bit picked. An `always @*` does not wait for what a
+function it calls reads by itself, which is not reported either.
+**Revisit when** a design hides a mismatch in one of these.
+**Where** `astli-lint/src/hardware.rs` (`unlisted`)
+
 ### `always-ff-registers-only` judges a reset and an enable by their shape
 
 Nothing says which signal is a synchronous reset, a clear or an enable, so

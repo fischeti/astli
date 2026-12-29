@@ -1,0 +1,4 @@
+19:3: [incomplete-sensitivity] `data` is read but missing from the sensitivity list (list every signal it reads, or use `always_comb`)
+34:3: [incomplete-sensitivity] `b_i` is read but missing from the sensitivity list (list every signal it reads, or use `always_comb`)
+40:5: [incomplete-sensitivity] `held` is read but missing from the sensitivity list (list every signal it reads, or use `always_comb`)
+49:3: [incomplete-sensitivity] `picked` is read but missing from the sensitivity list (list every signal it reads, or use `always_comb`)

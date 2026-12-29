@@ -1,0 +1,4 @@
+16:3: [incomplete-sensitivity] `b_i` is read but missing from the sensitivity list (list every signal it reads, or use `always_comb`)
+19:3: [incomplete-sensitivity] `b_i` and `c_i` are read but missing from the sensitivity list (list every signal it reads, or use `always_comb`)
+25:3: [incomplete-sensitivity] `en_i` is read but missing from the sensitivity list (list every signal it reads, or use `always_comb`)
+32:3: [incomplete-sensitivity] `d_i` is read but missing from the sensitivity list (list every signal it reads, or use `always_comb`)
