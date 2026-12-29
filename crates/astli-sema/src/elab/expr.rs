@@ -1104,7 +1104,8 @@ fn convert_unknown(value: &Value, ty: &Ty) -> Value {
 pub(crate) const ELEMENTS: u64 = 1 << 20;
 
 /// What a variable of type `ty` holds before it is written: `x` if it has
-/// four states, 0 if two, and an aggregate of such.
+/// four states, 0 if two, and an aggregate of such, but for a struct's
+/// member declared with a value, which holds that.
 pub(crate) fn initial(ty: &Ty) -> Value {
     match ty {
         Ty::Packed(ty) => {
@@ -1125,7 +1126,7 @@ pub(crate) fn initial(ty: &Ty) -> Value {
         Ty::Struct(ty) => Value::Struct(
             ty.members
                 .iter()
-                .map(|member| initial(&member.ty))
+                .map(|member| (member.initial.clone()).unwrap_or_else(|| initial(&member.ty)))
                 .collect(),
         ),
         // A handle holds `null`, which is no constant.

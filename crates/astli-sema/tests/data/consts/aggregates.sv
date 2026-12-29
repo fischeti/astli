@@ -65,4 +65,18 @@ package p;
     } u;
   } tagged_t;
   localparam tagged_t ZZ = '{valid: 1'b1, default: 5};
+  // A function's variable starts with the values its struct's members are
+  // declared with, as does what an array has no element for, but a pattern
+  // gives each member its own.
+  typedef struct {
+    int first = A[1] + 40;
+    bit [3:0] none;
+    int list [2] = '{1, 2};
+  } preset_t;
+  function automatic preset_t started(bit [3:0] none);
+    started.none = none;
+  endfunction
+  localparam preset_t AC = started(4'h3);
+  localparam preset_t AD [2] = '{default: 0};
+  localparam AE = AD[5].first + AD[1].first;
 endpackage

@@ -13,7 +13,7 @@ pub use literal::{Literal, literal};
 use crate::unknown::{Reason, Unknown};
 
 /// The value of a constant expression.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum Value {
     /// An integral value: a vector of bits, each 0, 1, `x` or `z`.
     Bits(Bits),
@@ -29,6 +29,23 @@ pub enum Value {
     /// [unknown is silent](crate#unknown-is-silent).
     Unknown(Unknown),
 }
+
+/// A real that is no number equals itself, so that this is `Eq`, as a type
+/// that holds a value has to be.
+impl PartialEq for Value {
+    fn eq(&self, other: &Value) -> bool {
+        match (self, other) {
+            (Value::Bits(a), Value::Bits(b)) => a == b,
+            (Value::Real(a), Value::Real(b)) => a == b || a.is_nan() && b.is_nan(),
+            (Value::String(a), Value::String(b)) => a == b,
+            (Value::Array(a), Value::Array(b)) | (Value::Struct(a), Value::Struct(b)) => a == b,
+            (Value::Unknown(a), Value::Unknown(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Value {}
 
 impl Value {
     pub fn unknown(reason: Reason) -> Value {

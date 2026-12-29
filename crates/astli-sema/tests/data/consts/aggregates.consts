@@ -31,3 +31,6 @@ p
   57:14: AA: logic signed [31:0] = 32'sd6
   58:14: AB: pair_t = 8'd90
   67:23: ZZ: tagged_t = 5'd21
+  79:23: AC: preset_t = '{32'sd42, 4'd3, '{32'sd1, 32'sd2}}
+  80:23: AD: array [0:1] of preset_t = '{'{32'sd0, 4'd0, '{32'sd0, 32'sd0}}, '{32'sd0, 4'd0, '{32'sd0, 32'sd0}}}
+  81:14: AE: logic signed [31:0] = 32'sd42

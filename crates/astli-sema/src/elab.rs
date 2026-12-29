@@ -1148,11 +1148,16 @@ impl Elaboration {
         fields: &[Field],
     ) -> Ty {
         let members: Vec<MemberTy> = (fields.iter())
-            .map(|field| MemberTy {
-                name: field.name.text.clone(),
-                file: cx.file,
-                span: field.name.span,
-                ty: self.resolve_type(cx, &field.ty),
+            .map(|field| {
+                let ty = self.resolve_type(cx, &field.ty);
+                let initial = field.default.filter(|_| !packed && !union);
+                MemberTy {
+                    name: field.name.text.clone(),
+                    file: cx.file,
+                    span: field.name.span,
+                    initial: initial.map(|initial| self.eval_assign(cx, initial, &ty)),
+                    ty,
+                }
             })
             .collect();
         if !packed {
