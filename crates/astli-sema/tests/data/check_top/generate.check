@@ -1,9 +1,15 @@
-12:30: error[unknown-port] `leaf` has no port `b`
-13:5: error[unknown-definition] no module, interface or program is called `absent_built`
-19:30: warning[unknown-port] `leaf` has no port `b`
-25:34: warning[unknown-port] `leaf` has no port `b`
-27:3: warning[unknown-definition] no module, interface or program is called `absent_unreached`
-28:8: warning[unknown-definition] no module, interface or program is called `absent_target`
-31:16: warning[unknown-definition] no module, interface or program is called `absent_bound`
-32:10: error[unknown-definition] no module, interface or program is called `absent_bound_built`
-35:7: error[unset-parameter] `u_mid` gives no value to `Width`, which has no default
+15:30: error[unknown-port] `leaf` has no port `b`
+16:5: error[unknown-definition] no module, interface or program is called `absent_built`
+22:30: warning[unknown-port] `leaf` has no port `b`
+28:34: warning[unknown-port] `leaf` has no port `b`
+30:3: warning[unknown-definition] no module, interface or program is called `absent_unreached`
+31:8: warning[unknown-definition] no module, interface or program is called `absent_target`
+33:11: warning[unknown-parameter] `leaf` has no parameter `W`
+33:39: warning[unknown-port] `leaf` has no port `b`
+34:25: warning[not-assignable] an operator's result cannot be written
+37:16: warning[unknown-definition] no module, interface or program is called `absent_bound`
+38:37: warning[not-assignable] a literal cannot be written
+38:45: warning[unknown-port] `drives` has no port `b`
+39:10: error[unknown-definition] no module, interface or program is called `absent_bound_built`
+43:7: error[unset-parameter] `u_mid` gives no value to `Width`, which has no default
+44:25: error[not-assignable] an operator's result cannot be written
