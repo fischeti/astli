@@ -16,6 +16,7 @@
 //! what an index out of range selects is, and a bit that differs between
 //! runs that start alike is not compared either.
 
+use std::collections::HashMap;
 use std::fmt::Write;
 use std::ops::RangeInclusive;
 use std::process::Command;
@@ -549,8 +550,9 @@ pub fn compare(
     };
     let mut runs = run_all(1..=first, &str::to_string);
     let mut differ = Vec::new();
+    let of_bench = samples(&runs);
     for (at, bench, outputs) in built {
-        let outputs_found = compared(&samples(&runs, &bench), &outputs);
+        let outputs_found = compared(&of_bench[bench.as_str()], &outputs);
         if outputs_found.iter().any(|it| it.difference.is_some()) {
             differ.push((at, bench, outputs));
         }
@@ -569,8 +571,9 @@ pub fn compare(
         let mut more: Vec<String> = runs.iter().map(|run| keep(run)).collect();
         more.extend(run_all(runs.len() + 1..=2 * runs.len(), &keep));
         runs = more;
+        let of_bench = samples(&runs);
         differ.retain(|(at, bench, outputs)| {
-            let outputs = compared(&samples(&runs, bench), outputs);
+            let outputs = compared(&of_bench[bench.as_str()], outputs);
             let differs = outputs.iter().any(|it| it.difference.is_some());
             found[*at].1 = Ok(outputs);
             differs
@@ -579,19 +582,20 @@ pub fn compare(
     found
 }
 
-/// The samples of `bench` in each of `runs`.
-fn samples<'r>(runs: &'r [String], bench: &str) -> Vec<Vec<[&'r str; 3]>> {
-    let prefix = format!("{bench} ");
-    (runs.iter())
-        .map(|run| {
-            (run.lines().filter_map(|line| line.strip_prefix(&prefix)))
-                .map(|line| {
-                    let mut words = line.split(' ');
-                    std::array::from_fn(|_| words.next().expect("three words"))
-                })
-                .collect()
-        })
-        .collect()
+/// The samples of each bench in each of `runs`, which name it first. All are
+/// found in one pass, as a run may say 100 megabytes for hundreds of benches.
+fn samples(runs: &[String]) -> HashMap<&str, Vec<Vec<[&str; 3]>>> {
+    let mut found = HashMap::new();
+    for (at, run) in runs.iter().enumerate() {
+        // A source may print lines of its own.
+        for line in run.lines().filter(|line| line.starts_with("compare_")) {
+            let mut words = line.split(' ');
+            let bench = words.next().expect("a line has a word");
+            let of_runs = (found.entry(bench)).or_insert_with(|| vec![Vec::new(); runs.len()]);
+            of_runs[at].push(std::array::from_fn(|_| words.next().expect("three words")));
+        }
+    }
+    found
 }
 
 /// Marks `module` and every module below it.
@@ -630,9 +634,20 @@ fn compared(runs: &[Vec<[&str; 3]>], outputs: &[(String, u64)]) -> Vec<Output> {
             .collect()
     };
     for sample in 0..length {
-        let printed = digits(runs[0][sample][2]);
+        // Most samples are the same text in every run, and comparing that is
+        // much faster than its bits, above all in a debug build.
+        let text = runs[0][sample][2];
+        if runs.iter().all(|run| run[sample][2] == text)
+            && runs[..READ].iter().all(|run| run[sample][1] == text)
+        {
+            for (output, (_, width)) in found.iter_mut().zip(outputs) {
+                output.compared += width;
+            }
+            continue;
+        }
+        let printed = digits(text);
         let mut undefined = vec![0; printed.len()];
-        for run in &runs[1..] {
+        for run in runs[1..].iter().filter(|run| run[sample][2] != text) {
             for (at, digit) in digits(run[sample][2]).into_iter().enumerate() {
                 undefined[at] |= digit ^ printed[at];
             }
@@ -641,13 +656,13 @@ fn compared(runs: &[Vec<[&str; 3]>], outputs: &[(String, u64)]) -> Vec<Output> {
         // What the source has from an `x` of its own.
         for alike in runs[..READ].chunks(SEEDS) {
             let first = digits(alike[0][sample][1]);
-            for run in &alike[1..] {
+            for run in (alike[1..].iter()).filter(|run| run[sample][1] != alike[0][sample][1]) {
                 for (at, digit) in digits(run[sample][1]).into_iter().enumerate() {
                     undefined[at] |= digit ^ first[at];
                 }
             }
         }
-        for run in &runs[..READ] {
+        for run in runs[..READ].iter().filter(|run| run[sample][1] != text) {
             for (at, digit) in digits(run[sample][1]).into_iter().enumerate() {
                 wrong[at] |= (digit ^ printed[at]) & !undefined[at];
             }
