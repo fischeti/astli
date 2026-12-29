@@ -49,6 +49,8 @@ struct Comment {
     /// line, 2 or more with an empty line between.
     lines_before: usize,
     lines_after: usize,
+    /// Whether it is on the line of the token before it.
+    on_prev_line: bool,
     /// Whether a closer follows it on its line, against it.
     closes: bool,
     /// The column it starts at in the input.
@@ -242,7 +244,7 @@ fn doc(run: &[Comment]) -> Doc {
             continued: Vec::new(),
         }),
     };
-    let ends_line = first.lines_before == 0 && lines_after > 0 && first.place != Place::Head;
+    let ends_line = first.on_prev_line && lines_after > 0;
     // One that leads a node from the line before it is separated from what
     // comes before as the node would be, by the rule that writes both.
     let before = match (first.lines_before, &first.place) {
@@ -329,6 +331,7 @@ fn place(
             let place = place.clone();
             comments.push(Comment {
                 lines_after: newlines(source, offset(&token).end, next_start),
+                on_prev_line: false,
                 closes: false,
                 token,
                 lines_before,
@@ -362,6 +365,7 @@ fn place(
         };
         comments.push(Comment {
             lines_after,
+            on_prev_line,
             closes,
             token,
             lines_before,
