@@ -33,8 +33,6 @@ const MAX_STEPS: u32 = 1 << 16;
 
 pub(crate) const STATIC: &str = "a static variable's initial value";
 
-pub(crate) const VARYING_RESET: &str = "an asynchronous reset to a value that is no constant";
-
 /// Why a process that waits for two edges is no register: it is one of
 /// neither, or of both.
 const UNTESTED: Why =
@@ -184,9 +182,7 @@ impl<'b> Run<'b, '_> {
     }
 
     /// One that waits for an edge of a clock and one of an asynchronous
-    /// reset, run for each level of the reset. What it gives a register at
-    /// the one its edge leads to must be a constant, which the caller sees to:
-    /// it may read signals that hold one.
+    /// reset, run for each level of the reset.
     fn resettable(
         &mut self,
         (edge, clock): (Edge, ValueId),
@@ -229,7 +225,8 @@ impl<'b> Run<'b, '_> {
                 let value = match given {
                     None => None,
                     Some(piece) if piece.when != When::Always => {
-                        return self.unlowered(VARYING_RESET, source);
+                        let what = "an asynchronous reset that a condition decides";
+                        return self.unlowered(what, source);
                     }
                     Some(piece) => Some(cut(self.values, piece, &bits, source)),
                 };

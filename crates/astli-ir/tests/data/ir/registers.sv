@@ -10,7 +10,8 @@ module top (
   output logic [7:0] unreset_o, split_o, blocked_o, held_o, swapped_o, last_o,
   output logic [7:0] delayed_o, only_reset_o,
   output logic falling_o, seen_o,
-  output logic [7:0] tied_o, chained_o, fields_o[2]
+  output logic [7:0] tied_o, chained_o, fields_o[2],
+  output logic [7:0] loaded_o, partly_o, booted_o
 );
   localparam logic [7:0] INIT = 8'h5a;
 
@@ -65,6 +66,20 @@ module top (
       else fields_o[i] <= a_i;
   end
 
+  // Any other value is what the register is given from the reset's edge on. A
+  // module knows no input's, whatever its instances give it.
+  wire [7:0] half;
+  assign half[3:0] = 4'h5, half[7:4] = a_i[3:0];
+  always_ff @(posedge clk_i or negedge rst_ni)
+    if (!rst_ni) begin
+      loaded_o <= a_i ^ b_i;
+      partly_o <= half;
+    end else if (en_i) begin
+      loaded_o <= b_i;
+      partly_o <= loaded_o;
+    end
+  booted u_booted (.clk_i, .rst_ni, .boot_i(8'h40), .d_i(a_i), .q_o(booted_o));
+
   // The two halves have an enable each, and what is blocking is a register
   // too.
   always_ff @(posedge clk_i) begin
@@ -81,4 +96,14 @@ module top (
     if (en_i) last_o <= '0;
   end
   always_ff @(posedge clk_i) delayed_o <= #1 a_i;
+endmodule
+
+module booted (
+  input logic clk_i, rst_ni,
+  input logic [7:0] boot_i, d_i,
+  output logic [7:0] q_o
+);
+  always_ff @(posedge clk_i or negedge rst_ni)
+    if (!rst_ni) q_o <= boot_i;
+    else q_o <= d_i;
 endmodule

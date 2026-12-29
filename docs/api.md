@@ -562,7 +562,8 @@ reads it for an interface or `ref` port, and a lint rule for an input.
 let built = Built::new(&elaboration, &[top]);
 let modules = Modules::new(&elaboration, &built);
 let found = modules.each(|module| check(&module));  // in parallel, each dropped once read
-let module = modules.lower(id);                     // or one, when it is wanted
+let mut module = modules.lower(id);                 // or one, when it is wanted
+modules.settle_resets(&mut module);                 // to the constants every instance gives its inputs
 module[port.signal].name;                           // `gen_lane[0].valid`, `bus.valid`
 for node in &module.nodes { /* node.kind, node.uses.writes, node.source */ }
 ```

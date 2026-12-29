@@ -120,18 +120,25 @@ fn snapshots_verilog() {
 }
 
 /// What sema and then the hardware of a synthesized top say; if nothing,
-/// each of its modules is lowered whole.
+/// each of its modules is lowered whole, its asynchronous resets to constants.
 #[test]
 fn snapshots_check() {
     snapshots_checked("check", |case, found, hardware| {
-        let opaque = |module: astli_ir::Module| {
+        let modules = case.modules();
+        let opaque = |mut module: astli_ir::Module| {
+            modules.settle_resets(&mut module);
             let links = module.instances.iter().flat_map(|it| &it.connections);
-            (module.nodes.iter()).any(|it| matches!(it.kind, NodeKind::Opaque(_)))
-                || links
-                    .into_iter()
-                    .any(|it| matches!(it.link, Link::Opaque(_)))
+            (module.nodes.iter()).any(|it| match it.kind {
+                NodeKind::Opaque(_) => true,
+                NodeKind::Reg { reset, .. } => {
+                    reset.is_some_and(|reset| !module.is_constant(reset.value))
+                }
+                _ => false,
+            }) || links
+                .into_iter()
+                .any(|it| matches!(it.link, Link::Opaque(_)))
         };
-        let whole = !case.modules().each(opaque).contains(&true);
+        let whole = !modules.each(opaque).contains(&true);
         let silent = found.is_empty() && hardware.is_empty();
         assert_eq!(silent, whole, "{}: errors, or no opaque node", case.name);
     });

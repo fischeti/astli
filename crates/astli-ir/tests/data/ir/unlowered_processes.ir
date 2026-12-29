@@ -15,7 +15,6 @@ module top at top
   output kept: logic [7:0]
   output started: logic [7:0]
   output set: logic [7:0]
-  output loaded: logic [7:0]
   output wrong_level: logic [7:0]
   output untested: logic [7:0]
   output both: logic [7:0]
@@ -28,15 +27,13 @@ module top at top
   output returned: logic [7:0]
   output given: logic [7:0]
   output partly: logic [7:0]
-  output own: logic [7:0]
   var ports: array [0:7] of logic [7:0]
   var go: unknown
   var file: bit signed [31:0]
-  net half: logic [7:0]
-  net itself: logic [7:0]
-  %0: 4 = 4'd5
-  %1: 4 = x[3:0]
-  %2: 8 = itself
+  %0: 1 = clk
+  %1: 1 = rst_n
+  %2: 8 = x
+  %3: 8 = 8'd0
   opaque: always_comb at 22:3
     reads x, y, endless
     writes endless
@@ -67,52 +64,38 @@ module top at top
   opaque: always_ff at 53:3
     reads clk, rst_n, set_n, x
     writes set
-  opaque: always_ff at 57:3
-    reads clk, rst_n, x, y
-    writes loaded
-  assign %0: assign at 62:10
-    writes half[3:0]
-  assign %1: assign at 62:28
-    reads x[3:0]
-    writes half[7:4]
-  assign %2: assign at 62:48
-    reads itself
-    writes itself
-  opaque: always_ff at 63:3
-    reads clk, rst_n, x, half
+  opaque: always_ff at 58:3
+    reads clk, rst_n, a, x
     writes partly
-  opaque: always_ff at 66:3
-    reads clk, rst_n, x, itself
-    writes own
-  opaque: always_ff at 69:3
+  reg posedge %0 %3, reset posedge %1 %2: always_ff at 62:3
     reads clk, rst_n, x
     writes wrong_level
-  opaque: always_ff at 72:3
+  opaque: always_ff at 65:3
     reads clk, rst_n, x
     writes untested
-  opaque: always_ff at 73:3
+  opaque: always_ff at 66:3
     reads clk, x
     writes both
-  opaque: always_ff at 74:3
+  opaque: always_ff at 67:3
     reads clk, a, x
     writes gated
-  opaque: always at 75:3
+  opaque: always at 68:3
     reads clk, x
     writes waited
-  opaque: always at 79:3
+  opaque: always at 72:3
     reads clk, x
     writes forked
-  opaque: always at 82:3
+  opaque: always at 75:3
     reads a
-  opaque: always_comb at 83:3
+  opaque: always_comb at 76:3
     reads a, x
     writes floating
-  opaque: always at 84:3
+  opaque: always at 77:3
     reads clk, a, counted
     writes counted
-  opaque: always at 87:3
+  opaque: always at 80:3
     reads clk, x
     writes returned, file
-  opaque: always at 91:3
+  opaque: always at 84:3
     reads x, go
     writes given

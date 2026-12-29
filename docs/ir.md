@@ -112,11 +112,16 @@ of their own, each with its enable:
   only ever holds the constant it starts as.
 - Which of two edges is the reset is found by trying: the process is run with
   the one signal at the level its edge leads to, then at the other, and
-  neither run may read the other signal. The first must give each register it
-  writes a constant, which it may read from signals of the module that
-  constants drive. One that comes in through a port differs between instances
-  that share the module, and leaves the process opaque. A register it does not
-  write holds while the reset does.
+  neither run may read the other signal. What the first gives a register is
+  its reset's value, on every path or the process is opaque: a constant where
+  signals of the module that constants drive make it one, and else whatever
+  the source reads. A register it does not write holds while the reset does.
+- No flip-flop resets asynchronously to anything but a constant, so below a
+  synthesized top `check` reports a reset to a value that is none. One that
+  comes in through a port is one where every instance of the module gives the
+  port the same, which `Modules::settle_resets` finds by lowering the modules
+  that hold those instances, and theirs. A module's own graph does not say so
+  (I1).
 - A `break`, a `continue` or a `return` that only some paths reach is a
   branch: the other paths go on alone, and join those that left at the end
   of the loop, the iteration or the call. So a count holds a constant on the

@@ -15,10 +15,9 @@ use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
 use crate::build::Values;
-use crate::constants::Constants;
+use crate::constants::{Constants, Given};
 use crate::expr::{Run, fixed, flat};
 use crate::frames::{Body, Frames, Packages};
-use crate::process::VARYING_RESET;
 use crate::scopes::{At, Named, PortOf, Scopes, direction};
 use crate::uses::{Accesses, Gathered, names_below};
 use crate::{
@@ -32,6 +31,7 @@ use crate::{
 pub struct Modules<'a> {
     pub(crate) elaboration: &'a Elaboration,
     pub(crate) built: &'a Built,
+    pub(crate) given: Given,
     /// Each module's frame.
     frames: Vec<usize>,
     /// Each frame's module, if it is the body of one.
@@ -82,6 +82,7 @@ impl<'a> Modules<'a> {
         Modules {
             elaboration,
             built,
+            given: Given::default(),
             accesses: design.files().map(|_| OnceLock::new()).collect(),
             ports: frames.iter().map(|_| OnceLock::new()).collect(),
             packages: OnceLock::new(),
@@ -112,6 +113,14 @@ impl<'a> Modules<'a> {
     /// The module `body` is built as, if it is one's.
     pub fn of_body(&self, body: BodyId) -> Option<ModuleId> {
         self.of_frame[self.built.frame_of(body)?]
+    }
+
+    /// The module `frame` is part of, if it is of one.
+    pub(crate) fn of_frame(&self, mut frame: usize) -> Option<ModuleId> {
+        while let Some(parent) = self.built.frames()[frame].parent {
+            frame = parent;
+        }
+        self.of_frame[frame]
     }
 
     /// The body `id` is built from.
@@ -254,7 +263,7 @@ struct Lower<'a> {
     unsettled: Vec<Unsettled>,
 }
 
-/// A process that is lowered only if what else drives some signals allows it.
+/// A process that what else drives some signals decides more of.
 struct Unsettled {
     /// Those it writes bits of that an index picks and holds the rest, which
     /// is what they do only if nothing else drives them.
@@ -504,22 +513,19 @@ impl<'a> Lower<'a> {
     }
 
     /// Makes each process opaque that holds what something else drives, as
-    /// each of two that write a memory do, or resets a register to a value
-    /// that is no constant.
+    /// each of two that write a memory do, and gives the resets of the others
+    /// the constants they are.
     fn settle(&mut self) {
         let mut constants = None;
         for process in std::mem::take(&mut self.unsettled).into_iter().rev() {
-            let why = if self.contested(&process) {
-                "a memory that another process writes too"
-            } else if !self.resets(process.nodes.clone(), &mut constants) {
-                VARYING_RESET
-            } else {
+            if !self.contested(&process) {
+                self.resets(process.nodes, &mut constants);
                 continue;
-            };
+            }
             let node = &self.nodes[process.nodes.start];
             let (what, driver, source) = (node.what, node.driver, node.source);
             let found = self.driven(process.at, process.file, driver);
-            let why = Why::Unlowered(why);
+            let why = Why::Unlowered("a memory that another process writes too");
             let opaque = Node {
                 kind: NodeKind::Opaque(Stopped { why, source }),
                 what,
@@ -551,9 +557,9 @@ impl<'a> Lower<'a> {
             .any(|part| held.iter().any(|held| held.overlaps(part)))
     }
 
-    /// Gives the reset of each register among `nodes` the constant it is;
-    /// whether each is one.
-    fn resets(&mut self, nodes: Range<usize>, constants: &mut Option<Constants>) -> bool {
+    /// Gives the reset of each register among `nodes` the constant its value
+    /// is, where signals of the module make it one.
+    fn resets(&mut self, nodes: Range<usize>, constants: &mut Option<Constants>) {
         for place in nodes {
             let NodeKind::Reg {
                 reset: Some(reset), ..
@@ -567,8 +573,9 @@ impl<'a> Lower<'a> {
             let constants = constants.get_or_insert_with(|| {
                 Constants::new(&self.scopes.ports, &self.nodes, &self.instances)
             });
-            let Some(value) = constants.of(&mut self.values, reset.value) else {
-                return false;
+            // What an input is given, the module does not know.
+            let Some(value) = constants.of(&mut self.values, reset.value, &|_| None) else {
+                continue;
             };
             let mut kind = self.nodes[place].kind;
             if let NodeKind::Reg {
@@ -582,7 +589,6 @@ impl<'a> Lower<'a> {
             self.nodes[place].kind = kind;
             self.nodes[place].uses.reads = found.finish(&self.scopes).reads;
         }
-        true
     }
 
     /// The processes, assignments and initialisers `body` holds.

@@ -4,9 +4,9 @@ module top (
   input logic clk, rst_n, set_n, a, b,
   input logic [7:0] x, y,
   input logic [2:0] n,
-  output logic [7:0] endless, recursed, indexed, both_ways, conditional, kept, started, set, loaded,
+  output logic [7:0] endless, recursed, indexed, both_ways, conditional, kept, started, set,
   output logic [7:0] wrong_level, untested, both, gated, waited, forked,
-  output logic [7:0] forced, floating, counted, returned, given, partly, own
+  output logic [7:0] forced, floating, counted, returned, given, partly
 );
   function automatic logic [7:0] shift(input logic [7:0] v);
     return v[0] ? v : shift(v >> 1);
@@ -54,18 +54,11 @@ module top (
     if (!rst_n) set <= '0;
     else if (!set_n) set <= '1;
     else set <= x;
+  // On the other paths the register would hold, at an edge of its own.
   always_ff @(posedge clk or negedge rst_n)
-    if (!rst_n) loaded <= y;
-    else loaded <= x;
-  // Half of what one signal holds is no constant, and another drives itself.
-  wire [7:0] half, itself;
-  assign half[3:0] = 4'h5, half[7:4] = x[3:0], itself = itself;
-  always_ff @(posedge clk or negedge rst_n)
-    if (!rst_n) partly <= half;
-    else partly <= x;
-  always_ff @(posedge clk or negedge rst_n)
-    if (!rst_n) own <= itself;
-    else own <= x;
+    if (!rst_n) begin
+      if (a) partly <= '0;
+    end else partly <= x;
   always_ff @(posedge clk or posedge rst_n)
     if (!rst_n) wrong_level <= '0;
     else wrong_level <= x;

@@ -1,0 +1,4 @@
+21:3: error[unsupported-construct] astli does not lower an asynchronous reset to a value that is no constant to hardware
+51:3: error[unsupported-construct] astli does not lower an asynchronous reset to a value that is no constant to hardware
+61:3: error[unsupported-construct] astli does not lower an asynchronous reset to a value that is no constant to hardware
+71:3: error[unsupported-construct] astli does not lower an asynchronous reset to a value that is no constant to hardware
