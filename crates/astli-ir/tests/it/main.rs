@@ -16,6 +16,7 @@
 mod benchmarks;
 mod by_hand;
 mod clocks;
+mod random;
 mod simulate;
 
 use std::fmt::Write;

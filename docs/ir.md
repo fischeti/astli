@@ -309,7 +309,12 @@ same on the benchmarks.
 none. The `verilator_` tests simulate each case that prints, graphs made by
 hand with every operation, register and latch, and the modules of nine of the
 benchmark designs that print, but for the largest, which take Verilator
-gigabytes and whose parts are compared by themselves. `tests/data/clocks`
+gigabytes and whose parts are compared by themselves. The `Fuzz` workflow
+simulates about 10,000 random modules every night, which
+`astli_testing::random` makes: small ones, whose operands have other widths
+and signs than what they are used with. They leave out what simulators may
+disagree on, an index out of range or a division by zero, and what Verilator
+is known to take wrong. `tests/data/clocks`
 holds where the clock and the reset of each register of a case begin, and the
 lint cases of the rules above hold their nets and crossings. The `corpus_benchmarks` tests
 count the opaque nodes of each benchmark variant in the `ir.txt` beside its

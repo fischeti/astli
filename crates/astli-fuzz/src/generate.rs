@@ -9,32 +9,7 @@
 //! nothing may be refused.
 
 use astli::syntax::tokenize;
-
-/// xorshift64*, so that a seed names an input and a failure repeats.
-struct Rng(u64);
-
-impl Rng {
-    fn new(seed: u64) -> Rng {
-        // Seeds next to each other start far apart, and not at zero, the one
-        // state this generator cannot leave.
-        Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0xa076_1d64_78bd_642f | 1)
-    }
-
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
-    }
-
-    fn below(&mut self, bound: usize) -> usize {
-        (self.next() % bound as u64) as usize
-    }
-
-    fn pick<T: Clone>(&mut self, from: &[T]) -> T {
-        from[self.below(from.len())].clone()
-    }
-}
+use astli_testing::random::Rng;
 
 /// Tokens chosen for what they make a rule do, not for how often they are
 /// written.
