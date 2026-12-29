@@ -12,8 +12,8 @@
 use std::ops::Range;
 
 use astli_ir::{
-    Bits as Part, Direction, Edge, Link, Module, ModuleId, NodeKind, Of, Op as Word, SignalId,
-    Source, ValueId, Why,
+    Binary, Bits as Part, Direction, Edge, Link, Module, ModuleId, NodeKind, Of, Op as Word,
+    SignalId, Source, ValueId, Why,
 };
 use astli_sema::Bit;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -119,6 +119,12 @@ type Made = FxHashMap<(At, ValueId, Range<u64>), Option<Id>>;
 
 struct Flat<'m> {
     modules: &'m [Module],
+    /// The values asked for by some of their bits, though they compute.
+    by_bits: &'m FxHashSet<(ModuleId, ValueId)>,
+    /// Those that would have to be for what feeds itself not to.
+    looped: &'m mut Vec<(ModuleId, ValueId)>,
+    /// The values that are being made, each for the one before it.
+    within: Vec<(At, ValueId)>,
     clock: Option<SignalId>,
     /// What drives each signal of a module, once an instance of it is met.
     drivers: Vec<Option<Vec<Drivers>>>,
@@ -163,7 +169,20 @@ pub fn flatten(
     };
     let clock = clock.map(named).transpose()?;
     std::thread::scope(|scope| {
-        let flat = || Flat::new(modules, top, clock).run();
+        let flat = || {
+            // Which values are asked for by their bits is found by the loops
+            // that others make, so that one flattened for it costs nothing.
+            let mut by_bits = FxHashSet::default();
+            loop {
+                let mut looped = Vec::new();
+                let design = Flat::new(modules, top, clock, &by_bits, &mut looped).run();
+                let before = by_bits.len();
+                by_bits.extend(looped);
+                if by_bits.len() == before {
+                    return design;
+                }
+            }
+        };
         let thread = std::thread::Builder::new().stack_size(STACK);
         let thread = thread.spawn_scoped(scope, flat).expect("a thread starts");
         thread
@@ -177,9 +196,18 @@ fn width(module: &Module, signal: SignalId) -> u64 {
 }
 
 impl<'m> Flat<'m> {
-    fn new(modules: &'m [Module], top: ModuleId, clock: Option<SignalId>) -> Flat<'m> {
+    fn new(
+        modules: &'m [Module],
+        top: ModuleId,
+        clock: Option<SignalId>,
+        by_bits: &'m FxHashSet<(ModuleId, ValueId)>,
+        looped: &'m mut Vec<(ModuleId, ValueId)>,
+    ) -> Flat<'m> {
         let mut flat = Flat {
             modules,
+            by_bits,
+            looped,
+            within: Vec::new(),
             clock,
             drivers: vec![None; modules.len()],
             instances: Vec::new(),
@@ -625,7 +653,9 @@ impl<'m> Flat<'m> {
     /// `bits` of a value. Of what only carries bits no others are asked for,
     /// so that a signal that feeds other bits of itself is no loop.
     fn value(&mut self, at: At, value: ValueId, bits: Range<u64>) -> Id {
-        let of = &self.instances[at.instance].module[value];
+        let module = self.instances[at.instance].module;
+        let of = &module[value];
+        let module = module.id;
         match &of.op {
             Word::Constant(known) => {
                 let bits = known.slice(bits.start as i64, (bits.end - bits.start) as u32);
@@ -636,6 +666,7 @@ impl<'m> Flat<'m> {
                 return self.value(at, *of, low + bits.start..low + bits.end);
             }
             Word::Read { .. } | Word::Concat(_) => {}
+            _ if self.by_bits.contains(&(module, value)) => {}
             _ if bits != (0..of.width) => {
                 let whole = self.whole(at, value);
                 return self.cut(whole, bits);
@@ -650,6 +681,7 @@ impl<'m> Flat<'m> {
                 let state = match self.loops.get(&key) {
                     Some(&state) => state,
                     None => {
+                        self.cut_loop(at, value);
                         let state = self.add_state(None);
                         self.loops.insert(key, state);
                         state
@@ -660,7 +692,9 @@ impl<'m> Flat<'m> {
             None => {}
         }
         self.made.insert(key.clone(), None);
+        self.within.push((at, value));
         let made = self.op(at, value, bits);
+        self.within.pop();
         if let Some(state) = self.loops.get(&key) {
             self.states[state.index()] = Some(State {
                 width: self.graph.width(made),
@@ -671,8 +705,28 @@ impl<'m> Flat<'m> {
         made
     }
 
-    /// `bits` of a value that is not made yet, all of them but of a read or a
-    /// concatenation.
+    /// Notes, of the values through which one is found to need itself, those
+    /// whose bits each need only some of an operand.
+    fn cut_loop(&mut self, first: At, last: ValueId) {
+        for (at, value) in self.within.iter().rev() {
+            let module = self.instances[at.instance].module;
+            if let Word::Not(_)
+            | Word::Mux { .. }
+            | Word::Binary {
+                op: Binary::And | Binary::Or | Binary::Xor,
+                ..
+            } = module[*value].op
+            {
+                self.looped.push((module.id, *value));
+            }
+            if (*at, *value) == (first, last) {
+                break;
+            }
+        }
+    }
+
+    /// `bits` of a value that is not made yet, all of them but of those that
+    /// [`value`](Self::value) asks for by their bits.
     fn op(&mut self, at: At, value: ValueId, bits: Range<u64>) -> Id {
         let module = self.instances[at.instance].module;
         let of = &module[value];
@@ -697,12 +751,30 @@ impl<'m> Flat<'m> {
                 self.graph.concat(taken)
             }
             Word::Not(of) => {
-                let of = self.whole(at, *of);
+                let of = self.value(at, *of, bits);
                 self.graph.not(of)
             }
             Word::Parity(of) => {
                 let of = self.whole(at, *of);
                 self.graph.parity(of)
+            }
+            Word::Binary {
+                op: op @ (Binary::And | Binary::Or | Binary::Xor),
+                lhs,
+                rhs,
+            } => {
+                let lhs = self.value(at, *lhs, bits.clone());
+                // What a tied-off operand rules out may be a loop.
+                let decided = match op {
+                    Binary::And => self.graph.is(lhs, Bit::Zero),
+                    Binary::Or => self.graph.is(lhs, Bit::One),
+                    _ => false,
+                };
+                if decided {
+                    return lhs;
+                }
+                let rhs = self.value(at, *rhs, bits);
+                self.graph.binary(*op, lhs, rhs)
             }
             Word::Binary { op, lhs, rhs } => {
                 let (lhs, rhs) = (self.whole(at, *lhs), self.whole(at, *rhs));
@@ -720,10 +792,10 @@ impl<'m> Flat<'m> {
                         break;
                     }
                     if !self.graph.is(select, Bit::Zero) {
-                        taken.push((select, self.whole(at, arm.then)));
+                        taken.push((select, self.value(at, arm.then, bits.clone())));
                     }
                 }
-                let last = self.whole(at, last);
+                let last = self.value(at, last, bits);
                 (taken.into_iter().rev()).fold(last, |other, (select, then)| {
                     self.graph.mux(select, then, other)
                 })

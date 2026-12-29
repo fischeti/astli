@@ -46,7 +46,9 @@ solver are not planned.
    modules, and the next value of each register met is followed in turn, so
    logic that nothing reads is never met. Equal operations on equal operands
    are one value, and what a parent ties off is folded. Where logic feeds
-   itself it is cut, and computed again until it settles.
+   itself it is cut, and computed again until it settles. A bus whose bits only
+   depend on other bits of it is no such loop: once one is met, the values on
+   it are asked for by the bits needed.
 2. **An order, in parts.** Each value is made after its operands, so the order
    they are made in is one to compute them in. It is cut into parts of at most
    64 values, where the fewest words pass from one part to another. A part
