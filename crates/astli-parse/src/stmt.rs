@@ -16,7 +16,7 @@ use super::delimiters;
 use super::event::{Completed, Marker};
 use super::expr::{attributes, delay_value, expr, foreach_array, lvalue, min_typ_max, value_range};
 use super::source::Tokens;
-use super::verbatim::{Context, rest_as_verbatim, verbatim};
+use super::verbatim::rest_as_verbatim;
 use super::{Opening, Parser, Scope, Snapshot, any, entries, preprocessor};
 use astli_syntax::{SyntaxKind, SyntaxKind::*};
 
@@ -25,10 +25,7 @@ pub fn statement<T: Tokens>(parser: &mut Parser<T>) {
     if parser.at(TICK_IDENT) && !preprocessor::continued(parser) && preprocessor::any(parser) {
         return;
     }
-    if one(parser).is_some() {
-        return;
-    }
-    verbatim(parser, Context::Terminated);
+    parser.or_verbatim(one);
 }
 
 /// Attempts to parse a single statement, rolling back on failure.

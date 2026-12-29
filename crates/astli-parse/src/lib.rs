@@ -185,6 +185,8 @@ use event::{Completed, Event, Events, Marker};
 use item::{elements, item};
 use stmt::statement;
 
+use std::collections::HashSet;
+
 use astli_preproc::{ExpandedToken, MacroTable, Session};
 use astli_syntax::{SyntaxKind, SyntaxKind::*, SyntaxNode, SyntaxToken};
 use astli_text::{Diagnostic, SourceId, Span};
@@ -208,7 +210,13 @@ pub(crate) struct Parser<T> {
     /// Where the stream ends for the rules reading it, innermost last: the
     /// end of a conditional branch, or of a brace block, each read alone.
     fences: Vec<Position>,
+    /// The entries no rule took, for [`Parser::or_verbatim`].
+    declined: HashSet<Entry>,
 }
+
+/// What decides how an entry of a body is read: where it starts, the scope,
+/// and the innermost fence.
+type Entry = (Position, Scope, Option<Position>);
 
 /// Which rule takes an entry of the body or list being parsed, through [`any`]
 /// or [`item::element`], with what an entry may say of the entries after it.
@@ -216,7 +224,7 @@ pub(crate) struct Parser<T> {
 /// A conditional region holds what the body around it does, so a flag that
 /// region's entries need is here; context for a rule below an entry is a
 /// parameter of that rule instead.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Scope {
     /// Outer module, interface, package, or description items.
     Item,
@@ -282,6 +290,7 @@ impl<T: Tokens> Parser<T> {
             scope: Scope::Item,
             pattern: false,
             fences: Vec::new(),
+            declined: HashSet::new(),
         }
     }
 
@@ -468,6 +477,24 @@ impl<T: Tokens> Parser<T> {
         self.abandon(marker);
         self.rollback(before);
         None
+    }
+
+    /// Parses an entry of a body with `rule`, or takes it as written if the
+    /// rule declines it.
+    ///
+    /// A `case` without its `endcase` declines only once its whole body is
+    /// parsed, and so does each unclosed one around it, which parses the body
+    /// again. An entry that was declined once is therefore not tried again:
+    /// the time would double with each level.
+    pub fn or_verbatim(&mut self, rule: impl FnOnce(&mut Self) -> Option<Completed>) {
+        let entry = (self.position(), self.scope, self.fence());
+        if !self.declined.contains(&entry) {
+            if rule(self).is_some() {
+                return;
+            }
+            self.declined.insert(entry);
+        }
+        verbatim::verbatim(self, verbatim::Context::Terminated);
     }
 
     /// Takes a `;` and completes `marker` as `kind`, or declines if there is

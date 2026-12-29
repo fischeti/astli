@@ -126,6 +126,25 @@ fn deep_nesting_round_trips() {
     }
 }
 
+#[test]
+fn unclosed_bodies_do_not_take_exponential_time() {
+    // Were the time to double with each, 50 in a row would never finish.
+    for (before, body, after) in [
+        ("initial begin ", "case (a) 1: b = 1; end case; ", "end"),
+        (
+            "initial begin ",
+            "randsequence (a) a : { b = 1; end sequence; ",
+            "end",
+        ),
+        ("", "case (a) 1: assign b = 1; end case; ", ""),
+        ("", "generate end generate; ", ""),
+        ("", "specify end specify; ", ""),
+    ] {
+        let text = format!("module m; {before}{}{after} endmodule", body.repeat(50));
+        check(&text, body);
+    }
+}
+
 /// The nearly-valid case: real text, cut where nobody would cut it.
 #[test]
 fn corpus_spliced_files_round_trip() {
