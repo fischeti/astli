@@ -33,3 +33,17 @@ module bench;
   t_t t;
   initial vif.valid = t.valid;
 endmodule
+
+// A label in an arm that is only another `if` or `case` names its block from
+// the scope around the outer one, as the labels of the outer one's arms do.
+module nested #(parameter int A = 1) (output logic o);
+  if (A > 0)
+    case (A)
+      1: begin : g_arm logic s; end
+      default: begin : g_other logic t; end
+    endcase
+  else begin : g_arm
+    logic s;
+  end
+  assign o = g_arm.s ^ g_other.t;
+endmodule

@@ -27,3 +27,10 @@
 34:11: vif -> variable vif at 31:18
 34:11: vif.valid -> variable valid at 6:9
 34:23: t -> variable t at 33:7
+40:7: A -> parameter A at 39:31
+41:11: A -> parameter A at 39:31
+48:10: o -> port o at 39:52
+48:14: g_arm -> block g_arm at 42:18
+48:14: g_arm.s -> variable s at 42:30
+48:24: g_other -> block g_other at 43:24
+48:24: g_other.t -> variable t at 43:38

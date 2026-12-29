@@ -499,29 +499,8 @@ impl Lower<'_> {
                     self.member(scope, item);
                 }
             }
-            ast::Item::IfStmt(stmt) => {
-                let mut arms = Vec::new();
-                self.generate_if(scope, &stmt, &mut arms);
-                self.push(scope, Member::GenerateIf(arms));
-            }
-            ast::Item::CaseStmt(stmt) => {
-                let Some(selector) = stmt.paren_expr() else {
-                    return self.opaque_member(scope, stmt.syntax());
-                };
-                let selector = self.paren(scope, &selector);
-                let mut arms = Vec::new();
-                for item in stmt.case_items() {
-                    let conditions = item.exprs().map(|expr| self.expr_of(scope, expr)).collect();
-                    let body = self.generate_body(scope, scope, item.item());
-                    arms.push(GenerateArm { conditions, body });
-                }
-                // What the grammar left unparsed among the arms cannot be
-                // placed in one, so it stands beside the `case`.
-                for verbatim in stmt.verbatims() {
-                    self.opaque_member(scope, verbatim.syntax());
-                }
-                self.push(scope, Member::GenerateCase { selector, arms });
-            }
+            ast::Item::IfStmt(stmt) => self.generate_if(scope, scope, &stmt),
+            ast::Item::CaseStmt(stmt) => self.generate_case(scope, scope, &stmt),
             ast::Item::ForStmt(stmt) => {
                 let Some(header) = stmt.header() else {
                     return self.opaque_member(scope, stmt.syntax());
@@ -1997,25 +1976,72 @@ impl Lower<'_> {
 
     // -------------------------------------------------------------- generate
 
-    /// Adds the arms of `stmt`, a generate `if`, and of the `else if`s after
-    /// it, to `arms`.
-    fn generate_if(&mut self, scope: ScopeId, stmt: &ast::IfStmt, arms: &mut Vec<GenerateArm>) {
-        let condition = self.condition(scope, stmt.condition(), stmt.syntax());
-        let body = self.generate_body(scope, scope, stmt.then_branch());
-        arms.push(GenerateArm {
-            conditions: vec![condition],
-            body,
-        });
-        match stmt.else_branch() {
-            Some(ast::Item::IfStmt(next)) => self.generate_if(scope, &next, arms),
-            Some(item) => {
-                let body = self.generate_body(scope, scope, Some(item));
-                arms.push(GenerateArm {
-                    conditions: Vec::new(),
-                    body,
-                });
+    /// A generate `if` standing in `scope`, flattened with the `else if`s
+    /// that follow it, the labels of its blocks declared in `names`.
+    fn generate_if(&mut self, names: ScopeId, scope: ScopeId, stmt: &ast::IfStmt) {
+        let mut arms = Vec::new();
+        let mut next = Some(stmt.clone());
+        while let Some(stmt) = next.take() {
+            let condition = self.condition(scope, stmt.condition(), stmt.syntax());
+            let body = self.generate_arm(names, scope, stmt.then_branch());
+            arms.push(GenerateArm {
+                conditions: vec![condition],
+                body,
+            });
+            match stmt.else_branch() {
+                Some(ast::Item::IfStmt(stmt)) => next = Some(stmt),
+                Some(item) => {
+                    let body = self.generate_arm(names, scope, Some(item));
+                    arms.push(GenerateArm {
+                        conditions: Vec::new(),
+                        body,
+                    });
+                }
+                None => {}
             }
-            None => {}
+        }
+        self.push(scope, Member::GenerateIf(arms));
+    }
+
+    /// A generate `case` standing in `scope`, the labels of its blocks
+    /// declared in `names`.
+    fn generate_case(&mut self, names: ScopeId, scope: ScopeId, stmt: &ast::CaseStmt) {
+        let Some(selector) = stmt.paren_expr() else {
+            return self.opaque_member(scope, stmt.syntax());
+        };
+        let selector = self.paren(scope, &selector);
+        let mut arms = Vec::new();
+        for item in stmt.case_items() {
+            let conditions = item.exprs().map(|expr| self.expr_of(scope, expr)).collect();
+            let body = self.generate_arm(names, scope, item.item());
+            arms.push(GenerateArm { conditions, body });
+        }
+        // What the grammar left unparsed among the arms cannot be placed in
+        // one, so it stands beside the `case`.
+        for verbatim in stmt.verbatims() {
+            self.opaque_member(scope, verbatim.syntax());
+        }
+        self.push(scope, Member::GenerateCase { selector, arms });
+    }
+
+    /// The scope of an arm of an `if` or a `case` standing in `scope`, the
+    /// labels of its blocks declared in `names`.
+    fn generate_arm(&mut self, names: ScopeId, scope: ScopeId, item: Option<ast::Item>) -> ScopeId {
+        match item {
+            Some(ast::Item::IfStmt(stmt)) => {
+                let body = self.scope(ScopeKind::Nested, Some(scope), None);
+                self.generate_if(names, body, &stmt);
+                body
+            }
+            // What is not lowered of a `case` stands in a scope of its own.
+            Some(ast::Item::CaseStmt(stmt))
+                if stmt.paren_expr().is_some() && stmt.verbatims().next().is_none() =>
+            {
+                let body = self.scope(ScopeKind::Nested, Some(scope), None);
+                self.generate_case(names, body, &stmt);
+                body
+            }
+            item => self.generate_body(names, scope, item),
         }
     }
 

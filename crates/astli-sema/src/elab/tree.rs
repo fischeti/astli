@@ -565,13 +565,8 @@ impl Elaboration {
                 }
                 // The block's own body is not built yet, so its conditions
                 // are evaluated in `cx`'s.
-                Member::GenerateIf(arms) => {
-                    if let Decision::Built(scope) = self.decide_if(cx, arms) {
-                        self.written(cx, scope, written);
-                    }
-                }
-                Member::GenerateCase { selector, arms } => {
-                    if let Decision::Built(scope) = self.decide_case(cx, *selector, arms) {
+                Member::GenerateIf(_) | Member::GenerateCase { .. } => {
+                    if let Decision::Built(scope) = self.decide(cx, member) {
                         self.written(cx, scope, written);
                     }
                 }
@@ -753,22 +748,9 @@ impl Elaboration {
                     }
                     _ => {}
                 },
-                Member::GenerateIf(arms) => {
+                Member::GenerateIf(_) | Member::GenerateCase { .. } => {
                     constructs += 1;
-                    match self.decide_if(cx, arms) {
-                        Decision::Built(scope) => {
-                            children.push(self.generate_block(cx, scope, named(scope, constructs)))
-                        }
-                        Decision::None => {}
-                        Decision::Undecided(scopes, reason, at) => children.push(Child {
-                            name: undecided(&scopes, constructs),
-                            kind: ChildKind::Undecided { scopes, reason, at },
-                        }),
-                    }
-                }
-                Member::GenerateCase { selector, arms } => {
-                    constructs += 1;
-                    match self.decide_case(cx, *selector, arms) {
+                    match self.decide(cx, member) {
                         Decision::Built(scope) => {
                             children.push(self.generate_block(cx, scope, named(scope, constructs)))
                         }
@@ -1041,6 +1023,28 @@ impl Elaboration {
                 symbol: owner,
             }),
             _ => None,
+        }
+    }
+
+    /// Which block of `construct`, a generate `if` or `case`, is built,
+    /// through those nested in its arms.
+    fn decide(&self, cx: Cx, construct: &Member) -> Decision {
+        let hir = &self.design[cx.file];
+        let decision = match construct {
+            Member::GenerateIf(arms) => self.decide_if(cx, arms),
+            Member::GenerateCase { selector, arms } => self.decide_case(cx, *selector, arms),
+            _ => unreachable!("no other construct has arms"),
+        };
+        match decision {
+            Decision::Built(arm) => match hir.nested(arm) {
+                Some(construct) => self.decide(cx, construct),
+                None => Decision::Built(arm),
+            },
+            Decision::Undecided(arms, reason, at) => {
+                let scopes = arms.into_iter().flat_map(|arm| hir.blocks(arm)).collect();
+                Decision::Undecided(scopes, reason, at)
+            }
+            Decision::None => Decision::None,
         }
     }
 

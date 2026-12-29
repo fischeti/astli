@@ -223,6 +223,24 @@ impl Hir {
         None
     }
 
+    /// The `if` or `case` that `arm`, an arm's scope, is without a block of
+    /// its own.
+    pub(crate) fn nested(&self, arm: ScopeId) -> Option<&Member> {
+        let arm = &self[arm];
+        (arm.kind == ScopeKind::Nested).then(|| &arm.members[0])
+    }
+
+    /// The blocks of which `arm`, an arm's scope, builds at most one: itself,
+    /// or those of the construct nested in it.
+    pub(crate) fn blocks(&self, arm: ScopeId) -> Vec<ScopeId> {
+        match self.nested(arm) {
+            Some(Member::GenerateIf(arms) | Member::GenerateCase { arms, .. }) => {
+                (arms.iter().flat_map(|arm| self.blocks(arm.body))).collect()
+            }
+            _ => vec![arm],
+        }
+    }
+
     /// The name of the interface in `expr`, a type's name: `bus_if` of
     /// `bus_if #(8).mp`, without its modport and its parameters.
     pub(crate) fn interface_name(&self, expr: ExprId) -> ExprId {
@@ -290,6 +308,10 @@ pub enum ScopeKind {
     /// A generate block, or the arm of a generate `if` or `case` written
     /// without one.
     Generate,
+    /// The arm of a generate `if` or `case` that is only another `if` or
+    /// `case`, written without a block. It is no scope of the hierarchy: the
+    /// blocks of the one inside it are named as the outer one's are.
+    Nested,
     /// A procedural `begin` or `fork` block.
     Block,
     /// A loop's header, which may declare its variables: a `for`'s, a

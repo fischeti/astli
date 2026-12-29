@@ -1,0 +1,20 @@
+top #(A = 32'sd1, B = 32'sd2, Unset = unknown)
+  genblk1
+    u_if: leaf #(I = 32'sd0)
+  genblk2
+    u_deep: leaf #(I = 32'sd0)
+  g_named
+    u_two: leaf #(I = 32'sd0)
+  genblk4
+    genblk1
+      u_block: leaf #(I = 32'sd0)
+  genblk5
+    genblk1[0]
+      genblk1
+        u_loop: leaf #(I = 32'sd0)
+  g_unset, genblk7: undecided
+  g_known, genblk8: undecided
+  g_path
+    u_set: leaf #(I = 32'sd7)
+  genblk10
+    u_last: leaf #(I = 32'sd0)

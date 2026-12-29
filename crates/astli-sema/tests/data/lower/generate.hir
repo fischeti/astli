@@ -24,3 +24,18 @@ module m
   generate : labelled
     var v: logic
   var in_region: logic
+module nested
+  parameter A: int = 1
+  if ((A > 0))
+    case (A)
+      1:
+        generate : g_one
+      default:
+        if ((A > 4))
+          generate : g_big
+  else
+    generate : g_one
+  if ((A > 0))
+    generate
+      if ((A > 1))
+        generate : g_inner
