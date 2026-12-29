@@ -1094,12 +1094,11 @@ drive strength and a delay are ignored, as synthesis ignores them. **Revisit
 when** a design to be lowered has one of them.
 **Where** `astli-ir/src/expr.rs`
 
-### An interface port of a top has no signals
+### An array of interfaces of more than one dimension has no signals
 
-Nothing is connected to it, so no body of the interface is built, and what
-the module reads and writes through it is `beyond` the module. So it is with
-an array of interfaces of more than one dimension. **Revisit when** a top
-to be lowered has one. **Where** `astli-ir/src/scopes.rs`
+What a module reads and writes through one is `beyond` the module.
+**Revisit when** a design to be lowered has one. **Where**
+`astli-ir/src/scopes.rs`
 
 ### A memory is printed as one register
 
