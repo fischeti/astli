@@ -220,7 +220,8 @@ impl<'b> Run<'b, '_> {
             let of = |(_, track): (SignalId, Track)| track;
             let given = resets.next_if(|it| it.0 == signal).map_or(vec![], of);
             let loaded = loads.next_if(|it| it.0 == signal).map_or(vec![], of);
-            for (bits, given, loaded) in split(&given, &loaded) {
+            for (bits, pieces) in split(&[&given, &loaded]) {
+                let (given, loaded) = (pieces[0], pieces[1]);
                 let width = bits.end - bits.start;
                 let value = match given {
                     None => None,

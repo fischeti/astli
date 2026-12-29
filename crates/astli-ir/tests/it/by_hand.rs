@@ -3,7 +3,7 @@
 //! mistake, does not.
 
 use astli_ir::{
-    Binary, Bits, Connection, Edge, Link, Module, Node, NodeKind, Op, Part, Printer, Reset,
+    Arm, Binary, Bits, Connection, Edge, Link, Module, Node, NodeKind, Op, Part, Printer, Reset,
     SignalId, Source, Uses, Value, ValueId, What,
 };
 use astli_sema::Driver;
@@ -68,14 +68,8 @@ impl Hand<'_> {
 
     fn mux(&mut self, select: ValueId, then: ValueId, other: ValueId) -> ValueId {
         let width = self.module[then].width;
-        self.value(
-            width,
-            Op::Mux {
-                select,
-                then,
-                other,
-            },
-        )
+        let arms = vec![Arm { select, then }];
+        self.value(width, Op::Mux { arms, other })
     }
 
     fn part(&self, name: &str, bits: Bits) -> Part {
@@ -232,7 +226,7 @@ module top (
   input logic [11:0] a, input logic [3:0] i, input logic [2:0] w, input logic b,
   output logic inverted, parity, picked, alone, table_o,
   output logic [3:0] nibble, sliced, over,
-  output logic [11:0] put, put_bit, cut, filled,
+  output logic [11:0] put, put_bit, cut, filled, chosen,
   output logic put_alone,
   output logic [19:0] joined
 );
@@ -256,6 +250,11 @@ module top (
     put_alone = i == 0 ? w[1] : b;
   end
   assign filled = b ? 'x : a;
+  always_comb
+    if (b) chosen = a;
+    else if (^a) chosen = a >> 1;
+    else if (w[0]) chosen = '1;
+    else chosen = '0;
   assign joined = {w[2], {4{b}}, a, 3'b101};
 endmodule
 ";
@@ -314,6 +313,13 @@ endmodule
         let undef = hand.value(12, Op::Undef);
         let some = hand.mux(b, undef, a);
         hand.assign("filled", some);
+        let first = hand.value(1, Op::Extract { of: w, low: 0 });
+        let (ones, zeros) = (hand.constant(12, 0xfff), hand.constant(12, 0));
+        // Two conditions may hold at once, and the first then counts.
+        let arms = [(b, a), (parity, shifted), (first, ones)];
+        let arms = arms.map(|(select, then)| Arm { select, then }).to_vec();
+        let chosen = hand.value(12, Op::Mux { arms, other: zeros });
+        hand.assign("chosen", chosen);
         let top = Op::Read {
             signal: hand.signal("w"),
             low: 2,

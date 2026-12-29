@@ -7,7 +7,7 @@ use std::ops::Range;
 use astli_sema::{Bit, Bits};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::{Binary, Op, SignalId, Source, Value, ValueId};
+use crate::{Arm, Binary, Op, SignalId, Source, Value, ValueId};
 
 /// The values made so far, each after those it is made of.
 #[derive(Default)]
@@ -178,38 +178,55 @@ impl Values {
         other: ValueId,
         source: Source,
     ) -> ValueId {
-        debug_assert_eq!(self.width(select), 1);
-        debug_assert_eq!(self.width(then), self.width(other), "arms of a mux");
-        match self.known(select) {
-            Some(bits) if bits.bit(0) == Bit::One => then,
-            Some(_) => other,
-            None if self.same(then, other) => then,
-            None => {
-                let op = Op::Mux {
-                    select,
-                    then,
-                    other,
-                };
-                self.push(op, self.width(then), source)
+        self.choose(vec![Arm { select, then }], other, source)
+    }
+
+    /// What the first of `arms` whose condition is 1 gives, or `other` where
+    /// none is.
+    pub fn choose(&mut self, arms: Vec<Arm>, mut other: ValueId, source: Source) -> ValueId {
+        let mut taken = Vec::with_capacity(arms.len());
+        for arm in arms {
+            debug_assert_eq!(self.width(arm.select), 1);
+            debug_assert_eq!(self.width(arm.then), self.width(other), "arms of a mux");
+            match self.known(arm.select).map(|bits| bits.bit(0)) {
+                Some(Bit::One) => {
+                    other = arm.then;
+                    break;
+                }
+                Some(_) => {}
+                None => taken.push(arm),
             }
         }
+        while let Some(last) = taken.pop_if(|arm| self.same(arm.then, other)) {
+            other = last.then;
+        }
+        if taken.is_empty() {
+            return other;
+        }
+        let width = self.width(other);
+        self.push(Op::Mux { arms: taken, other }, width, source)
     }
 
     /// What `op` makes of its operands, once some of them are known: folded,
-    /// and an arm of a mux that is not defined taken to be the other.
+    /// and an arm of a mux that is not defined taken to be another.
     pub fn folded(&mut self, op: Op, width: u64, source: Source) -> ValueId {
         let undefined = |id: ValueId| self.0[id.index()].op == Op::Undef;
         match op {
             Op::Not(of) => self.not(of, source),
             Op::Parity(of) => self.parity(of, source),
             Op::Binary { op, lhs, rhs } => self.binary(op, lhs, rhs, source),
-            Op::Mux { then, other, .. } if undefined(then) => other,
-            Op::Mux { then, other, .. } if undefined(other) => then,
             Op::Mux {
-                select,
-                then,
-                other,
-            } => self.mux(select, then, other, source),
+                mut arms,
+                mut other,
+            } => {
+                arms.retain(|arm| !undefined(arm.then));
+                if undefined(other)
+                    && let Some(last) = arms.pop()
+                {
+                    other = last.then;
+                }
+                self.choose(arms, other, source)
+            }
             Op::Extract { of, low } => self.extract(of, low, width, source),
             Op::Concat(parts) => self.concat(parts, source),
             op => self.push(op, width, source),
@@ -346,7 +363,10 @@ impl Values {
             found.push(id);
             match &self.0[id.index()].op {
                 Op::Concat(parts) => open.extend(parts),
-                Op::Mux { then, other, .. } => open.extend([then, other]),
+                Op::Mux { arms, other } => {
+                    open.extend(arms.iter().map(|arm| arm.then));
+                    open.push(*other);
+                }
                 Op::Extract { of, .. } | Op::Pick { of, .. } => open.push(*of),
                 _ => {}
             }
@@ -364,12 +384,13 @@ impl Values {
                 Op::Extract { of, low } if !was(of) => {
                     self.extract(settled[&of], low, width, source)
                 }
-                Op::Mux {
-                    select,
-                    then,
-                    other,
-                } if !was(then) || !was(other) => {
-                    self.mux(select, settled[&then], settled[&other], source)
+                Op::Mux { mut arms, other }
+                    if !was(other) || !arms.iter().all(|arm| was(arm.then)) =>
+                {
+                    for arm in &mut arms {
+                        arm.then = settled[&arm.then];
+                    }
+                    self.choose(arms, settled[&other], source)
                 }
                 Op::Pick { of, at, row } => self.within(id, (of, settled[&of]), (at, row), source),
                 _ => id,

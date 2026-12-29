@@ -53,6 +53,7 @@ module depends on its own body and on its children's ports alone.
 | I12 | An opaque node or connection says what stopped it, the innermost construct that did and where: one no tool makes hardware of, a queue or a `fork`; one that this crate alone does not lower, a gate; or something that sema does not read or know, which it reports itself | The two are not one fault: the first is the design's to fix, and the second no judgement of it. Told apart where lowering stops, so `check` needs no list of its own of what is synthesizable, which could differ from what lowers. |
 | I13 | A node names the process, assignment or gate that it is part of, and two things drive a variable where the nodes or instances of two write one bit. An opaque node counts as any other, and an `initial` as none; a write that is not certain clashes with nothing. A signal of an interface is compared in the module that holds the instance, with what each module given it drives | The clash is of the hardware built, so every `if` on a parameter, loop and call is taken as it lowers, and `check` has no second reading of them. Two loops that end at other values share the bits both write, and an arm that a parameter turns off writes nothing. |
 | I14 | A memory is a register that `Put`s write by row, not a kind of its own. A write to part of a row says which part, and no write is turned into an enable | What a reader makes of a memory, its ports, their number and what a read and a write of one row at once give, is a choice of its technology. The rows and the order of the writes are all of it that the source says. With an enable, each write's condition would be in the graph twice, and a byte enable written as the row read and changed would have to be recognised again. |
+| I15 | A `Mux` has any number of arms, each with a condition of its own, and the first whose condition is 1 counts. A `case` is one with an arm for each item, a `unique` or `priority` `if` one with an arm for each of its conditions, and any other `if` and a `?:` one with a single arm | As a chain of two-way choices a `case` has lost that its items exclude each other: a synthesis tool has to find that again, and builds larger logic where it does not. A condition is a value like any other, `sel == 2'd1`, so a pattern, a range and a label that is no constant need no form of their own, and items that overlap keep their order. Whether two conditions exclude each other, their constants show. What `unique` promises beyond that is not recorded. |
 
 ## How the language lowers
 
@@ -90,11 +91,11 @@ What a variable starts as is all it ever holds where nothing writes it, not
 even an `initial`. If it is a constant, as a table's is, an `Assign` drives it.
 
 A process is run symbolically: each variable it writes holds a value, and a
-branch runs both arms from one state and joins each variable they differ in
-with a `Mux`. A loop unrolls and a call inlines. What a variable holds at the
-end is its data; the paths on which it is not written are the enable's, but
-for a register written at an index. Bits written on different paths are parts
-of their own, each with its enable:
+branch runs its arms from one state and joins each variable they differ in with
+a `Mux`, a `case` all of its items at once (I15). A loop unrolls and a call
+inlines. What a variable holds at the end is its data; the paths on which it is
+not written are the enable's, but for a register written at an index. Bits
+written on different paths are parts of their own, each with its enable:
 
 | The process | Gives |
 | --- | --- |

@@ -51,12 +51,10 @@ pub enum Op {
         lhs: ValueId,
         rhs: ValueId,
     },
-    /// `then` where the one-bit `select` is 1, else `other`.
-    Mux {
-        select: ValueId,
-        then: ValueId,
-        other: ValueId,
-    },
+    /// The value of the first of `arms`, of which there is one at least,
+    /// whose condition is 1, or `other` where none is. A `case` is one, with
+    /// an arm for each item, and an `if` has one arm.
+    Mux { arms: Vec<Arm>, other: ValueId },
     /// The bits of `of` from `low` up, all of them bits it has.
     Extract { of: ValueId, low: u64 },
     /// The operands side by side, the most significant first.
@@ -73,6 +71,14 @@ pub enum Op {
         low: u64,
         with: ValueId,
     },
+}
+
+/// A choice of a [`Mux`](Op::Mux).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Arm {
+    /// One bit: whether it is chosen, where no arm before it is.
+    pub select: ValueId,
+    pub then: ValueId,
 }
 
 /// An operation on two words of one width. It gives as many bits, a
@@ -118,13 +124,11 @@ impl Op {
                 f(lhs);
                 f(rhs);
             }
-            Op::Mux {
-                select,
-                then,
-                other,
-            } => {
-                f(select);
-                f(then);
+            Op::Mux { arms, other } => {
+                for arm in arms {
+                    f(&mut arm.select);
+                    f(&mut arm.then);
+                }
                 f(other);
             }
             Op::Concat(parts) => parts.iter_mut().for_each(f),

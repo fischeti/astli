@@ -9,7 +9,7 @@ use astli_sema::SymbolRef;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::build::Values;
-use crate::{Binary, SignalId, Source, ValueId};
+use crate::{Arm, Binary, SignalId, Source, ValueId};
 
 /// A variable a process may write: a signal of the module, or one that a
 /// block of the process, or a function it calls, declares.
@@ -448,34 +448,32 @@ impl Held {
                 let each = arms.iter().map(|(_, arm)| arm.get(&key).unwrap_or(&base));
                 fill(values, &mut after, each, source);
             }
+            let arms: Vec<(ValueId, &[Piece])> = (arms.iter())
+                .map(|(condition, arm)| (*condition, &arm.get(&key).unwrap_or(&base)[..]))
+                .collect();
             let picked = matches!(key.0, Variable::Signal(signal) if self.picked.contains(&signal));
-            for (condition, arm) in arms.iter().rev() {
-                let arm = arm.get(&key).unwrap_or(&base);
-                let joined = picked
-                    .then(|| self.join_picked(values, *condition, key.0, arm, &after, source));
-                after = match joined.flatten() {
-                    Some(joined) => joined,
-                    None => self.join(values, *condition, arm, &after, source),
-                };
-            }
+            let joined = picked.then(|| self.join_picked(values, key.0, &arms, &after, source));
+            after = match joined.flatten() {
+                Some(joined) => joined,
+                None => self.join(values, &arms, &after, source),
+            };
             *self.edit(key) = after;
         }
     }
 
     /// [`join`](Self::join) for a signal an index picked bits of: a bit that
-    /// either path wrote is written on both, with what it held where one did
+    /// some path wrote is written on all, with what it held where one did
     /// not, and bits that touch stay one value.
     fn join_picked(
         &self,
         values: &mut Values,
-        condition: ValueId,
         variable: Variable,
-        then: &Track,
-        other: &Track,
+        arms: &[(ValueId, &[Piece])],
+        other: &[Piece],
         source: Source,
     ) -> Option<Track> {
         let mut runs: Vec<Range<u64>> = Vec::new();
-        for (bits, ..) in split(then, other) {
+        for (bits, _) in split(&tracks(arms, other)) {
             match runs.last_mut() {
                 Some(run) if run.end == bits.start => run.end = bits.end,
                 _ => runs.push(bits),
@@ -483,37 +481,53 @@ impl Held {
         }
         let mut joined = Track::with_capacity(runs.len());
         for bits in runs {
-            let one = self.read_of(values, variable, then, bits.clone(), source)?;
-            let two = self.read_of(values, variable, other, bits.clone(), source)?;
+            let mut read = |track| self.read_of(values, variable, track, bits.clone(), source);
+            let chosen = (arms.iter())
+                .map(|&(select, track)| {
+                    let then = read(track)?;
+                    Some(Arm { select, then })
+                })
+                .collect::<Option<Vec<_>>>()?;
+            let other = read(other)?;
             joined.push(Piece {
                 bits,
-                value: values.mux(condition, one, two, source),
+                value: values.choose(chosen, other, source),
                 when: When::Always,
             });
         }
         Some(joined)
     }
 
-    /// `then` where `condition` is 1, else `other`.
+    /// The first of `arms` whose condition is 1, or `other` where none is.
     fn join(
         &mut self,
         values: &mut Values,
-        condition: ValueId,
-        then: &Track,
-        other: &Track,
+        arms: &[(ValueId, &[Piece])],
+        other: &[Piece],
         source: Source,
     ) -> Track {
         let mut joined = Track::new();
-        for (bits, then, other) in split(then, other) {
-            let mut value = |piece: Option<&Piece>| Some(cut(values, piece?, &bits, source));
-            let (one, two) = (value(then), value(other));
-            let value = match (one, two) {
-                (Some(one), Some(two)) => values.mux(condition, one, two, source),
-                (one, two) => one.or(two).expect("a piece of either"),
+        for (bits, pieces) in split(&tracks(arms, other)) {
+            let (last, pieces) = pieces.split_last().expect("what no arm gives");
+            let mut given = Vec::with_capacity(arms.len());
+            for (&(select, _), piece) in arms.iter().zip(pieces) {
+                if let Some(piece) = piece {
+                    let then = cut(values, piece, &bits, source);
+                    given.push(Arm { select, then });
+                }
+            }
+            // What the paths that do not write the bits have there is free.
+            let rest = match last {
+                Some(last) => cut(values, last, &bits, source),
+                None => given.pop().expect("a piece of one of them").then,
             };
-            let when = |piece: Option<&Piece>| piece.map(|piece| piece.when);
-            // Neither condition is a constant 0, but what they make may be.
-            if let Some(when) = self.met(values, condition, when(then), when(other), source) {
+            let value = values.choose(given, rest, source);
+            let mut when = last.map(|piece| piece.when);
+            for (&(select, _), piece) in arms.iter().zip(pieces).rev() {
+                when = self.met(values, select, piece.map(|it| it.when), when, source);
+            }
+            // No condition is a constant 0, but what they make may be.
+            if let Some(when) = when {
                 joined.push(Piece { bits, value, when });
             }
         }
@@ -609,16 +623,15 @@ impl Held {
                 ..piece
             }];
             // Of the rest of the variable only `now` has any.
-            let within: Track = (split(&always, now).into_iter())
-                .filter(|(_, then, _)| then.is_some())
-                .filter_map(|(bits, _, now)| {
-                    let now = now?;
+            let within: Track = (split(&[&always, now]).into_iter())
+                .filter_map(|(bits, pieces)| {
+                    let (_, now) = (pieces[0]?, pieces[1]?);
                     let value = cut(values, now, &bits, source);
                     let when = now.when;
                     Some(Piece { bits, value, when })
                 })
                 .collect();
-            for piece in self.join(values, condition, &always, &within, source) {
+            for piece in self.join(values, &[(condition, &always)], &within, source) {
                 put(values, &mut track, piece, source);
             }
         }
@@ -672,28 +685,35 @@ fn put(values: &mut Values, track: &mut Track, piece: Piece, source: Source) {
     track.splice(first..last, kept);
 }
 
-/// The bits either of two tracks has, cut where a piece of one of them
-/// starts or ends, with the piece each has there.
-pub(crate) fn split<'t>(
-    one: &'t [Piece],
-    two: &'t [Piece],
-) -> Vec<(Range<u64>, Option<&'t Piece>, Option<&'t Piece>)> {
-    let mut cuts: Vec<u64> = (one.iter().chain(two))
+/// What each of `arms` wrote, and then `other`.
+fn tracks<'t>(arms: &[(ValueId, &'t [Piece])], other: &'t [Piece]) -> Vec<&'t [Piece]> {
+    (arms.iter().map(|&(_, track)| track))
+        .chain([other])
+        .collect()
+}
+
+/// The bits any of `tracks` has, cut where a piece of one of them starts or
+/// ends, with the piece each has there.
+pub(crate) fn split<'t>(tracks: &[&'t [Piece]]) -> Vec<(Range<u64>, Vec<Option<&'t Piece>>)> {
+    let mut cuts: Vec<u64> = (tracks.iter().copied().flatten())
         .flat_map(|piece| [piece.bits.start, piece.bits.end])
         .collect();
     cuts.sort_unstable();
     cuts.dedup();
-    let (mut one, mut two) = (one.iter().peekable(), two.iter().peekable());
+    let mut tracks: Vec<_> = (tracks.iter())
+        .map(|track| track.iter().peekable())
+        .collect();
     let mut found = Vec::with_capacity(cuts.len());
     for ends in cuts.windows(2) {
         let bits = ends[0]..ends[1];
-        let at = |pieces: &mut std::iter::Peekable<std::slice::Iter<'t, Piece>>| {
-            while pieces.next_if(|it| it.bits.end <= bits.start).is_some() {}
-            pieces.peek().copied().filter(|it| it.bits.start < bits.end)
-        };
-        let (first, second) = (at(&mut one), at(&mut two));
-        if first.is_some() || second.is_some() {
-            found.push((bits, first, second));
+        let pieces: Vec<_> = (tracks.iter_mut())
+            .map(|track| {
+                while track.next_if(|it| it.bits.end <= bits.start).is_some() {}
+                track.peek().copied().filter(|it| it.bits.start < bits.end)
+            })
+            .collect();
+        if pieces.iter().any(Option::is_some) {
+            found.push((bits, pieces));
         }
     }
     found
@@ -713,18 +733,19 @@ fn fill<'t>(
             .collect()
     };
     let every = arms.map(sure).reduce(|every, arm| {
-        (split(&every, &arm).into_iter())
-            .filter_map(|(bits, one, two)| {
-                two?;
+        (split(&[&every, &arm]).into_iter())
+            .filter_map(|(bits, pieces)| {
+                let (one, _) = (pieces[0]?, pieces[1]?);
                 Some(Piece {
                     bits,
-                    ..one?.clone()
+                    ..one.clone()
                 })
             })
             .collect()
     });
     let held = after.clone();
-    for (bits, needed, has) in split(&every.unwrap_or_default(), &held) {
+    for (bits, pieces) in split(&[&every.unwrap_or_default(), &held]) {
+        let (needed, has) = (pieces[0], pieces[1]);
         if needed.is_none() || has.is_some_and(|it| it.when == When::Always) {
             continue;
         }

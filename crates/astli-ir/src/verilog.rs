@@ -479,14 +479,14 @@ impl<'p> Print<'p> {
                     (_, false) => format!("{lhs} {text} {rhs}"),
                 }
             }
-            Op::Mux {
-                select,
-                then,
-                other,
-            } => {
-                let select = self.of_width(*select, 1);
-                let then = self.of_width(*then, width);
-                format!("{select} ? {then} : {}", self.of_width(*other, width))
+            Op::Mux { arms, other } => {
+                let mut text = String::new();
+                for arm in arms {
+                    let select = self.of_width(arm.select, 1);
+                    let then = self.of_width(arm.then, width);
+                    write!(text, "{select} ? {then} : ").unwrap();
+                }
+                text + &self.of_width(*other, width)
             }
             Op::Extract { of, low } => {
                 let from = self.width(*of);
