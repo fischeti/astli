@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use astli_sema::SymbolRef;
+use astli_syntax::SyntaxKind::{self, *};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::build::Values;
@@ -31,6 +32,25 @@ pub(crate) enum Region {
     Loop,
     /// By a `continue`.
     Iteration,
+}
+
+/// What a `unique`, `unique0` or `priority` says of the conditions of a
+/// choice.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Promise {
+    /// One of them is 1.
+    pub complete: bool,
+    /// No two of them are.
+    pub unique: bool,
+}
+
+impl Promise {
+    pub fn of(qualifier: Option<SyntaxKind>) -> Promise {
+        Promise {
+            complete: matches!(qualifier, Some(UNIQUE_KW | PRIORITY_KW)),
+            unique: matches!(qualifier, Some(UNIQUE_KW | UNIQUE0_KW)),
+        }
+    }
 }
 
 /// When an assignment is seen: by the statements after it, or once the
@@ -427,19 +447,25 @@ impl Held {
     pub fn join_left(&mut self, values: &mut Values, kept: usize, source: Source) {
         for (left, _) in self.open.split_off(kept).into_iter().rev() {
             let rest = self.leave_branch();
-            self.choose(values, &[(left, Branch::new())], &rest, false, source);
+            self.choose(
+                values,
+                &[(left, Branch::new())],
+                &rest,
+                Promise::default(),
+                source,
+            );
         }
     }
 
     /// Goes on from the first of `arms` whose condition is 1, or from `rest`
-    /// where none is. Where that cannot be, as `complete` says, bits that
+    /// where none is. Where that cannot be, as `promise` says, bits that
     /// every arm writes are undefined there rather than left alone.
     pub fn choose(
         &mut self,
         values: &mut Values,
         arms: &[(ValueId, Branch)],
         rest: &Branch,
-        complete: bool,
+        promise: Promise,
         source: Source,
     ) {
         let mut keys: Vec<Key> = (arms.iter().map(|(_, arm)| arm).chain([rest]))
@@ -451,7 +477,7 @@ impl Held {
             let base = self.tracks.get(&key).cloned().unwrap_or_default();
             let of = |branch: &Branch| branch.get(&key).cloned();
             let mut after = of(rest).unwrap_or_else(|| base.clone());
-            if complete {
+            if promise.complete {
                 let each = arms.iter().map(|(_, arm)| arm.get(&key).unwrap_or(&base));
                 fill(values, &mut after, each, source);
             }
@@ -459,10 +485,11 @@ impl Held {
                 .map(|(condition, arm)| (*condition, &arm.get(&key).unwrap_or(&base)[..]))
                 .collect();
             let picked = matches!(key.0, Variable::Signal(signal) if self.picked.contains(&signal));
-            let joined = picked.then(|| self.join_picked(values, key.0, &arms, &after, source));
+            let joined = picked
+                .then(|| self.join_picked(values, key.0, &arms, &after, promise.unique, source));
             after = match joined.flatten() {
                 Some(joined) => joined,
-                None => self.join(values, &arms, &after, source),
+                None => self.join(values, &arms, &after, promise.unique, source),
             };
             *self.edit(key) = after;
         }
@@ -477,6 +504,7 @@ impl Held {
         variable: Variable,
         arms: &[(ValueId, &[Piece])],
         other: &[Piece],
+        unique: bool,
         source: Source,
     ) -> Option<Track> {
         let mut runs: Vec<Range<u64>> = Vec::new();
@@ -498,7 +526,7 @@ impl Held {
             let other = read(other)?;
             joined.push(Piece {
                 bits,
-                value: values.choose(chosen, other, source),
+                value: values.choose(chosen, other, unique, source),
                 when: When::Always,
             });
         }
@@ -511,6 +539,7 @@ impl Held {
         values: &mut Values,
         arms: &[(ValueId, &[Piece])],
         other: &[Piece],
+        unique: bool,
         source: Source,
     ) -> Track {
         let mut joined = Track::new();
@@ -528,7 +557,7 @@ impl Held {
                 Some(last) => cut(values, last, &bits, source),
                 None => given.pop().expect("a piece of one of them").then,
             };
-            let value = values.choose(given, rest, source);
+            let value = values.choose(given, rest, unique, source);
             let mut when = last.map(|piece| piece.when);
             for (&(select, _), piece) in arms.iter().zip(pieces).rev() {
                 when = self.met(values, select, piece.map(|it| it.when), when, source);
@@ -638,7 +667,7 @@ impl Held {
                     Some(Piece { bits, value, when })
                 })
                 .collect();
-            for piece in self.join(values, &[(condition, &always)], &within, source) {
+            for piece in self.join(values, &[(condition, &always)], &within, false, source) {
                 put(values, &mut track, piece, source);
             }
         }

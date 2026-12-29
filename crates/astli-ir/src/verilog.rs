@@ -471,7 +471,8 @@ impl<'p> Print<'p> {
                     (_, false) => format!("{lhs} {text} {rhs}"),
                 }
             }
-            Op::Mux { arms, other } => {
+            // The first arm counts, `unique` or not.
+            Op::Mux { arms, other, .. } => {
                 let mut text = String::new();
                 for arm in arms {
                     let select = self.of_width(arm.select, 1);

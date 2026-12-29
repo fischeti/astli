@@ -69,7 +69,14 @@ impl Hand<'_> {
     fn mux(&mut self, select: ValueId, then: ValueId, other: ValueId) -> ValueId {
         let width = self.module[then].width;
         let arms = vec![Arm { select, then }];
-        self.value(width, Op::Mux { arms, other })
+        self.value(
+            width,
+            Op::Mux {
+                arms,
+                other,
+                unique: false,
+            },
+        )
     }
 
     fn part(&self, name: &str, bits: Bits) -> Part {
@@ -318,7 +325,14 @@ endmodule
         // Two conditions may hold at once, and the first then counts.
         let arms = [(b, a), (parity, shifted), (first, ones)];
         let arms = arms.map(|(select, then)| Arm { select, then }).to_vec();
-        let chosen = hand.value(12, Op::Mux { arms, other: zeros });
+        let chosen = hand.value(
+            12,
+            Op::Mux {
+                arms,
+                other: zeros,
+                unique: false,
+            },
+        );
         hand.assign("chosen", chosen);
         let top = Op::Read {
             signal: hand.signal("w"),

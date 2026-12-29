@@ -183,12 +183,19 @@ impl Values {
         other: ValueId,
         source: Source,
     ) -> ValueId {
-        self.choose(vec![Arm { select, then }], other, source)
+        self.choose(vec![Arm { select, then }], other, false, source)
     }
 
     /// What the first of `arms` whose condition is 1 gives, or `other` where
-    /// none is.
-    pub fn choose(&mut self, arms: Vec<Arm>, mut other: ValueId, source: Source) -> ValueId {
+    /// none is. `unique` is what the source says of all of them, and so of
+    /// the ones that are left.
+    pub fn choose(
+        &mut self,
+        arms: Vec<Arm>,
+        mut other: ValueId,
+        unique: bool,
+        source: Source,
+    ) -> ValueId {
         let mut taken = Vec::with_capacity(arms.len());
         for arm in arms {
             debug_assert_eq!(self.width(arm.select), 1);
@@ -209,7 +216,12 @@ impl Values {
             return other;
         }
         let width = self.width(other);
-        self.push(Op::Mux { arms: taken, other }, width, source)
+        let op = Op::Mux {
+            unique: unique && taken.len() > 1,
+            arms: taken,
+            other,
+        };
+        self.push(op, width, source)
     }
 
     /// What `op` makes of its operands, once some of them are known: folded,
@@ -223,6 +235,7 @@ impl Values {
             Op::Mux {
                 mut arms,
                 mut other,
+                unique,
             } => {
                 arms.retain(|arm| !undefined(arm.then));
                 if undefined(other)
@@ -230,7 +243,7 @@ impl Values {
                 {
                     other = last.then;
                 }
-                self.choose(arms, other, source)
+                self.choose(arms, other, unique, source)
             }
             Op::Extract { of, low } => self.extract(of, low, width, source),
             Op::Concat(parts) => self.concat(parts, source),
@@ -368,7 +381,7 @@ impl Values {
             found.push(id);
             match &self.0[id.index()].op {
                 Op::Concat(parts) => open.extend(parts),
-                Op::Mux { arms, other } => {
+                Op::Mux { arms, other, .. } => {
                     open.extend(arms.iter().map(|arm| arm.then));
                     open.push(*other);
                 }
@@ -389,13 +402,15 @@ impl Values {
                 Op::Extract { of, low } if !was(of) => {
                     self.extract(settled[&of], low, width, source)
                 }
-                Op::Mux { mut arms, other }
-                    if !was(other) || !arms.iter().all(|arm| was(arm.then)) =>
-                {
+                Op::Mux {
+                    mut arms,
+                    other,
+                    unique,
+                } if !was(other) || !arms.iter().all(|arm| was(arm.then)) => {
                     for arm in &mut arms {
                         arm.then = settled[&arm.then];
                     }
-                    self.choose(arms, settled[&other], source)
+                    self.choose(arms, settled[&other], unique, source)
                 }
                 Op::Pick { of, at, row } => self.within(id, (of, settled[&of]), (at, row), source),
                 _ => id,
