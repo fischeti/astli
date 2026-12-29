@@ -14,7 +14,8 @@ pub const NOT_SYNTHESIZABLE: Code = Code("not-synthesizable");
 /// What one module says of itself.
 struct Said {
     drives: Drives,
-    /// What of it is not lowered, and what that stands in.
+    /// What of it is not lowered, or to a register that no flip-flop is, and
+    /// what that stands in.
     opaque: Vec<(Stopped, Source)>,
     /// The modules it instantiates.
     below: Vec<ModuleId>,
@@ -33,7 +34,10 @@ pub fn check(
     synthesized: &[BodyId],
 ) -> Vec<(FileId, Diagnostic)> {
     let modules = Modules::new(elaboration, built);
-    let said = modules.each(|module| Said::of(&modules, &module));
+    let said = modules.each(|mut module| {
+        modules.settle_resets(&mut module);
+        Said::of(&modules, &module)
+    });
     let drives: Vec<&Drives> = said.iter().map(|it| &it.drives).collect();
     let mut found = drivers::clashes(&modules, &drives);
     let mut open: Vec<ModuleId> = (synthesized.iter())
@@ -72,6 +76,16 @@ impl Said {
             NodeKind::Opaque(stopped) => Some((stopped, node.source)),
             _ => None,
         });
+        let resets = module.nodes.iter().filter_map(|node| match node.kind {
+            NodeKind::Reg {
+                reset: Some(reset), ..
+            } if !module.is_constant(reset.value) => {
+                let why = Why::Unlowered("an asynchronous reset to a value that is no constant");
+                let source = node.source;
+                Some((Stopped { why, source }, source))
+            }
+            _ => None,
+        });
         let connections = module.instances.iter().flat_map(|it| &it.connections);
         let links = connections.filter_map(|connection| match connection.link {
             Link::Opaque(stopped) => Some((stopped, stopped.source)),
@@ -79,7 +93,7 @@ impl Said {
         });
         Said {
             drives: Drives::of(modules, module),
-            opaque: nodes.chain(links).collect(),
+            opaque: nodes.chain(resets).chain(links).collect(),
             below: (module.instances.iter())
                 .filter_map(|instance| match instance.of {
                     Of::Module(id) => Some(id),

@@ -25,12 +25,16 @@ module top (
   output wire seen_o,
   output wire [7:0] tied_o,
   output wire [7:0] chained_o,
-  output wire [15:0] fields_o
+  output wire [15:0] fields_o,
+  output wire [7:0] loaded_o,
+  output wire [7:0] partly_o,
+  output wire [7:0] booted_o
 );
   wire [7:0] tied;
   wire [7:0] first;
   wire [7:0] second;
   wire [15:0] pairs;
+  wire [7:0] half;
   wire [7:0] v9 = sel_i ? a_i : b_i;
   wire v12 = ~rst_ni;
   wire [7:0] v16 = v12 ? 8'h0 : a_i;
@@ -38,15 +42,16 @@ module top (
   wire v32 = clr_i | 1'h0;
   wire [7:0] v35 = v32 ? 8'h0 : a_i;
   wire v45 = rst_ni & en_i;
-  wire [7:0] v61 = a_i ^ b_i;
-  wire v62 = v61[0];
-  wire v64 = v62 & en_i;
-  wire [3:0] v71 = sel_i ? swapped_o[3:0] : a_i[3:0];
-  wire [3:0] v78 = sel_i ? b_i[3:0] : a_i[5:2];
-  wire [1:0] v81 = en_i ? 2'h0 : a_i[1:0];
-  wire [3:0] v83 = en_i ? 4'h0 : v78;
-  wire [1:0] v85 = en_i ? 2'h0 : a_i[7:6];
-  wire [7:0] v86 = {v85, v83, v81};
+  wire [7:0] v64 = a_i ^ b_i;
+  wire [7:0] v72 = a_i ^ b_i;
+  wire v73 = v72[0];
+  wire v75 = v73 & en_i;
+  wire [3:0] v82 = sel_i ? swapped_o[3:0] : a_i[3:0];
+  wire [3:0] v89 = sel_i ? b_i[3:0] : a_i[5:2];
+  wire [1:0] v92 = en_i ? 2'h0 : a_i[1:0];
+  wire [3:0] v94 = en_i ? 4'h0 : v89;
+  wire [1:0] v96 = en_i ? 2'h0 : a_i[7:6];
+  wire [7:0] v97 = {v96, v94, v92};
   reg [7:0] r0;
   always @(posedge clk_i)
     r0 <= a_i;
@@ -116,38 +121,71 @@ module top (
     if (!rst_ni) r19 <= 8'h21;
     else r19 <= b_i;
   assign chained_o = r19;
-  reg [7:0] r20;
-  always @(posedge clk_i)
-    r20 <= v61;
-  assign blocked_o = r20;
-  reg [3:0] r21;
-  always @(posedge clk_i)
-    if (sel_i) r21 <= swapped_o[7:4];
-  assign swapped_o[3:0] = r21;
-  reg [3:0] r22;
-  always @(posedge clk_i)
-    if (en_i) r22 <= v71;
-  assign swapped_o[7:4] = r22;
-  reg r23;
-  always @(posedge clk_i)
-    r23 <= v64;
-  assign seen_o = r23;
+  assign half[3:0] = 4'h5;
+  assign half[7:4] = a_i[3:0];
+  reg [7:0] r22;
+  always @(posedge clk_i or negedge rst_ni)
+    if (!rst_ni) r22 <= v64;
+    else if (en_i) r22 <= b_i;
+  assign loaded_o = r22;
+  reg [7:0] r23;
+  always @(posedge clk_i or negedge rst_ni)
+    if (!rst_ni) r23 <= half;
+    else if (en_i) r23 <= loaded_o;
+  assign partly_o = r23;
   reg [7:0] r24;
   always @(posedge clk_i)
-    r24 <= v86;
-  assign last_o = r24;
-  reg [7:0] r25;
+    r24 <= v72;
+  assign blocked_o = r24;
+  reg [3:0] r25;
   always @(posedge clk_i)
-    r25 <= a_i;
-  assign delayed_o = r25;
-  reg [7:0] r27;
-  always @(posedge clk_i or negedge rst_ni)
-    if (!rst_ni) r27 <= 8'h13;
-    else r27 <= a_i;
-  assign fields_o[7:0] = r27;
+    if (sel_i) r25 <= swapped_o[7:4];
+  assign swapped_o[3:0] = r25;
+  reg [3:0] r26;
+  always @(posedge clk_i)
+    if (en_i) r26 <= v82;
+  assign swapped_o[7:4] = r26;
+  reg r27;
+  always @(posedge clk_i)
+    r27 <= v75;
+  assign seen_o = r27;
   reg [7:0] r28;
+  always @(posedge clk_i)
+    r28 <= v97;
+  assign last_o = r28;
+  reg [7:0] r29;
+  always @(posedge clk_i)
+    r29 <= a_i;
+  assign delayed_o = r29;
+  reg [7:0] r31;
   always @(posedge clk_i or negedge rst_ni)
-    if (!rst_ni) r28 <= 8'h21;
-    else r28 <= a_i;
-  assign fields_o[15:8] = r28;
+    if (!rst_ni) r31 <= 8'h13;
+    else r31 <= a_i;
+  assign fields_o[7:0] = r31;
+  reg [7:0] r32;
+  always @(posedge clk_i or negedge rst_ni)
+    if (!rst_ni) r32 <= 8'h21;
+    else r32 <= a_i;
+  assign fields_o[15:8] = r32;
+  booted u_booted (
+    .clk_i(clk_i),
+    .rst_ni(rst_ni),
+    .boot_i(8'h40),
+    .d_i(a_i),
+    .q_o(booted_o)
+  );
+endmodule
+
+module booted (
+  input wire clk_i,
+  input wire rst_ni,
+  input wire [7:0] boot_i,
+  input wire [7:0] d_i,
+  output wire [7:0] q_o
+);
+  reg [7:0] r0;
+  always @(posedge clk_i or negedge rst_ni)
+    if (!rst_ni) r0 <= boot_i;
+    else r0 <= d_i;
+  assign q_o = r0;
 endmodule

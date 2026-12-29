@@ -150,6 +150,13 @@ pub struct Module {
     pub instances: Vec<Instance>,
 }
 
+impl Module {
+    /// Whether `value` is made of constants alone.
+    pub fn is_constant(&self, value: ValueId) -> bool {
+        follow::behind(self, value, 0..self[value].width).is_empty()
+    }
+}
+
 impl Index<SignalId> for Module {
     type Output = Signal;
 
@@ -290,7 +297,9 @@ pub enum Edge {
 }
 
 /// Gives a register `value` from the edge of `signal` on, for as long as it
-/// stays at the level the edge leads to.
+/// stays at the level the edge leads to. One that is no constant is taken at
+/// that edge, and at each of the clock's until `signal` changes back;
+/// [`Modules::settle_resets`] finds those the design makes one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Reset {
     pub signal: ValueId,

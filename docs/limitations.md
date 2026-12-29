@@ -1051,7 +1051,7 @@ One that
 - writes one bit or word of many, by a computed index, and waits for no edge
   without having written them all, or shares them with another process, as
   each port of a memory with two does,
-- resets a register asynchronously to what is no constant,
+- resets a register asynchronously on some paths only,
 - waits for more than two edges, for an `edge` or with an `iff`, or for an
   edge within its body,
 - reads a variable of a block before writing it, or gives one its initial
@@ -1062,12 +1062,14 @@ One that
 
 A gate is opaque too, and so is the table of a primitive a design declares.
 Below a synthesized top `check` reports each as `unsupported-construct`, and so
-it does the next section's. Such a node says which bits it reads and writes,
-not what it computes ([`ir.md`](ir.md)), and errs towards too much: a write in
-a branch whose condition is a constant 0 counts, and so do all the reads and
-writes of a function, whatever it is called with. **Revisit when** a design to
-be lowered has one of them. The benchmarks have three such loops and two such
-memories, and what else is opaque in them writes a `z` or is for simulation.
+it does the next section's, and a register that resets asynchronously to what
+is no constant, or to an input that two instances give different ones. Such a
+node says which bits it reads and writes, not what it computes
+([`ir.md`](ir.md)), and errs towards too much: a write in a branch whose
+condition is a constant 0 counts, and so do all the reads and writes of a
+function, whatever it is called with. **Revisit when** a design to be lowered
+has one of them. The benchmarks have three such loops and two such memories,
+and what else is opaque in them writes a `z` or is for simulation.
 **Where** `astli-ir/src/process.rs`, `astli-ir/src/uses.rs`
 
 ### Some assignments and connections are opaque
