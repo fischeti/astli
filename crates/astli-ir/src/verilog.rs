@@ -2,7 +2,9 @@
 
 use std::fmt::Write;
 
-use astli_sema::{Bit, FileId, SymbolKind, SymbolRef};
+use astli_sema::{
+    Bit, FileId, Hierarchy, ParameterValue, PortEntry, SymbolKind, SymbolRef, Value as Given,
+};
 use astli_syntax::SyntaxKind::*;
 use astli_syntax::spelled_name;
 use astli_text::{Code, Diagnostic, Span};
@@ -30,10 +32,17 @@ pub const NOT_PRINTED: Code = Code("not-printed");
 /// A module is printed whole or not at all: whatever of it is not lowered
 /// is an error of its own. It stands with the modules it instantiates, each
 /// printed, or refused, on its own.
+///
+/// An `extern` one is not printed, its text empty: what reads the Verilog
+/// has it from a library. An instance of it is of the name declared, whatever
+/// its parameters, and is given those that are not at their defaults.
 pub struct Printer<'a> {
     modules: &'a Modules<'a>,
     /// Each module's name, spelled as an identifier.
     names: Vec<String>,
+    /// What an instance of each module is given as parameters, as text, or
+    /// why Verilog has no instance of it; empty for one that is printed.
+    given: Vec<Result<String, String>>,
 }
 
 /// A module printed.
@@ -51,28 +60,41 @@ impl<'a> Printer<'a> {
         Printer::with_prefix(modules, "")
     }
 
-    /// One that puts `prefix` before each module's name, so that what it
-    /// prints can stand beside the original.
+    /// One that puts `prefix` before the name of each module it prints, so
+    /// that they can stand beside the original.
     pub fn with_prefix(modules: &'a Modules<'a>, prefix: &str) -> Printer<'a> {
         let design = modules.elaboration.design();
-        let wanted: Vec<String> = (modules.ids())
+        let wanted: Vec<(String, bool)> = (modules.ids())
             .map(|id| {
-                let name = &design.symbol(modules.definition(id)).name.text;
-                format!("{prefix}{}", content(name))
+                let name = content(&design.symbol(modules.definition(id)).name.text);
+                match modules.prototype(id) {
+                    true => (name, true),
+                    false => (format!("{prefix}{name}"), false),
+                }
             })
             .collect();
         // Each definition's own name is taken before any is made up.
         let mut names = Names::default();
-        let first: Vec<bool> = (wanted.iter())
-            .map(|name| names.taken.insert(name.clone(), 0).is_none())
+        let own: Vec<bool> = (wanted.iter())
+            .map(|(name, shared)| names.taken.insert(name.clone(), 0).is_none() || *shared)
             .collect();
-        let names = (wanted.iter().zip(first))
-            .map(|(name, first)| match first {
+        let names = (wanted.iter().zip(own))
+            .map(|((name, _), own)| match own {
                 true => spelled_name(name).into_owned(),
                 false => names.give(name),
             })
             .collect();
-        Printer { modules, names }
+        let given = (modules.ids())
+            .map(|id| match modules.prototype(id) {
+                true => given(modules, id),
+                false => Ok(String::new()),
+            })
+            .collect();
+        Printer {
+            modules,
+            names,
+            given,
+        }
     }
 
     /// The name `id` is printed under, spelled as an identifier.
@@ -97,7 +119,9 @@ impl<'a> Printer<'a> {
     /// of widths, or of what a node writes.
     pub fn print(&self, module: &Module) -> Result<Verilog, Vec<(FileId, Diagnostic)>> {
         let mut print = Print::new(self, module);
-        print.module();
+        if !module.prototype {
+            print.module();
+        }
         match print.refused.is_empty() {
             true => Ok(Verilog {
                 text: print.out,
@@ -105,6 +129,47 @@ impl<'a> Printer<'a> {
             }),
             false => Err(print.refused),
         }
+    }
+}
+
+/// What an instance of `id`, which is `extern`, is given as parameters, or
+/// why Verilog has none.
+fn given(modules: &Modules, id: ModuleId) -> Result<String, String> {
+    let hierarchy = Hierarchy::new(modules.elaboration, &[modules.body(id)]);
+    let definition = hierarchy.bodies[0].definition.as_ref();
+    let definition = definition.expect("a module is a definition's");
+    for port in &definition.ports {
+        // Bits in a row are what any tool connects alike.
+        let (name, why) = match port {
+            PortEntry::Interface { name, .. } => (name, "an interface"),
+            PortEntry::Data { name, ty, .. } if ty.packed().is_none() => {
+                (name, "not of a packed type")
+            }
+            PortEntry::Data { .. } => continue,
+        };
+        let of = &definition.name;
+        return Err(format!("`{name}` of the `extern` module `{of}` is {why}"));
+    }
+    let mut given = Vec::new();
+    for parameter in (definition.parameters.iter()).filter(|it| !it.local && !it.default) {
+        let name = &parameter.name;
+        match &parameter.value {
+            ParameterValue::Value {
+                value: value @ (Given::Bits(_) | Given::Real(_) | Given::String(_)),
+                ..
+            } => given.push(format!(".{}({value})", spelled_name(name))),
+            _ => {
+                let of = &definition.name;
+                return Err(format!(
+                    "`{name}` of the `extern` module `{of}` is given what no Verilog \
+                     parameter takes"
+                ));
+            }
+        }
+    }
+    match given.is_empty() {
+        true => Ok(String::new()),
+        false => Ok(format!(" #({})", given.join(", "))),
     }
 }
 
@@ -271,10 +336,6 @@ impl<'p> Print<'p> {
     fn module(&mut self) {
         let module = self.module;
         let name = self.printer.name(module.id);
-        if module.prototype {
-            let message = format!("only the ports of `{}` are declared", name.trim_end());
-            self.refuse_symbol(module.definition, message);
-        }
         let mut ports = Vec::new();
         for port in &module.ports {
             let direction = match port.direction {
@@ -629,6 +690,10 @@ impl<'p> Print<'p> {
                 return self.refuse_symbol(instance.symbol, message);
             }
         };
+        let given = match &self.printer.given[of.index()] {
+            Ok(given) => given,
+            Err(why) => return self.refuse_symbol(instance.symbol, why.clone()),
+        };
         let array = match instance.dims.as_deref() {
             None => {
                 let message = format!("the size of the array `{}` is not known", instance.name);
@@ -677,7 +742,8 @@ impl<'p> Print<'p> {
             false => format!("\n{}\n  ", connections.join(",\n")),
         };
         let of = self.printer.name(of);
-        self.line(&format!("  {of} {name}{array} ({connections});"));
+        let of = of.trim_end();
+        self.line(&format!("  {of}{given} {name}{array} ({connections});"));
     }
 }
 

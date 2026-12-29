@@ -387,7 +387,7 @@ fn leaves_of(path: &str, ty: &Ty, low: u64, into: &mut Vec<(String, u64, u64)>) 
 }
 
 /// The text of `module` and of every module below it, unless one of them
-/// cannot be printed.
+/// cannot be printed or is `extern`, with nothing to run.
 fn whole(modules: &[Module], printer: &Printer, module: &Module) -> Option<String> {
     let mut texts = String::new();
     let mut seen = vec![module.id];
@@ -395,6 +395,9 @@ fn whole(modules: &[Module], printer: &Printer, module: &Module) -> Option<Strin
     while let Some(&id) = seen.get(next) {
         next += 1;
         let module = &modules[id.index()];
+        if module.prototype {
+            return None;
+        }
         texts += &printer.print(module).ok()?.text;
         for instance in &module.instances {
             if let Of::Module(id) = instance.of

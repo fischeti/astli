@@ -114,6 +114,11 @@ impl<'a> Modules<'a> {
         self.of_frame[self.built.frame_of(body)?]
     }
 
+    /// The body `id` is built from.
+    pub(crate) fn body(&self, id: ModuleId) -> BodyId {
+        self.built.frames()[self.frames[id.index()]].body
+    }
+
     /// What `read` makes of each module, in their order. They are lowered
     /// in parallel, and each is dropped once read.
     pub fn each<T: Send>(&self, read: impl Fn(Module) -> T + Sync) -> Vec<T> {
@@ -136,6 +141,17 @@ impl<'a> Modules<'a> {
             file: frame.file,
             symbol: hir[frame.scope].owner.expect("a module is a definition"),
         }
+    }
+
+    /// Whether the module `id` is an `extern` declaration.
+    pub(crate) fn prototype(&self, id: ModuleId) -> bool {
+        matches!(
+            (self.elaboration.design().symbol(self.definition(id))).kind,
+            SymbolKind::Definition {
+                prototype: true,
+                ..
+            }
+        )
     }
 
     pub(crate) fn accesses(&self, file: FileId) -> &Accesses {
@@ -183,13 +199,6 @@ impl<'a> Modules<'a> {
     pub fn lower(&self, id: ModuleId) -> Module {
         let frame = self.frames[id.index()];
         let definition = self.definition(id);
-        let prototype = matches!(
-            self.elaboration.design().symbol(definition).kind,
-            SymbolKind::Definition {
-                prototype: true,
-                ..
-            }
-        );
         let mut lower = Lower {
             modules: self,
             scopes: self.scopes(id),
@@ -222,7 +231,7 @@ impl<'a> Modules<'a> {
             id,
             definition,
             frame,
-            prototype,
+            prototype: self.prototype(id),
             ports: lower.scopes.ports,
             signals: lower.scopes.signals,
             values: lower.values.0,

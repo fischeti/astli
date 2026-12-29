@@ -134,8 +134,7 @@ fn verilog(out: &mut Out, analysis: &Analysis) -> Result<(String, Option<Error>)
     let modules = Modules::new(&analysis.elaboration, &built);
     let printer = Printer::new(&modules);
     let printed = modules.each(|module| (module.id, printer.print(&module)));
-    let count = printed.len();
-    let mut texts = Vec::with_capacity(count);
+    let (mut texts, mut refused) = (Vec::with_capacity(printed.len()), 0);
     let mut found: Vec<Vec<Diagnostic>> = vec![Vec::new(); analysis.files.len()];
     // One place is in each module its definition is built as.
     let mut told = HashSet::new();
@@ -143,10 +142,14 @@ fn verilog(out: &mut Out, analysis: &Analysis) -> Result<(String, Option<Error>)
         let name = printer.name(id).trim_end();
         let (said, note) = match printed {
             Ok(verilog) => {
-                texts.push(verilog.text);
+                // An `extern` module has no text.
+                texts.extend(Some(verilog.text).filter(|text| !text.is_empty()));
                 (verilog.left_out, None)
             }
-            Err(refused) => (refused, Some(format!("so `{name}` is not written"))),
+            Err(said) => {
+                refused += 1;
+                (said, Some(format!("so `{name}` is not written")))
+            }
         };
         for (file, mut diagnostic) in said {
             if told.insert((diagnostic.at, diagnostic.message.clone())) {
@@ -163,7 +166,7 @@ fn verilog(out: &mut Out, analysis: &Analysis) -> Result<(String, Option<Error>)
         .collect();
     let rendered = render::reports(found, |(origins, found)| Report::of(origins, &found))?;
     analysis::write(out, rendered)?;
-    let refused = count - texts.len();
+    let count = texts.len() + refused;
     let tally = (refused > 0).then(|| {
         Error::tally(format!(
             "{refused} of {} {} what cannot be written as Verilog",

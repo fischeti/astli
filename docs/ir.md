@@ -168,6 +168,10 @@ lowering. Printing is lossless but for `undef`, printed as `x`:
   a signal with no fixed size: each is an error that says what stopped it
   (I12), and the module is not written. A simulation node is left out, with a
   warning where it writes a signal, as `$readmemh` in an `initial` does.
+- An `extern` module is not printed, as a library holds it. An instance of it
+  has the name declared, not one for each set of parameters, and is given the
+  parameters that are not at their defaults. One with an interface port, a
+  port of an unpacked type or a type given is an error.
 
 `elab --verilog` writes the same for a design, so that a tool that reads less
 SystemVerilog than astli, as Yosys, is given one it can. It writes the modules
