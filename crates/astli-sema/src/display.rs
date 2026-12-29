@@ -75,6 +75,9 @@ impl Printer<'_> {
 
     /// A scope a generate construct holds, headed by its label.
     fn generate(&mut self, scope: ScopeId) {
+        if self.hir[scope].kind == ScopeKind::Nested {
+            return self.nested(|printer| printer.members(scope));
+        }
         self.nested(|printer| {
             printer.line(format_args!("generate{}", printer.label(scope)));
             printer.nested(|printer| printer.members(scope));

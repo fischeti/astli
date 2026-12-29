@@ -974,7 +974,8 @@ impl Builder<'_> {
         for member in &self.hir[scope].members {
             let arms: Vec<ScopeId> = match member {
                 hir::Member::GenerateIf(arms) | hir::Member::GenerateCase { arms, .. } => {
-                    arms.iter().map(|arm| arm.body).collect()
+                    let hir = self.hir;
+                    (arms.iter().flat_map(|arm| hir.blocks(arm.body))).collect()
                 }
                 hir::Member::GenerateFor { body, .. } | hir::Member::Generate(body) => {
                     vec![*body]

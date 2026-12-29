@@ -26,3 +26,18 @@ module m;
     logic in_region;
   endgenerate
 endmodule
+
+// An arm that is only another `if` or `case` is no block: a label in it is
+// declared in the scope around the outer construct.
+module nested #(parameter int A = 1) ();
+  if (A > 0)
+    case (A)
+      1: begin : g_one end
+      default: if (A > 4) begin : g_big end
+    endcase
+  else begin : g_one
+  end
+  if (A > 0) begin
+    if (A > 1) begin : g_inner end
+  end
+endmodule
