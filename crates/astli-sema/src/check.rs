@@ -37,8 +37,8 @@ use crate::{bind, diagnostics, drivers, typing, unread};
 /// block is judged by whether it is built: its errors are errors if it is,
 /// and it says nothing if the definition is built and the block is not.
 /// Without, such an instance may never be built, so its definition is not
-/// looked for and what its connections get wrong is a warning. So is an
-/// instance of what no file declares in a definition no top reaches, and a
+/// looked for and what its connections get wrong is a warning. So is what
+/// is wrong with an instance in a definition no top reaches, and a
 /// variable driven twice, or a type that does not convert, in a definition
 /// no top reaches, found at its defaults; what the tops build is checked by
 /// [`check_built`].
@@ -289,7 +289,8 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                                 symbol: *symbol,
                             };
                             instantiated(design, at, instance, generated, unbuilt, &mut found);
-                            writers.insert(Driver::Instance(*symbol), generated);
+                            let judged = if unbuilt { Generated::Maybe } else { generated };
+                            writers.insert(Driver::Instance(*symbol), judged);
                             let overrides =
                                 instance.parameters.iter().filter_map(|arg| match arg {
                                     Arg::Positional(value) | Arg::Named { value, .. } => *value,
@@ -350,7 +351,8 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                         if let SymbolKind::Instance(instance) = &hir[symbol].kind {
                             let at = SymbolRef { file, symbol };
                             instantiated(design, at, instance, generated, unbuilt, &mut found);
-                            writers.insert(Driver::Instance(symbol), generated);
+                            let judged = if unbuilt { Generated::Maybe } else { generated };
+                            writers.insert(Driver::Instance(symbol), judged);
                         }
                     }
                 }
@@ -1428,6 +1430,8 @@ fn unreached(built: Option<&Built>, definition: SymbolRef) -> bool {
     built.is_some_and(|built| !built.reaches(definition))
 }
 
+const UNBUILT: &str = "in a definition no top builds, so an error only if one does";
+
 /// `name`, which should name a definition and which no file declares: an
 /// error, unless it stands in what no top builds, whose own needs a design
 /// need not list.
@@ -1435,8 +1439,7 @@ fn unknown_definition(name: &Name, unbuilt: bool) -> Diagnostic {
     let mut diagnostic = diagnostics::unknown_definition(&name.text, name.span);
     if unbuilt {
         diagnostic.severity = Severity::Warning;
-        let note = "in a definition no top builds, so an error only if one does";
-        diagnostic.notes.push(note.to_string());
+        diagnostic.notes.push(UNBUILT.to_string());
     }
     diagnostic
 }
@@ -1446,7 +1449,7 @@ fn unknown_definition(name: &Name, unbuilt: bool) -> Diagnostic {
 /// stand in a branch elaboration never takes, for a definition no file
 /// needs to declare, so its definition is not looked for and what its
 /// connections get wrong is a warning. Where no top builds what it stands
-/// in, `unbuilt`, a definition no file declares is a warning.
+/// in, `unbuilt`, each of these is one.
 fn instantiated(
     design: &Design,
     symbol: SymbolRef,
@@ -1531,11 +1534,15 @@ fn instantiated(
         parameters.given(&instance.parameters, definition.span, &mut wrong);
     }
     // The standard makes it an error once the instance is built, which an
-    // instance in a generate branch may never be.
-    if generated {
+    // instance in a generate branch, or in what no top builds, may never be.
+    let maybe = match (unbuilt, generated) {
+        (true, _) => Some(UNBUILT),
+        (_, true) => Some("in a generate construct, so an error only if elaboration builds it"),
+        _ => None,
+    };
+    if let Some(note) = maybe {
         for diagnostic in &mut wrong {
             diagnostic.severity = Severity::Warning;
-            let note = "in a generate construct, so an error only if elaboration builds it";
             diagnostic.notes.push(note.to_string());
         }
     }
