@@ -68,7 +68,7 @@ pub(crate) fn region(input: &Input, at: u32, limit: u32) -> Region {
     use DirectiveType::*;
 
     let mut open = parse(input, at).expect("a region is introduced by a directive");
-    let mut from = open.tokens.end;
+    let mut from = open.tokens.end.min(limit);
     let mut branches = Vec::new();
     let mut nested = 0u32;
     let mut cursor = from;
