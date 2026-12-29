@@ -39,9 +39,9 @@ $ cd designs/naxriscv && astli elab --ir --top NaxRiscv -F variants/rv64/filelis
 $ cd designs/nvdla && astli elab --ir --top NV_nvdla -F variants/top/filelist.f
 461 modules; opaque: 0 processes, 0 assignments, 8 connections, 0 others; 0 reach beyond their module
 $ cd designs/occamy && astli elab --ir --top occamy_top -F variants/full/filelist.f
-1527 modules; opaque: 18 processes, 25 assignments, 3 connections, 0 others; 29 reach beyond their module
+1527 modules; opaque: 16 processes, 25 assignments, 3 connections, 0 others; 29 reach beyond their module
 $ cd designs/occamy && astli elab --ir --top occamy_top -F variants/q2c2/filelist.f
-1515 modules; opaque: 18 processes, 25 assignments, 3 connections, 0 others; 29 reach beyond their module
+1515 modules; opaque: 16 processes, 25 assignments, 3 connections, 0 others; 29 reach beyond their module
 $ cd designs/opentitan && astli elab --ir --top chip_earlgrey_asic -F variants/earlgrey/filelist.f --single-unit
 1755 modules; opaque: 6 processes, 28 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/opope && astli elab --ir --top opope_wrap -F variants/default/filelist.f

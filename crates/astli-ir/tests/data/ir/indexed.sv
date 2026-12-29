@@ -11,7 +11,9 @@ module top (
   output logic [5:0] past,
   output logic [7:0] stored, cleared, blocked, twice, mixed,
   output logic [31:0] word_o,
-  output logic [3:0] bit_o, member_o
+  output logic [3:0] bit_o, member_o,
+  output logic [2:0] valid_o,
+  output logic [11:0] data_o
 );
   typedef struct packed {
     logic valid;
@@ -22,6 +24,7 @@ module top (
   logic [7:0] rows[0:2];
   logic [2:0][3:0] cells;
   word_t entries[3];
+  word_t [3:1] split;
 
   always_comb begin
     onehot = '0;
@@ -49,7 +52,6 @@ module top (
     entries[col].data = x[3:0];
     member_o = {entries[0].id, entries[1].valid} ^ entries[2].data ^ entries[0].data;
   end
-
   always_ff @(posedge clk) begin
     if (en)
       for (int i = 0; i < 4; i++)
@@ -77,5 +79,23 @@ module top (
     if (en) mixed[3:0] <= x[3:0];
     if (strobe[1]) mixed[{1'b1, row}] <= y[0];
     if (strobe[2]) mixed[7] <= y[1];
+  end
+  // Only a member is written, whose others something else drives, or nothing.
+  always_comb begin
+    for (int i = 1; i < 4; i++) begin
+      split[i].valid = 1'b0;
+      split[i].data = x[3:0];
+    end
+    split[row].valid = y[0];
+    if (en) split[col].data[n[1:0]] = y[1];
+  end
+  for (genvar i = 1; i < 4; i++) begin : gen_split
+    if (i != 2) begin : gen_id
+      assign split[i].id = x[6:4];
+      assign valid_o[i - 1] = split[i].valid ^ ^split[i].id;
+    end else begin : gen_no_id
+      assign valid_o[i - 1] = split[i].valid;
+    end
+    assign data_o[4 * (i - 1) +: 4] = split[i].data;
   end
 endmodule

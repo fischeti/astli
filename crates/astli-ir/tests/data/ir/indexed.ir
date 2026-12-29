@@ -22,10 +22,13 @@ module top at top
   output word_o: logic [31:0]
   output bit_o: logic [3:0]
   output member_o: logic [3:0]
+  output valid_o: logic [2:0]
+  output data_o: logic [11:0]
   var memory: array [0:3] of logic [31:0]
   var rows: array [0:2] of logic [7:0]
   var cells: logic [2:0] [3:0]
   var entries: array [0:2] of word_t
+  var split: word_t [3:1]
   %0: 8 = 8'd0
   %1: 1 = 1'd1
   %2: 3 = n
@@ -225,57 +228,145 @@ module top at top
   %196: 7 = extract %193[6:0]
   %197: 8 = concat %195 %196
   %198: 8 = mux %194 %197 %193
-  assign %3: always_comb at 26:3
+  %199: 4 = x[3:0]
+  %200: 4 = x[3:0]
+  %201: 4 = x[3:0]
+  %202: 1 = y[0]
+  %203: 2 = row
+  %204: 3 = 3'd0
+  %205: 2 = 2'd3
+  %206: 2 = add %203 %205
+  %207: 3 = put %204 at %206 %202
+  %208: 1 = extract %207[0]
+  %209: 1 = extract %207[1]
+  %210: 1 = extract %207[2]
+  %211: 1 = en
+  %212: 1 = y[1]
+  %213: 2 = col
+  %214: 3 = split[6:4]
+  %215: 3 = split[14:12]
+  %216: 3 = split[22:20]
+  %217: 24 = concat %210 %216 %201 %209 %215 %200 %208 %214 %199
+  %218: 2 = 2'd3
+  %219: 2 = add %213 %218
+  %220: 8 = pick %217 at %219*8
+  %221: 4 = extract %220[3:0]
+  %222: 2 = n[1:0]
+  %223: 4 = put %221 at %222 %212
+  %224: 2 = col
+  %225: 12 = concat %201 %200 %199
+  %226: 2 = 2'd3
+  %227: 2 = add %224 %226
+  %228: 12 = put %225 at %227*4 %223
+  %229: 4 = extract %228[3:0]
+  %230: 4 = extract %228[7:4]
+  %231: 4 = extract %228[11:8]
+  %232: 4 = mux %211 %229 %199
+  %233: 4 = mux %211 %230 %200
+  %234: 4 = mux %211 %231 %201
+  %235: 5 = concat %233 %208
+  %236: 5 = concat %234 %209
+  %237: 4 = split[3:0]
+  %238: 3 = x[6:4]
+  %239: 1 = split[7]
+  %240: 3 = split[6:4]
+  %241: 1 = parity %240
+  %242: 1 = xor %239 %241
+  %243: 4 = split[11:8]
+  %244: 1 = split[15]
+  %245: 4 = split[19:16]
+  %246: 3 = x[6:4]
+  %247: 1 = split[23]
+  %248: 3 = split[22:20]
+  %249: 1 = parity %248
+  %250: 1 = xor %247 %249
+  assign %3: always_comb at 29:3
     reads n
     writes onehot
-  assign %11: always_comb at 26:3
+  assign %11: always_comb at 29:3
     reads n[1:0], x, y[1:0]
     writes sliced
-  assign %20: always_comb at 26:3
+  assign %20: always_comb at 29:3
     reads n, x, y[2:0]
     writes down
-  assign %45: always_comb at 26:3
+  assign %45: always_comb at 29:3
     reads n, x[3:0]
     writes shifted
-  assign %24: always_comb at 26:3
+  assign %24: always_comb at 29:3
     reads n, x[0]
     writes past
-  assign %64: always_comb at 39:3
+  assign %64: always_comb at 42:3
     reads n, row, col, x, y[3:0]
     writes wide
-  assign %83: always_comb at 39:3
+  assign %83: always_comb at 42:3
     reads row, col, x, y[3:0]
     writes bit_o
-  assign %102: always_comb at 39:3
+  assign %102: always_comb at 42:3
     reads row, col, x[3:0]
     writes member_o
-  assign %59: always_comb at 39:3
+  assign %59: always_comb at 42:3
     reads n, row, col, x, y[3:0]
     writes rows
-  assign %78: always_comb at 39:3
+  assign %78: always_comb at 42:3
     reads row, col, x, y[3:0]
     writes cells
-  assign %95: always_comb at 39:3
+  assign %95: always_comb at 42:3
     reads row, col, x[3:0]
     writes entries
-  reg posedge %103 %136: always_ff at 53:3
+  reg posedge %103 %136: always_ff at 55:3
     reads clk, en, row, x, strobe, memory
     writes memory
-  assign %139: assign at 58:10
+  assign %139: assign at 60:10
     reads col, memory
     writes word_o
-  reg posedge %140 %152, reset negedge %141 %142: always_ff at 59:3
+  reg posedge %140 %152, reset negedge %141 %142: always_ff at 61:3
     reads clk, rst_n, en, n, x, strobe[0], stored
     writes stored
-  reg posedge %153 %167, reset negedge %154 %155: always_ff at 63:3
+  reg posedge %153 %167, reset negedge %154 %155: always_ff at 65:3
     reads clk, rst_n, en, n, row, x[7:4], cleared
     writes cleared
-  reg posedge %168 %172: always_ff at 70:3
+  reg posedge %168 %172: always_ff at 72:3
     reads clk, n, x[0], blocked
     writes blocked
-  reg posedge %168 %175: always_ff at 70:3
+  reg posedge %168 %175: always_ff at 72:3
     reads clk, n, col, x[0], y[0], blocked
     writes twice
-  reg posedge %176 %198: always_ff at 76:3
+  reg posedge %176 %198: always_ff at 78:3
     reads clk, en, row, x[3:0], y[1:0], strobe[2:1], mixed
     writes mixed
+  assign %232: always_comb at 84:3
+    reads en, n[1:0], row, col, x[3:0], y[1:0], split[6:4], split[14:12], split[22:20]
+    writes split[3:0]
+  assign %235: always_comb at 84:3
+    reads en, n[1:0], row, col, x[3:0], y[1:0], split[6:4], split[14:12], split[22:20]
+    writes split[11:7]
+  assign %236: always_comb at 84:3
+    reads en, n[1:0], row, col, x[3:0], y[1:0], split[6:4], split[14:12], split[22:20]
+    writes split[19:15]
+  assign %210: always_comb at 84:3
+    reads row, y[0]
+    writes split[23]
+  assign %237: assign at 99:12
+    reads split[3:0]
+    writes data_o[3:0]
+  assign %238: assign at 94:14
+    reads x[6:4]
+    writes split[6:4]
+  assign %242: assign at 95:14
+    reads split[7:4]
+    writes valid_o[0]
+  assign %243: assign at 99:12
+    reads split[11:8]
+    writes data_o[7:4]
+  assign %244: assign at 97:14
+    reads split[15]
+    writes valid_o[1]
+  assign %245: assign at 99:12
+    reads split[19:16]
+    writes data_o[11:8]
+  assign %246: assign at 94:14
+    reads x[6:4]
+    writes split[22:20]
+  assign %250: assign at 95:14
+    reads split[23:20]
+    writes valid_o[2]

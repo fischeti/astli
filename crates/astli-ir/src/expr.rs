@@ -1252,12 +1252,11 @@ impl<'b, 'a> Run<'b, 'a> {
         };
         let of = match within {
             Read::Bits(variable, bits) => {
-                match (self.held).around(self.values, variable, seen, bits, source) {
+                match (self.held).around(self.values, variable, seen, bits.clone(), source) {
                     Some(value) => value,
                     None => {
-                        let what =
-                            "a write to bits that an index picks where no clock holds the rest";
-                        return self.unlowered(what, source);
+                        let start = (index, signed, position);
+                        return self.give_member(variable, seen, bits, start, low, value, source);
                     }
                 }
             }
@@ -1268,6 +1267,45 @@ impl<'b, 'a> Run<'b, 'a> {
         let put = self.values.put(of, index, row, low, value, source);
         let value = self.values.extract(put, under, has, source);
         self.give(base, seen, 0, value, source)
+    }
+
+    /// Gives the bits from `low` up of the element of `bits` that an index
+    /// picks the value `value`, where only those bits of each element are
+    /// written so far. The others, as another member of a struct, are left
+    /// to what else drives them.
+    #[allow(clippy::too_many_arguments)]
+    fn give_member(
+        &mut self,
+        variable: Variable,
+        seen: Seen,
+        bits: Range<u64>,
+        (index, signed, mut position): (ValueId, bool, Position),
+        low: u64,
+        value: ValueId,
+        source: Source,
+    ) -> Option<()> {
+        let width = self.values.width(value);
+        let mut rows = Vec::new();
+        if position.count == 1 && low + width <= position.element {
+            let starts = bits.step_by(position.element as usize);
+            rows.extend(starts.map(|start| start + low..start + low + width));
+        }
+        let held = (rows.iter().rev())
+            .map(|bits| (self.held).around(self.values, variable, seen, bits.clone(), source))
+            .collect::<Option<Vec<_>>>();
+        let Some(held) = held.filter(|held| !held.is_empty()) else {
+            let what = "a write to bits that an index picks where no clock holds the rest";
+            return self.unlowered(what, source);
+        };
+        let of = self.values.concat(held, source);
+        position.element = width;
+        let (of, index, _) = self.aim(of, index, signed, position, source)?;
+        let put = self.values.put(of, index, width, 0, value, source);
+        for (row, bits) in (0..).zip(rows) {
+            let value = self.values.extract(put, row * width, width, source);
+            self.write(variable, seen, bits, value, source)?;
+        }
+        Some(())
     }
 
     pub fn write(
