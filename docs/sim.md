@@ -47,12 +47,19 @@ solver are not planned.
    logic that nothing reads is never met. Equal operations on equal operands
    are one value, and what a parent ties off is folded. Where logic feeds
    itself it is cut, and computed again until it settles.
-2. **An order.** Each value is made after its operands, so the order they are
-   made in is one to compute them in. All of them are, each cycle.
-3. **Machine code**, 256 values to a function. A value of at most 64 bits is a
-   machine word, and a wider one a pointer to its words, so that a choice
-   between two memories copies neither. A register wider than 64 bits is
-   written where it is, only the rows that change.
+2. **An order, in parts.** Each value is made after its operands, so the order
+   they are made in is one to compute them in. It is cut into parts of at most
+   64 values, where the fewest words pass from one part to another. A part
+   stores what others read, and only where that changes sets the flag of each
+   part that reads it; one whose flag is not set is not run. A register too
+   loads only if what an edge reads for it has changed. In a cycle of CVA6 a
+   third of its parts run.
+3. **Machine code**, 1,024 values to a function. Cranelift's own optimizer is
+   off: the graph is folded already, so it takes a fifth longer to start and
+   gains nothing. A value of at most 64 bits is a machine word, and a wider one
+   a pointer to its words, so that a choice between two memories copies
+   neither. A register wider than 64 bits is written where it is, only the
+   rows that change.
 
 The clock is no value of that graph. Everything is computed while it is low,
 and a register is asked what its own clock is with the design's low and high:

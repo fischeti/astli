@@ -101,6 +101,7 @@ impl Simulator {
                 self.machine.memory[at + low_bit as usize / 64] = word;
             }
         }
+        self.machine.forget();
         self.settled = false;
     }
 
@@ -113,6 +114,7 @@ impl Simulator {
                 self.machine.memory[at..][..words.len()].copy_from_slice(words);
             }
         }
+        self.machine.forget();
         self.settled = false;
     }
 
@@ -134,10 +136,8 @@ impl Simulator {
         let Op::State(state) = self.design.graph[port.value].op else {
             unreachable!("an input is a state");
         };
-        let at = self.machine.states[state.index()];
         let words = value.words().expect("a two-state value");
-        self.machine.memory[at..][..words.len()].copy_from_slice(words);
-        self.settled = false;
+        self.settled &= !self.machine.set(state, words);
     }
 
     /// What the port at `port` of [`ports`](Self::ports) holds while the
