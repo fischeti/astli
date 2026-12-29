@@ -1272,10 +1272,10 @@ impl<'a> Lower<'a> {
         connections
     }
 
-    /// What an instance that leaves out `port`, of the module whose frame is
-    /// `inner`, gives it: the constant the port declares, or `None` where
-    /// that has no lowering. `None` for a port that declares none, or one
-    /// written as unconnected.
+    /// What an instance that connects nothing to `port`, of the module whose
+    /// frame is `inner`, gives it: the constant the port declares, or `None`
+    /// where that has no lowering. `None` for a port that declares none, or
+    /// one written as `.name()`.
     fn default(
         &mut self,
         instance: SymbolRef,
@@ -1303,7 +1303,17 @@ impl<'a> Lower<'a> {
         };
         let expr = declared.default?;
         let left = elaboration.unconnected(instance);
-        if left.is_some_and(|left| !left.contains(&(port, false))) {
+        if left.is_some_and(|left| !left.iter().any(|&(it, _)| it == port)) {
+            return None;
+        }
+        // `.name()` leaves the port open, while an empty position is given
+        // the default as one left out is.
+        let SymbolKind::Instance(written) = &design.symbol(instance).kind else {
+            return None;
+        };
+        let name = spelled_name(&design.symbol(port).name.text);
+        let opens = |arg: &Arg| matches!(arg, Arg::Named { name: it, value: None } if spelled_name(&it.text) == name);
+        if written.connections.iter().any(opens) {
             return None;
         }
         let walked = elaboration.walk(self.modules.built.frames()[inner].body);
