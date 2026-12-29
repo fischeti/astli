@@ -187,6 +187,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "astli-fuzz"
+version = "0.10.1"
+dependencies = [
+ "astli",
+ "astli-testing",
+ "rayon",
+ "rowan",
+]
+
+[[package]]
 name = "astli-index"
 version = "0.10.1"
 dependencies = [

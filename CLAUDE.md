@@ -66,7 +66,11 @@ formatter.
   stage. `astli-wasm` — the stages behind `wasm-bindgen`, the
   module the explorer page loads; never published, and CI runs it in Node
   through `tests/node.mjs`. A change to what a stage returns updates
-  `site/explorer/src/astli.ts`, which types it for the page. `astli-testing` — what the tests and examples share: the corpus
+  `site/explorer/src/astli.ts`, which types it for the page. `astli-fuzz` —
+  random input for the parser, the formatter, `check` and `lint`, run nightly
+  by the `Fuzz` workflow; what it found and nobody fixed yet is in its
+  `known/`, and `-- shrink FILE` makes a failing file small; never published.
+  `astli-testing` — what the tests and examples share: the corpus
   walker, the benchmark designs, the snapshot loop, a temporary directory. A dev-dependency only,
   never published.
 - `scripts/fetch-corpus.sh` — populates the gitignored `corpus/` and

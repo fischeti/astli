@@ -1,26 +1,23 @@
-//! The inputs the fuzz tests make, shared by the parser's and the
-//! formatter's so that both are held to the same text.
+//! The inputs: random ones, each named by a number, and a few written out.
 //!
 //! Random bytes find the lexer's edges and nothing else: almost none of it
-//! reaches a grammar rule. So most of what is generated is a **random sequence
-//! of real tokens** -- keywords that open and close bodies, punctuation,
-//! macro references -- which is what puts a rule somewhere it was never
-//! written to be. Corpus files spliced together are the only input that is
-//! nearly valid, and nearly valid is where a rule that reads one token too far
-//! shows up.
-//!
-//! Each input is made from a counter, and comes with what names it: a failure
-//! repeats, and says which seed to repeat it with.
+//! reaches a grammar rule. So most of what is generated is either a **random
+//! sequence of real tokens** -- keywords that open and close bodies,
+//! punctuation, macro references -- which puts a rule somewhere it was never
+//! written to be, or **real files changed a little**. Those are nearly valid,
+//! where a rule that reads one token too far shows up, or still valid, where
+//! nothing may be refused.
 
-use astli_testing::corpus;
+use astli::syntax::tokenize;
 
 /// xorshift64*, so that a seed names an input and a failure repeats.
 struct Rng(u64);
 
 impl Rng {
     fn new(seed: u64) -> Rng {
-        // Zero is the one state this generator cannot leave.
-        Rng(seed | 1)
+        // Seeds next to each other start far apart, and not at zero, the one
+        // state this generator cannot leave.
+        Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0xa076_1d64_78bd_642f | 1)
     }
 
     fn next(&mut self) -> u64 {
@@ -34,8 +31,8 @@ impl Rng {
         (self.next() % bound as u64) as usize
     }
 
-    fn pick<'a, T>(&mut self, from: &'a [T]) -> &'a T {
-        &from[self.below(from.len())]
+    fn pick<T: Clone>(&mut self, from: &[T]) -> T {
+        from[self.below(from.len())].clone()
     }
 }
 
@@ -217,8 +214,11 @@ const GAPS: &[&str] = &[
     "\t",
     "",
     " // c\n",
+    "\n// c\n",
     " /* c */ ",
+    "\n/* c\n   c */\n",
     "\r\n",
+    "\n\n\n",
     " \\\n",
 ];
 
@@ -239,45 +239,111 @@ fn bytes(rng: &mut Rng, len: usize) -> String {
         ';', ':', '.', '#', '@', '=', '<', '>', '+', '-', '?', '|', '&', '^', '~', '!', '%', ' ',
         '\n', '\t', '\r', 'é', '→', '\u{0}',
     ];
-    (0..len).map(|_| *rng.pick(ALPHABET)).collect()
+    (0..len).map(|_| rng.pick(ALPHABET)).collect()
 }
 
-/// Chunks of real files, cut at random points and put back in another order.
-///
-/// The one generator that makes input which is *nearly* valid, which is where
-/// a rule that reads one token too far shows up.
-fn splice(rng: &mut Rng, sources: &[String]) -> String {
+/// Chunks of real files, cut between tokens and put together.
+fn splice(rng: &mut Rng, files: &[String]) -> String {
     let mut out = String::new();
     for _ in 0..1 + rng.below(4) {
-        let source = rng.pick(sources);
-        if source.is_empty() {
-            continue;
-        }
-        let mut from = rng.below(source.len());
-        let mut to = from + rng.below(600);
-        to = to.min(source.len());
-        while from > 0 && !source.is_char_boundary(from) {
-            from -= 1;
-        }
-        while to > from && !source.is_char_boundary(to) {
-            to -= 1;
-        }
-        out.push_str(&source[from..to]);
+        let file = rng.pick(files);
+        let tokens = spellings(&file);
+        let from = rng.below(tokens.len());
+        let to = (from + rng.below(400)).min(tokens.len());
+        out.push_str(&tokens[from..to].concat());
         out.push('\n');
     }
     out
 }
 
-/// How many inputs a generator makes here.
-///
-/// A twentieth as many in debug, because `cargo nextest run` is the tight
-/// loop and a second spent here is a second spent on every edit. A
-/// release run gets the whole number, which is where a
-/// generator of this kind earns anything at all.
-fn cases(many: u64) -> u64 {
-    match cfg!(debug_assertions) {
-        true => (many / 20).max(50),
-        false => many,
+/// A real file with a few of its tokens dropped, moved, repeated or replaced.
+fn mutate(rng: &mut Rng, files: &[String]) -> String {
+    let file = rng.pick(files);
+    let mut tokens = spellings(&file);
+    for _ in 0..1 + rng.below(3) {
+        let at = rng.below(tokens.len());
+        let to = (at + 1 + rng.below(30)).min(tokens.len());
+        let other = rng.below(tokens.len());
+        match rng.below(6) {
+            0 => drop(tokens.drain(at..to)),
+            1 => tokens.swap(at, other),
+            2 => tokens[at] = tokens[other],
+            3 => tokens[at] = rng.pick(SPELLINGS),
+            4 => drop(tokens.splice(at..at, [" ", rng.pick(SPELLINGS), " "])),
+            _ => {
+                let copy = tokens[at..to].to_vec();
+                tokens.splice(other..other, copy);
+            }
+        }
+        if tokens.is_empty() {
+            break;
+        }
+    }
+    tokens.concat()
+}
+
+/// A real file with only its space and comments changed, so still as valid.
+fn respace(rng: &mut Rng, files: &[String]) -> String {
+    let file = rng.pick(files);
+    let mut tokens = spellings(&file);
+    for _ in 0..1 + rng.below(4) {
+        let at = rng.below(tokens.len());
+        match tokens[at].trim().is_empty() {
+            true => tokens[at] = rng.pick(GAPS),
+            false => tokens.insert(at, rng.pick(GAPS)),
+        }
+    }
+    tokens.concat()
+}
+
+/// The text of each token of `text`, its space and comments among them.
+pub(crate) fn spellings(text: &str) -> Vec<&str> {
+    (tokenize(text).iter())
+        .map(|token| token.text(text))
+        .filter(|token| !token.is_empty())
+        .collect()
+}
+
+/// How an input is made.
+#[derive(Clone, Copy, Debug)]
+pub enum Kind {
+    Tokens,
+    /// Enough of them that a shell opens, fills and closes by accident, which
+    /// is what a short sequence almost never does.
+    LongTokens,
+    Bytes,
+}
+
+/// The input of `kind` that `seed` names.
+pub fn random(kind: Kind, seed: u64) -> String {
+    let rng = &mut Rng::new(seed);
+    match kind {
+        Kind::Tokens => {
+            let len = 1 + rng.below(80);
+            tokens(rng, len)
+        }
+        Kind::LongTokens => {
+            let len = 2000 + rng.below(2000);
+            tokens(rng, len)
+        }
+        Kind::Bytes => {
+            let len = 1 + rng.below(200);
+            bytes(rng, len)
+        }
+    }
+}
+
+/// The input that `seed` names among those made from `files`, none of them
+/// empty, and a few made from none.
+pub fn from_files(files: &[String], seed: u64) -> String {
+    let rng = &mut Rng::new(seed);
+    match rng.below(20) {
+        0 => random(Kind::Tokens, seed),
+        1 => random(Kind::LongTokens, seed),
+        2 => random(Kind::Bytes, seed),
+        3..8 => splice(rng, files),
+        8..14 => mutate(rng, files),
+        _ => respace(rng, files),
     }
 }
 
@@ -380,72 +446,17 @@ const NESTINGS: &[(&str, &str, &str, &str, &str)] = &[
     ("", "`ifdef A\n", "", "`endif\n", ""),
 ];
 
-/// Short random token sequences.
-pub fn token_sequences() -> impl Iterator<Item = (String, String)> {
-    (0..cases(20_000)).map(|seed| {
-        let mut rng = Rng::new(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        let len = 1 + rng.below(80);
-        (format!("seed {seed}"), tokens(&mut rng, len))
-    })
-}
-
-/// Token sequences long enough that a shell opens, fills and closes by
-/// accident, which is what the short ones almost never do.
-pub fn long_token_sequences() -> impl Iterator<Item = (String, String)> {
-    (0..cases(600)).map(|seed| {
-        let mut rng = Rng::new(seed.wrapping_mul(0xbf58_476d_1ce4_e5b9) ^ 0x5eed);
-        let len = 2000 + rng.below(2000);
-        (format!("long seed {seed}"), tokens(&mut rng, len))
-    })
-}
-
-/// Random bytes.
-pub fn random_bytes() -> impl Iterator<Item = (String, String)> {
-    (0..cases(15_000)).map(|seed| {
-        let mut rng = Rng::new(seed.wrapping_mul(0x94d0_49bb_1331_11eb) ^ 0xb17e);
-        let len = 1 + rng.below(200);
-        (format!("byte seed {seed}"), bytes(&mut rng, len))
-    })
-}
-
 /// The empty file, and each token alone and twice over.
-pub fn shortest() -> impl Iterator<Item = (String, String)> {
-    let once = SPELLINGS.iter().map(|s| (s.to_string(), s.to_string()));
-    let twice = SPELLINGS.iter().map(|s| (s.to_string(), s.repeat(2)));
-    std::iter::once(("empty".to_string(), String::new())).chain(once.chain(twice))
+pub fn shortest() -> impl Iterator<Item = String> {
+    let once = SPELLINGS.iter().map(|it| it.to_string());
+    let twice = SPELLINGS.iter().map(|it| it.repeat(2));
+    std::iter::once(String::new()).chain(once).chain(twice)
 }
 
-/// Each of [`NESTINGS`], `deep` levels deep.
-pub fn deep_nestings(deep: usize) -> impl Iterator<Item = (String, String)> {
-    NESTINGS
-        .iter()
-        .map(move |&(before, open, inner, close, after)| {
-            let text = [
-                before,
-                &open.repeat(deep),
-                inner,
-                &close.repeat(deep),
-                after,
-            ]
-            .concat();
-            (format!("{open:?} nested {deep} deep"), text)
-        })
-}
-
-/// Corpus files cut and spliced, or `None` without a corpus.
-pub fn corpus_splices() -> Option<impl Iterator<Item = (String, String)>> {
-    let files = corpus::files()?;
-
-    // Enough files for variety, few enough that the test stays a test.
-    let sources: Vec<String> = files
-        .iter()
-        .step_by(37)
-        .filter_map(|path| std::fs::read_to_string(path).ok())
-        .collect();
-    assert!(!sources.is_empty(), "the corpus read as nothing");
-
-    Some((0..cases(10_000)).map(move |seed| {
-        let mut rng = Rng::new(seed.wrapping_mul(0xd6e8_feb8_6659_fd93) ^ 0x5f1c_e000);
-        (format!("splice seed {seed}"), splice(&mut rng, &sources))
-    }))
+/// Every construct that nests, `deep` levels deep.
+pub fn deep_nestings(deep: usize) -> impl Iterator<Item = String> {
+    (NESTINGS.iter()).map(move |&(before, open, inner, close, after)| {
+        let (open, close) = (open.repeat(deep), close.repeat(deep));
+        [before, &open, inner, &close, after].concat()
+    })
 }

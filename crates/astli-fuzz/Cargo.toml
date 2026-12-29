@@ -1,0 +1,19 @@
+[package]
+name = "astli-fuzz"
+description = "Random input for the parser, the formatter, check and lint, and what each is held to"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# Built by its own tests and the nightly run, never published.
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+astli = { path = "../astli" }
+astli-testing.workspace = true
+rayon.workspace = true
+rowan.workspace = true
