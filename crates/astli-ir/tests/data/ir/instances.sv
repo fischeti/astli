@@ -8,6 +8,10 @@ endmodule
 module bound (input logic a);
 endmodule
 
+// `.c()` leaves the port open for all its default, an empty position does not.
+module given (input var bit [1:0] c = 2'b10);
+endmodule
+
 module top (input logic a, input logic [3:0] b, output logic [3:0] y, inout wire p);
   logic [3:0] hi, lo, idx;
   logic [7:0] many;
@@ -17,6 +21,8 @@ module top (input logic a, input logic [3:0] b, output logic [3:0] y, inout wire
   child u_array[1:0] (.a, .b, .y(many), .p);
   missing u_missing (.x(a), .y(lo[0]));
   and u_and (y[0], a, b[0]);
+  given u_open (.c());
+  given u_empty (,);
   assign implicit_net = a;
 endmodule
 
