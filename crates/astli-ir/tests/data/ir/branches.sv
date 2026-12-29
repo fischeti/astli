@@ -8,7 +8,7 @@ module top #(parameter bit WIDE = 0) (
   input logic [1:0] sel,
   input logic [7:0] x, y,
   input logic signed [3:0] s,
-  output logic [7:0] partial, nested, defaulted, full, wild, masked, ranged,
+  output logic [7:0] partial, nested, defaulted, full, wild, masked, ranged, overlapping,
   output logic [7:0] member, one_of, first, chained, chosen, listed, starred,
   output logic [7:0] latched, half, read_back, missing, sometimes, silent,
   output logic [2:0] sign
@@ -66,6 +66,17 @@ module top #(parameter bit WIDE = 0) (
       4'sd7: sign = 3'd2;
       default: sign = 3'd0;
     endcase
+
+  // Two items may match, and each writes bits of its own.
+  always_comb begin
+    overlapping = y;
+    casez (x[3:0])
+      4'b1???: overlapping[3:0] = 4'd1;
+      4'b?1??: overlapping[5:2] = x[7:4];
+      4'b??1?: if (a) overlapping = '0;
+      default: overlapping[7] = b;
+    endcase
+  end
 
   // The value 3 is no member's.
   always_comb

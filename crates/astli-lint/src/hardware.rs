@@ -582,7 +582,10 @@ fn held(module: &Module, node: &Node) -> Box<str> {
 /// would make it a gate.
 fn selects(module: &Module, value: ValueId) -> bool {
     match module[value].op {
-        Op::Mux { then, other, .. } => !constant(module, then) && !constant(module, other),
+        Op::Mux { ref arms, other } => {
+            let mut given = arms.iter().map(|arm| arm.then).chain([other]);
+            !given.any(|value| constant(module, value))
+        }
         Op::Pick { of, .. } => !constant(module, of),
         _ => false,
     }
@@ -602,11 +605,10 @@ fn operands(op: &Op) -> Vec<ValueId> {
         Op::Constant(_) | Op::Undef | Op::Read { .. } => vec![],
         Op::Not(of) | Op::Parity(of) | Op::Extract { of, .. } => vec![*of],
         Op::Binary { lhs, rhs, .. } => vec![*lhs, *rhs],
-        Op::Mux {
-            select,
-            then,
-            other,
-        } => vec![*select, *then, *other],
+        Op::Mux { arms, other } => (arms.iter())
+            .flat_map(|arm| [arm.select, arm.then])
+            .chain([*other])
+            .collect(),
         Op::Concat(parts) => parts.clone(),
         Op::Pick { of, at, .. } => vec![*of, *at],
         Op::Put { of, at, with, .. } => vec![*of, *at, *with],
@@ -792,7 +794,10 @@ impl<'m> Resets<'m> {
                     Op::Read { signal, .. } if signal == held => return true,
                     _ => open.push(of),
                 },
-                Op::Mux { then, other, .. } => open.extend([then, other]),
+                Op::Mux { ref arms, other } => {
+                    open.extend(arms.iter().map(|arm| arm.then));
+                    open.push(other);
+                }
                 Op::Extract { of, .. } => open.push(of),
                 Op::Concat(ref parts) => open.extend(parts),
                 _ => {}
@@ -875,17 +880,18 @@ impl<'m> Resets<'m> {
                 continue;
             }
             match self.module[value].op {
-                Op::Mux {
-                    select,
-                    then,
-                    other,
-                } => {
-                    let gives = [then, other].iter().any(|&arm| constant(self.module, arm));
-                    if let Some(read) = self.carried[select.index()].filter(|_| gives) {
-                        judged[value.index()] = true;
-                        found = Some(read);
+                Op::Mux { ref arms, other } => {
+                    for (at, arm) in arms.iter().enumerate() {
+                        let last = at + 1 == arms.len();
+                        let gives =
+                            constant(self.module, arm.then) || last && constant(self.module, other);
+                        if let Some(read) = self.carried[arm.select.index()].filter(|_| gives) {
+                            judged[value.index()] = true;
+                            found = Some(read);
+                        }
+                        open.push(arm.then);
                     }
-                    open.extend([then, other]);
+                    open.push(other);
                 }
                 Op::Extract { of, .. } => open.push(of),
                 Op::Concat(ref parts) => open.extend(parts),

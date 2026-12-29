@@ -203,29 +203,36 @@ pub(crate) fn behind(module: &Module, value: ValueId, bits: Range<u64>) -> Vec<B
             Op::Concat(parts) => {
                 pieces(module, parts, &bits).for_each(|(part, bits)| go(part, bits, How::COPY));
             }
-            Op::Mux {
-                select,
-                then,
-                other,
-            } => {
-                // A constant arm makes it a gate, or the select itself.
-                let selects = match [then, other].map(|arm| fixed(module, *arm, &bits)) {
-                    [Fixed::None, Fixed::None] => How::SELECT,
-                    [Fixed::All(true), Fixed::All(false)] => How::COPY,
-                    [Fixed::All(false), Fixed::All(true)] => How::NOT,
-                    [Fixed::All(true), Fixed::None] | [Fixed::None, Fixed::All(false)] => How::GATE,
-                    [Fixed::All(false), Fixed::None] | [Fixed::None, Fixed::All(true)] => {
-                        How::NOT.and(How::LOGIC)
-                    }
-                    _ => How::ANY,
-                };
-                let arm = match selects {
-                    How::SELECT => How::ARM,
-                    _ => How::GATE,
-                };
-                go(*select, 0..1, selects);
-                go(*then, bits.clone(), arm);
-                go(*other, bits, arm);
+            Op::Mux { arms, other } => {
+                // What an arm gives is chosen by each arm before it too.
+                let mut reached = How::COPY;
+                for (at, arm) in arms.iter().enumerate() {
+                    // A constant arm makes it a gate, or the select itself.
+                    let then = fixed(module, arm.then, &bits);
+                    let rest = match at + 1 == arms.len() {
+                        true => fixed(module, *other, &bits),
+                        false => Fixed::None,
+                    };
+                    let selects = match [then, rest] {
+                        [Fixed::None, Fixed::None] => How::SELECT,
+                        [Fixed::All(true), Fixed::All(false)] => How::COPY,
+                        [Fixed::All(false), Fixed::All(true)] => How::NOT,
+                        [Fixed::All(true), Fixed::None] | [Fixed::None, Fixed::All(false)] => {
+                            How::GATE
+                        }
+                        [Fixed::All(false), Fixed::None] | [Fixed::None, Fixed::All(true)] => {
+                            How::NOT.and(How::LOGIC)
+                        }
+                        _ => How::ANY,
+                    };
+                    go(arm.select, 0..1, reached.then(selects));
+                    reached = reached.then(match selects {
+                        How::SELECT => How::ARM,
+                        _ => How::GATE,
+                    });
+                    go(arm.then, bits.clone(), reached);
+                }
+                go(*other, bits, reached);
             }
             Op::Pick { of, at, .. } => {
                 go(*at, whole(*at), selects(module, &[*of]));
