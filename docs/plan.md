@@ -100,6 +100,7 @@ flowchart LR
 | `astli` | The umbrella: each library crate re-exported whole as a module, but `astli-package`, `astli-resolve` and `astli-lsp` ([`api.md`](api.md)). |
 | `astli-cli` | The driver: one subcommand per stage (`lex`, `preprocess`, `parse`, `fmt`, `lint`, `check`, `elab`), `files` and `pickle`, `build` and `run`, the dependency commands, filelists, parallelism, rendering. |
 | `astli-wasm` | The stages behind `wasm-bindgen`, for the explorer page: the page's files in, JSON out, offsets in UTF-16 code units. A file's stages, and `check` and `elab` over the design the files make, assembled from the libraries without the package the command reads. Never published. |
+| `astli-fuzz` | Random input for the parser, the formatter, `check` and `lint`, what each is held to for any input, and the command a nightly workflow runs. Never published. |
 
 What each crate *exposes* is in [`api.md`](api.md). Corpus-wide research tools
 (`metrics`, `verbatim-report`, `unformatted`, `lint-report`,
@@ -352,11 +353,12 @@ The commits are those `scripts/fetch-corpus.sh` pins.
   is a copy.
 - **A figure measured elsewhere names its commits.** The pins in
   `fetch-corpus.sh` move, and `MANIFEST` with them.
-- **Oracles:** round-trip, idempotency, `slang` differential, and the fuzzers
-  over the inputs `astli-parse/tests/it/generate.rs` makes: `astli-parse`'s holds
-  the tree's text to the input, `astli-fmt`'s allows no change on a second
-  pass and no refusal where the parser read the whole file, and neither may
-  panic.
+- **Oracles:** round-trip, idempotency, `slang` differential, and random
+  input. `astli-fuzz` makes it, most of it real files with a few tokens or
+  comments changed, and holds the tree's text to the input, a second format to
+  the first, the formatter to refusing no file the parser read whole, and all
+  of them, `check` and `lint` too, to not panicking. Its tests run the same
+  inputs each time, and the `Fuzz` workflow new ones for an hour every night.
 - **Trees are held to `astli.ungram`.** Every node's children must be the
   nodes its rule names, in order; tokens are not checked. The cases must
   match exactly, and the corpus has a ratchet.
