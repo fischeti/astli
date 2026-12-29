@@ -14,7 +14,8 @@ module top (
   function automatic logic split(input logic [7:0] v, output logic [6:0] rest);
     {split, rest} = v;
   endfunction
-  logic [7:0] ports[8];
+  logic [7:0] ports[8], alone[8], beside[8], blocking[8], first[8], second[8];
+  logic [7:0] reset_beside, vector;
   event go;
   int file;
 
@@ -26,9 +27,33 @@ module top (
   always_comb recursed = shift(x);
   // The bits left alone would each be a latch of its own.
   always_comb indexed[n] = a;
-  // Each holds what the other writes.
+  // Each holds what the other writes, at an edge of its own.
   always @(posedge clk) if (a) ports[n] <= x;
-  always @(posedge clk) if (b) ports[x[2:0]] <= y;
+  always @(negedge clk) if (b) ports[x[2:0]] <= y;
+  // An `always_ff` shares with none, nor does one that resets registers.
+  always_ff @(posedge clk) if (a) alone[n] <= x;
+  always @(posedge clk) if (b) alone[x[2:0]] <= y;
+  always @(posedge clk) if (a) beside[n] <= x;
+  always @(posedge clk or negedge rst_n)
+    if (!rst_n) reset_beside <= '0;
+    else begin
+      reset_beside <= x;
+      beside[x[2:0]] <= y;
+    end
+  // What the other reads after a blocking assignment, the order decides.
+  always @(posedge clk) if (a) blocking[n] = x;
+  always @(posedge clk) if (b) blocking[x[2:0]] = y;
+  // The first two could share a memory, but the second holds another that it
+  // cannot, and a process is opaque as a whole.
+  always @(posedge clk) if (a) first[n] <= x;
+  always @(posedge clk) begin
+    if (b) first[x[2:0]] <= y;
+    if (a) second[n] <= y;
+  end
+  always @(negedge clk) if (b) second[y[2:0]] <= x;
+  // No memory, but bits of one register.
+  always @(posedge clk) if (a) vector[n] <= b;
+  always @(posedge clk) if (b) vector[x[2:0]] <= a;
   // What is not picked stays what the blocking assignment leaves.
   always @(posedge clk) begin
     both_ways = x;

@@ -54,6 +54,7 @@ module depends on its own body and on its children's ports alone.
 | I13 | A node names the process, assignment or gate that it is part of, and two things drive a variable where the nodes or instances of two write one bit. An opaque node counts as any other, and an `initial` as none; a write that is not certain clashes with nothing. A signal of an interface is compared in the module that holds the instance, with what each module given it drives | The clash is of the hardware built, so every `if` on a parameter, loop and call is taken as it lowers, and `check` has no second reading of them. Two loops that end at other values share the bits both write, and an arm that a parameter turns off writes nothing. |
 | I14 | A memory is a register that `Put`s write by row, not a kind of its own. A write to part of a row says which part, and no write is turned into an enable | What a reader makes of a memory, its ports, their number and what a read and a write of one row at once give, is a choice of its technology. The rows and the order of the writes are all of it that the source says. With an enable, each write's condition would be in the graph twice, and a byte enable written as the row read and changed would have to be recognised again. |
 | I15 | A `Mux` has any number of arms, each with a condition of its own, and the first whose condition is 1 counts. A `case` is one with an arm for each item, a `unique` or `priority` `if` one with an arm for each of its conditions, and any other `if` and a `?:` one with a single arm | As a chain of two-way choices a `case` has lost that its items exclude each other: a synthesis tool has to find that again, and builds larger logic where it does not. A condition is a value like any other, `sel == 2'd1`, so a pattern, a range and a label that is no constant need no form of their own, and items that overlap keep their order. Whether two conditions exclude each other, their constants show. What `unique` promises beyond that is not recorded. |
+| I16 | An unpacked array that several `always` processes write at the same edge of one clock, all by nonblocking assignments, is one register. Where two write one row at once, the process written later counts | The standard leaves open which of the two counts, so this is one of the results the source allows, and the one Verilator gives. `undef` there would need the addresses compared for each pair of writes, for a case that a design with two ports most often rules out. With two clocks no register can be it, and an `always_ff` says that nothing else writes it. |
 
 ## How the language lowers
 
@@ -147,9 +148,13 @@ written on different paths are parts of their own, each with its enable:
 - So a memory is one register, as wide as all its words, whose data is a chain
   of `Put`s, a later write around an earlier one (I14). A path that writes
   nothing gives the register's own value, and so there is no enable: `if (we)
-  mem[a] <= x;` is `mux we (put mem at a*32 x) mem`. Two processes that each
-  write some word of one memory would each hold what the other writes, so both
-  are opaque.
+  mem[a] <= x;` is `mux we (put mem at a*32 x) mem`.
+- Several processes may write one memory, a port each (I16). They are run one
+  after the other, in the order written, all of one turn of a generate loop
+  before the next: each starts from the `Put`s of those before it, but reads
+  what the memory held before all of them. The last has the register, and one
+  that writes nothing else is a simulation node that uses nothing. Where they
+  cannot share it, each would hold what the others write, and all are opaque.
 - What stands in a process and only simulation runs, a `$display`, `$error`
   or `$finish`, an assertion that writes nothing, a delay on an assignment, is
   a simulation node beside those the process gives.

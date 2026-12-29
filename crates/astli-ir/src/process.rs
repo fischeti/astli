@@ -21,7 +21,7 @@ use crate::uses::{Gathered, names_within};
 use crate::{Binary, Edge, NodeKind, Op, Reset, SignalId, Source, ValueId, Why};
 
 /// What drives each part a process writes.
-type Drives = Vec<(NodeKind, SignalId, Range<u64>)>;
+pub(crate) type Drives = Vec<(NodeKind, SignalId, Range<u64>)>;
 
 /// What a call returns, and what it leaves in each argument it writes, of the
 /// type it has there.
@@ -80,6 +80,9 @@ impl<'b> Run<'b, '_> {
     ) -> Option<Vec<(SignalId, Track)>> {
         self.stuck = false;
         self.held = Held::new(clocked, pin, barred.to_vec());
+        if let Some((signal, track)) = &self.after {
+            self.held.goes_after(*signal, track.clone());
+        }
         self.stmt(body)?;
         let tested = self.held.tested();
         self.picked.extend(self.held.picked());

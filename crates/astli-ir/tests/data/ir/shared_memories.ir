@@ -1,0 +1,240 @@
+module top at top
+  input clk: logic
+  input we: logic
+  input other: logic
+  input be: logic [1:0]
+  input a: logic [1:0]
+  input b: logic [1:0]
+  input c: logic [1:0]
+  input x: logic [7:0]
+  input y: logic [7:0]
+  output two_o: logic [7:0]
+  output bytes_o: logic [7:0]
+  output fixed_o: logic [7:0]
+  output both_o: logic [7:0]
+  output swap_o: logic [7:0]
+  output ports_o: logic [7:0]
+  output counted: logic [7:0]
+  var two: array [0:3] of logic [7:0]
+  var fixed: array [0:3] of logic [7:0]
+  var both: array [0:3] of logic [7:0]
+  var two_more: array [0:3] of logic [7:0]
+  var swap: array [0:3] of logic [7:0]
+  var ports: array [0:3] of logic [7:0]
+  var bytes: array [0:3] of logic [1:0] [3:0]
+  %0: 2 = c
+  %1: 32 = two
+  %2: 8 = pick %1 at %0*8
+  %3: 2 = b
+  %4: 32 = bytes
+  %5: 8 = pick %4 at %3*8
+  %6: 2 = c
+  %7: 32 = fixed
+  %8: 8 = pick %7 at %6*8
+  %9: 1 = clk
+  %10: 8 = counted
+  %11: 8 = x
+  %12: 8 = xor %10 %11
+  %13: 2 = c
+  %14: 32 = both
+  %15: 8 = pick %14 at %13*8
+  %16: 2 = c
+  %17: 32 = two_more
+  %18: 8 = pick %17 at %16*8
+  %19: 8 = xor %15 %18
+  %20: 2 = c
+  %21: 32 = swap
+  %22: 8 = pick %21 at %20*8
+  %23: 2 = c
+  %24: 32 = ports
+  %25: 8 = pick %24 at %23*8
+  %26: 1 = we
+  %27: 8 = x
+  %28: 2 = a
+  %29: 32 = two
+  %30: 32 = put %29 at %28*8 %27
+  %31: 32 = two
+  %32: 32 = mux %26 %30 %31
+  %33: 1 = clk
+  %34: 1 = other
+  %35: 8 = y
+  %36: 2 = b
+  %37: 32 = put %32 at %36*8 %35
+  %38: 32 = mux %34 %37 %32
+  %39: 1 = we
+  %40: 8 = x
+  %41: 8 = fixed[7:0]
+  %42: 8 = mux %39 %40 %41
+  %43: 1 = other
+  %44: 8 = y
+  %45: 8 = mux %43 %44 %42
+  %46: 1 = be[0]
+  %47: 8 = x
+  %48: 8 = not %47
+  %49: 1 = 1'd0
+  %50: 1 = a[0]
+  %51: 2 = concat %49 %50
+  %52: 24 = fixed[31:8]
+  %53: 32 = concat %52 %45
+  %54: 32 = put %53 at %51*8 %48
+  %55: 24 = fixed[31:8]
+  %56: 32 = concat %55 %45
+  %57: 32 = mux %46 %54 %56
+  %58: 1 = clk
+  %59: 8 = y
+  %60: 24 = extract %57[23:0]
+  %61: 32 = concat %59 %60
+  %62: 1 = we
+  %63: 8 = counted
+  %64: 2 = a
+  %65: 32 = both
+  %66: 32 = put %65 at %64*8 %63
+  %67: 32 = both
+  %68: 32 = mux %62 %66 %67
+  %69: 1 = clk
+  %70: 1 = other
+  %71: 8 = y
+  %72: 2 = b
+  %73: 32 = put %68 at %72*8 %71
+  %74: 32 = mux %70 %73 %68
+  %75: 1 = we
+  %76: 8 = counted
+  %77: 2 = a
+  %78: 32 = two_more
+  %79: 32 = put %78 at %77*8 %76
+  %80: 32 = two_more
+  %81: 32 = mux %75 %80 %79
+  %82: 1 = clk
+  %83: 1 = other
+  %84: 8 = x
+  %85: 2 = b
+  %86: 32 = put %81 at %85*8 %84
+  %87: 32 = mux %83 %86 %81
+  %88: 1 = we
+  %89: 2 = b
+  %90: 32 = swap
+  %91: 8 = pick %90 at %89*8
+  %92: 8 = x
+  %93: 8 = xor %91 %92
+  %94: 2 = a
+  %95: 32 = swap
+  %96: 32 = put %95 at %94*8 %93
+  %97: 32 = swap
+  %98: 32 = mux %88 %96 %97
+  %99: 1 = clk
+  %100: 1 = other
+  %101: 2 = a
+  %102: 32 = swap
+  %103: 8 = pick %102 at %101*8
+  %104: 2 = b
+  %105: 32 = put %98 at %104*8 %103
+  %106: 32 = mux %100 %105 %98
+  %107: 1 = be[0]
+  %108: 8 = x
+  %109: 2 = a
+  %110: 2 = 2'd0
+  %111: 2 = add %109 %110
+  %112: 32 = ports
+  %113: 32 = put %112 at %111*8 %108
+  %114: 32 = ports
+  %115: 32 = mux %107 %113 %114
+  %116: 1 = we
+  %117: 8 = y
+  %118: 2 = b
+  %119: 2 = 2'd0
+  %120: 2 = xor %118 %119
+  %121: 32 = put %115 at %120*8 %117
+  %122: 32 = mux %116 %121 %115
+  %123: 1 = be[1]
+  %124: 8 = x
+  %125: 2 = a
+  %126: 2 = 2'd1
+  %127: 2 = add %125 %126
+  %128: 32 = put %122 at %127*8 %124
+  %129: 32 = mux %123 %128 %122
+  %130: 1 = we
+  %131: 8 = y
+  %132: 2 = b
+  %133: 2 = 2'd1
+  %134: 2 = xor %132 %133
+  %135: 32 = put %129 at %134*8 %131
+  %136: 32 = mux %130 %135 %129
+  %137: 1 = clk
+  %138: 1 = other
+  %139: 8 = x
+  %140: 8 = y
+  %141: 8 = xor %139 %140
+  %142: 2 = c
+  %143: 32 = put %136 at %142*8 %141
+  %144: 32 = mux %138 %143 %136
+  %145: 1 = be[0]
+  %146: 4 = x[3:0]
+  %147: 2 = a
+  %148: 32 = bytes
+  %149: 32 = put %148 at %147*8 %146
+  %150: 32 = bytes
+  %151: 32 = mux %145 %149 %150
+  %152: 1 = be[1]
+  %153: 4 = y[3:0]
+  %154: 2 = b
+  %155: 32 = put %151 at %154*8+4 %153
+  %156: 32 = mux %152 %155 %151
+  %157: 1 = clk
+  %158: 1 = we
+  %159: 8 = x
+  %160: 2 = c
+  %161: 32 = put %156 at %160*8 %159
+  %162: 32 = mux %158 %161 %156
+  simulation: always at 13:3
+  reg posedge %33 %38: always at 14:3
+    reads clk, we, other, a, b, x, y, two
+    writes two
+  assign %2: assign at 15:10
+    reads c, two
+    writes two_o
+  simulation: always at 17:3
+  simulation: always at 18:3
+  reg posedge %157 %162: always at 19:3
+    reads clk, we, be, a, b, c, x, y[3:0], bytes
+    writes bytes
+  assign %5: assign at 20:10
+    reads b, bytes
+    writes bytes_o
+  simulation: always at 24:3
+  simulation: always at 25:3
+  simulation: always at 26:3
+  reg posedge %58 %61: always at 27:3
+    reads clk, we, other, be[0], a[0], x, y, fixed
+    writes fixed
+  assign %8: assign at 28:10
+    reads c, fixed
+    writes fixed_o
+  reg posedge %9 %12: always at 31:3
+    reads clk, x, counted
+    writes counted
+  reg posedge %69 %74: always at 36:3
+    reads clk, we, other, a, b, y, counted, both
+    writes both
+  reg posedge %82 %87: always at 36:3
+    reads clk, we, other, a, b, x, counted, two_more
+    writes two_more
+  assign %19: assign at 41:10
+    reads c, both, two_more
+    writes both_o
+  simulation: always at 44:3
+  reg posedge %99 %106: always at 45:3
+    reads clk, we, other, a, b, x, swap
+    writes swap
+  assign %22: assign at 46:10
+    reads c, swap
+    writes swap_o
+  reg posedge %137 %144: always at 54:3
+    reads clk, we, other, be, a, b, c, x, y, ports
+    writes ports
+  assign %25: assign at 55:10
+    reads c, ports
+    writes ports_o
+  simulation: always at 50:5
+  simulation: always at 51:5
+  simulation: always at 50:5
+  simulation: always at 51:5
