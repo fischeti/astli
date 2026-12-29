@@ -317,6 +317,11 @@ fn place(
     // the input had it: a closer put on a line of its own, as a broken list
     // does, would otherwise hold it there when formatted again.
     let closes = next.is_some_and(|next| matches!(next.kind(), R_PAREN | R_BRACK | R_BRACE));
+    // The `end` of a body goes on a line of its own, so a comment between it
+    // and the last statement ends that one's line, wherever the input had it.
+    let ends_body = next.is_some_and(|next| {
+        next.kind().is_keyword() && (next.text().starts_with("end") || next.text() == "join")
+    });
     let mut on_prev_line = prev.is_some();
     // The column and place of the comment before, if it ends a line of code
     // or continues one that does.
@@ -359,9 +364,10 @@ fn place(
         above = (on_prev_line && token.kind() == LINE_COMMENT && place != Place::Inside)
             .then(|| (column, place.clone()));
         let closes = closes && next_start == upto && token.kind() == BLOCK_COMMENT;
-        let lines_after = match closes {
-            true => 0,
-            false => newlines(source, offset(&token).end, next_start),
+        let lines_after = match newlines(source, offset(&token).end, next_start) {
+            _ if closes => 0,
+            0 if ends_body && next_start == upto && matches!(place, Place::Trailing(_)) => 1,
+            lines => lines,
         };
         comments.push(Comment {
             lines_after,
