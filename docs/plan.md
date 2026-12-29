@@ -93,6 +93,7 @@ flowchart LR
 | `astli-index` | What each file declares and uses at the top level (`Summary`), and those names resolved across files (`Index`). |
 | `astli-sema` | The HIR one file's tree lowers to, and the analyses over it ([`sema.md`](sema.md)). |
 | `astli-ir` | The word IR: the hardware each module of an elaborated design describes, as a graph ([`ir.md`](ir.md)). |
+| `astli-sim` | The simulator: a whole design's word IR as machine code in memory ([`sim.md`](sim.md)). An experiment that nothing depends on (D26). Never published. |
 | `astli-lint` | Lint rules over one file's raw tree, over a file of an elaborated design, and over what its tops build; their groups and levels ([`sema.md`](sema.md)). |
 | `astli-package` | A package's root and its `astli.toml`, read whole: `[package]` interpreted, `[fmt]` and `[lint]` handed to the driver ([`packages.md`](packages.md)). |
 | `astli-resolve` | Dependencies fetched with `gix` into a cache every design shares, a mirror per repository and a checkout per commit, and their versions chosen with PubGrub ([`packages.md`](packages.md)). |
