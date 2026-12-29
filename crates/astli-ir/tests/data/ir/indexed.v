@@ -21,12 +21,15 @@ module top (
   output wire [7:0] mixed,
   output wire [31:0] word_o,
   output wire [3:0] bit_o,
-  output wire [3:0] member_o
+  output wire [3:0] member_o,
+  output wire [2:0] valid_o,
+  output wire [11:0] data_o
 );
   wire [127:0] memory;
   wire [23:0] rows;
   wire [11:0] cells;
   wire [23:0] entries;
+  wire [23:0] split;
   wire [7:0] v3 = (8'h0 & ~({7'h0, {1{1'b1}}} << n)) | ({7'h0, 1'h1} << n);
   wire [31:0] v8 = {30'h0, n[1:0]};
   wire [31:0] v10 = v8 * 32'h2;
@@ -127,6 +130,33 @@ module top (
   wire [6:0] v196 = v193[6:0];
   wire [7:0] v197 = {y[1], v196};
   wire [7:0] v198 = strobe[2] ? v197 : v193;
+  wire [1:0] v206 = row + 2'h3;
+  wire [2:0] v207 = (3'h0 & ~({2'h0, {1{1'b1}}} << v206)) | ({2'h0, y[0]} << v206);
+  wire v208 = v207[0];
+  wire v209 = v207[1];
+  wire v210 = v207[2];
+  wire [23:0] v217 = {v210, split[22:20], x[3:0], v209, split[14:12], x[3:0], v208, split[6:4], x[3:0]};
+  wire [1:0] v219 = col + 2'h3;
+  wire [5:0] v220_at = v219 * 6'd8;
+  wire [7:0] v220 = v220_at < 6'd24 ? v217[v220_at[4:0] +: 8] : 8'bx;
+  wire [3:0] v221 = v220[3:0];
+  wire [3:0] v223 = (v221 & ~({3'h0, {1{1'b1}}} << n[1:0])) | ({3'h0, y[1]} << n[1:0]);
+  wire [11:0] v225 = {x[3:0], x[3:0], x[3:0]};
+  wire [1:0] v227 = col + 2'h3;
+  wire [4:0] v228_at = v227 * 5'd4;
+  wire [11:0] v228 = (v225 & ~({8'h0, {4{1'b1}}} << v228_at)) | ({8'h0, v223} << v228_at);
+  wire [3:0] v229 = v228[3:0];
+  wire [3:0] v230 = v228[7:4];
+  wire [3:0] v231 = v228[11:8];
+  wire [3:0] v232 = en ? v229 : x[3:0];
+  wire [3:0] v233 = en ? v230 : x[3:0];
+  wire [3:0] v234 = en ? v231 : x[3:0];
+  wire [4:0] v235 = {v233, v208};
+  wire [4:0] v236 = {v234, v209};
+  wire v241 = ^split[6:4];
+  wire v242 = split[7] ^ v241;
+  wire v249 = ^split[22:20];
+  wire v250 = split[23] ^ v249;
   assign onehot = v3;
   assign sliced = v11;
   assign down = v20;
@@ -165,4 +195,16 @@ module top (
   always @(posedge clk)
     r17 <= v198;
   assign mixed = r17;
+  assign split[3:0] = v232;
+  assign split[11:7] = v235;
+  assign split[19:15] = v236;
+  assign split[23] = v210;
+  assign data_o[3:0] = split[3:0];
+  assign split[6:4] = x[6:4];
+  assign valid_o[0] = v242;
+  assign data_o[7:4] = split[11:8];
+  assign valid_o[1] = split[15];
+  assign data_o[11:8] = split[19:16];
+  assign split[22:20] = x[6:4];
+  assign valid_o[2] = v250;
 endmodule

@@ -135,7 +135,9 @@ of their own, each with its enable:
 - A target that an index picks is written whole, a `Put` of the new bits into
   what it holds: row `at`, from bit `low` on where only a byte or a member of
   it is written. A register holds the rest already. What waits for no edge has
-  to have written it before.
+  to have written it before, the whole or that member of every row: then the
+  `Put` is into those alone, and what else drives another member, or that
+  nothing does, is as it was.
 - So a memory is one register, as wide as all its words, whose data is a chain
   of `Put`s, a later write around an earlier one (I14). A path that writes
   nothing gives the register's own value, and so there is no enable: `if (we)
