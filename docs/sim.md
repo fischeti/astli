@@ -1,7 +1,7 @@
 # The simulator
 
-> **Status:** a design with one clock runs through Cranelift, from random
-> inputs; the rest is designed (M23 in
+> **Status:** a design with one clock runs through Cranelift or C, with its
+> inputs set by a program that calls it; the rest is designed (M23 in
 > [`plan.md`](plan.md#5-milestones)). It is an experiment: no command and no
 > published crate depends on it, and no release waits for it (V1).
 
@@ -27,8 +27,8 @@ typed body ─▶ testbench processes
 | V3 | The design comes from the word IR, and a testbench's processes from the typed body. A design that reads what an opaque node drives is refused, with why | Registers, latches, memories, widths and signs are settled there, and held to the source by simulation; a second lowering would be a second place for the same faults. Delays, events, `fork` and classes never lower, and a simulator reads them as statements. |
 | V4 | Cycle-based: the operations of a clock are sorted once, cut into groups, and a group runs only when a value it reads has changed | In a cycle of CVA6 13.5% of the operations have a changed input, in CV32E40P 23.7%. An order found once needs no event queue. Where most of a design is busy, as in a small core, everything is computed instead. |
 | V5 | The simulator has a graph of its own, of the whole design, and its passes work on that | The word IR is one fixed form, with nothing optimised (D23), since `check`, `lint` and synthesis read it. A code generator can do little of this: it does not know that nothing reads an output, that two modules are copies, or that a group is idle. |
-| V6 | One plan, two outputs with the same layout of the state: Cranelift by default, and C for `--release` | CVA6 starts after 0.5 s through Cranelift, and runs at 304 kHz after 14.5 s through C, where Verilator takes 17 s and runs at 225. C rather than Rust, which compiles as fast, because more machines have a C compiler, and a C++ testbench links with it. |
-| V7 | A short run at the start may record which values change, and the groups are cut by it. It decides what is grouped, never what is computed | It took CVA6 from 185 to 276 kHz, the largest gain of any pass. |
+| V6 | One plan, two outputs with the same layout of the state: Cranelift by default, and C for `--release` | CVA6 starts after 0.5 s through Cranelift and runs at 132 kHz, and through C at 305, where Verilator runs at 226. C rather than Rust, which compiles as fast, because more machines have a C compiler, and a C++ testbench links with it. |
+| V7 | A short run at the start may record which values change, and the groups are cut by it. It decides what is grouped, never what is computed, and it can be left out | It takes CVA6 from 193 to 305 kHz and CV32E40P from 1,100 to 2,962, the largest gain of any pass. |
 | V8 | Instances of one module share its code, with a pointer to their state | With four busy CVA6 a copy each no longer fits the second-level cache: 13 kHz, against 48 shared. Large designs are mostly copies: Occamy's 27.5 million values are 410,000 different ones. |
 | V9 | Parallel in this order: runs beside each other, a thread for each large part that meets the others once a cycle, and vector lanes for many small busy copies. No GPU | A cycle of CVA6 is about 3 µs, too little to split between threads. 16 CV32E40P in vector lanes run 2.9 times as fast in total as one alone, and CVA6 slower than when it skips. The one published comparison on an Apple GPU, of gate netlists, has Verilator ahead on every design. |
 | V10 | A recording holds the inputs, and each register and memory row that changes. Every other signal is computed from it when somebody asks. The questions, a signal's value over a range or the first cycle a condition holds, are a command's output before they are a waveform file | What changed is known at the clock edge already, so recording cost 5% where Verilator's waveforms cost a factor of four. A test's reader, a person or an agent, mostly has one question. |
@@ -40,7 +40,7 @@ solver are not planned.
 
 ## What is built
 
-`astli-sim` makes a design with one clock run, in three steps:
+`astli-sim` makes a design with one clock run, in four steps:
 
 1. **One graph of the design.** Its outputs are followed back through the
    modules, and the next value of each register met is followed in turn, so
@@ -56,12 +56,26 @@ solver are not planned.
    part that reads it; one whose flag is not set is not run. A register too
    loads only if what an edge reads for it has changed. In a cycle of CVA6 a
    third of its parts run.
-3. **Machine code**, 1,024 values to a function. Cranelift's own optimizer is
-   off: the graph is folded already, so it takes a fifth longer to start and
-   gains nothing. A value of at most 64 bits is a machine word, and a wider one
-   a pointer to its words, so that a choice between two memories copies
-   neither. A register wider than 64 bits is written where it is, only the
-   rows that change.
+3. **Steps**, for the values of a part. What only one side of a choice needs is
+   computed only where that side is taken, if it is worth a branch.
+4. **Code**, written once for both outputs as operations on words of 64 bits. A
+   wider value is a pointer to its words, so that a choice between two memories
+   copies neither. A register wider than 64 bits is written where it is, only
+   the rows that change. Cranelift compiles 1,024 values to a function, with
+   its own optimizer off: the graph is folded already, so it takes a fifth
+   longer to start and gains nothing. The C is compiled by `cc`, or what `CC`
+   names, a file for each function, and loaded as a library.
+
+For the C a first run, through Cranelift, records in 512 cycles spread over it
+which values change. The parts are cut anew by that, up to 800 values each,
+where a cycle takes the least: a flag that is hard to guess costs more than a
+little work, so a part that is mostly busy always runs. If the whole design is
+busy enough all of it does, as one function. CV32E40P is, and CVA6 is not.
+
+That run can be short, but it has to do what the design does later. CVA6 is as
+fast after 50,000 cycles of CoreMark as after all 563,281. With random inputs
+recorded instead it runs at 172 kHz, and with only the loading of the program
+at 138, both slower than with no recording.
 
 The clock is no value of that graph. Everything is computed while it is low,
 and a register is asked what its own clock is with the design's low and high:
@@ -69,36 +83,39 @@ where it rises, the register loads. A gate made of a latch needs no rule of its
 own then. Two clocks, a falling edge, any other latch, an asynchronous reset to
 what is no constant and an `inout` port are refused.
 
-Its tests hold every operation to the constant the word IR folds it to, and
-whole modules to Verilator, which reads them as `elab --verilog` prints them.
-`cargo run --release -p astli-sim --example simulate` runs a filelist.
+Its tests hold every operation to the constant the word IR folds it to, whole
+modules to Verilator, which reads them as `elab --verilog` prints them, and the
+C to what Cranelift's code gives from the same start.
+`cargo run --release -p astli-sim --example simulate` runs a filelist, and
+`scripts/sim-bench.py` measures it beside Verilator.
 
 ## Measured
 
-From a throwaway prototype, with CoreMark on one thread of a four-core cloud
-machine, best of five. Each run gave the same number of cycles and the same
-checksum as Verilator 5.054, whose C++ was compiled with `clang -O3`.
+CoreMark on one thread of a four-core cloud machine, the best of three runs of
+`scripts/sim-bench.py`. Verilator is 5.054. All take the same number of cycles
+and end with the same checksum.
 
-| | Ready after | CVA6 | CV32E40P |
-| --- | --- | --- | --- |
-| Cranelift | 0.5 s | 111 kHz | 848 kHz |
-| Cranelift, groups by a stored profile (V7) | 0.5 s | 160 kHz | |
-| C | 14.5 s | 304 kHz | 2,748 kHz |
-| Verilator | 17 s | 225 kHz | 2,947 kHz |
+| | Compiled by | CVA6, ready after | CVA6 | CV32E40P, ready after | CV32E40P |
+| --- | --- | --- | --- | --- | --- |
+| Cranelift | | 0.5 s | 132 kHz | 0.07 s | 670 kHz |
+| C | clang 18 | 8.0 s | 305 kHz | 1.4 s | 2,561 kHz |
+| C | GCC 13 | 9.4 s | 247 kHz | 2.7 s | 2,962 kHz |
+| Verilator | clang 18 | 13.3 s | 226 kHz | 4.6 s | 2,981 kHz |
+| Verilator | GCC 13 | 19.8 s | 191 kHz | 5.5 s | 2,658 kHz |
 
-"Ready after" is for CVA6, from source, and C's includes the 3 s of recording
-its profile. The profile is from the start of the program measured, so another
-program may gain less. The prototype has one clock and no testbench.
+So CVA6 is a third faster than with Verilator, and CV32E40P level with it, if
+each is given the compiler that suits it. "Ready after" is from source, and C's
+includes the run that is recorded, here 50,000 cycles of CoreMark. The program
+measured is the one recorded, so another may gain less.
 
 ## Steps
 
-1. A design with one clock and no testbench, through Cranelift, its inputs
-   random.
-2. C with the profile. CVA6 beats Verilator in a benchmark that stays.
-3. Several clocks, latches and starting values. serial_link agrees with
+What is built is above. What follows, in this order:
+
+1. Several clocks, latches and starting values. serial_link agrees with
    Verilator.
-4. Instances share code.
-5. Testbench processes, and with them `--sim astli` as a preview (V1).
-6. The recording and its questions.
-7. Threads for clusters, then vector lanes.
-8. Four-state values.
+2. Instances share code.
+3. Testbench processes, and with them `--sim astli` as a preview (V1).
+4. The recording and its questions.
+5. Threads for clusters, then vector lanes.
+6. Four-state values.
