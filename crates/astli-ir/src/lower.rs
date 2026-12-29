@@ -238,6 +238,7 @@ impl<'a> Modules<'a> {
             lower.table(definition.file, declared.name.span);
         }
         lower.kept();
+        lower.repeats();
         lower.settle(&frames);
         lower.sweep();
         Module {
@@ -523,6 +524,25 @@ impl<'a> Lower<'a> {
                 node.kind = NodeKind::Assign(value);
                 node.uses.reads.clear();
                 node.uses.beyond = false;
+            }
+        }
+    }
+
+    /// Leaves out each assignment that gives bits of a net the constant one
+    /// before it gives them: equal drivers of a `wire` or a `tri` are one.
+    fn repeats(&mut self) {
+        let design = self.modules.elaboration.design();
+        let mut given = FxHashSet::default();
+        for node in &mut self.nodes {
+            if let (NodeKind::Assign(value), What::Assign) = (node.kind, node.what)
+                && let [part] = &node.uses.writes[..]
+                && let Some(constant) = self.values.known(value)
+                && let signal = &self.scopes.signals[part.signal.index()]
+                && signal.net
+                && matches!(signal.net_type(design), None | Some(WIRE_KW | TRI_KW))
+                && !given.insert((part.signal, part.bits.clone(), constant.clone()))
+            {
+                node.kind = NodeKind::Simulation;
             }
         }
     }
