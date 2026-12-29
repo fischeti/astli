@@ -107,6 +107,11 @@ astli-text = { path = "crates/astli-text", version = "0.10.1" }
 [workspace.lints.rustdoc]
 all = "deny"
 
+# The tests of this crate compare what Verilator prints, gigabytes for the
+# larger designs, which takes minutes unoptimized. It builds as fast this way.
+[profile.dev.package.astli-ir]
+opt-level = 1
+
 # What is released: about 5% faster and a third smaller than thin LTO, for a
 # build some two and a half times as long, which only the release pays.
 # Panics still unwind, since the language server catches them to survive a
