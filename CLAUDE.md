@@ -71,8 +71,8 @@ formatter.
   by the `Fuzz` workflow; what it found and nobody fixed yet is in its
   `known/`, and `-- shrink FILE` makes a failing file small; never published.
   `astli-testing` — what the tests and examples share: the corpus
-  walker, the benchmark designs, the snapshot loop, a temporary directory. A dev-dependency only,
-  never published.
+  walker, the benchmark designs, the snapshot loop, random modules, a
+  temporary directory. A dev-dependency only, never published.
 - `scripts/fetch-corpus.sh` — populates the gitignored `corpus/` and
   `sv-tests/`, at the commits it pins, and `rtl-bench/`, craft-eda's
   benchmark designs, at the release it pins, writing each variant a

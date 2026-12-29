@@ -7,6 +7,7 @@
 pub mod benchmarks;
 pub mod corpus;
 pub mod fixture;
+pub mod random;
 pub mod snapshots;
 
 pub use fixture::Fixture;
