@@ -222,7 +222,7 @@ pub static RULES: &[Rule] = &[
     Rule {
         name: "variable-initializer",
         group: Group::Suspicious,
-        summary: "a variable in a module or interface given a value where it is declared",
+        summary: "a variable in a module or interface, not a `const`, given a value where it is declared",
         check: Check::Tree(declarations::variable_initializer),
         options: &[],
     },
