@@ -155,8 +155,37 @@ impl Op {
 }
 
 impl Binary {
+    /// What it gives for two constants of one width; `None` where that is
+    /// [`Undef`](Op::Undef).
+    pub fn of(self, lhs: &Bits, rhs: &Bits) -> Option<Bits> {
+        use Binary::*;
+        let signed = matches!(self, DivS | RemS | ShrS | LtS | LeS);
+        let a = lhs.clone().with_signed(signed);
+        let b = rhs.clone().with_signed(signed);
+        let bit = |holds: bool| Bits::bit_value(holds.into());
+        let order = || a.compare(&b).expect("constants are known");
+        let made = match self {
+            And => a.and(&b),
+            Or => a.or(&b),
+            Xor => a.xor(&b),
+            Add => a.add(&b),
+            Sub => a.sub(&b),
+            Mul => a.mul(&b),
+            DivU | DivS => a.div(&b),
+            RemU | RemS => a.rem(&b),
+            Shl => a.shl(&b),
+            ShrU => a.shr(&b.with_signed(false), false),
+            ShrS => a.shr(&b.with_signed(false), true),
+            Eq => bit(a.case_eq(&b)),
+            Ne => bit(!a.case_eq(&b)),
+            LtU | LtS => bit(order().is_lt()),
+            LeU | LeS => bit(order().is_le()),
+        };
+        (!made.has_unknown()).then_some(made)
+    }
+
     /// Whether it gives one bit, whatever its operands' width.
-    pub(crate) fn compares(self) -> bool {
+    pub fn compares(self) -> bool {
         use Binary::*;
         matches!(self, Eq | Ne | LtU | LtS | LeU | LeS)
     }
