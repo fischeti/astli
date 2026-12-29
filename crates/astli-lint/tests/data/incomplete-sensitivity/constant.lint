@@ -1,0 +1,1 @@
+46:3: [incomplete-sensitivity] `a_i` is read but missing from the sensitivity list (list every signal it reads, or use `always_comb`)

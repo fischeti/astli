@@ -1,5 +1,7 @@
 //! Procedural blocks: how they are opened, and the assignments inside.
 
+use std::collections::BTreeMap;
+
 use astli_sema::{Member, StmtId};
 use astli_syntax::SyntaxKind::{
     ALWAYS_COMB_KW, ALWAYS_FF_KW, ALWAYS_KW, ALWAYS_LATCH_KW, AT, BEGIN_KW, COMMA, DELAY_CONTROL,
@@ -15,8 +17,9 @@ use astli_text::Span;
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::drivers::described;
+use super::drivers::{described, listed, parts};
 use super::generate::label;
+use crate::hardware::Unlisted;
 use crate::rule::{Cx, DesignCx};
 
 /// In sequential logic, a blocking assignment to a variable another process
@@ -332,6 +335,48 @@ pub(crate) fn disable_statement(cx: &mut Cx) {
     }
 }
 
+/// Where the keyword of each process stands, by its body.
+fn processes(cx: &DesignCx) -> FxHashMap<StmtId, Span> {
+    let members = cx.hir().scopes().flat_map(|(_, scope)| &scope.members);
+    members
+        .filter_map(|member| match member {
+            Member::Process(process) => Some((process.body, process.span)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A process that waits for a list of signals runs when one of them
+/// changes, while the hardware it describes follows every signal it reads:
+/// where the list leaves one out, a simulation shows an old value that the
+/// hardware does not have.
+pub(crate) fn incomplete_sensitivity(cx: &mut DesignCx) {
+    if cx.hardware.unlisted.is_empty() {
+        return;
+    }
+    let processes = processes(cx);
+    let mut found: BTreeMap<StmtId, Vec<&Unlisted>> = BTreeMap::new();
+    for unlisted in &cx.hardware.unlisted {
+        found.entry(unlisted.process).or_default().push(unlisted);
+    }
+    for (process, unlisted) in found {
+        let missed: Vec<String> = (unlisted.iter())
+            .flat_map(|it| {
+                let name = &cx.design().symbol(it.signal).name.text;
+                parts(name, &it.ty, &it.bits)
+            })
+            .collect();
+        let Some(what) = listed(&missed, "signals") else {
+            continue;
+        };
+        let message = format!("{what} read but missing from the sensitivity list");
+        let diagnostic = (cx.diagnostic(processes[&process], message))
+            .pointing("list every signal it reads, or use `always_comb`")
+            .note("simulation runs the process only when a signal in the list changes, while synthesis builds logic that follows every signal it reads");
+        cx.report(diagnostic);
+    }
+}
+
 /// A variable an `always_comb` or `always @*` assigns on some paths keeps
 /// its value on a path that does not assign it: a latch, in the hardware of
 /// what the tops build. One nothing reads is none, as a temporary declared
@@ -340,20 +385,12 @@ pub(crate) fn inferred_latch(cx: &mut DesignCx) {
     if cx.hardware.latches.is_empty() {
         return;
     }
-    let members = cx.hir().scopes().flat_map(|(_, scope)| &scope.members);
-    let processes: FxHashMap<StmtId, Span> = members
-        .filter_map(|member| match member {
-            Member::Process(process) => Some((process.body, process.span)),
-            _ => None,
-        })
-        .collect();
+    let processes = processes(cx);
     for latch in &cx.hardware.latches {
         let name = &cx.design().symbol(latch.variable).name.text;
-        let what = match &latch.bits[..] {
-            [all] if all.start == 0 && latch.ty.bits() == Some(all.end) => None,
-            bits => described(name, &latch.ty, bits),
+        let Some(what) = described(name, &latch.ty, &latch.bits) else {
+            continue;
         };
-        let what = what.unwrap_or_else(|| format!("`{name}` is"));
         let at = processes[&latch.process];
         let diagnostic = (cx.diagnostic(at, format!("{what} not assigned on every path")))
             .pointing("assign a value before the first branch, or on every path")

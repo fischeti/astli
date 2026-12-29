@@ -99,17 +99,20 @@ Each entry is a [pattern](#naming-styles), matched ignoring case. Your list repl
 
 In this mode, code that doesn't parse is a `not-parsed` error, as it is in `astli check`.
 
-## Case and latch checks
+## Case, latch and sensitivity checks
 
-What a `case` matches, and which paths a process leaves, often depends on the parameters an instance is given, so these rules judge each instance a top builds, with its parameters, and need a top, as the [width checks](#width-checks) do:
+What a `case` matches, which paths a process leaves and what it reads often depend on the parameters an instance is given, so these rules judge each instance a top builds, with its parameters, and need a top, as the [width checks](#width-checks) do:
 
 - `case-incomplete`: a `case` without a `default` whose items leave a value of its selector unmatched, such as a member of its enum.
 - `case-overlap`: a `case` item the items before it already match, or in a `unique` case, one that shares a value with an item before it.
 - `inferred-latch`: a variable an `always_comb` or `always @*` assigns on some paths and not on another, so that it keeps its old value in a latch.
+- `incomplete-sensitivity`: an `always @(a)` that also reads `b`. A simulation doesn't run it when only `b` changes, while the hardware follows both.
 
 A `case` is judged only where its values are few: an enum's members, or a selector of at most 16 bits. An item whose value `astli` can't work out may match anything, so the `case` isn't reported as incomplete, and the item is never found to overlap another. A generate branch no instance builds is not judged.
 
 `inferred-latch` reads the hardware a top builds, so a branch a parameter turns off counts for nothing. A `case` without a `default` keeps a value only if some value of its selector matches no item, and a `unique` or `priority` `if` or `case` never does. A default assignment at the top of the process silences the rule. A variable that nothing reads but the process itself, after assigning it, is a temporary, not a latch. A process `astli` can't work out is not judged; [`check --synthesis`](checking.md#tops-that-are-synthesized) lists those.
+
+`incomplete-sensitivity` reads the same hardware. A signal that nothing changes, such as a table filled by an `initial`, doesn't need to be in the list, nor does one the process writes itself. Processes that wait for a clock edge are not judged, and `always_comb` needs no list at all.
 
 ## Clock and reset checks
 

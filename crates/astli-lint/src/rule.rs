@@ -101,6 +101,13 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "incomplete-sensitivity",
+        group: Group::Suspicious,
+        summary: "an `always @(a or b)` whose list leaves out a signal the process reads, so that simulation differs from the hardware, in what `--top` builds",
+        check: Check::Modules(procedural::incomplete_sensitivity),
+        options: &[],
+    },
+    Rule {
         name: "inferred-latch",
         group: Group::Suspicious,
         summary: "a variable an `always_comb` or `always @*` assigns on some paths and not on another, where it keeps its value in a latch, in what `--top` builds",

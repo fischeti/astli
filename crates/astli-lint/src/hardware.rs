@@ -1,5 +1,6 @@
 //! What the hardware rules read: where the resets and clocks of what the
-//! tops build are used and made, and its latches, found on the word IR.
+//! tops build are used and made, its latches, and what a sensitivity list
+//! leaves out, found on the word IR.
 //!
 //! A reset is known by what a register takes as its asynchronous reset, and
 //! what an opaque node does with one is not known, so nothing is said of it.
@@ -8,17 +9,19 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use astli_ir::{
-    Binary, Bits, Clocks, Hazard, InstanceId, Known, Link, Made, Module, Modules, Nets, Node,
-    NodeKind, Op, Origin, Part, Reach, RegisterId, SignalId, Source, ValueId, What,
+    Binary, Bits, Clocks, Direction, Hazard, InstanceId, Known, Link, Made, Module, Modules, Nets,
+    Node, NodeKind, Op, Origin, Part, Reach, RegisterId, Signal, SignalId, Source, ValueId, What,
 };
 use astli_sema::{
-    BodyId, Built, Driver, Elaboration, FileId, Hir, StmtId, StmtKind, SymbolRef, Timing, Ty,
+    BodyId, Built, Driver, Elaboration, ExprId, ExprKind, FileId, Hir, Resolution, StmtId,
+    StmtKind, SymbolRef, Timing, Ty,
 };
 use astli_syntax::SyntaxKind::{self, ALWAYS_COMB_KW, ALWAYS_KW};
 use astli_text::Span;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::options::{Pattern, either};
+use crate::rules::drivers::missing;
 
 /// What the hardware rules read of one file, each finding once however many
 /// modules it is built in.
@@ -28,6 +31,7 @@ pub(crate) struct Hardware {
     pub clocks: Vec<MadeClock>,
     pub crossings: Vec<Crossed>,
     pub latches: Vec<Latched>,
+    pub unlisted: Vec<Unlisted>,
 }
 
 /// The clocks a project names in a top: each by its name, with the signals
@@ -117,6 +121,17 @@ pub(crate) struct Latched {
     pub read: bool,
 }
 
+/// A signal that a process without a clock reads and does not wait for.
+#[derive(Debug, Clone)]
+pub(crate) struct Unlisted {
+    pub process: StmtId,
+    pub signal: SymbolRef,
+    /// The type it has where it is first built.
+    pub ty: Ty,
+    /// The bits it does not wait for, sorted and apart.
+    pub bits: Vec<Range<u64>>,
+}
+
 /// What the hardware rules read of each file, by its index, in what `built`
 /// builds, and each signal that `said`, if a rule asks for crossings, names
 /// but no top has. Clocks and resets are followed only if `clocked`, and
@@ -131,21 +146,31 @@ pub(crate) fn read(
     let mut found = vec![Hardware::default(); elaboration.design().files().count()];
     let modules = Modules::new(elaboration, built);
     // A module is dropped once read, unless clocks are followed through it.
-    let latches = |module: &Module| latches(elaboration, module);
-    let (clocks, latches) = match clocked {
+    let processes = |module: &Module| {
+        let latches = latches(elaboration, module);
+        (latches, unlisted(elaboration, built, module))
+    };
+    let (clocks, processes) = match clocked {
         true => {
             let clocks = Clocks::new(&modules);
-            let latches = clocks.modules().iter().map(latches).collect();
-            (Some(clocks), latches)
+            let processes = clocks.modules().iter().map(processes).collect();
+            (Some(clocks), processes)
         }
-        false => (None, modules.each(|module| latches(&module))),
+        false => (None, modules.each(|module| processes(&module))),
     };
-    let mut seen = FxHashSet::default();
-    for (file, latch) in latches.into_iter().flatten() {
-        if (latch.read || remote(latch.variable))
-            && seen.insert((file, latch.process, latch.variable))
-        {
-            found[file.index()].latches.push(latch);
+    let mut seen = (FxHashSet::default(), FxHashSet::default());
+    for (latches, unlisted) in processes {
+        for (file, latch) in latches {
+            if (latch.read || remote(latch.variable))
+                && seen.0.insert((file, latch.process, latch.variable))
+            {
+                found[file.index()].latches.push(latch);
+            }
+        }
+        for (file, signal) in unlisted {
+            if seen.1.insert((file, signal.process, signal.signal)) {
+                found[file.index()].unlisted.push(signal);
+            }
         }
     }
     let Some(mut clocks) = clocks else {
@@ -281,6 +306,135 @@ fn latches(elaboration: &Elaboration, module: &Module) -> Vec<(FileId, Latched)>
         (file, latch)
     };
     found.into_iter().map(latched).collect()
+}
+
+/// Each signal that a process of `module` reads, does not wait for though
+/// it waits for others without a clock, and does not write itself, which
+/// `always_comb` does not wait for either.
+fn unlisted(elaboration: &Elaboration, built: &Built, module: &Module) -> Vec<(FileId, Unlisted)> {
+    // A process in a generate loop is one for each block it is built in.
+    let mut processes: BTreeMap<(FileId, StmtId, usize), Vec<&Node>> = BTreeMap::new();
+    for node in &module.nodes {
+        if let (NodeKind::Assign(_) | NodeKind::Latch { .. }, Driver::Process(process)) =
+            (node.kind, node.driver)
+        {
+            let at = (node.source.file, process, node.source.frame);
+            processes.entry(at).or_default().push(node);
+        }
+    }
+    let mut found = Vec::new();
+    let mut changing = None;
+    for ((file, process, frame), nodes) in processes {
+        let StmtKind::Timed {
+            timing: Timing::Events(events),
+            ..
+        } = &elaboration.design()[file][process].kind
+        else {
+            continue;
+        };
+        let mut waited: FxHashMap<SymbolRef, Vec<Range<u64>>> = FxHashMap::default();
+        for event in events {
+            let body = built.frames()[frame].body;
+            listen(elaboration, file, body, event.expr, &mut waited);
+        }
+        let writes = nodes.iter().flat_map(|node| &node.uses.writes);
+        for part in writes {
+            let bits = waited.entry(module[part.signal].declared).or_default();
+            bits.extend(range(module, part));
+        }
+        let mut read: BTreeMap<SignalId, Vec<Range<u64>>> = BTreeMap::new();
+        for part in nodes.iter().flat_map(|node| &node.uses.reads) {
+            let Some(bits) = range(module, part) else {
+                continue;
+            };
+            let waited = waited.get(&module[part.signal].declared);
+            // Which bits an index picks is not known, so any of them that is
+            // waited for may be the one.
+            let picked = part.bits == Bits::Some;
+            if !(picked && waited.is_some_and(|it| !it.is_empty())) {
+                let missed = missing(vec![bits], waited.map_or(&[], Vec::as_slice));
+                read.entry(part.signal).or_default().extend(missed);
+            }
+        }
+        for (signal, bits) in read {
+            if bits.is_empty() {
+                continue;
+            }
+            let changing = changing.get_or_insert_with(|| changing_signals(module));
+            if !changing.contains(&signal) {
+                continue;
+            }
+            let Signal { ty, declared, .. } = &module[signal];
+            let unlisted = Unlisted {
+                process,
+                signal: *declared,
+                ty: ty.clone(),
+                bits: missing(bits, &[]),
+            };
+            found.push((file, unlisted));
+        }
+    }
+    found
+}
+
+/// Adds to `waited` the bits of each signal that `expr`, an event of a list
+/// in `body`, names. Of an operation it is those of its operands, though a
+/// change of one need not change the result.
+fn listen(
+    elaboration: &Elaboration,
+    file: FileId,
+    body: BodyId,
+    expr: ExprId,
+    waited: &mut FxHashMap<SymbolRef, Vec<Range<u64>>>,
+) {
+    let hir = &elaboration.design()[file];
+    let names = elaboration.names(file);
+    // The variable that a select or a struct's member is a part of.
+    let mut of = expr;
+    loop {
+        if let Some(Resolution::Declared(declared)) = names.expr(of) {
+            let bits = elaboration.reach(body, expr).unwrap_or(0..u64::MAX);
+            for &signal in std::iter::once(&declared).chain(names.arms(of)) {
+                waited.entry(signal).or_default().push(bits.clone());
+            }
+            return;
+        }
+        of = match hir[of].kind {
+            ExprKind::Select { base, index, range } => {
+                for at in std::iter::once(index).chain(range.map(|it| it.1)) {
+                    listen(elaboration, file, body, at, waited);
+                }
+                base
+            }
+            ExprKind::Member { base, .. } => base,
+            _ => break,
+        };
+    }
+    hir.expr_children(of, |child| {
+        if let astli_sema::Node::Expr(child) = child {
+            listen(elaboration, file, body, child, waited);
+        }
+    });
+}
+
+/// The signals of `module` that something gives more than one value: a port
+/// it is given, an instance, or logic that is no constant. A table that an
+/// `initial` fills is none of them.
+fn changing_signals(module: &Module) -> FxHashSet<SignalId> {
+    let ports = (module.ports.iter())
+        .filter(|port| port.direction != Direction::Output)
+        .map(|port| port.signal);
+    let logic = module.nodes.iter().filter(|node| match node.kind {
+        NodeKind::Assign(value) => !module.is_constant(value),
+        NodeKind::Simulation => false,
+        _ => true,
+    });
+    let connections = module.instances.iter().flat_map(|it| &it.connections);
+    let written = (logic.map(|node| &node.uses))
+        .chain(connections.map(|it| &it.uses))
+        .flat_map(|uses| &uses.writes)
+        .map(|part| part.signal);
+    ports.chain(written).collect()
 }
 
 /// Whether the process with the body `process` is an `always_comb` or an
