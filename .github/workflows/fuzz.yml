@@ -53,3 +53,42 @@ jobs:
       # What a run that ended early was at.
       - if: ${{ failure() }}
         run: tail -n +1 target/fuzz/*.sv || true
+
+  # Random modules, a hundred for each seed, whose word IR must do what
+  # Verilator makes of their source. A difference may be Verilator's fault,
+  # so it is a recent one, not the runner's.
+  modules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+      - uses: Swatinem/rust-cache@v2.9.3
+      - uses: taiki-e/install-action@v2.91.3
+        with:
+          tool: nextest
+      # Its compiler comes with it, and only it should find that one.
+      - run: |
+          mkdir "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/micromamba" https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-1/micromamba-linux-64
+          chmod +x "$RUNNER_TEMP/micromamba"
+          "$RUNNER_TEMP/micromamba" create -y -q -p "$RUNNER_TEMP/verilator" --override-channels -c conda-forge verilator=5.054
+          printf '#!/bin/sh\nPATH="%s:$PATH" exec verilator "$@"\n' "$RUNNER_TEMP/verilator/bin" > "$RUNNER_TEMP/bin/verilator"
+          chmod +x "$RUNNER_TEMP/bin/verilator"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: verilator --version
+      - run: cargo nextest run -p astli-ir -P verilator --no-run
+      # A Verilator that never ends fails its round, not the machine.
+      - run: |
+          ulimit -v 8000000
+          failed=0
+          while [ "$SECONDS" -lt "$TIME" ]; do
+            cargo nextest run -p astli-ir -P verilator --run-ignored only || failed=1
+            SEED=$((SEED + 1))
+          done
+          exit "$failed"
+        env:
+          TIME: ${{ inputs.seconds || 3000 }}
+          SEED: ${{ inputs.seed || github.run_id }}

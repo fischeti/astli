@@ -19,6 +19,7 @@ workflows:
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'swatinem/rust-cache@v2.9.3'
+        - 'taiki-e/install-action@v2.91.3'
     '.github/workflows/pypi.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
