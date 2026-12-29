@@ -95,7 +95,7 @@ use astli_sema::{Construct, Design, Driver, FileId, SymbolKind, SymbolRef, Ty};
 use astli_syntax::SyntaxKind;
 use astli_text::Span;
 
-pub use check::{NOT_SYNTHESIZABLE, check};
+pub use check::{INITIAL_VALUE_ONLY, NOT_SYNTHESIZABLE, check};
 pub use clocks::{Clocks, InstanceId, Made, Nets, Origin, Reach, Register};
 pub use crossings::{Crossing, Hazard, Known, RegisterId};
 pub use lower::Modules;
@@ -412,6 +412,17 @@ pub enum Bits {
     Range(Range<u64>),
     /// Some of them, which an index that is no constant picks.
     Some,
+}
+
+impl Bits {
+    /// The bits these may be; one past any signal's end where they may be
+    /// all.
+    fn range(&self) -> Range<u64> {
+        match self {
+            Bits::Range(bits) => bits.clone(),
+            Bits::All | Bits::Some => 0..u64::MAX,
+        }
+    }
 }
 
 /// An instance, or an array of them, of a module.

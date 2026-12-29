@@ -527,24 +527,8 @@ impl<'a> Lower<'a> {
         if starts.is_empty() {
             return;
         }
-        let mut written: FxHashMap<SignalId, Vec<Range<u64>>> =
-            starts.iter().map(|it| (it.signal, Vec::new())).collect();
-        let connections = self.instances.iter().flat_map(|it| &it.connections);
-        let nodes = self.nodes.iter().filter(|it| it.what != What::Initial);
-        let writes = (nodes.map(|it| &it.uses))
-            .chain(connections.map(|it| &it.uses))
-            .flat_map(|uses| &uses.writes);
-        for part in writes {
-            if let Some(written) = written.get_mut(&part.signal) {
-                written.push(match &part.bits {
-                    Bits::Range(bits) => bits.clone(),
-                    Bits::All | Bits::Some => 0..u64::MAX,
-                });
-            }
-        }
-        for written in written.values_mut() {
-            written.sort_unstable_by_key(|bits| bits.start);
-        }
+        let signals = starts.iter().map(|it| it.signal);
+        let written = written(signals, &self.nodes, &self.instances);
         for start in starts {
             let left = without(&start.bits, &written[&start.signal]);
             let Node {
@@ -1907,8 +1891,32 @@ fn valued(ty: &Ty, low: u64, found: &mut Vec<Range<u64>>) -> Option<()> {
     Some(())
 }
 
+/// The bits of each of `signals` that something besides an initial value
+/// writes, or may write, lowest first.
+pub(crate) fn written(
+    signals: impl Iterator<Item = SignalId>,
+    nodes: &[Node],
+    instances: &[Instance],
+) -> FxHashMap<SignalId, Vec<Range<u64>>> {
+    let mut written: FxHashMap<_, Vec<_>> = signals.map(|it| (it, Vec::new())).collect();
+    let nodes = nodes.iter().filter(|it| it.what != What::Initial);
+    let connections = instances.iter().flat_map(|it| &it.connections);
+    let writes = (nodes.map(|it| &it.uses))
+        .chain(connections.map(|it| &it.uses))
+        .flat_map(|uses| &uses.writes);
+    for part in writes {
+        if let Some(written) = written.get_mut(&part.signal) {
+            written.push(part.bits.range());
+        }
+    }
+    for written in written.values_mut() {
+        written.sort_unstable_by_key(|bits| bits.start);
+    }
+    written
+}
+
 /// `bits` without what `others` hold of them, both lowest first.
-fn without(bits: &[Range<u64>], others: &[Range<u64>]) -> Vec<Range<u64>> {
+pub(crate) fn without(bits: &[Range<u64>], others: &[Range<u64>]) -> Vec<Range<u64>> {
     let mut left = Vec::new();
     let mut others = others.iter().peekable();
     for bits in bits {

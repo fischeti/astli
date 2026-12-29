@@ -120,7 +120,9 @@ a design is hardware, set `synthesis = true` in its top's table
 and makes a queue, a `fork` or a `$urandom` below the top `not-synthesizable`.
 Move such code behind `` `ifndef SYNTHESIS `` or out of the design; an
 `initial`, an assertion or a `$display` is ignored, and a `translate_off`
-comment does nothing. To check one
+comment does nothing. A variable that only its initial value sets is
+`initial-value-only` there: make it a `localparam`, or drive it with
+`assign`. To check one
 testbench at several configurations, give each its own table with
 `top = "tb_fifo"` rather than writing a wrapper module. A hard macro linked only at synthesis, or a standard cell or analog
 block a library supplies, is declared by an `extern module` of its ports,

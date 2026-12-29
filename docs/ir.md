@@ -284,8 +284,9 @@ same on the benchmarks.
 
 - `check --top` lowers every module it builds. Below a top marked
   `synthesis = true` each opaque node or connection is an error, one for each
-  place in the source that stopped it (I12); below any other it is silent
-  ([D25](plan.md#4-decisions)). In all of it, two drivers of a variable or a
+  place in the source that stopped it (I12), and so is a variable that
+  hardware reads bits of which only an initial value sets; below any other it
+  is silent ([D25](plan.md#4-decisions)). In all of it, two drivers of a variable or a
   `uwire` that may have one are an error (I13).
 - Rules that ask what the code builds: a latch, an asynchronous reset, a
   register's keyword. Rules on widths, signs, selects and `case` read the

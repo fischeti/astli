@@ -22,7 +22,7 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use astli_ir::{Link, Modules, NodeKind, Printer, Source};
+use astli_ir::{INITIAL_VALUE_ONLY, Link, Modules, NodeKind, Printer, Source};
 use astli_parse::parse_expanded;
 use astli_preproc::Session;
 use astli_sema::{Built, Design, Elaboration, FileId, check, check_built, lower};
@@ -119,8 +119,9 @@ fn snapshots_verilog() {
     });
 }
 
-/// What sema and then the hardware of a synthesized top say; if nothing,
-/// each of its modules is lowered whole, its asynchronous resets to constants.
+/// What sema and then the hardware of a synthesized top say; if nothing but
+/// what relies on an initial value, each of its modules is lowered whole, its
+/// asynchronous resets to constants.
 #[test]
 fn snapshots_check() {
     snapshots_checked("check", |case, found, hardware| {
@@ -139,7 +140,8 @@ fn snapshots_check() {
                 .any(|it| matches!(it.link, Link::Opaque(_)))
         };
         let whole = !modules.each(opaque).contains(&true);
-        let silent = found.is_empty() && hardware.is_empty();
+        let mut hardware = hardware.iter();
+        let silent = found.is_empty() && hardware.all(|it| it.code == INITIAL_VALUE_ONLY);
         assert_eq!(silent, whole, "{}: errors, or no opaque node", case.name);
     });
 }
