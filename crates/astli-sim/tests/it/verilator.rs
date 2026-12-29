@@ -34,6 +34,8 @@ const CONFIRM: usize = 192;
 /// there does all of it run together, but Verilator needs 8 GB for RedMulE's.
 const LARGE: u64 = 5_000;
 const LARGE_TOP: u64 = 1_000_000;
+/// And to be compiled as C too.
+const LARGE_C: u64 = 100_000;
 
 /// A module that both run.
 struct Bench {
@@ -160,7 +162,7 @@ fn agrees(name: &str, case: &Case) -> (u64, u64) {
             }
             given.push(held.clone());
         }
-        let runs = (0..OWN_RUNS).map(|seed| {
+        let run = |simulator: &mut Simulator, seed| -> Vec<Vec<u8>> {
             simulator.start(seed);
             match seed {
                 0 => simulator.fill(Bit::Zero),
@@ -170,13 +172,23 @@ fn agrees(name: &str, case: &Case) -> (u64, u64) {
             (given.iter())
                 .map(|given| {
                     inputs.iter().for_each(|&it| simulator.set(it, &given[it]));
-                    let made = joined(&mut simulator, &outputs);
+                    let made = joined(simulator, &outputs);
                     simulator.clock();
                     digits(&hex(&made))
                 })
                 .collect()
-        });
-        let runs = runs.collect();
+        };
+        let runs: Vec<_> = (0..OWN_RUNS).map(|it| run(&mut simulator, it)).collect();
+        if cfg!(unix) && size(&modules, module) <= LARGE_C {
+            simulator.record();
+            run(&mut simulator, OWN_RUNS - 1);
+            let dir = fixture.dir(&format!("c_{at}"));
+            simulator.optimize(&dir).expect("C that compiles");
+            for seed in [0, OWN_RUNS - 1] {
+                let is_same = run(&mut simulator, seed) == runs[seed as usize];
+                assert!(is_same, "{name}: {path} differs through C, seed {seed}");
+            }
+        }
 
         // The inputs and the outputs, side by side as `joined` has them.
         let total = |ports: &[usize]| ports.iter().map(|&it| widths[it]).sum::<u32>();

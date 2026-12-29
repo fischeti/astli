@@ -32,6 +32,23 @@ pub struct Design {
     pub ports: Vec<Port>,
 }
 
+impl Design {
+    pub fn registers(&self) -> impl Iterator<Item = StateId> {
+        let states = (0..).map(StateId).zip(&self.states);
+        states
+            .filter(|(_, it)| matches!(it.kind, Kind::Register { .. }))
+            .map(|(id, _)| id)
+    }
+
+    /// What a register holds after the next edge.
+    pub fn next(&self, register: StateId) -> Id {
+        match self.states[register.index()].kind {
+            Kind::Register { next, .. } => next,
+            _ => unreachable!("only a register has a next value"),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct State {
     pub width: u32,

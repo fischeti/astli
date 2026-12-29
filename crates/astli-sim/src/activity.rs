@@ -1,0 +1,100 @@
+//! Which values of a design change while it runs.
+
+use crate::graph::{Graph, Id, Op};
+use crate::plan::Plan;
+use crate::wide::words;
+
+/// A bit for each of the cycles looked at.
+pub type Samples = [u64; 8];
+const MOST: usize = 64 * 8;
+
+/// In which of some cycles, spread over a whole run, each value was another
+/// than in the cycle before.
+pub struct Activity {
+    /// Where each value is, in words, and how many it has.
+    places: Vec<(Id, usize, usize)>,
+    /// By the ids of the values.
+    changed: Vec<Samples>,
+    taken: usize,
+    /// How many cycles have run, and one of how many is looked at.
+    cycles: usize,
+    every: usize,
+    /// The memory in the cycle before one that is looked at.
+    before: Vec<u64>,
+}
+
+impl Activity {
+    pub fn new(plan: &Plan) -> Activity {
+        let graph = &plan.design.graph;
+        let mut places: Vec<_> = (graph.ids())
+            .filter_map(|id| Some((id, plan.held(id)? as usize / 8, words(graph.width(id)))))
+            .collect();
+        places.sort_unstable_by_key(|it| it.1);
+        Activity {
+            places,
+            changed: vec![Samples::default(); graph.ids().len()],
+            taken: 0,
+            cycles: 0,
+            every: 2,
+            before: Vec::new(),
+        }
+    }
+
+    /// Looks at the memory once a cycle.
+    pub fn look(&mut self, memory: &[u64]) {
+        match self.cycles % self.every {
+            0 => {
+                self.before.clear();
+                self.before.extend_from_slice(memory);
+            }
+            1 => {
+                if self.taken == MOST {
+                    self.halve();
+                }
+                let (word, bit) = (self.taken / 64, 1 << (self.taken % 64));
+                for &(id, at, words) in &self.places {
+                    if self.before[at..][..words] != memory[at..][..words] {
+                        self.changed[id.index()][word] |= bit;
+                    }
+                }
+                self.taken += 1;
+            }
+            _ => {}
+        }
+        self.cycles += 1;
+    }
+
+    /// Forgets every second cycle looked at, and looks at half as many.
+    fn halve(&mut self) {
+        for samples in &mut self.changed {
+            let mut kept = Samples::default();
+            for at in 0..MOST / 2 {
+                let bit = samples[at / 32] >> (at % 32 * 2) & 1;
+                kept[at / 64] |= bit << (at % 64);
+            }
+            *samples = kept;
+        }
+        self.taken /= 2;
+        self.every *= 2;
+    }
+
+    /// When something that a value is computed from changed.
+    pub fn reads(&self, graph: &Graph, id: Id) -> Samples {
+        let mut any = Samples::default();
+        let mut add = |of: Id| {
+            let changed = &self.changed[of.index()];
+            any.iter_mut().zip(changed).for_each(|(any, it)| *any |= it);
+        };
+        match graph[id].op {
+            Op::State(_) => add(id),
+            ref op => op.operands(add),
+        }
+        any
+    }
+
+    /// In how many of the cycles that is, of 1.
+    pub fn often(&self, samples: &Samples) -> f64 {
+        let ones: u32 = samples.iter().map(|it| it.count_ones()).sum();
+        f64::from(ones) / self.taken.max(1) as f64
+    }
+}

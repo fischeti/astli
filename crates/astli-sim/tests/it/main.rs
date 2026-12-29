@@ -12,6 +12,7 @@ use astli_parse::parse_expanded;
 use astli_preproc::{Build, Session};
 use astli_sema::{Bits, Built, Design, Elaboration, lower};
 use astli_sim::Simulator;
+use astli_testing::Fixture;
 
 /// A design elaborated from its top.
 struct Case {
@@ -87,15 +88,62 @@ fn a_register_resets_another() {
          if (clear) count_o <= '0; else count_o <= count_o + 1'b1;\nendmodule\n",
     );
     let modules = case.modules().each(|it| it);
-    let mut simulator = Simulator::new(&modules, modules[0].id, Some("clk_i")).expect("one clock");
+    let simulator = Simulator::new(&modules, modules[0].id, Some("clk_i")).expect("one clock");
     let [clear, count] = ["clear_i", "count_o"].map(|it| port(&simulator, it));
-    let mut seen = Vec::new();
-    for bit in [1, 0, 0, 0, 1, 1, 0, 0] {
-        simulator.set(clear, &Bits::from_u64(1, false, bit));
-        simulator.clock();
-        seen.push(simulator.get(count).to_u64().expect("a number"));
+    both("resets", simulator, |simulator| {
+        let mut seen = Vec::new();
+        for bit in [1, 0, 0, 0, 1, 1, 0, 0] {
+            simulator.set(clear, &Bits::from_u64(1, false, bit));
+            simulator.clock();
+            seen.push(simulator.get(count).to_u64().expect("a number"));
+        }
+        assert_eq!(seen, [0, 0, 1, 2, 0, 0, 0, 1]);
+    });
+}
+
+/// Where two values feed each other, each is made after what it is made of,
+/// whichever of them is read first.
+#[test]
+fn a_loop_is_computed_in_order() {
+    for read in ["low - high", "high - low"] {
+        let case = Case::of_text(&format!(
+            "module top (input logic up_i, input logic [7:0] a_i, output logic [7:0] y_o);\n  \
+             logic [7:0] low, high;\n  \
+             assign low = up_i ? a_i : high + 8'd1;\n  \
+             assign high = up_i ? low + 8'd2 : a_i;\n  \
+             assign y_o = {read};\nendmodule\n",
+        ));
+        let modules = case.modules().each(|it| it);
+        let simulator = Simulator::new(&modules, modules[0].id, None).expect("it settles");
+        let [up, a, y] = ["up_i", "a_i", "y_o"].map(|it| port(&simulator, it));
+        both("loop", simulator, |simulator| {
+            for (is_up, given) in [(0, 4), (1, 4), (1, 9), (0, 9), (0, 2), (1, 6)] {
+                simulator.set(up, &Bits::from_u64(1, false, is_up));
+                simulator.set(a, &Bits::from_u64(8, false, given));
+                // Each way the one is that much more than the other.
+                let more = match (is_up, read) {
+                    (1, "high - low") => 2,
+                    (1, _) => 0xfe,
+                    (_, "low - high") => 1,
+                    _ => 0xff,
+                };
+                assert_eq!(simulator.get(y).to_u64(), Some(more), "{read}, {given}");
+            }
+        });
     }
-    assert_eq!(seen, [0, 0, 1, 2, 0, 0, 0, 1]);
+}
+
+/// Gives `check` the simulator as it is, as it records, and then through C, but on Windows,
+/// whose compiler takes other arguments. `name` is that of the test.
+fn both(name: &str, mut simulator: Simulator, mut check: impl FnMut(&mut Simulator)) {
+    check(&mut simulator);
+    simulator.record();
+    check(&mut simulator);
+    if cfg!(unix) {
+        let dir = Fixture::new(&format!("sim-{name}"));
+        simulator.optimize(dir.path()).expect("C that compiles");
+        check(&mut simulator);
+    }
 }
 
 /// The place of the port `name`.
