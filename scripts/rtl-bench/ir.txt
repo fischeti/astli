@@ -35,7 +35,7 @@ $ cd designs/mempool && astli elab --ir --top mempool_system -F variants/mempool
 $ cd designs/mempool && astli elab --ir --top mempool_system -F variants/terapool/filelist.f
 517 modules; opaque: 7 processes, 0 assignments, 0 connections, 0 others; 1 reach beyond their module
 $ cd designs/naxriscv && astli elab --ir --top NaxRiscv -F variants/rv64/filelist.f
-37 modules; opaque: 2 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+37 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/nvdla && astli elab --ir --top NV_nvdla -F variants/top/filelist.f
 461 modules; opaque: 0 processes, 0 assignments, 8 connections, 0 others; 0 reach beyond their module
 $ cd designs/occamy && astli elab --ir --top occamy_top -F variants/full/filelist.f
@@ -73,6 +73,6 @@ $ cd designs/taxi && astli elab --ir --top fpga_core -F variants/kc705_gmii/file
 $ cd designs/vortex && astli elab --ir --top Vortex -F variants/default/filelist.f
 518 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/wally && astli elab --ir --top wallypipelinedcorewrapper -F variants/rv64gc/filelist.f
-269 modules; opaque: 2 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
+269 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/xiangshan && astli elab --ir --top XSTop -F variants/minimal/filelist.f
 1530 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module

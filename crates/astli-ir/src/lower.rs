@@ -1,5 +1,7 @@
 //! Lowers the bodies a design builds to modules.
 
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::OnceLock;
 
@@ -12,12 +14,14 @@ use astli_syntax::SyntaxKind::*;
 use astli_syntax::spelled_name;
 use astli_text::Span;
 use rayon::prelude::*;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::build::Values;
 use crate::constants::{Constants, Given};
 use crate::expr::{Run, fixed, flat};
 use crate::frames::{Body, Frames, Packages};
+use crate::held::{Piece, Track, When};
+use crate::process::Drives;
 use crate::scopes::{At, Named, PortOf, Scopes, direction};
 use crate::uses::{Accesses, Gathered, names_below};
 use crate::{
@@ -216,7 +220,7 @@ impl<'a> Modules<'a> {
             nodes: Vec::new(),
             instances: Vec::new(),
             starts: Vec::new(),
-            unsettled: Vec::new(),
+            processes: Vec::new(),
         };
         let frames = Frames::new(self, &lower.scopes);
         for at in lower.scopes.inside().collect::<Vec<_>>() {
@@ -234,7 +238,7 @@ impl<'a> Modules<'a> {
             lower.table(definition.file, declared.name.span);
         }
         lower.kept();
-        lower.settle();
+        lower.settle(&frames);
         lower.sweep();
         Module {
             id,
@@ -260,11 +264,12 @@ struct Lower<'a> {
     instances: Vec<Instance>,
     /// The node of each initial value that is a constant, and that constant.
     starts: Vec<(usize, SignalId, ValueId)>,
-    unsettled: Vec<Unsettled>,
+    processes: Vec<Process>,
 }
 
-/// A process that what else drives some signals decides more of.
-struct Unsettled {
+/// A process that lowers by itself: what else drives the signals it writes
+/// decides more of it.
+struct Process {
     /// Those it writes bits of that an index picks and holds the rest, which
     /// is what they do only if nothing else drives them.
     signals: FxHashSet<SignalId>,
@@ -272,6 +277,14 @@ struct Unsettled {
     nodes: Range<usize>,
     at: At,
     file: FileId,
+}
+
+/// A memory that several processes write at one edge of one clock, which is
+/// one register all the same.
+struct Shared {
+    /// Those processes, by their places among all, in the order written.
+    processes: Vec<usize>,
+    drives: Drives,
 }
 
 /// What a node comes from, and what the accesses of its file name that by.
@@ -457,35 +470,37 @@ impl<'a> Lower<'a> {
         if drives.is_empty() && left_out.is_empty() {
             left_out.push((source, Gathered::default()));
         }
-        let mut varying = false;
-        for (mut kind, signal, bits) in drives {
-            if let NodeKind::Reg {
-                reset: Some(reset), ..
-            } = kind
-            {
-                varying |= !self.values.is_constant(reset.value);
-            }
-            let mut found = Gathered::default();
-            kind.values(|value| self.reads(*value, &mut found));
-            found.write(signal, Bits::Range(bits), true);
-            self.nodes.push(Node {
-                kind,
-                what,
-                driver,
-                source,
-                uses: found.finish(&self.scopes),
-            });
+        for drive in drives {
+            let node = self.driving(drive, (what, driver), source);
+            self.nodes.push(node);
         }
         self.left_out(left_out, (what, driver));
-        if varying || !signals.is_empty() {
-            self.unsettled.push(Unsettled {
-                signals,
-                nodes: first..self.nodes.len(),
-                at: body.at,
-                file: body.typed.file(),
-            });
-        }
+        self.processes.push(Process {
+            signals,
+            nodes: first..self.nodes.len(),
+            at: body.at,
+            file: body.typed.file(),
+        });
         true
+    }
+
+    /// The node of a part that a process drives.
+    fn driving(
+        &mut self,
+        (mut kind, signal, bits): (NodeKind, SignalId, Range<u64>),
+        (what, driver): By,
+        source: Source,
+    ) -> Node {
+        let mut found = Gathered::default();
+        kind.values(|value| self.reads(*value, &mut found));
+        found.write(signal, Bits::Range(bits), true);
+        Node {
+            kind,
+            what,
+            driver,
+            source,
+            uses: found.finish(&self.scopes),
+        }
     }
 
     /// Drives each variable that nothing writes with the constant it starts
@@ -512,36 +527,238 @@ impl<'a> Lower<'a> {
         }
     }
 
-    /// Makes each process opaque that holds what something else drives, as
-    /// each of two that write a memory do, and gives the resets of the others
-    /// the constants they are.
-    fn settle(&mut self) {
-        let mut constants = None;
-        for process in std::mem::take(&mut self.unsettled).into_iter().rev() {
-            if !self.contested(&process) {
-                self.resets(process.nodes, &mut constants);
-                continue;
+    /// Gives a memory that several processes write one register, makes each
+    /// process opaque that holds what something else drives in any other way,
+    /// and gives the resets of the others the constants they are.
+    fn settle(&mut self, frames: &Frames<'a>) {
+        let processes = std::mem::take(&mut self.processes);
+        let mut shared = self.shared(&processes, frames);
+        let mut opaque = vec![false; processes.len()];
+        // What an opaque process writes, no other can share with it.
+        loop {
+            let known = shared.len();
+            for (place, process) in processes.iter().enumerate() {
+                if !opaque[place] && self.contested(process, &shared) {
+                    opaque[place] = true;
+                    shared.retain(|_, it| !it.processes.contains(&place));
+                }
             }
+            if shared.len() == known {
+                break;
+            }
+        }
+        let mut constants = None;
+        for (place, process) in processes.into_iter().enumerate().rev() {
             let node = &self.nodes[process.nodes.start];
             let (what, driver, source) = (node.what, node.driver, node.source);
-            let found = self.driven(process.at, process.file, driver);
-            let why = Why::Unlowered("a memory that another process writes too");
-            let opaque = Node {
-                kind: NodeKind::Opaque(Stopped { why, source }),
-                what,
-                driver,
-                source,
-                uses: found.finish(&self.scopes),
-            };
-            self.nodes.splice(process.nodes, [opaque]);
+            if opaque[place] {
+                let found = self.driven(process.at, process.file, driver);
+                let why = Why::Unlowered("a memory that another process writes too");
+                let opaque = Node {
+                    kind: NodeKind::Opaque(Stopped { why, source }),
+                    what,
+                    driver,
+                    source,
+                    uses: found.finish(&self.scopes),
+                };
+                self.nodes.splice(process.nodes, [opaque]);
+                continue;
+            }
+            let mut nodes = process.nodes;
+            for (&signal, memory) in &mut shared {
+                if !memory.processes.contains(&place) {
+                    continue;
+                }
+                // The last process has the register, and one that writes
+                // nothing else is there all the same.
+                let mut left = self.nodes[nodes.clone()].to_vec();
+                left.retain(|node| node.uses.writes.iter().all(|it| it.signal != signal));
+                if memory.processes.last() == Some(&place) {
+                    for drive in std::mem::take(&mut memory.drives) {
+                        left.push(self.driving(drive, (what, driver), source));
+                    }
+                }
+                if left.is_empty() {
+                    left.push(Node {
+                        kind: NodeKind::Simulation,
+                        what,
+                        driver,
+                        source,
+                        uses: Uses::default(),
+                    });
+                }
+                let end = nodes.start + left.len();
+                self.nodes.splice(nodes.clone(), left);
+                nodes.end = end;
+            }
+            self.resets(nodes, &mut constants);
         }
     }
 
-    /// Whether anything else drives bits that `process` holds.
-    fn contested(&self, process: &Unsettled) -> bool {
+    /// The unpacked arrays that more than one of `processes` writes the same
+    /// bits of, each an `always` that waits for the same edge alone, and that
+    /// nothing else drives. The standard leaves open which of two writes to
+    /// one row counts; here it is that of the process written later.
+    fn shared(&mut self, processes: &[Process], frames: &Frames<'a>) -> BTreeMap<SignalId, Shared> {
+        let array = |signal: SignalId| {
+            let ty = &self.scopes.signals[signal.index()].ty;
+            matches!(ty, Ty::Array(_))
+        };
+        let mut writers: BTreeMap<SignalId, Vec<(Range<u64>, usize)>> = BTreeMap::new();
+        let mut elsewhere: FxHashSet<SignalId> = FxHashSet::default();
+        let mut process = 0;
+        for (place, node) in self.nodes.iter().enumerate() {
+            while (processes.get(process)).is_some_and(|it| it.nodes.end <= place) {
+                process += 1;
+            }
+            let shares = node.what == What::Process(ALWAYS_KW)
+                && matches!(node.kind, NodeKind::Reg { reset: None, .. });
+            for part in &node.uses.writes {
+                if node.kind == NodeKind::Simulation || !array(part.signal) {
+                    continue;
+                }
+                let width = self.scopes.signals[part.signal.index()].width();
+                let bits = match &part.bits {
+                    Bits::All => width.map(|width| 0..width),
+                    Bits::Range(bits) => Some(bits.clone()),
+                    Bits::Some => None,
+                };
+                match bits.filter(|_| shares) {
+                    Some(bits) => (writers.entry(part.signal).or_default()).push((bits, process)),
+                    None => {
+                        elsewhere.insert(part.signal);
+                    }
+                }
+            }
+        }
+        let connections = self.instances.iter().flat_map(|it| &it.connections);
+        elsewhere.extend(connections.flat_map(|it| it.uses.writes.iter().map(|it| it.signal)));
+        writers.retain(|signal, parts| {
+            parts.sort_unstable_by_key(|(bits, _)| bits.start);
+            // The parts of one process are apart.
+            let mut end = 0;
+            let overlap = parts.iter().any(|(bits, _)| {
+                let overlaps = bits.start < end;
+                end = end.max(bits.end);
+                overlaps
+            });
+            overlap && !elsewhere.contains(signal)
+        });
+
+        let mut typed = FxHashMap::default();
+        let mut shared = BTreeMap::new();
+        for (signal, parts) in writers {
+            let mut places: Vec<usize> = parts.into_iter().map(|(_, process)| process).collect();
+            places.sort_unstable();
+            places.dedup();
+            places.sort_by(|&a, &b| self.written(&processes[a], &processes[b]));
+            // Each goes on from what the ones before it wrote.
+            let mut drives = Drives::new();
+            let runs = places.iter().all(|&place| {
+                let Process { at, ref nodes, .. } = processes[place];
+                let driver = self.nodes[nodes.start].driver;
+                let typed = (typed.entry(at)).or_insert_with(|| frames.typed(&self.scopes, at));
+                let body = Body::new(at, typed, frames);
+                match self.after(&body, driver, signal, &drives) {
+                    Some(after) => {
+                        drives = after;
+                        true
+                    }
+                    None => false,
+                }
+            });
+            if runs {
+                let processes = places;
+                shared.insert(signal, Shared { processes, drives });
+            }
+        }
+        shared
+    }
+
+    /// What drives `signal` once the process `driver` of `body` runs after
+    /// those that `before` is of; `None` where it waits for another edge than
+    /// they do, or for a second one, or where a blocking assignment writes it.
+    fn after(
+        &mut self,
+        body: &Body<'_, 'a>,
+        driver: Driver,
+        signal: SignalId,
+        before: &Drives,
+    ) -> Option<Drives> {
+        let typed = body.typed;
+        let mut processes = typed.members().iter().filter_map(|member| match member {
+            typed::Member::Process(process) => Some(process),
+            _ => None,
+        });
+        let process = processes.find(|it| driver == Driver::Process(typed[it.body].hir))?;
+        match &typed[process.body].kind {
+            typed::StmtKind::Timed {
+                timing: typed::Timing::Events(events),
+                ..
+            } if events.len() == 1 => {}
+            _ => return None,
+        }
+        let held: Track = (before.iter())
+            .filter_map(|(kind, _, bits)| match *kind {
+                NodeKind::Reg { data, enable, .. } => Some(Piece {
+                    bits: bits.clone(),
+                    value: data,
+                    when: enable.map_or(When::Always, When::If),
+                }),
+                _ => None,
+            })
+            .collect();
+        let mut run = self.run(body);
+        run.after = Some((signal, held));
+        let mut drives = run.process(process)?;
+        drives.retain(|(_, it, _)| *it == signal);
+        let waits = |(kind, ..): &(NodeKind, SignalId, Range<u64>)| match *kind {
+            NodeKind::Reg { clock, edge, .. } => Some((clock, edge)),
+            _ => None,
+        };
+        if let Some((clock, edge)) = before.first().and_then(waits) {
+            let (after, its) = drives.first().and_then(waits)?;
+            if edge != its || !self.values.same(clock, after) {
+                return None;
+            }
+        }
+        Some(drives)
+    }
+
+    /// Which of two processes is written first: of two turns of a generate
+    /// loop, all of the earlier one is.
+    fn written(&self, a: &Process, b: &Process) -> Ordering {
+        let scopes = &self.scopes.all;
+        let path = |at: At| {
+            let mut path: Vec<At> =
+                std::iter::successors(Some(at), |&at| scopes[at].parent).collect();
+            path.reverse();
+            path
+        };
+        let frames = self.modules.built.frames();
+        let scope = |at: At| {
+            let frame = &frames[scopes[at].frame];
+            (frame.file, frame.scope)
+        };
+        let turns = (path(a.at).into_iter().zip(path(b.at)))
+            .find(|(a, b)| a != b)
+            .filter(|&(a, b)| scope(a) == scope(b));
+        // A file's statements are numbered in the order written.
+        let start = |process: &Process| match self.nodes[process.nodes.start].driver {
+            Driver::Process(body) => (process.file, Some(body)),
+            _ => (process.file, None),
+        };
+        turns.map_or_else(|| start(a).cmp(&start(b)), |(a, b)| a.cmp(&b))
+    }
+
+    /// Whether anything else drives bits that `process` holds, but for those
+    /// of a memory in `shared`.
+    fn contested(&self, process: &Process, shared: &BTreeMap<SignalId, Shared>) -> bool {
         let held: Vec<&Part> = (self.nodes[process.nodes.clone()].iter())
             .flat_map(|node| &node.uses.writes)
-            .filter(|part| process.signals.contains(&part.signal))
+            .filter(|part| {
+                process.signals.contains(&part.signal) && !shared.contains_key(&part.signal)
+            })
             .collect();
         if held.is_empty() {
             return false;

@@ -134,6 +134,15 @@ impl Held {
         }
     }
 
+    /// Starts with `track` in `signal`, as other processes leave it once they
+    /// are done: what is read of it is still what it held before them, and
+    /// what is left alone is theirs. Only nonblocking assignments may write it.
+    pub fn goes_after(&mut self, signal: SignalId, track: Track) {
+        self.tracks
+            .insert((Variable::Signal(signal), Seen::Later), track);
+        self.picked.insert(signal);
+    }
+
     pub fn declares(&self, local: SymbolRef) -> bool {
         self.locals.contains_key(&local)
     }

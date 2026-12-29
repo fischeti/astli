@@ -1062,8 +1062,9 @@ One that
 - calls a function that calls itself, that a class declares, or that writes
   an argument from within an expression,
 - writes one bit or word of many, by a computed index, and waits for no edge
-  without having written them all, or shares them with another process, as
-  each port of a memory with two does,
+  without having written them all, or shares them with another process, unless
+  each is an `always` that writes a memory by nonblocking assignments at the
+  same edge: a memory whose two ports have clocks of their own is opaque,
 - resets a register asynchronously on some paths only,
 - waits for more than two edges, for an `edge` or with an `iff`, or for an
   edge within its body,

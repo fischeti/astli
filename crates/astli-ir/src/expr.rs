@@ -20,7 +20,7 @@ use rustc_hash::FxHashSet;
 
 use crate::build::Values;
 use crate::frames::{Body, Frames};
-use crate::held::{Held, Seen, Variable};
+use crate::held::{Held, Seen, Track, Variable};
 use crate::process::STATIC;
 use crate::scopes::{At, Scopes};
 use crate::uses::Gathered;
@@ -40,6 +40,8 @@ pub(crate) struct Run<'b, 'a> {
     /// The first thing that has no lowering, once something has none.
     pub stopped: &'b mut Option<Stopped>,
     pub held: Held,
+    /// A signal that other processes write first, and what they leave there.
+    pub after: Option<(SignalId, Track)>,
     /// What only simulation runs of it, and what that reads.
     pub left_out: Vec<(Source, Gathered)>,
     /// Signals it wrote bits of that an index picks, holding the rest.
@@ -112,6 +114,7 @@ impl<'b, 'a> Run<'b, 'a> {
             values,
             stopped,
             held: Held::default(),
+            after: None,
             left_out: Vec::new(),
             picked: FxHashSet::default(),
             frame: body.typed.frame(),
