@@ -86,7 +86,9 @@ too. One that gives a net the constant that another gives it drives nothing
 (I17). A port connection is a `Link`: a value for an input, parts for an
 output. Where an output is wider or narrower than what it drives, lowering
 adds a signal between them, `u_core.count`. An input left out has its
-declared default. An array of instances is one instance, whose links are as
+declared default. One that nothing connects and that is a variable, `input
+var`, holds what its type starts as, 0 in two-state bits; a net floats, and
+has no `Connection`. An array of instances is one instance, whose links are as
 wide as all its elements' ports together, the last element's in the lowest
 bits: an input they share is repeated.
 

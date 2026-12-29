@@ -2,7 +2,8 @@
 // converted to the port's type, and an output the bits it is written to,
 // through a net of its own where their widths differ. An array of instances
 // shares a value or takes an element each, the last the lowest. An input
-// left out has its default.
+// left out has its default, or that of its type if it is a variable: 0 in the
+// bits of two states, while a net floats.
 module child #(parameter int W = 4) (
   input logic [W-1:0] a,
   input logic signed [7:0] b,
@@ -29,6 +30,20 @@ module listed (a, y);
   wire [3:0] y = ~a;
 endmodule
 
+typedef struct { bit [1:0] two; logic [1:0] four; } mixed_t;
+
+module open (
+  input var bit [1:0] variable,
+  input var bit [1:0] cells[2],
+  input var mixed_t mixed,
+  input var logic [1:0] four,
+  input var bit [1:0] given = 2'b10,
+  input logic [1:0] net,
+  output logic [1:0] y[7]
+);
+  assign y = '{variable, cells[1], mixed.two, mixed.four, four, given, net};
+endmodule
+
 module top (
   input logic [7:0] a,
   input logic signed [3:0] s,
@@ -40,7 +55,8 @@ module top (
   output logic [3:0] shared,
   output logic [3:0] swapped[2], each[2],
   output logic [7:0] implicit_y,
-  output logic [3:0] listed_y
+  output logic [3:0] listed_y,
+  output logic [1:0] left_out[7], positions[7], written[2][7]
 );
   logic [7:0] b;
   logic signed [3:0] z;
@@ -55,4 +71,9 @@ module top (
   inverter u_each[4:3] (.a(e), .y(each));
   elements u_elements (.a(e), .y(swapped));
   listed u_listed (.a(a[3:0]), .y(listed_y));
+  open u_left_out (.y(left_out));
+  open u_position (, , , , , , positions);
+  open u_written[2] (
+    .variable(), .cells(), .mixed(), .four(), .net(), .y(written)
+  );
 endmodule

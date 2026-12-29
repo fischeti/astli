@@ -432,7 +432,8 @@ pub enum Of {
 }
 
 /// What one port of an instance is connected to. A port left unconnected
-/// has none, but for an input left out that declares what it is then given.
+/// has none, but for an input left out that declares what it is then given,
+/// and one that is a variable whose type starts as something defined.
 #[derive(Debug, Clone)]
 pub struct Connection {
     /// The port's name, as the module's own signal is named, or its place
