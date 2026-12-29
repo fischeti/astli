@@ -254,7 +254,10 @@ impl Shapes {
         }
 
         for (region, live) in regions.iter().zip(live) {
-            if let Some(at) = position(grammar, region.tokens.start) {
+            // One among the arguments of a macro call is text there.
+            if let Some(at) = position(grammar, region.tokens.start)
+                && shapes.directives.contains_key(&at)
+            {
                 shapes.regions.insert(at, shape(grammar, region, live));
             }
         }
