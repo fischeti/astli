@@ -9,6 +9,7 @@ use astli_text::Span;
 use crate::design::{FileId, SymbolRef};
 use crate::elab::BodyId;
 use crate::unknown::{Reason, Unknown};
+use crate::value::Value;
 
 /// The type of a declaration or an expression.
 ///
@@ -185,6 +186,9 @@ pub struct MemberTy {
     /// Where the member is declared.
     pub span: Span,
     pub ty: Ty,
+    /// The value its declaration gives it, which a variable without one of
+    /// its own starts with; only an unpacked struct's has one.
+    pub initial: Option<Value>,
 }
 
 /// An enum: its base type and its members, each a symbol whose value a
@@ -314,6 +318,16 @@ impl Ty {
             | Ty::Interface(_)
             | Ty::Null
             | Ty::Unknown(_) => false,
+        }
+    }
+
+    /// Whether a member anywhere in it is declared with a value of its own.
+    pub fn holds_initial(&self) -> bool {
+        match self {
+            Ty::Array(array) => array.element.holds_initial(),
+            Ty::Struct(ty) => (ty.members.iter())
+                .any(|member| member.initial.is_some() || member.ty.holds_initial()),
+            _ => false,
         }
     }
 
