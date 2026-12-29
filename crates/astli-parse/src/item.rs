@@ -34,10 +34,7 @@ pub fn item<T: Tokens>(parser: &mut Parser<T>) {
     if parser.at(TICK_IDENT) && preprocessor::any(parser) {
         return;
     }
-    if one(parser).is_some() {
-        return;
-    }
-    verbatim(parser, Context::Terminated);
+    parser.or_verbatim(one);
 }
 
 /// Attempts to parse an item, rolling back on failure.
