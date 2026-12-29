@@ -124,11 +124,9 @@ impl Values {
             false => self.width(lhs),
         };
         if let (Some(a), Some(b)) = (self.known(lhs), self.known(rhs)) {
-            let folded = fold(op, a, b);
-            // By zero.
-            return match folded.has_unknown() {
-                true => self.undef(width, source),
-                false => self.constant(folded, source),
+            return match op.of(a, b) {
+                Some(folded) => self.constant(folded, source),
+                None => self.undef(width, source),
             };
         }
         if let Some(holds) = self.ordered(op, lhs, rhs) {
@@ -151,7 +149,7 @@ impl Values {
                 return None;
             }
         }
-        let holds = |a, b| fold(op, a, b).bit(0) == Bit::One;
+        let holds = |a, b| op.of(a, b).is_some_and(|it| it.bit(0) == Bit::One);
         let always = holds(&most, &low);
         (always || !holds(&least, &high)).then_some(always)
     }
@@ -497,31 +495,4 @@ impl Values {
 /// `width`, if a constant may be so wide.
 fn narrow(width: u64) -> Option<u32> {
     (u32::try_from(width).ok()).filter(|&width| width <= Bits::MAX_WIDTH)
-}
-
-fn fold(op: Binary, a: &Bits, b: &Bits) -> Bits {
-    let signed = matches!(
-        op,
-        Binary::DivS | Binary::RemS | Binary::ShrS | Binary::LtS | Binary::LeS
-    );
-    let (a, b) = (a.clone().with_signed(signed), b.clone().with_signed(signed));
-    let bit = |holds: bool| Bits::bit_value(holds.into());
-    let order = || a.compare(&b).expect("constants are known");
-    match op {
-        Binary::And => a.and(&b),
-        Binary::Or => a.or(&b),
-        Binary::Xor => a.xor(&b),
-        Binary::Add => a.add(&b),
-        Binary::Sub => a.sub(&b),
-        Binary::Mul => a.mul(&b),
-        Binary::DivU | Binary::DivS => a.div(&b),
-        Binary::RemU | Binary::RemS => a.rem(&b),
-        Binary::Shl => a.shl(&b),
-        Binary::ShrU => a.shr(&b.with_signed(false), false),
-        Binary::ShrS => a.shr(&b.with_signed(false), true),
-        Binary::Eq => bit(a.case_eq(&b)),
-        Binary::Ne => bit(!a.case_eq(&b)),
-        Binary::LtU | Binary::LtS => bit(order().is_lt()),
-        Binary::LeU | Binary::LeS => bit(order().is_le()),
-    }
 }

@@ -182,6 +182,24 @@ impl Bits {
         bits.masked()
     }
 
+    /// `width` bits, 64 to a word and the least significant first; those of
+    /// `words` past them are left out.
+    ///
+    /// # Panics
+    ///
+    /// If `words` has fewer.
+    pub fn from_words(width: u32, words: &[u64]) -> Bits {
+        let mut bits = Bits::blank(width, false);
+        bits.value.copy_from_slice(&words[..limbs(width)]);
+        bits.masked()
+    }
+
+    /// Its bits, 64 to a word and the least significant first, if none of
+    /// them is an `x` or a `z`.
+    pub fn words(&self) -> Option<&[u64]> {
+        (!self.has_unknown()).then_some(&self.value)
+    }
+
     /// `value`, its low `width` bits, sign-extended past 64.
     pub fn from_i64(width: u32, signed: bool, value: i64) -> Bits {
         let mut bits = Bits::blank(width, signed);
