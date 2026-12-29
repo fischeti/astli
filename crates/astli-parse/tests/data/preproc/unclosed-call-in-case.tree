@@ -1,0 +1,65 @@
+SOURCE_FILE
+  MODULE_DECL
+    LINE_COMMENT "// The `)` closes the call, so the second `ifdef is one of its arguments and"
+    WHITESPACE "\n"
+    LINE_COMMENT "// opens no region, though the value of an arm starts there."
+    WHITESPACE "\n"
+    MODULE_KW "module"
+    WHITESPACE " "
+    IDENT "m"
+    SEMICOLON ";"
+    PROCEDURAL_BLOCK
+      WHITESPACE "\n  "
+      ALWAYS_COMB_KW "always_comb"
+      CASE_STMT
+        WHITESPACE "\n    "
+        CASE_KW "case"
+        PAREN_EXPR
+          WHITESPACE " "
+          L_PAREN "("
+          NAME_REF
+            IDENT "sel"
+          R_PAREN ")"
+        CONDITIONAL_REGION
+          CONDITIONAL_BRANCH
+            WHITESPACE "\n"
+            TICK_IDENT "`ifdef"
+            WHITESPACE " "
+            IDENT "A"
+            MACRO_CALL
+              WHITESPACE "\n      "
+              TICK_IDENT "`ARM"
+              MACRO_ARG_LIST
+                L_PAREN "("
+                MACRO_ARG
+          WHITESPACE "\n"
+          TICK_IDENT "`endif"
+        CASE_ITEM
+          VERBATIM
+            WHITESPACE "\n"
+            TICK_IDENT "`ifdef"
+            WHITESPACE " "
+            IDENT "B"
+            WHITESPACE "\n      "
+            INT_LITERAL "1"
+            COLON ":"
+            WHITESPACE " "
+            IDENT "x"
+            WHITESPACE " "
+            EQ "="
+            WHITESPACE " "
+            IDENT "y"
+            SEMICOLON ";"
+        CASE_ITEM
+          VERBATIM
+            WHITESPACE "\n"
+            TICK_IDENT "`endif"
+        CASE_ITEM
+          VERBATIM
+            WHITESPACE "\n    "
+            R_PAREN ")"
+        WHITESPACE "\n    "
+        ENDCASE_KW "endcase"
+    WHITESPACE "\n"
+    ENDMODULE_KW "endmodule"
+  WHITESPACE "\n"
