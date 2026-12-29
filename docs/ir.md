@@ -55,6 +55,7 @@ module depends on its own body and on its children's ports alone.
 | I14 | A memory is a register that `Put`s write by row, not a kind of its own. A write to part of a row says which part, and no write is turned into an enable | What a reader makes of a memory, its ports, their number and what a read and a write of one row at once give, is a choice of its technology. The rows and the order of the writes are all of it that the source says. With an enable, each write's condition would be in the graph twice, and a byte enable written as the row read and changed would have to be recognised again. |
 | I15 | A `Mux` has any number of arms, each with a condition of its own, and the first whose condition is 1 counts. A `case` is one with an arm for each item, a `unique` or `priority` `if` one with an arm for each of its conditions, and any other `if` and a `?:` one with a single arm | As a chain of two-way choices a `case` has lost that its items exclude each other: a synthesis tool has to find that again, and builds larger logic where it does not. A condition is a value like any other, `sel == 2'd1`, so a pattern, a range and a label that is no constant need no form of their own, and items that overlap keep their order. Whether two conditions exclude each other, their constants show. What `unique` promises beyond that is not recorded. |
 | I16 | An unpacked array that several `always` processes write at the same edge of one clock, all by nonblocking assignments, is one register. Where two write one row at once, the process written later counts | The standard leaves open which of the two counts, so this is one of the results the source allows, and the one Verilator gives. `undef` there would need the addresses compared for each pair of writes, for a case that a design with two ports most often rules out. With two clocks no register can be it, and an `always_ff` says that nothing else writes it. |
+| I17 | Assignments that give the same bits of a `wire` or a `tri` one constant are one driver: the first is an `Assign`, and each other a simulation node that writes them. Any other second driver of a net is a node like the first | Equal drivers of such a net resolve to what they drive, so every reader would have to merge them, and most hardware IRs allow a bit one driver. Whether two values that are no constants are equal, the graph does not judge, and a net of another type resolves in a way of its own. The node that is left says where the source repeats itself, so nothing is dropped unsaid. |
 
 ## How the language lowers
 
@@ -81,7 +82,8 @@ the signal's bits, `Read`, and a constant select of one reads those alone.
 
 A continuous assignment is an `Assign` node for each part its left side
 names: a concatenation gives one per operand. A net's initialiser is one
-too. A port connection is a `Link`: a value for an input, parts for an
+too. One that gives a net the constant that another gives it drives nothing
+(I17). A port connection is a `Link`: a value for an input, parts for an
 output. Where an output is wider or narrower than what it drives, lowering
 adds a signal between them, `u_core.count`. An input left out has its
 declared default. An array of instances is one instance, whose links are as
@@ -180,7 +182,8 @@ lowering. Printing is lossless but for `undef`, printed as `x`:
 - What is opaque cannot be printed, nor an instance of an unknown module, nor
   a signal with no fixed size: each is an error that says what stopped it
   (I12), and the module is not written. A simulation node is left out, with a
-  warning where it writes a signal, as `$readmemh` in an `initial` does.
+  warning where it writes a signal, as `$readmemh` in an `initial` does, but
+  for an assignment that only repeats another (I17).
 - An `extern` module is not printed, as a library holds it. An instance of it
   has the name declared, not one for each set of parameters, and is given the
   parameters that are not at their defaults. One with an interface port, a

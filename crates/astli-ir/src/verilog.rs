@@ -2,9 +2,7 @@
 
 use std::fmt::Write;
 
-use astli_sema::{
-    Bit, FileId, Hierarchy, ParameterValue, PortEntry, SymbolKind, SymbolRef, Value as Given,
-};
+use astli_sema::{Bit, FileId, Hierarchy, ParameterValue, PortEntry, SymbolRef, Value as Given};
 use astli_syntax::SyntaxKind::*;
 use astli_syntax::spelled_name;
 use astli_text::{Code, Diagnostic, Span};
@@ -377,13 +375,7 @@ impl<'p> Print<'p> {
     /// drivers resolve, or `wire`.
     fn net(&self, signal: SignalId) -> &'static str {
         let design = self.printer.modules.elaboration.design();
-        let signal = &self.module[signal];
-        let keyword = match &design.symbol(signal.declared).kind {
-            SymbolKind::Net(data) => data.keyword,
-            SymbolKind::Port(port) => port.keyword,
-            _ => None,
-        };
-        (keyword.filter(|keyword| {
+        (self.module[signal].net_type(design).filter(|keyword| {
             matches!(
                 keyword,
                 TRI_KW
@@ -615,7 +607,8 @@ impl<'p> Print<'p> {
                 return;
             }
             NodeKind::Simulation => {
-                if !node.uses.writes.is_empty() {
+                // An assignment is one that another repeats, so nothing is lost.
+                if !node.uses.writes.is_empty() && node.what != What::Assign {
                     let what = match node.what {
                         What::Initial => "this initial value".to_string(),
                         what => format!("what this `{}` writes", what.name()),

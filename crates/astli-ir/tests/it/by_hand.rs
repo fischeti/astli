@@ -419,6 +419,7 @@ fn state_as_verilog() {
     // What an `initial` writes is left out, and said to be.
     let mut initial = module.nodes[0].clone();
     initial.kind = NodeKind::Simulation;
+    initial.what = What::Initial;
     module.nodes.push(initial);
     let printed = Printer::new(&graph).print(&module).expect("nothing opaque");
     assert_eq!(printed.left_out.len(), 1);

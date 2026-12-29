@@ -176,10 +176,12 @@ impl Constants {
             .filter(|port| port.direction != Direction::Output)
             .map(|port| (port.signal, vec![(Bits::All, None)]))
             .collect();
-        let assigned = nodes.iter().map(|node| match node.kind {
-            NodeKind::Assign(value) => (&node.uses, Some(value)),
-            _ => (&node.uses, None),
-        });
+        let assigned = (nodes.iter())
+            .filter(|node| node.kind != NodeKind::Simulation)
+            .map(|node| match node.kind {
+                NodeKind::Assign(value) => (&node.uses, Some(value)),
+                _ => (&node.uses, None),
+            });
         let connected = (instances.iter())
             .flat_map(|it| &it.connections)
             .map(|it| (&it.uses, None));

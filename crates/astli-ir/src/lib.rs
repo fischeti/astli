@@ -91,7 +91,7 @@ mod verilog;
 
 use std::ops::{Index, Range};
 
-use astli_sema::{Construct, Driver, FileId, SymbolRef, Ty};
+use astli_sema::{Construct, Design, Driver, FileId, SymbolKind, SymbolRef, Ty};
 use astli_syntax::SyntaxKind;
 use astli_text::Span;
 
@@ -208,6 +208,15 @@ impl Signal {
     pub fn width(&self) -> Option<u64> {
         self.ty.bits()
     }
+
+    /// The keyword of the net type it is declared with, if it is with one.
+    fn net_type(&self, design: &Design) -> Option<SyntaxKind> {
+        match &design.symbol(self.declared).kind {
+            SymbolKind::Net(net) => net.keyword,
+            SymbolKind::Port(port) => port.keyword,
+            _ => None,
+        }
+    }
 }
 
 /// Where something is written.
@@ -256,7 +265,8 @@ pub enum NodeKind {
     Opaque(Stopped),
     /// What synthesis ignores: an `initial` or `final` procedure, an
     /// assertion, the initial value of a variable that something writes, a
-    /// `$display` in a process whose other statements are lowered.
+    /// `$display` in a process whose other statements are lowered, an
+    /// assignment that gives a net the constant another one gives it.
     Simulation,
 }
 
@@ -390,7 +400,7 @@ impl Part {
 
 /// Which bits of a signal: counted from 0, a packed value's least
 /// significant, as [`reach`](astli_sema::Elaboration::reach) counts them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Bits {
     All,
     Range(Range<u64>),

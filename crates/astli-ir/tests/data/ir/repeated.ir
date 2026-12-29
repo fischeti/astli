@@ -1,0 +1,80 @@
+module top at top
+  input clk: logic
+  input rst_n: logic
+  input a: logic
+  input d: logic [3:0]
+  output q: logic [3:0]
+  output tied: logic
+  output same: logic [7:0]
+  output apart: logic [7:0]
+  output wider: logic [7:0]
+  output undefined: logic [7:0]
+  output both: logic
+  output pulled: logic
+  output copied: logic
+  net low: logic [3:0]
+  %0: 4 = 4'd5
+  %1: 1 = 1'd0
+  %2: 4 = 4'd3
+  %3: 4 = low
+  %4: 1 = 1'd1
+  %5: 1 = clk
+  %6: 1 = rst_n
+  %7: 4 = d
+  %8: 8 = 8'd1
+  %9: 8 = 8'd2
+  %10: 8 = 8'd0
+  %11: 4 = 4'd0
+  %12: 8 = undef
+  %13: 8 = undef
+  %14: 1 = 1'd1
+  %15: 1 = 1'd1
+  %16: 1 = a
+  %17: 1 = a
+  %18: 4 = 4'd5
+  assign %0: assign at 15:14
+    writes low
+  assign %1: assign at 17:10
+    writes tied
+  simulation: assign at 17:10
+    writes low
+  simulation: assign at 18:10
+    writes tied
+  simulation: assign at 19:10
+    writes tied
+  assign %2: assign at 20:10
+    writes same[3:0]
+  assign %3: assign at 21:10
+    reads low
+    writes same[7:4]
+  simulation: assign at 22:10
+    writes same[3:0]
+  assign %4: assign at 23:10
+    writes both
+  simulation: assign at 23:23
+    writes both
+  reg posedge %5 %7, reset negedge %6 %18: always_ff at 26:3
+    reads clk, rst_n, d
+    writes q
+  assign %8: assign at 32:10
+    writes apart
+  assign %9: assign at 33:10
+    writes apart
+  assign %10: assign at 34:10
+    writes wider
+  assign %11: assign at 35:10
+    writes wider[3:0]
+  assign %12: assign at 36:10
+    writes undefined
+  assign %13: assign at 37:10
+    writes undefined
+  assign %14: assign at 38:10
+    writes pulled
+  assign %15: assign at 39:10
+    writes pulled
+  assign %16: assign at 40:10
+    reads a
+    writes copied
+  assign %17: assign at 41:10
+    reads a
+    writes copied
