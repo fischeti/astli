@@ -333,7 +333,8 @@ impl Elaboration {
     }
 
     /// The body of `definition` as the top, with the parameters `set` given
-    /// the literal each is set to, by the text that spells it.
+    /// the literal each is set to, by the text that spells it, and its
+    /// interface ports an interface each.
     pub(super) fn top_set(
         &self,
         definition: SymbolRef,
@@ -343,7 +344,8 @@ impl Elaboration {
             return None;
         };
         let absolute = self.absolute().get(&definition);
-        if absolute.is_none() && set.is_empty() {
+        let interfaces = self.top_interfaces(definition);
+        if absolute.is_none() && set.is_empty() && interfaces.is_empty() {
             return Some(self.default_body(definition.file, *scope));
         }
         let key = (
@@ -359,6 +361,7 @@ impl Elaboration {
         // override.
         let mut given: FxHashMap<SymbolId, Given> = (set.into_iter())
             .map(|(at, _, literal)| (at, Given::Literal(literal)))
+            .chain(interfaces)
             .collect();
         let passing = (absolute.into_iter().flatten())
             .map(|passing| (&passing.action, passing.steps.as_slice()));

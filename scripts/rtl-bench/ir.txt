@@ -9,7 +9,7 @@ $ cd designs/bsg-manycore && astli elab --ir --top bsg_manycore_pod_ruche_array 
 $ cd designs/bsg-manycore && astli elab --ir --top bsg_manycore_pod_ruche_array -F variants/pod_1x1/filelist.f
 415 modules; opaque: 0 processes, 0 assignments, 0 connections, 0 others; 0 reach beyond their module
 $ cd designs/caliptra && astli elab --ir --top caliptra_top -F variants/core/filelist.f --single-unit
-940 modules; opaque: 76 processes, 154 assignments, 5 connections, 0 others; 238 reach beyond their module
+940 modules; opaque: 0 processes, 134 assignments, 0 connections, 0 others; 137 reach beyond their module
 $ cd designs/cheshire && astli elab --ir --top cheshire_synth -F variants/default/filelist.f
 738 modules; opaque: 0 processes, 0 assignments, 26 connections, 0 others; 11 reach beyond their module
 $ cd designs/cv32e40p && astli elab --ir --top cv32e40p_core -F variants/default/filelist.f

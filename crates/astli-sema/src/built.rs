@@ -178,12 +178,17 @@ impl Built {
                 elaboration,
                 top,
                 name.clone(),
-                path,
+                path.clone(),
                 certain,
                 &mut seen,
                 above,
                 0,
             );
+            // No instance builds what a top's interface ports are given.
+            for (name, body) in elaboration.given_interfaces(top) {
+                let path = format!("{path}.{name}").into();
+                built.instance(elaboration, body, name, path, certain, &mut seen, above, 1);
+            }
         }
         built.find_given(elaboration);
         built

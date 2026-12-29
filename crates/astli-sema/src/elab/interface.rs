@@ -76,6 +76,40 @@ impl Elaboration {
         })
     }
 
+    /// What the interface ports of `definition` are given where it is a top,
+    /// which nothing connects: each an interface of its own, its parameters
+    /// at their defaults, one for an array. A generic port names none.
+    pub(super) fn top_interfaces(&self, definition: SymbolRef) -> Vec<(SymbolId, Given)> {
+        let SymbolKind::Definition { ports, .. } = &self.design.symbol(definition).kind else {
+            return Vec::new();
+        };
+        let file = definition.file;
+        (ports.iter())
+            .filter_map(|&symbol| {
+                let of = self.interface_port(SymbolRef { file, symbol })??;
+                let body = self.built_with(of, FxHashMap::default());
+                Some((symbol, Given::Interface(body)))
+            })
+            .collect()
+    }
+
+    /// The interface each port of the top `top` is given, by its name.
+    pub(crate) fn given_interfaces(&self, top: BodyId) -> Vec<(Box<str>, BodyId)> {
+        let (file, _) = self.scope(top);
+        let hir = &self.design[file];
+        let held = self.bodies.get(top.index());
+        let mut given: Vec<_> = (held.given.iter())
+            .filter_map(|(&port, given)| match given {
+                Given::Interface(Ok(body)) => Some((port, *body)),
+                _ => None,
+            })
+            .collect();
+        given.sort_unstable();
+        (given.into_iter())
+            .map(|(port, body)| (hir[port].name.text.clone(), body))
+            .collect()
+    }
+
     /// The virtual interface `name`, a type's name in `cx`, is, with the
     /// parameters and the modport it writes: `bus_if`, `bus_if #(8).phy`.
     /// `None` where it names no interface.
