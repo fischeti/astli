@@ -6,9 +6,11 @@
 //! wider one a pointer to its words, so that a choice between two of them
 //! copies neither.
 //!
-//! Nothing is computed twice in a cycle and nothing is skipped: the values
-//! of the graph are made in its order, cut into functions of [`CHUNK`], as
-//! the time to compile one grows faster than its length.
+//! The values of the graph are made in its order, cut into parts, and a part
+//! runs only if something it reads has changed: whatever changes a value
+//! sets the flag of each part that reads it. So does a register load only if
+//! what an edge reads for it has changed. Where little of a design is busy
+//! this is most of what makes it fast.
 
 use std::mem::transmute;
 
@@ -25,8 +27,20 @@ use crate::flat::{Design, Held, Kind};
 use crate::graph::{Graph, Id, Op, StateId};
 use crate::wide::{self, DIVISIONS, HELPERS, words};
 
-/// How many values, or registers, one function takes.
-const CHUNK: usize = 256;
+/// The most values one function makes, or registers it loads: the time to
+/// compile one grows faster than its length.
+const CHUNK: usize = 1024;
+
+/// The most bits of a value that are taken out of a wider one by the code
+/// itself: a call takes longer than a few words do.
+const INLINE: u32 = 512;
+
+/// The most values of a part. A larger one runs more often, and a smaller one
+/// passes more of what it makes to others.
+const PART: usize = 64;
+
+/// Flags to set: the bits of a word, by where it is.
+type Flags = Vec<(i32, u64)>;
 
 /// What each function is: it is given the memory, and says whether it
 /// changed a state that others are computed from.
@@ -37,11 +51,15 @@ pub struct Machine {
     pub memory: Vec<u64>,
     /// Where each state is.
     pub states: Vec<usize>,
+    /// The flags of the parts that read each state.
+    readers: Vec<Flags>,
+    /// How many words of flags the memory begins with.
+    flags: usize,
     /// Where what is drawn from a seed is, and how many bits: what each
     /// register holds at first, and each value that is not defined.
     pub drawn: Vec<(usize, u32)>,
-    /// Where each output is, or the word that points to it.
-    outputs: FxHashMap<Id, Place>,
+    /// Where each output is.
+    outputs: FxHashMap<Id, usize>,
     /// Makes every value.
     compute: Vec<Function>,
     /// Gives each register what it holds after an edge.
@@ -51,13 +69,6 @@ pub struct Machine {
     /// Gives each loop what it feeds itself with.
     feed: Function,
     module: Option<JITModule>,
-}
-
-/// Where a value is, in words from the start of the memory.
-#[derive(Debug, Clone, Copy)]
-enum Place {
-    At(usize),
-    Pointer(usize),
 }
 
 impl Drop for Machine {
@@ -73,15 +84,11 @@ impl Machine {
         let plan = Plan::new(design);
         let mut code = Code::new(design, &plan);
         let mut compute = Vec::new();
-        for values in plan.order.chunks(CHUNK) {
-            compute.push(code.function(|it| it.compute(values)));
+        for (place, parts) in plan.functions.iter().enumerate() {
+            compute.push(code.function(|it| it.compute(place, parts)));
         }
         let mut clock = Vec::new();
-        for values in plan.saved.chunks(CHUNK) {
-            clock.push(code.function(|it| it.save(values)));
-        }
-        let registers: Vec<StateId> = plan.registers().collect();
-        for registers in registers.chunks(CHUNK) {
+        for registers in plan.registers.chunks(CHUNK) {
             clock.push(code.function(|it| it.load(registers)));
         }
         let resets = plan.resets();
@@ -91,7 +98,7 @@ impl Machine {
             let made = resets
                 .iter()
                 .flat_map(|(when, of)| [*when].into_iter().chain(of.iter().map(|it| it.1)));
-            it.compute(&plan.cone(made));
+            it.make_all(&plan.cone(made));
             it.hold(&resets, Body::get);
         });
         let feed = code.function(|it| it.feed());
@@ -107,15 +114,17 @@ impl Machine {
         Machine {
             memory: plan.memory(),
             states: plan.states.iter().map(|&at| at as usize / 8).collect(),
+            flags: plan.flags,
             drawn: plan.drawn().collect(),
             outputs: (design.ports.iter())
-                .map(|it| (it.value, plan.place(it.value)))
+                .map(|it| (it.value, plan.place(it.value) as usize / 8))
                 .collect(),
             compute: all(compute),
             clock: all(clock),
             reset: made(reset),
             feed: made(feed),
             module: Some(module),
+            readers: plan.readers,
         }
     }
 
@@ -127,16 +136,28 @@ impl Machine {
 
     /// Where the words of `output` are.
     pub fn output(&self, output: Id) -> usize {
-        match self.outputs[&output] {
-            Place::At(at) => at,
-            Place::Pointer(at) => {
-                let start = self.memory.as_ptr() as usize;
-                (self.memory[at] as usize - start) / 8
-            }
-        }
+        self.outputs[&output]
     }
 
-    /// Computes every value.
+    /// Gives a state other words, and says whether they differ.
+    pub fn set(&mut self, state: StateId, words: &[u64]) -> bool {
+        let held = &mut self.memory[self.states[state.index()]..][..words.len()];
+        let differs = held != words;
+        if differs {
+            held.copy_from_slice(words);
+            for &(at, bits) in &self.readers[state.index()] {
+                self.memory[at as usize / 8] |= bits;
+            }
+        }
+        differs
+    }
+
+    /// Has everything computed again.
+    pub fn forget(&mut self) {
+        self.memory[..self.flags].fill(u64::MAX);
+    }
+
+    /// Computes every value that something it is made of has changed for.
     pub fn compute(&mut self) {
         for at in 0..self.compute.len() {
             self.run(self.compute[at]);
@@ -162,6 +183,14 @@ impl Machine {
     }
 }
 
+/// Adds a flag to `flags`, whose last word is the only one it may be in.
+fn add(flags: &mut Flags, (at, bit): (i32, u64)) {
+    match flags.last_mut() {
+        Some(last) if last.0 == at => last.1 |= bit,
+        _ => flags.push((at, bit)),
+    }
+}
+
 /// Whether each number of `width` bits is that of one of `rows`.
 fn always_a_row(width: u32, rows: u32) -> bool {
     width < 32 && 1 << width <= u64::from(rows)
@@ -171,20 +200,28 @@ fn always_a_row(width: u32, rows: u32) -> bool {
 /// from the start of the memory.
 struct Plan<'d> {
     design: &'d Design,
-    /// What an output or a state needs, but for constants and states.
-    order: Vec<Id>,
+    /// The parts that each function runs, each its values in order. They are
+    /// what an output or a state needs, but for constants; of the states only
+    /// those an edge reads, which are copied.
+    functions: Vec<Vec<Vec<Id>>>,
+    registers: Vec<StateId>,
+    /// How many words of flags there are: one for each function, for its
+    /// parts, and then one for each 64 registers.
+    flags: usize,
+    /// What a value sets where it changes.
+    wakes: FxHashMap<Id, Flags>,
+    /// What a state does.
+    readers: Vec<Flags>,
     states: Vec<i32>,
     /// The words of each value of more than 64 bits that has its own.
     wide: FxHashMap<Id, i32>,
     /// What stands for each value that is not defined, or for what is not
     /// defined of one: a row past the end.
     undefined: FxHashMap<Id, i32>,
-    /// The word a value is kept in for other functions: itself, or where its
-    /// words are.
+    /// Where each value is that other parts read, or an edge, or who reads an
+    /// output. A state is there for the edges alone: it is the copy of what it
+    /// held before this one.
     kept: FxHashMap<Id, i32>,
-    /// What an edge reads of the states, copied before it changes them.
-    saved: Vec<Id>,
-    copies: FxHashMap<Id, i32>,
     size: i32,
 }
 
@@ -193,65 +230,93 @@ impl<'d> Plan<'d> {
         let graph = &design.graph;
         let mut plan = Plan {
             design,
-            order: Vec::new(),
+            functions: Vec::new(),
+            registers: Vec::new(),
+            flags: 0,
+            wakes: FxHashMap::default(),
+            readers: vec![Flags::new(); design.states.len()],
             states: Vec::new(),
             wide: FxHashMap::default(),
             undefined: FxHashMap::default(),
             kept: FxHashMap::default(),
-            saved: Vec::new(),
-            copies: FxHashMap::default(),
             size: 0,
         };
-        for state in &design.states {
-            let at = plan.take(state.width);
-            plan.states.push(at);
-        }
         let mut roots: Vec<Id> = design.ports.iter().map(|it| it.value).collect();
-        let mut read_by_edge = Vec::new();
+        // What an edge reads, and the register it reads it for.
+        let mut read_by_edge: Vec<(Id, Option<usize>)> = Vec::new();
         for (place, state) in design.states.iter().enumerate() {
             match state.kind {
                 Kind::Register { next, reset } => {
-                    read_by_edge.extend(plan.read_by_edge(StateId(place as u32), next));
-                    read_by_edge.extend(reset.map(|it| it.when));
+                    let id = StateId(place as u32);
+                    let read = plan.read_by_edge(id, next).into_iter();
+                    let register = Some(plan.registers.len());
+                    read_by_edge.extend(read.map(|it| (it, register)));
+                    read_by_edge.extend(reset.map(|it| (it.when, None)));
                     roots.extend(reset.map(|it| it.value));
+                    plan.registers.push(id);
                 }
                 Kind::Loop { next } => roots.push(next),
                 Kind::Input | Kind::Changing => {}
             }
         }
-        roots.extend(&read_by_edge);
-        plan.order = plan.cone(roots.iter().copied());
+        roots.extend(read_by_edge.iter().map(|it| it.0));
+        let mut order = plan.cone(roots.iter().copied());
+        let states = read_by_edge.iter().map(|it| it.0);
+        order.extend(states.filter(|&id| matches!(graph[id].op, Op::State(_))));
+        order.sort_unstable();
+        order.dedup();
+        plan.functions = plan.parts(&order);
+
+        plan.flags = plan.functions.len() + plan.registers.len().div_ceil(64);
+        plan.size = plan.flags as i32 * 8;
+        for state in &design.states {
+            let at = plan.take(state.width);
+            plan.states.push(at);
+        }
         roots.iter().for_each(|&id| plan.lay_constant(id));
-        for id in read_by_edge {
-            if plan.is_state(id) {
-                plan.save(id);
+
+        // What each part reads that it does not make.
+        let mut kept: FxHashSet<Id> = roots.into_iter().collect();
+        for (function, parts) in plan.functions.iter().enumerate() {
+            for (part, values) in parts.iter().enumerate() {
+                let flag = (function as i32 * 8, 1 << part);
+                let mut read = |of: Id| match graph[of].op {
+                    Op::State(state) => add(&mut plan.readers[state.index()], flag),
+                    Op::Constant(_) | Op::Undef(_) => {}
+                    _ if values.binary_search(&of).is_ok() => {}
+                    _ => {
+                        add(plan.wakes.entry(of).or_default(), flag);
+                        kept.insert(of);
+                    }
+                };
+                for &id in values {
+                    match graph[id].op {
+                        Op::State(_) => read(id),
+                        ref op => op.operands(&mut read),
+                    }
+                }
+            }
+        }
+        for (id, register) in read_by_edge {
+            if let Some(register) = register {
+                let flag = plan.due(register);
+                add(plan.wakes.entry(id).or_default(), flag);
             }
         }
 
-        // What a function reads and another has made.
-        let place: FxHashMap<Id, usize> = (plan.order.iter().enumerate())
-            .map(|(place, &id)| (id, place / CHUNK))
-            .collect();
-        let mut kept: FxHashSet<Id> = roots.into_iter().collect();
-        for (&id, chunk) in &place {
-            graph[id].op.operands(|of| {
-                if place.get(&of).is_some_and(|it| it != chunk) {
-                    kept.insert(of);
-                }
-            });
-        }
-        for id in plan.order.clone() {
+        for &id in &order {
             graph[id].op.operands(|of| plan.lay_constant(of));
             let width = graph.width(id);
             if plan.may_be_undefined(id) {
                 plan.lay_undefined(id);
             }
-            if width > 64 && !matches!(graph[id].op, Op::Mux { .. }) {
+            if kept.contains(&id) {
+                let at = plan.take(width);
+                plan.kept.insert(id, at);
+            }
+            if width > 64 && !matches!(graph[id].op, Op::State(_) | Op::Mux { .. }) {
                 let at = plan.take(width);
                 plan.wide.insert(id, at);
-            } else if kept.contains(&id) {
-                let at = plan.take(64);
-                plan.kept.insert(id, at);
             }
         }
         for port in &design.ports {
@@ -262,6 +327,63 @@ impl<'d> Plan<'d> {
             }
         }
         plan
+    }
+
+    /// The flag of a register, by its place among them.
+    fn due(&self, register: usize) -> (i32, u64) {
+        let word = self.functions.len() + register / 64;
+        (word as i32 * 8, 1 << (register % 64))
+    }
+
+    /// `order` cut into parts where the fewest words pass from one to another,
+    /// and those into functions.
+    fn parts(&self, order: &[Id]) -> Vec<Vec<Vec<Id>>> {
+        let graph = &self.design.graph;
+        let mut last: Vec<usize> = (0..order.len()).collect();
+        for (place, &id) in order.iter().enumerate() {
+            graph[id].op.operands(|of| {
+                if let Ok(of) = order.binary_search(&of) {
+                    last[of] = place;
+                }
+            });
+        }
+        // The least it takes to cut what is before each place, and where the
+        // part that ends there begins then.
+        let mut best = vec![(0, 0)];
+        for end in 1..=order.len() {
+            // To test its flag takes as long as to pass about two.
+            let mut passed = 2;
+            let parts = (end.saturating_sub(PART)..end).rev().map(|begin| {
+                if last[begin] >= end {
+                    passed += words(graph.width(order[begin]));
+                }
+                (best[begin].0 + passed, begin)
+            });
+            let least = parts.min().expect("a part has a value");
+            best.push(least);
+        }
+        let mut parts = Vec::new();
+        let mut end = order.len();
+        while end > 0 {
+            let begin = best[end].1;
+            parts.push(order[begin..end].to_vec());
+            end = begin;
+        }
+        let mut functions: Vec<Vec<Vec<Id>>> = Vec::new();
+        let mut room = 0;
+        for part in parts.into_iter().rev() {
+            match functions.last_mut() {
+                Some(last) if part.len() <= room && last.len() < 64 => {
+                    room -= part.len();
+                    last.push(part);
+                }
+                _ => {
+                    room = CHUNK - part.len();
+                    functions.push(vec![part]);
+                }
+            }
+        }
+        functions
     }
 
     /// Room for `width` bits, and past those of a value of more than 64 two
@@ -310,7 +432,7 @@ impl<'d> Plan<'d> {
         let mut undefined: Vec<_> = self.undefined.iter().collect();
         undefined.sort_unstable();
         let undefined = (undefined.into_iter()).map(|(&id, &at)| (at, self.design.graph.width(id)));
-        (self.registers())
+        (self.registers.iter())
             .map(|it| {
                 (
                     self.states[it.index()],
@@ -321,42 +443,14 @@ impl<'d> Plan<'d> {
             .map(|(at, width)| (at as usize / 8, width))
     }
 
-    /// Where the value of a port is.
-    fn place(&self, id: Id) -> Place {
-        let value = &self.design.graph[id];
-        let words = |at: i32| at as usize / 8;
-        match (value.op.clone(), self.wide.get(&id)) {
-            (Op::State(state), _) => Place::At(words(self.states[state.index()])),
-            (Op::Undef(_), _) => Place::At(words(self.undefined[&id])),
-            (_, Some(&at)) => Place::At(words(at)),
-            _ if value.width > 64 => Place::Pointer(words(self.kept[&id])),
-            _ => Place::At(words(self.kept[&id])),
+    /// Where the value of a port is, in bytes.
+    fn place(&self, id: Id) -> i32 {
+        match self.design.graph[id].op {
+            Op::State(state) => self.states[state.index()],
+            Op::Undef(_) => self.undefined[&id],
+            Op::Constant(_) => self.wide[&id],
+            _ => self.kept[&id],
         }
-    }
-
-    fn save(&mut self, id: Id) {
-        if !self.copies.contains_key(&id) {
-            let at = self.take(self.design.graph.width(id));
-            self.copies.insert(id, at);
-            self.saved.push(id);
-        }
-    }
-
-    /// Whether `id` is, or may point to, what a state holds.
-    fn is_state(&self, id: Id) -> bool {
-        let graph = &self.design.graph;
-        let mut seen = FxHashSet::default();
-        let mut open = vec![id];
-        while let Some(id) = open.pop() {
-            match graph[id].op {
-                Op::State(_) => return true,
-                Op::Mux { then, other, .. } if graph.width(id) > 64 && seen.insert(id) => {
-                    open.extend([then, other]);
-                }
-                _ => {}
-            }
-        }
-        false
     }
 
     /// The values an edge reads to give a register `next`, itself aside. One
@@ -441,18 +535,11 @@ impl<'d> Plan<'d> {
         cone
     }
 
-    fn registers(&self) -> impl Iterator<Item = StateId> {
-        let states = self.design.states.iter().enumerate();
-        states
-            .filter(|(_, it)| matches!(it.kind, Kind::Register { .. }))
-            .map(|(place, _)| StateId(place as u32))
-    }
-
     /// The registers of each reset, with the value each is given.
     fn resets(&self) -> Vec<(Id, Vec<(StateId, Id)>)> {
         let mut resets: Vec<(Id, Vec<_>)> = Vec::new();
         let mut places = FxHashMap::default();
-        for state in self.registers() {
+        for &state in &self.registers {
             if let Kind::Register { reset, .. } = self.design.states[state.index()].kind
                 && let Some(Held { when, value }) = reset
             {
@@ -498,7 +585,8 @@ impl<'d> Code<'d> {
         } else {
             "false"
         };
-        for (name, value) in [("opt_level", "speed"), ("enable_verifier", check)] {
+        // The graph is folded already, so that optimizing only takes time.
+        for (name, value) in [("opt_level", "none"), ("enable_verifier", check)] {
             flags.set(name, value).expect("a setting of Cranelift");
         }
         let isa = cranelift_native::builder()
@@ -589,41 +677,103 @@ struct Body<'f> {
 impl Body<'_> {
     // What a function does.
 
-    /// Makes `values`, given in order.
-    fn compute(&mut self, values: &[Id]) {
-        for &id in values {
-            let made = self.make(id);
-            self.made.insert(id, made);
-            if let Some(&at) = self.plan.kept.get(&id) {
-                self.store(at, made);
-            }
-        }
-    }
-
-    /// Copies what an edge would change before it reads it.
-    fn save(&mut self, values: &[Id]) {
-        for &id in values {
-            let value = self.get(id);
-            self.assign(self.plan.copies[&id], value, self.graph.width(id));
-        }
-    }
-
-    /// Gives `registers` their next values.
-    fn load(&mut self, registers: &[StateId]) {
-        for &state in registers {
-            let Kind::Register { next, .. } = self.design.states[state.index()].kind else {
-                unreachable!("only registers are loaded");
-            };
-            if self.graph.width(next) <= 64 {
-                if self.graph[next].op != Op::State(state) {
-                    let value = self.before(next);
-                    self.store(self.plan.states[state.index()], value);
+    /// Runs those of `parts` whose flags are set: the bits of the word of the
+    /// function at `place`.
+    fn compute(&mut self, place: usize, parts: &[Vec<Id>]) {
+        let plan = self.plan;
+        let at = place as i32 * 8;
+        for (part, values) in parts.iter().enumerate() {
+            // One before it may have set its flag.
+            let flags = self.load_word(at);
+            self.only_if_flag(flags, 1 << part, |it| {
+                it.make_all(values);
+                for &id in values {
+                    if let Some(&at) = plan.kept.get(&id) {
+                        let width = it.graph.width(id);
+                        it.update(at, it.made[&id], width, |it| it.wake(plan.wakes.get(&id)));
+                    }
                 }
-            } else {
-                let after = self.plan.done_after(next);
-                self.change_to(state, next, None, &after);
-            }
+            });
         }
+        let none = self.word(0);
+        self.store(at, none);
+    }
+
+    /// Stores a value at `at`, and does `then` if it was another before.
+    fn update(&mut self, at: i32, value: Word, width: u32, then: impl FnOnce(&mut Self)) {
+        if width > 64 {
+            let (to, width) = (self.address(at), self.word(width.into()));
+            let differs = self.asked("update", &[to, value, width]);
+            return self.only_if(differs, then);
+        }
+        let held = self.load_word(at);
+        let differs = self.builder.ins().icmp(IntCC::NotEqual, held, value);
+        self.only_if(differs, |it| {
+            it.store(at, value);
+            then(it);
+        });
+    }
+
+    fn wake(&mut self, flags: Option<&Flags>) {
+        for &(at, bits) in flags.into_iter().flatten() {
+            let set = self.load_word(at);
+            let bits = self.word(bits);
+            let set = self.builder.ins().bor(set, bits);
+            self.store(at, set);
+        }
+    }
+
+    /// Makes `values`, given in order.
+    fn make_all(&mut self, values: &[Id]) {
+        for &id in values {
+            let made = match self.graph[id].op {
+                Op::State(_) => self.get(id),
+                _ => self.make(id),
+            };
+            self.made.insert(id, made);
+        }
+    }
+
+    /// Gives those of `registers` whose flags are set their next values.
+    fn load(&mut self, registers: &[StateId]) {
+        let plan = self.plan;
+        for registers in registers.chunks(64) {
+            let first = plan.registers.binary_search(&registers[0]);
+            let (at, _) = plan.due(first.expect("it is a register"));
+            let flags = self.load_word(at);
+            self.only_if(flags, |it| {
+                let none = it.word(0);
+                it.store(at, none);
+                for (place, &state) in registers.iter().enumerate() {
+                    it.only_if_flag(flags, 1 << place, |it| it.load_one(state));
+                }
+            });
+        }
+    }
+
+    fn load_one(&mut self, state: StateId) {
+        let plan = self.plan;
+        let Kind::Register { next, .. } = self.design.states[state.index()].kind else {
+            unreachable!("only registers are loaded");
+        };
+        let at = plan.states[state.index()];
+        let none = self.word(0);
+        self.builder.def_var(self.changed, none);
+        if self.graph.width(next) > 64 {
+            self.change_to(state, next, None, &plan.done_after(next));
+        } else if self.graph[next].op != Op::State(state) {
+            let value = self.before(next);
+            self.update(at, value, 64, Self::note_change);
+        }
+        let changed = self.builder.use_var(self.changed);
+        self.only_if(changed, |it| {
+            it.wake(plan.readers.get(state.index()));
+        });
+    }
+
+    fn note_change(&mut self) {
+        let one = self.word(1);
+        self.builder.def_var(self.changed, one);
     }
 
     /// Makes a register, which holds `from`, hold `to`; its own value where
@@ -669,10 +819,12 @@ impl Body<'_> {
                     let (into, has) = (self.address(at), self.graph.width(with));
                     let with = self.before(with);
                     self.insert(into, width, start, with, has);
+                    self.note_change();
                 }
                 _ => {
                     let value = self.before(id);
                     self.assign(at, value, width);
+                    self.note_change();
                 }
             }
         }
@@ -768,6 +920,12 @@ impl Body<'_> {
         self.builder.switch_to_block(after);
     }
 
+    fn only_if_flag(&mut self, flags: Word, flag: u64, then: impl FnOnce(&mut Self)) {
+        let flag = self.word(flag);
+        let set = self.builder.ins().band(flags, flag);
+        self.only_if(set, then);
+    }
+
     /// Copies a value to `at`, unless it is there.
     fn assign(&mut self, at: i32, value: Word, width: u32) {
         if width <= 64 {
@@ -781,33 +939,36 @@ impl Body<'_> {
         });
     }
 
-    /// As [`assign`](Body::assign), to a state, noting whether that changes
-    /// it.
+    /// Gives a state a value, noting whether that changes it.
     fn change(&mut self, state: StateId, value: Word) {
+        let plan = self.plan;
         let (at, width) = (
-            self.plan.states[state.index()],
+            plan.states[state.index()],
             self.design.states[state.index()].width,
         );
-        let same = if width <= 64 {
-            let held = self.load_word(at);
-            self.compare(IntCC::Equal, held, value)
-        } else {
-            let (held, width) = (self.address(at), self.word(width.into()));
-            self.asked("equal", &[held, value, width])
-        };
-        let differs = self.builder.ins().bxor_imm(same, 1);
-        let changed = self.builder.use_var(self.changed);
-        let changed = self.builder.ins().bor(changed, differs);
-        self.builder.def_var(self.changed, changed);
-        self.assign(at, value, width);
+        self.update(at, value, width, |it| {
+            it.note_change();
+            it.wake(plan.readers.get(state.index()));
+            // The next edge gives a register what it would have held.
+            if let Ok(register) = plan.registers.binary_search(&state) {
+                it.wake(Some(&vec![plan.due(register)]));
+            }
+        });
     }
 
     /// A value as it was before the edge.
     fn before(&mut self, id: Id) -> Word {
-        match self.plan.copies.get(&id) {
-            Some(&at) if self.graph.width(id) <= 64 => self.load_word(at),
-            Some(&at) => self.address(at),
-            None => self.get(id),
+        match self.graph[id].op {
+            Op::State(_) => self.kept(id),
+            _ => self.get(id),
+        }
+    }
+
+    fn kept(&mut self, id: Id) -> Word {
+        let at = self.plan.kept[&id];
+        match self.graph.width(id) {
+            65.. => self.address(at),
+            _ => self.load_word(at),
         }
     }
 
@@ -830,10 +991,8 @@ impl Body<'_> {
                 self.word(bits.words().expect("a constant is known")[0])
             }
             Op::Undef(_) => self.undefined(id),
-            _ => match self.plan.wide.get(&id) {
-                Some(&at) => self.address(at),
-                None => self.load_word(self.plan.kept[&id]),
-            },
+            Op::Constant(_) => self.address(self.plan.wide[&id]),
+            _ => self.kept(id),
         };
         self.made.insert(id, made);
         made
@@ -994,16 +1153,31 @@ impl Body<'_> {
                 false => self.mask(shifted, width),
             };
         }
-        if width > 64 {
-            let (own, low) = (self.address(self.plan.wide[&id]), self.word(low.into()));
+        if width <= 64 {
+            return self.bits(of, low, width);
+        }
+        let at = self.plan.wide[&id];
+        if width > INLINE {
+            let (own, low) = (self.address(at), self.word(low.into()));
             let (width, has) = (self.word(width.into()), self.word(has.into()));
             self.call("window", &[own, width, of, has, low]);
             return own;
         }
+        for start in (0..width).step_by(64) {
+            let word = self.bits(of, low + start, (width - start).min(64));
+            self.store(at + start as i32 / 8, word);
+        }
+        self.address(at)
+    }
+
+    /// `width` bits, at most 64, from bit `low` up of a value that is wider.
+    fn bits(&mut self, of: Word, low: u32, width: u32) -> Word {
         let flags = MemFlags::trusted();
         let (at, shift) = ((low / 64) as i32 * 8, i64::from(low % 64));
-        let first = self.builder.ins().load(I64, flags, of, at);
-        let mut made = self.builder.ins().ushr_imm(first, shift);
+        let mut made = self.builder.ins().load(I64, flags, of, at);
+        if shift > 0 {
+            made = self.builder.ins().ushr_imm(made, shift);
+        }
         if low % 64 + width > 64 {
             let second = self.builder.ins().load(I64, flags, of, at + 8);
             let second = self.builder.ins().ishl_imm(second, 64 - shift);

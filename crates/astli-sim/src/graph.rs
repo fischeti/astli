@@ -21,7 +21,7 @@ impl Id {
 
 /// Something that holds its value from one cycle to the next, by its place
 /// in [`Design::states`](crate::flat::Design::states).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StateId(pub u32);
 
 impl StateId {

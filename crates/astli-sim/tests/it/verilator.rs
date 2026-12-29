@@ -146,15 +146,15 @@ fn agrees(name: &str, case: &Case) -> (u64, u64) {
             continue;
         }
 
-        // An input of one bit may be a reset or an enable, so each keeps its
-        // value for a while, some for long.
+        // Each keeps its value for a while, some for long: one may be a reset
+        // or an enable, and what does not change is not computed again.
         let widths: Vec<u32> = simulator.ports().iter().map(|it| it.width).collect();
         let mut held: Vec<Bits> = widths.iter().map(|&it| random.bits(it)).collect();
         let mut given = Vec::new();
         for cycle in 0..CYCLES {
             for &port in &inputs {
                 let seldom = [1, 1, 3, 15][(cycle / 50 * 7 + port) % 4];
-                if widths[port] > 1 || random.next() >> 20 & seldom == seldom {
+                if random.next() >> 20 & seldom == seldom {
                     held[port] = random.bits(widths[port]);
                 }
             }

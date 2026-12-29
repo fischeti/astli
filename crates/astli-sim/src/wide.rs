@@ -93,6 +93,15 @@ helpers! {
         write(out, width).copy_from_slice(read(of, width));
     }
 
+    /// Copies too, and says whether `out` was another before.
+    fn update(out: *mut u64, of: *const u64, width: u64) -> u64 {
+        let differs = read(out, width) != read(of, width);
+        if differs {
+            copy(out, of, width);
+        }
+        differs.into()
+    }
+
     fn not(out: *mut u64, of: *const u64, width: u64) {
         let out = write(out, width);
         for (out, of) in out.iter_mut().zip(read(of, width)) {
@@ -110,8 +119,17 @@ helpers! {
     /// end.
     fn window(out: *mut u64, width: u64, of: *const u64, has: u64, at: u64) {
         let (out, of) = (write(out, width), read(of, has));
-        for (index, out) in (0..).step_by(64).zip(&mut *out) {
-            *out = chunk(of, at + index);
+        let (index, shift) = ((at / 64) as usize, at % 64);
+        let of = of.get(index..).unwrap_or_default();
+        if shift != 0 && let Some(of) = of.get(..=out.len()) {
+            // Two words of it to each of these, but for the ends.
+            for (out, of) in out.iter_mut().zip(of.windows(2)) {
+                *out = of[0] >> shift | of[1] << (64 - shift);
+            }
+        } else {
+            for (index, out) in (0..).step_by(64).zip(&mut *out) {
+                *out = chunk(of, shift + index);
+            }
         }
         mask(out, width);
     }
