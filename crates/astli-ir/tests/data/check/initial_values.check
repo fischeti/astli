@@ -1,0 +1,7 @@
+4:15: error[initial-value-only] only an initial value sets `i_bus.tie`, and synthesis ignores it, read here 42:10
+14:16: error[initial-value-only] only an initial value sets `ready`, and synthesis ignores it
+27:15: error[initial-value-only] only an initial value sets `rom`, and synthesis ignores it, read here 37:10
+29:9: error[initial-value-only] only an initial value sets `both`, and synthesis ignores it, read here 38:10
+30:15: error[initial-value-only] only an initial value sets part of `part`, and synthesis ignores it, read here 39:10
+31:10: error[initial-value-only] only an initial value sets part of `pair`, and synthesis ignores it, read here 40:10
+32:15: error[initial-value-only] only an initial value sets `fed`, and synthesis ignores it, read here 41:3

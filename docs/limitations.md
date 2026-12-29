@@ -1101,6 +1101,17 @@ What a module reads and writes through one is `beyond` the module.
 **Revisit when** a design to be lowered has one. **Where**
 `astli-ir/src/scopes.rs`
 
+### `initial-value-only` misses a variable of a block
+
+A static variable declared in a process with a constant, `int k = 4;`, that
+nothing writes holds only its initial value too, but lowering folds it into
+what reads it, and the graph keeps no trace. Nor is an open `input var` port,
+or a two-state variable that nothing drives, reported: what they hold is
+their type's 0, not a value the design declares, and the lint rules
+`unconnected-input` and `undriven-signal` have them. **Revisit when** a
+design relies on one; no benchmark has any. **Where**
+`astli-ir/src/check.rs`, `astli-ir/src/held.rs`
+
 ### A memory is printed as one register
 
 The graph writes and reads an array by row, but `elab --verilog` prints it as
