@@ -62,6 +62,11 @@ impl Values {
         }
     }
 
+    /// Whether nothing defines any bit of `id`.
+    pub fn is_undef(&self, id: ValueId) -> bool {
+        self.0[id.index()].op == Op::Undef
+    }
+
     fn push(&mut self, op: Op, width: u64, source: Source) -> ValueId {
         debug_assert!(width > 0, "a value has at least one bit");
         self.0.push(Value { op, width, source });
@@ -210,7 +215,7 @@ impl Values {
     /// What `op` makes of its operands, once some of them are known: folded,
     /// and an arm of a mux that is not defined taken to be another.
     pub fn folded(&mut self, op: Op, width: u64, source: Source) -> ValueId {
-        let undefined = |id: ValueId| self.0[id.index()].op == Op::Undef;
+        let undefined = |id: ValueId| self.is_undef(id);
         match op {
             Op::Not(of) => self.not(of, source),
             Op::Parity(of) => self.parity(of, source),
@@ -427,16 +432,21 @@ impl Values {
             }
         };
         let picked = self.pick(padded, at, row, width, source);
-        if end.is_some_and(|end| end <= rows) {
-            return picked;
-        }
-        let Some(has) = narrow(has) else {
+        let Some(inside) = self.inside(at, rows, source) else {
             return picked;
         };
-        let rows = self.constant(Bits::from_u64(has, false, rows), source);
-        let inside = self.binary(Binary::LtU, at, rows, source);
         let zero = self.filled(false, width, source);
         self.mux(inside, picked, zero, source)
+    }
+
+    /// Whether the row `at` is one of the first `rows`, unless it always is.
+    pub fn inside(&mut self, at: ValueId, rows: u64, source: Source) -> Option<ValueId> {
+        let width = self.width(at);
+        if width < 64 && 1 << width <= rows {
+            return None;
+        }
+        let rows = self.constant(Bits::from_u64(narrow(width)?, false, rows), source);
+        Some(self.binary(Binary::LtU, at, rows, source))
     }
 
     /// `of`, truncated or extended on the left to `width`: by its sign bit

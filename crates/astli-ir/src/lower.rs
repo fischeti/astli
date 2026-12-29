@@ -18,7 +18,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::build::Values;
 use crate::constants::{Constants, Given};
-use crate::expr::{Run, fixed, flat};
+use crate::expr::{Run, fixed, flat, initial};
 use crate::frames::{Body, Frames, Packages};
 use crate::held::{Piece, Track, When};
 use crate::process::Drives;
@@ -237,6 +237,9 @@ impl<'a> Modules<'a> {
         {
             lower.table(definition.file, declared.name.span);
         }
+        if !self.prototype(id) {
+            lower.outputs();
+        }
         lower.kept();
         lower.repeats();
         lower.settle(&frames);
@@ -263,9 +266,19 @@ struct Lower<'a> {
     stopped: Option<Stopped>,
     nodes: Vec<Node>,
     instances: Vec<Instance>,
-    /// The node of each initial value that is a constant, and that constant.
-    starts: Vec<(usize, SignalId, ValueId)>,
+    /// The initial values that are constants.
+    starts: Vec<Start>,
     processes: Vec<Process>,
+}
+
+/// What a variable starts as, a constant.
+struct Start {
+    /// The node that says so.
+    node: usize,
+    signal: SignalId,
+    value: ValueId,
+    /// The bits it is declared to give, lowest first and apart.
+    bits: Vec<Range<u64>>,
 }
 
 /// A process that lowers by itself: what else drives the signals it writes
@@ -504,26 +517,47 @@ impl<'a> Lower<'a> {
         }
     }
 
-    /// Drives each variable that nothing writes with the constant it starts
-    /// as.
+    /// Drives the bits of each variable that nothing writes with the constant
+    /// they start as.
     fn kept(&mut self) {
         let starts = std::mem::take(&mut self.starts);
         if starts.is_empty() {
             return;
         }
+        let mut written: FxHashMap<SignalId, Vec<Range<u64>>> =
+            starts.iter().map(|it| (it.signal, Vec::new())).collect();
         let connections = self.instances.iter().flat_map(|it| &it.connections);
         let nodes = self.nodes.iter().filter(|it| it.what != What::Initial);
-        let written: FxHashSet<SignalId> = (nodes.map(|it| &it.uses))
+        let writes = (nodes.map(|it| &it.uses))
             .chain(connections.map(|it| &it.uses))
-            .flat_map(|uses| &uses.writes)
-            .map(|part| part.signal)
-            .collect();
-        for (node, signal, value) in starts {
-            if !written.contains(&signal) {
-                let node = &mut self.nodes[node];
-                node.kind = NodeKind::Assign(value);
-                node.uses.reads.clear();
-                node.uses.beyond = false;
+            .flat_map(|uses| &uses.writes);
+        for part in writes {
+            if let Some(written) = written.get_mut(&part.signal) {
+                written.push(match &part.bits {
+                    Bits::Range(bits) => bits.clone(),
+                    Bits::All | Bits::Some => 0..u64::MAX,
+                });
+            }
+        }
+        for written in written.values_mut() {
+            written.sort_unstable_by_key(|bits| bits.start);
+        }
+        for start in starts {
+            let left = without(&start.bits, &written[&start.signal]);
+            let Node {
+                what,
+                driver,
+                source,
+                ..
+            } = self.nodes[start.node];
+            for bits in left.iter().cloned() {
+                let width = bits.end - bits.start;
+                let value = (self.values).extract(start.value, bits.start, width, source);
+                self.drive(vec![(start.signal, bits)], value, (what, driver), source);
+            }
+            // What is left out of it is said where it stands.
+            if left == start.bits {
+                self.nodes.swap_remove(start.node);
             }
         }
     }
@@ -630,6 +664,10 @@ impl<'a> Lower<'a> {
         for (place, node) in self.nodes.iter().enumerate() {
             while (processes.get(process)).is_some_and(|it| it.nodes.end <= place) {
                 process += 1;
+            }
+            // What a variable starts as drives only what nothing else does.
+            if node.what == What::Initial {
+                continue;
             }
             let shares = node.what == What::Process(ALWAYS_KW)
                 && matches!(node.kind, NodeKind::Reg { reset: None, .. });
@@ -828,6 +866,22 @@ impl<'a> Lower<'a> {
         }
     }
 
+    /// What each output starts as that is a variable and has no initial value
+    /// of its own.
+    fn outputs(&mut self) {
+        let ports = self.scopes.ports.iter().zip(&self.scopes.port_of);
+        let ports: Vec<SymbolRef> = ports
+            .filter(|(port, of)| port.direction == Direction::Output && of.through.is_none())
+            .map(|(_, of)| of.symbol)
+            .collect();
+        for port in ports {
+            let declared = self.modules.elaboration.design().symbol(port);
+            if let SymbolKind::Port(astli_sema::Port { default: None, .. }) = declared.kind {
+                self.unset(0, port);
+            }
+        }
+    }
+
     /// The processes, assignments and initialisers `body` holds.
     fn items(&mut self, body: &Body<'_, 'a>) {
         let (at, typed) = (body.at, body.typed);
@@ -841,7 +895,12 @@ impl<'a> Lower<'a> {
         for member in typed.members() {
             match member {
                 typed::Member::Data(data) => {
+                    let variable = SymbolRef {
+                        file,
+                        symbol: data.symbol,
+                    };
                     let Some(init) = data.init else {
+                        self.unset(at, variable);
                         continue;
                     };
                     let name = hir[data.symbol].name.span;
@@ -859,14 +918,12 @@ impl<'a> Lower<'a> {
                         (NodeKind::Opaque(stopped), What::Assign)
                     } else {
                         let value = self.run(body).value(init);
-                        self.starts(
-                            at,
-                            SymbolRef {
-                                file,
-                                symbol: data.symbol,
-                            },
-                            value,
-                        );
+                        if let Some(value) = value
+                            && let Some(signal) = self.scopes.signal_of(at, variable)
+                        {
+                            let bits = 0..self.values.width(value);
+                            self.starts(signal, value, vec![bits]);
+                        }
                         (NodeKind::Simulation, What::Initial)
                     };
                     let driver = Driver::Init(data.symbol);
@@ -933,16 +990,49 @@ impl<'a> Lower<'a> {
         }
     }
 
-    /// Notes that the next node is what gives `variable` its initial `value`,
-    /// if that is a constant.
-    fn starts(&mut self, at: At, variable: SymbolRef, value: Option<ValueId>) {
-        if let Some(value) = value
-            && let Some(signal) = self.scopes.signal_of(at, variable)
-            && self.scopes.signals[signal.index()].width() == Some(self.values.width(value))
+    /// Notes that the next node is what gives `bits` of the variable `signal`
+    /// their initial `value`, that of all of it, if that is a constant.
+    fn starts(&mut self, signal: SignalId, value: ValueId, bits: Vec<Range<u64>>) {
+        if self.scopes.signals[signal.index()].width() == Some(self.values.width(value))
             && self.values.is_constant(value)
         {
-            self.starts.push((self.nodes.len(), signal, value));
+            self.starts.push(Start {
+                node: self.nodes.len(),
+                signal,
+                value,
+                bits,
+            });
         }
+    }
+
+    /// What `variable` of the scope `at`, which has no initial value of its
+    /// own, starts as: what the members of its type are declared with. A net
+    /// ignores that.
+    fn unset(&mut self, at: At, variable: SymbolRef) {
+        let Some(signal) = self.scopes.signal_of(at, variable) else {
+            return;
+        };
+        let of = &self.scopes.signals[signal.index()];
+        let mut bits = Vec::new();
+        if of.net || valued(&of.ty, 0, &mut bits).is_none() || bits.is_empty() {
+            return;
+        }
+        let name = &self.modules.elaboration.design().symbol(variable).name;
+        let source = self.source(at, variable.file, name.span);
+        let mut found = Gathered::default();
+        for bits in &bits {
+            found.write(signal, Bits::Range(bits.clone()), true);
+        }
+        if let Some(value) = initial(&mut self.values, &of.ty, source) {
+            self.starts(signal, value, bits);
+        }
+        self.nodes.push(Node {
+            kind: NodeKind::Simulation,
+            what: What::Initial,
+            driver: Driver::Init(variable.symbol),
+            source,
+            uses: found.finish(&self.scopes),
+        });
     }
 
     /// The instances `body` builds, and what stands for a generate construct
@@ -1756,6 +1846,61 @@ fn element<'t>(mut ty: &'t Ty, dims: &[(i64, i64)]) -> Option<&'t Ty> {
 /// has them.
 fn alike(a: &Ty, b: &Ty) -> bool {
     a.packed().is_some() && b.packed().is_some() || a.equivalent(b)
+}
+
+/// The bits a variable of type `ty` has from `low` up that a member of a
+/// struct is declared with a value for, lowest first and apart; `None` where
+/// it has no fixed size.
+fn valued(ty: &Ty, low: u64, found: &mut Vec<Range<u64>>) -> Option<()> {
+    match ty {
+        Ty::Array(array) if ty.holds_initial() => {
+            let element = fixed(&array.element)?;
+            for place in 0..=array.left.abs_diff(array.right) {
+                valued(&array.element, low + place * element, found)?;
+            }
+        }
+        Ty::Struct(of) if !of.union => {
+            let mut low = low;
+            for member in &of.members {
+                let end = low + fixed(&member.ty)?;
+                match (&member.initial, found.last_mut()) {
+                    (None, _) => valued(&member.ty, low, found)?,
+                    (Some(_), Some(last)) if last.end == low => last.end = end,
+                    (Some(_), _) => found.push(low..end),
+                }
+                low = end;
+            }
+        }
+        _ => {}
+    }
+    Some(())
+}
+
+/// `bits` without what `others` hold of them, both lowest first.
+fn without(bits: &[Range<u64>], others: &[Range<u64>]) -> Vec<Range<u64>> {
+    let mut left = Vec::new();
+    let mut others = others.iter().peekable();
+    for bits in bits {
+        let mut low = bits.start;
+        while low < bits.end {
+            match others.peek() {
+                Some(other) if other.end <= low => {
+                    others.next();
+                }
+                Some(other) if other.start < bits.end => {
+                    if low < other.start {
+                        left.push(low..other.start);
+                    }
+                    low = other.end;
+                }
+                _ => {
+                    left.push(low..bits.end);
+                    low = bits.end;
+                }
+            }
+        }
+    }
+    left
 }
 
 /// `value` given to each instance of an array of `dims`, or to the one there

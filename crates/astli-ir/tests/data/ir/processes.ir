@@ -58,10 +58,10 @@ module top at top
   %42: 6 = a_i[7:2]
   %43: 6 = mux %26 %35 %42
   %44: 1 = or %26 %32
-  %45: 1 = sel_i[0]
-  %46: 8 = a_i
-  %47: 8 = 8'd0
-  %48: 8 = mux %45 %46 %47
+  %45: 8 = 8'd0
+  %46: 1 = sel_i[0]
+  %47: 8 = a_i
+  %48: 8 = mux %46 %47 %45
   simulation: initial value at 17:16
     writes q_o
   simulation: initial value at 27:9

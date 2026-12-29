@@ -45,7 +45,7 @@ module depends on its own body and on its children's ports alone.
 | I4 | Registers and latches are inferred from what a process does, never from its keyword | A process is lowered once, and whether an `always_comb` holds state is what a rule asks of the result. |
 | I5 | An asynchronous reset is a field of a register, a synchronous one is not | `if (!rst_ni) q <= '0; else q <= d;` on a clock alone is one circuit whether `rst_ni` is a reset or an enable that loads zero. The mux is kept, and what knows which signals are resets decides. |
 | I6 | A `case` that covers every value of its selector makes no latch without a `default`, as `coverage` has it (S75), nor does a `unique` or `priority` one, or such an `if` without an `else`. What an enum has no member for is `undef` in the bits every item writes; in any other bit the variable holds, as the source has it | `case-incomplete` and the graph then agree, and so do they with synthesis. |
-| I7 | A process that does not lower is one opaque node, whole, with why. What synthesis ignores, an `initial` or `final` procedure, an assertion, the initial value of a variable that something writes, a `$display` or a delay in a process that lowers, is a simulation node, which is not opaque | A half-lowered process would be wrong without saying so. Of the benchmarks' processes only simulation is ignored, and a tool refuses the opaque alone. |
+| I7 | A process that does not lower is one opaque node, whole, with why. What synthesis ignores, an `initial` or `final` procedure, an assertion, the initial value of bits that something writes, a `$display` or a delay in a process that lowers, is a simulation node, which is not opaque | A half-lowered process would be wrong without saying so. Of the benchmarks' processes only simulation is ignored, and a tool refuses the opaque alone. |
 | I8 | Operations have no sign, and operands have the width they are used at | Every extension is a value of its own, so a reader needs no typing rules. It also means widths, signs and implicit conversions are gone: `x = sum` and `x = sum[7:0]` are one graph, and the rules that tell them apart read the typed body. |
 | I9 | The bits of a signal are numbered as `Elaboration::reach` numbers them: a packed value's from its least significant, an unpacked array's from its left bound's element, an unpacked struct's from its first member | One word per signal, whatever its type, and one numbering for what a node writes and what `check` compares. |
 | I10 | A crate of its own, over `astli-sema`'s public API | A reader of the hardware needs none of its internals, and a tool that builds on astli reads the same types astli does. |
@@ -90,8 +90,11 @@ declared default. An array of instances is one instance, whose links are as
 wide as all its elements' ports together, the last element's in the lowest
 bits: an input they share is repeated.
 
-What a variable starts as is all it ever holds where nothing writes it, not
-even an `initial`. If it is a constant, as a table's is, an `Assign` drives it.
+What a variable starts as is all that the bits of it ever hold that nothing
+writes, not even an `initial`. If it is a constant, as a table's is, an
+`Assign` drives them. A variable of an unpacked struct that has no initial
+value of its own starts with those its type's members are declared with, and so
+does a row read past an array's end.
 
 A process is run symbolically: each variable it writes holds a value, and a
 branch runs its arms from one state and joins each variable they differ in with
@@ -111,7 +114,7 @@ written on different paths are parts of their own, each with its enable:
   reads the signal, as synthesis has it, so logic that feeds itself is a loop
   through the signal.
 - An `automatic` variable of a block is `undef` until it is written, or 0 if
-  it is two-state. One without the keyword keeps its value from run to run,
+  it is two-state, or what a member of its type is declared with. One without the keyword keeps its value from run to run,
   so a process that reads it before writing it is opaque, but for one that
   only ever holds the constant it starts as.
 - Which of two edges is the reset is found by trying: the process is run with

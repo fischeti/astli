@@ -15,7 +15,8 @@ use astli_syntax::SyntaxKind::{self, *};
 use astli_text::Span;
 use rustc_hash::FxHashSet;
 
-use crate::expr::{CLOCK_READ, Run, fixed};
+use crate::build::Values;
+use crate::expr::{CLOCK_READ, Run, fixed, initial};
 use crate::held::{Branch, Held, Pin, Region, Seen, Start, Track, Variable, When, cut, split};
 use crate::uses::{Gathered, names_within};
 use crate::{Binary, Edge, NodeKind, Op, Reset, SignalId, Source, ValueId, Why};
@@ -638,7 +639,8 @@ impl<'b> Run<'b, '_> {
         self.driver = Driver::Subroutine(function.symbol);
         self.held.begin(Region::Call);
         for (formal, &(symbol, value, _)) in called.formals.iter().zip(&given) {
-            self.held.declare(symbol, start(&formal.ty));
+            let starts = start(self.values, &formal.ty, source);
+            self.held.declare(symbol, starts);
             let value = match (value, formal.default, formal.direction) {
                 (Some(value), ..) => value,
                 (None, Some(default), INPUT_KW) => self.value(default)?,
@@ -649,7 +651,8 @@ impl<'b> Run<'b, '_> {
             self.write(Variable::Local(symbol), Seen::Now, bits, value, source)?;
         }
         if let Some(returns) = &called.returns {
-            self.held.declare(function, start(returns));
+            let starts = start(self.values, returns, source);
+            self.held.declare(function, starts);
         }
         for local in &called.locals {
             self.declare(local, true, source)?;
@@ -732,7 +735,7 @@ impl<'b> Run<'b, '_> {
             None => None,
         };
         let starts = match init {
-            _ if automatic => start(&local.ty),
+            _ if automatic => start(self.values, &local.ty, source),
             // A static one is given it once, before anything runs.
             Some(value) if self.values.is_constant(value) => Start::Given(value),
             Some(_) => return self.unlowered(STATIC, source),
@@ -945,25 +948,8 @@ fn registers(
 }
 
 /// What an automatic variable of type `ty` holds before it is written.
-fn start(ty: &Ty) -> Start {
-    fn four_state(ty: &Ty) -> Option<bool> {
-        let same = |mut all: Vec<Option<bool>>| {
-            let first = all.pop()??;
-            all.iter().all(|it| *it == Some(first)).then_some(first)
-        };
-        match ty {
-            Ty::Packed(ty) => Some(ty.four_state),
-            Ty::Array(array) => four_state(&array.element),
-            Ty::Struct(ty) => same(ty.members.iter().map(|it| four_state(&it.ty)).collect()),
-            _ => None,
-        }
-    }
-    match four_state(ty) {
-        Some(true) => Start::Undefined,
-        Some(false) => Start::Zero,
-        // Some of it is either.
-        None => Start::Kept,
-    }
+fn start(values: &mut Values, ty: &Ty, source: Source) -> Start {
+    initial(values, ty, source).map_or(Start::Kept, Start::Anew)
 }
 
 /// Whether the system task `name` does nothing synthesis builds.

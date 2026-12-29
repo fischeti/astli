@@ -64,10 +64,8 @@ pub(crate) type Track = Vec<Piece>;
 /// What a variable of a block holds before it is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Start {
-    /// An automatic variable of four states: nothing defined.
-    Undefined,
-    /// An automatic variable of two states.
-    Zero,
+    /// What an automatic variable's type gives it.
+    Anew(ValueId),
     /// A static variable's initial value, which it keeps as long as nothing
     /// writes it.
     Given(ValueId),
@@ -266,9 +264,9 @@ impl Held {
             Variable::Local(local) => {
                 let width = bits.end - bits.start;
                 return match *self.locals.get(&local)? {
-                    Start::Undefined => Some(values.undef(width, source)),
-                    Start::Zero => Some(values.filled(false, width, source)),
-                    Start::Given(value) => Some(values.extract(value, bits.start, width, source)),
+                    Start::Anew(value) | Start::Given(value) => {
+                        Some(values.extract(value, bits.start, width, source))
+                    }
                     Start::Kept => None,
                 };
             }
