@@ -1,11 +1,12 @@
 // A net's `=` is a continuous assignment, a parameter's is a constant, and a
-// `genvar`'s is its loop's start. Procedures, subroutines, classes and
-// packages set their variables' values where they run, which is another
-// question.
+// `genvar`'s is its loop's start. Nothing else may set a `const`. Procedures,
+// subroutines, classes and packages set their variables' values where they
+// run, which is another question.
 module accepted (
   input logic a_i
 );
   localparam logic One = 1'b1;
+  const logic [1:0][3:0] rom = {4'h2, 4'h1};
   wire driven = a_i;
   wire logic [1:0] both = {a_i, a_i};
   uwire single = a_i;
