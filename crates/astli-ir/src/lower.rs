@@ -51,6 +51,8 @@ pub struct Modules<'a> {
 struct PortEntry {
     name: Box<str>,
     direction: Direction,
+    /// Whether it is a net, which floats where nothing connects it.
+    net: bool,
     ty: Ty,
     of: PortOf,
 }
@@ -184,6 +186,7 @@ impl<'a> Modules<'a> {
                     PortEntry {
                         name: signal.name.clone(),
                         direction: port.direction,
+                        net: signal.net,
                         ty: signal.ty.clone(),
                         of: of.clone(),
                     }
@@ -1182,7 +1185,7 @@ impl<'a> Lower<'a> {
             };
             let given = bound.iter().find(|(it, _)| *it == port.of.symbol.symbol);
             let Some(&(_, given)) = given else {
-                if let Some(value) = self.default(symbol, modules.frames[id.index()], port) {
+                if let Some(value) = self.default(at, symbol, modules.frames[id.index()], port) {
                     let value = value.and_then(|it| repeat(&mut self.values, it, dims));
                     let link = match value {
                         Some(value) => Link::In(value),
@@ -1273,11 +1276,12 @@ impl<'a> Lower<'a> {
     }
 
     /// What an instance that connects nothing to `port`, of the module whose
-    /// frame is `inner`, gives it: the constant the port declares, or `None`
-    /// where that has no lowering. `None` for a port that declares none, or
-    /// one written as `.name()`.
+    /// frame is `inner`, gives it: the constant the port declares, unless
+    /// it is written as `.name()`, or what a variable starts as. `None` within where that has
+    /// no lowering, and for a port given nothing.
     fn default(
         &mut self,
+        at: At,
         instance: SymbolRef,
         inner: usize,
         port: &PortEntry,
@@ -1285,7 +1289,24 @@ impl<'a> Lower<'a> {
         if port.of.through.is_some() || port.direction != Direction::Input {
             return None;
         }
-        self.declared(instance, inner, port.of.symbol, &port.ty)
+        (self.declared(instance, inner, port.of.symbol, &port.ty))
+            .or_else(|| self.left(at, instance, port))
+    }
+
+    /// What `port`, a variable, holds where `instance` connects nothing to
+    /// it: what its type starts as, or `None` where that has no lowering.
+    /// `None` for a net, and where no bit of it is defined.
+    fn left(&mut self, at: At, instance: SymbolRef, port: &PortEntry) -> Option<Option<ValueId>> {
+        let elaboration = self.modules.elaboration;
+        let mut left = elaboration.unconnected(instance)?.into_iter();
+        if port.net || !left.any(|(it, _)| it == port.of.symbol) {
+            return None;
+        }
+        fixed(&port.ty)?;
+        let span = elaboration.design().symbol(instance).name.span;
+        let source = self.source(at, instance.file, span);
+        let value = initial(&mut self.values, &port.ty, source);
+        (!value.is_some_and(|it| self.values.is_undef(it))).then_some(value)
     }
 
     /// [`default`](Self::default) of the input `port`, of type `ty`.

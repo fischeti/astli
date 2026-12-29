@@ -22,7 +22,8 @@ module top at top
   %11: 2 = concat 2*%10
   %12: 4 = b
   %13: 8 = concat 2*%12
-  %14: 2 = 2'd2
+  %14: 2 = 2'd0
+  %15: 2 = 2'd2
   assign %0: assign at 26:10
     reads a
     writes implicit_net
@@ -75,8 +76,9 @@ module top at top
       reads lo[0]?
       writes lo[0]?
   instance u_open: given at top.u_open
-  instance u_empty: given at top.u_open
     input c = %14
+  instance u_empty: given at top.u_open
+    input c = %15
   instance u_bound: bound at top.u_bound
     input a, opaque
       reads b[1]

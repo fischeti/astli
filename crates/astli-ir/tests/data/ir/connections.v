@@ -14,7 +14,10 @@ module top (
   output wire [7:0] swapped,
   output wire [7:0] each,
   output wire [7:0] implicit_y,
-  output wire [3:0] listed_y
+  output wire [3:0] listed_y,
+  output wire [13:0] left_out,
+  output wire [13:0] positions,
+  output wire [27:0] written
 );
   wire [7:0] b;
   wire [3:0] z;
@@ -30,6 +33,10 @@ module top (
   wire [15:0] v26 = {{2{v25}}};
   wire [1:0] v28 = {{2{c}}};
   wire [7:0] v34 = {e[3:0], e[7:4]};
+  wire [3:0] v41 = {2'bx, 2'h0};
+  wire [3:0] v47 = {2'bx, 2'h0};
+  wire [3:0] v53 = {2'bx, 2'h0};
+  wire [7:0] v54 = {{2{v53}}};
   assign b = v2;
   assign implicit_y = y;
   assign extended = v14;
@@ -78,6 +85,27 @@ module top (
   listed u_listed (
     .a(a[3:0]),
     .y(listed_y)
+  );
+  open u_left_out (
+    .variable(2'h0),
+    .cells(4'h0),
+    .mixed(v41),
+    .given(2'h2),
+    .y(left_out)
+  );
+  open u_position (
+    .variable(2'h0),
+    .cells(4'h0),
+    .mixed(v47),
+    .given(2'h2),
+    .y(positions)
+  );
+  open u_written [0:1] (
+    .variable(4'h0),
+    .cells(8'h0),
+    .mixed(v54),
+    .given(4'ha),
+    .y({written[13:0], written[27:14]})
   );
 endmodule
 
@@ -129,4 +157,17 @@ module listed (
 );
   wire [3:0] v1 = ~a;
   assign y = v1;
+endmodule
+
+module open (
+  input wire [1:0] variable,
+  input wire [3:0] cells,
+  input wire [3:0] mixed,
+  input wire [1:0] four,
+  input wire [1:0] given,
+  input wire [1:0] net,
+  output wire [13:0] y
+);
+  wire [13:0] v7 = {net, given, four, mixed[3:2], mixed[1:0], cells[3:2], variable};
+  assign y = v7;
 endmodule
