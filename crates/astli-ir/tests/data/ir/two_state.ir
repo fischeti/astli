@@ -21,9 +21,15 @@ module top at top
   output signed_row: logic [7:0]
   output extended: bit signed [31:0]
   output divided: bit signed [31:0]
+  output picked: bit [7:0]
+  output member: bit [7:0]
+  output sliced: bit [7:0]
+  output constant_row: bit [7:0]
   var rows: array [0:4] of bit [7:0]
   var vector: bit [5:1]
   var full: bit [7:0] [3:0]
+  var pairs: array [0:2] of pair_t
+  var two: array [0:1] of pair_t
   %0: 8 = x
   %1: 8 = 8'd0
   %2: 8 = add %0 %1
@@ -136,60 +142,148 @@ module top at top
   %109: 1 = ltu %105 %108
   %110: 4 = 4'd0
   %111: 4 = mux %109 %107 %110
-  %112: 3 = at
-  %113: 32 = full
-  %114: 4 = pick %113 at %112*4
-  opaque: assign at 21:10
+  %112: 8 = x
+  %113: 8 = not %112
+  %114: 8 = x
+  %115: 16 = concat %113 %114
+  %116: 8 = x
+  %117: 8 = x
+  %118: 8 = not %117
+  %119: 16 = concat %116 %118
+  %120: 8 = x
+  %121: 8 = x
+  %122: 16 = concat %120 %121
+  %123: 3 = at
+  %124: 48 = pairs
+  %125: 16 = 16'd90
+  %126: 3 = 3'd3
+  %127: 1 = ltu %123 %126
+  %128: 16 = pick %124 at %123*16
+  %129: 3 = 3'd3
+  %130: 1 = ltu %123 %129
+  %131: 16 = 16'd0
+  %132: 16 = mux %130 %128 %131
+  %133: 16 = mux %127 %132 %125
+  %134: 8 = extract %133[7:0]
+  %135: 3 = at
+  %136: 48 = pairs
+  %137: 16 = 16'd90
+  %138: 3 = 3'd3
+  %139: 1 = ltu %135 %138
+  %140: 16 = pick %136 at %135*16
+  %141: 3 = 3'd3
+  %142: 1 = ltu %135 %141
+  %143: 16 = 16'd0
+  %144: 16 = mux %142 %140 %143
+  %145: 16 = mux %139 %144 %137
+  %146: 8 = extract %145[15:8]
+  %147: 3 = s
+  %148: 48 = pairs
+  %149: 16 = 16'd90
+  %150: 3 = 3'd1
+  %151: 3 = add %147 %150
+  %152: 3 = 3'd3
+  %153: 1 = ltu %151 %152
+  %154: 3 = 3'd3
+  %155: 1 = ltu %147 %154
+  %156: 16 = pick %148 at %151*16
+  %157: 3 = 3'd3
+  %158: 1 = ltu %151 %157
+  %159: 16 = 16'd0
+  %160: 16 = mux %158 %156 %159
+  %161: 16 = mux %153 %160 %149
+  %162: 16 = pick %148 at %147*16
+  %163: 3 = 3'd3
+  %164: 1 = ltu %147 %163
+  %165: 16 = 16'd0
+  %166: 16 = mux %164 %162 %165
+  %167: 16 = mux %155 %166 %149
+  %168: 32 = concat %161 %167
+  %169: 8 = two[7:0]
+  %170: 8 = two[31:24]
+  %171: 8 = xor %169 %170
+  %172: 8 = 8'd90
+  %173: 3 = at
+  %174: 32 = full
+  %175: 4 = pick %174 at %173*4
+  opaque: assign at 22:10
     writes floating
-  assign %18: always_comb at 25:3
+  assign %18: always_comb at 26:3
     reads x
     writes rows
-  assign %15: always_comb at 25:3
+  assign %15: always_comb at 26:3
     reads x[4:0]
     writes vector
-  assign %17: always_comb at 25:3
+  assign %17: always_comb at 26:3
     reads x
     writes full
-  assign %19: assign at 30:10
+  assign %19: assign at 31:10
     writes given
-  assign %24: assign at 31:10
+  assign %24: assign at 32:10
     reads a, x[0]
     writes joined
-  assign %28: assign at 32:10
+  assign %28: assign at 33:10
     reads a, x[0]
     writes chosen
-  assign %33: assign at 33:10
+  assign %33: assign at 34:10
     reads x
     writes extended
-  assign %38: assign at 34:10
+  assign %38: assign at 35:10
     reads x
     writes divided
-  reg posedge %39 %43: always_ff at 35:3
+  reg posedge %39 %43: always_ff at 36:3
     reads clk, a, x[1:0]
     writes stored
-  assign %44: assign at 37:10
+  assign %44: assign at 38:10
     writes past
-  assign %53: assign at 38:10
+  assign %53: assign at 39:10
     reads at, vector
     writes bit_o
-  assign %64: assign at 39:10
+  assign %64: assign at 40:10
     reads at, vector
     writes up
-  assign %77: assign at 40:10
+  assign %77: assign at 41:10
     reads at, vector
     writes down
-  assign %84: assign at 41:10
+  assign %84: assign at 42:10
     reads at, rows
     writes row
-  assign %93: assign at 42:10
+  assign %93: assign at 43:10
     reads s, rows
     writes signed_row
-  assign %104: assign at 44:10
+  assign %104: assign at 45:10
     reads at, x
     writes from_logic
-  assign %111: assign at 45:10
+  assign %111: assign at 46:10
     reads at[1:0], cells
     writes from_rows
-  assign %114: assign at 47:10
+  simulation: initial value at 49:10
+    writes pairs[7:0], pairs[23:16], pairs[39:32]
+  simulation: initial value at 49:20
+    writes two[7:0], two[23:16]
+  assign %115: assign at 50:10
+    reads x
+    writes pairs[15:0]
+  assign %119: assign at 51:10
+    reads x
+    writes pairs[31:16]
+  assign %122: assign at 52:10
+    reads x
+    writes pairs[47:32]
+  assign %134: assign at 53:10
+    reads at, pairs
+    writes picked
+  assign %146: assign at 54:10
+    reads at, pairs
+    writes member
+  assign %168: assign at 55:10
+    reads s, pairs
+    writes two
+  assign %171: assign at 56:10
+    reads two[7:0], two[31:24]
+    writes sliced
+  assign %172: assign at 57:10
+    writes constant_row
+  assign %175: assign at 59:10
     reads at, full
     writes exact

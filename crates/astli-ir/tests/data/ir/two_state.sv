@@ -16,7 +16,8 @@ module top (
   output logic [1:0] up, down,
   output logic [3:0] exact,
   output logic [7:0] row, signed_row,
-  output int extended, divided
+  output int extended, divided,
+  output bit [7:0] picked, member, sliced, constant_row
 );
   assign floating = 1'bz;
   bit [7:0] rows[5];
@@ -43,6 +44,17 @@ module top (
   // Of four-state bits, but given to a two-state variable.
   assign from_logic = x[4'(at) + 4'd3];
   assign from_rows = cells[at[1:0]];
+  // Past the end, a member that is declared with a value is that.
+  typedef struct {bit [7:0] a = 8'h5a, b;} pair_t;
+  pair_t pairs[3], two[2];
+  assign pairs[0] = '{x, ~x};
+  assign pairs[1] = '{~x, x};
+  assign pairs[2] = '{x, x};
+  assign picked = pairs[at].a;
+  assign member = pairs[at].b;
+  assign two = pairs[s+:2];
+  assign sliced = two[0].a ^ two[1].b;
+  assign constant_row = pairs[3].a;
   // Every index is within.
   assign exact = full[at];
 endmodule

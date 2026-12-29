@@ -413,18 +413,80 @@ impl<'b, 'a> Run<'b, 'a> {
             Read::Bits(variable, bits) => self.hold(variable, seen, bits, source)?,
             Read::Value(of) => of,
         };
-        let value = match start {
-            Start::Bit(low) => self.values.window(of, low, width, source),
-            Start::Element(index, signed, position) => {
+        let value = match (self.outside(expr, source)?, start) {
+            (None, Start::Bit(low)) => self.values.window(of, low, width, source),
+            (None, Start::Element(index, signed, position)) => {
                 let row = position.element;
                 let (of, index, _) = self.aim(of, index, signed, position, source)?;
                 self.values.pick(of, index, row, width, source)
             }
+            (Some(outside), start) => self.rows(of, &start, width, outside, source)?,
         };
         Some(Read::Value(match typed[expr].ty.four_state() {
             true => value,
             false => self.values.settled(value, source),
         }))
+    }
+
+    /// What a row that `expr` selects of an array holds where the array has
+    /// none there, if a member declared with a value makes it more than an
+    /// `x` or a 0; `None` within where it is no more, and around that where
+    /// it is not known.
+    fn outside(&mut self, expr: ExprId, source: Source) -> Option<Option<ValueId>> {
+        let typed = self.typed;
+        let ExprKind::Select { base, .. } = typed[expr].kind else {
+            return Some(None);
+        };
+        match &typed[base].ty {
+            Ty::Array(array) if array.element.holds_initial() => {
+                let value = initial(self.values, &array.element, source);
+                match value {
+                    None => self.unlowered("a struct member's initial value", source),
+                    value => Some(value),
+                }
+            }
+            _ => Some(None),
+        }
+    }
+
+    /// The `width` bits of the array `of` from `start` up, a row at a time,
+    /// each `outside` where the array has none there.
+    fn rows(
+        &mut self,
+        of: ValueId,
+        start: &Start,
+        width: u64,
+        outside: ValueId,
+        source: Source,
+    ) -> Option<ValueId> {
+        let row = self.values.width(outside);
+        let mut rows = Vec::new();
+        for k in (0..width / row).rev() {
+            rows.push(match *start {
+                Start::Bit(low) => {
+                    let low = low + i128::from(k * row);
+                    match 0 <= low && low < self.values.width(of).into() {
+                        true => self.values.extract(of, low as u64, row, source),
+                        false => outside,
+                    }
+                }
+                Start::Element(index, signed, ref position) => {
+                    let one = Position {
+                        offset: position.offset + i128::from(k),
+                        count: 1,
+                        ..*position
+                    };
+                    let (of, index, _) = self.aim(of, index, signed, one, source)?;
+                    let picked = self.values.pick(of, index, row, row, source);
+                    let has = self.values.width(of) / row;
+                    match self.values.inside(index, has, source) {
+                        Some(inside) => self.values.mux(inside, picked, outside, source),
+                        None => picked,
+                    }
+                }
+            });
+        }
+        Some(self.values.concat(rows, source))
     }
 
     /// Where `expr`, a select or a member, starts in what it is of.
@@ -1461,6 +1523,45 @@ fn streamed(values: &mut Values, of: ValueId, ty: &Ty, source: Source) -> Option
         low += width;
     }
     Some(values.concat(found, source))
+}
+
+/// What a variable of type `ty` holds before anything writes it: undefined
+/// if it has four states and 0 if two, but for a struct's member declared
+/// with a value, which holds that. `None` where that is not made of bits, or
+/// not known.
+pub(crate) fn initial(values: &mut Values, ty: &Ty, source: Source) -> Option<ValueId> {
+    match ty {
+        Ty::Packed(ty) if ty.four_state => Some(values.undef(ty.width.into(), source)),
+        Ty::Packed(ty) => Some(values.filled(false, ty.width.into(), source)),
+        Ty::Array(array) => {
+            let element = initial(values, &array.element, source)?;
+            let count = array.left.abs_diff(array.right) + 1;
+            let width = values.width(element).checked_mul(count)?;
+            if values.is_undef(element) {
+                return Some(values.undef(width, source));
+            }
+            if !array.element.holds_initial() && values.known(element).is_some() {
+                return Some(values.filled(false, width, source));
+            }
+            Some(values.concat(vec![element; usize::try_from(count).ok()?], source))
+        }
+        // All of a union's members start at its lowest bit, and what the
+        // first of them has none of is nothing the standard gives a value.
+        Ty::Struct(of) if of.union => {
+            let first = initial(values, &of.members.first()?.ty, source)?;
+            Some(values.resize(first, fixed(ty)?, false, source))
+        }
+        Ty::Struct(of) => {
+            let members = (of.members.iter().rev())
+                .map(|member| match &member.initial {
+                    Some(value) => flat(values, value, &member.ty, source),
+                    None => initial(values, &member.ty, source),
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some(values.concat(members, source))
+        }
+        _ => None,
+    }
 }
 
 /// The constant `value` of type `ty`, an `x` in it undefined: `None` where

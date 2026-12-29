@@ -264,7 +264,7 @@ pub enum NodeKind {
     /// What is not lowered: it may compute anything from what it reads.
     Opaque(Stopped),
     /// What synthesis ignores: an `initial` or `final` procedure, an
-    /// assertion, the initial value of a variable that something writes, a
+    /// assertion, the initial value of bits that something writes, a
     /// `$display` in a process whose other statements are lowered, an
     /// assignment that gives a net the constant another one gives it.
     Simulation,
