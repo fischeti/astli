@@ -192,7 +192,8 @@ jobs:
           rustup toolchain install "$toolchain" --profile minimal --no-self-update
           rustup default "$toolchain"
       - uses: Swatinem/rust-cache@v2.9.3
-      - run: cargo check --workspace
+      # Cranelift needs a newer one, and the simulator is not published.
+      - run: cargo check --workspace --exclude astli-sim
 
   # Paths and line endings are what differ on Windows. It runs on main too,
   # since a pull request restores only main's caches, not another's.
