@@ -1,0 +1,1 @@
+module();x#(()/* c */`ifndef SYNTHESIS/* c */`endif)();endmodule

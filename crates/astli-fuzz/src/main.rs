@@ -7,8 +7,10 @@
 //! ```
 //!
 //! `random` makes inputs until its time is up, and `files` takes those that
-//! `scripts/fetch-corpus.sh` fetched, as they are. Each failure that is not in
-//! `known/` is shrunk and printed, and the run then ends with a failure.
+//! `scripts/fetch-corpus.sh` fetched, as they are. Each failure is shrunk and
+//! printed, and the run then ends with a failure. `random` only counts one
+//! that is in `known/`, and `files` reports it too, as that is code people
+//! wrote.
 //!
 //! Each thread's input is in `target/fuzz/` while it runs. So one that
 //! overflows the stack, which ends the run, is still there, and so is one that
@@ -46,7 +48,7 @@ fn main() -> ExitCode {
         ["random", seconds, seed] => random(seconds, seed.parse().expect("a number")),
         ["files"] => {
             let files = fetched();
-            run(|at| {
+            run(&HashSet::new(), |at| {
                 let path = files.get(at as usize)?;
                 // One that is not UTF-8 is not astli's to read.
                 Some(std::fs::read_to_string(path).unwrap_or_default())
@@ -77,7 +79,8 @@ fn random(seconds: &str, seed: u64) -> ! {
     }
     println!("seed {seed}");
     let end = Instant::now() + Duration::from_secs(seconds.parse().expect("a number"));
-    run(|at| {
+    let known = alone(known).into_iter().filter_map(|(_, what)| what);
+    run(&known.collect(), |at| {
         let seed = seed.wrapping_mul(1 << 32).wrapping_add(at);
         (Instant::now() < end).then(|| from_files(&files, seed))
     })
@@ -111,11 +114,8 @@ fn alone<T: Send>(job: impl FnOnce() -> T + Send) -> T {
 }
 
 /// Checks each input that `make` makes of 0, 1 and so on, until it makes none,
-/// says which failed, and exits.
-fn run(make: impl Fn(u64) -> Option<String> + Sync) -> ! {
-    let known: HashSet<String> = (alone(known).into_iter())
-        .filter_map(|(_, what)| what)
-        .collect();
+/// says which failed other than in the ways `known`, and exits.
+fn run(known: &HashSet<String>, make: impl Fn(u64) -> Option<String> + Sync) -> ! {
     let running = root().join("target/fuzz");
     let _ = std::fs::remove_dir_all(&running);
     std::fs::create_dir_all(&running).expect("a directory to write to");
@@ -161,7 +161,7 @@ fn run(make: impl Fn(u64) -> Option<String> + Sync) -> ! {
             worker.join().expect("a thread ends with no input left");
         }
         println!("{} inputs", next.load(Relaxed) - threads as u64);
-        let failed = reported(found.lock().unwrap().clone(), &known);
+        let failed = reported(found.lock().unwrap().clone(), known);
         let mut endless = false;
         for at in (0..threads).filter(|&at| slow(&since[at])) {
             endless = true;
