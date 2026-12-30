@@ -254,9 +254,15 @@ impl Shapes {
         }
 
         for (region, live) in regions.iter().zip(live) {
-            // One among the arguments of a macro call is text there.
-            if let Some(at) = position(grammar, region.tokens.start)
-                && shapes.directives.contains_key(&at)
+            // Among the arguments of a macro call a directive is text. A region
+            // that one opens, divides or closes is none: a branch would end
+            // inside the call.
+            let is_directive =
+                |raw| position(grammar, raw).is_some_and(|at| shapes.directives.contains_key(&at));
+            let divided = region.branches.iter().map(|branch| branch.directive.start);
+            let closed = region.closed.then(|| region.tokens.end - 1);
+            if divided.chain(closed).all(is_directive)
+                && let Some(at) = position(grammar, region.tokens.start)
             {
                 shapes.regions.insert(at, shape(grammar, region, live));
             }
@@ -359,7 +365,13 @@ impl Tokens for Raw<'_> {
     }
 
     fn macro_call(&self) -> Option<u32> {
-        self.shapes.calls.get(&self.at).copied()
+        // Where a line continuation comes before its `(`, what a call covers
+        // is parsed as code. A directive there is text, so it is taken for a
+        // call without arguments: a rule that saw neither would wait for it
+        // forever.
+        let is_text =
+            || self.kind(0) == TICK_IDENT && !self.shapes.directives.contains_key(&self.at);
+        (self.shapes.calls.get(&self.at).copied()).or_else(|| is_text().then_some(1))
     }
 
     fn directive(&self) -> Option<DirectiveShape> {

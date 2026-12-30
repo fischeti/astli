@@ -20,42 +20,35 @@ SOURCE_FILE
           NAME_REF
             IDENT "sel"
           R_PAREN ")"
-        CONDITIONAL_REGION
-          CONDITIONAL_BRANCH
-            WHITESPACE "\n"
-            TICK_IDENT "`ifdef"
-            WHITESPACE " "
-            IDENT "A"
-            MACRO_CALL
-              WHITESPACE "\n      "
-              TICK_IDENT "`ARM"
-              MACRO_ARG_LIST
-                L_PAREN "("
-                MACRO_ARG
+        DIRECTIVE
           WHITESPACE "\n"
-          TICK_IDENT "`endif"
-        CASE_ITEM
-          VERBATIM
-            WHITESPACE "\n"
-            TICK_IDENT "`ifdef"
-            WHITESPACE " "
-            IDENT "B"
-            WHITESPACE "\n      "
-            INT_LITERAL "1"
-            COLON ":"
-            WHITESPACE " "
-            IDENT "x"
-            WHITESPACE " "
-            EQ "="
-            WHITESPACE " "
-            IDENT "y"
-            SEMICOLON ";"
-        CASE_ITEM
-          VERBATIM
-            WHITESPACE "\n"
-            TICK_IDENT "`endif"
-        CASE_ITEM
-          VERBATIM
+          TICK_IDENT "`ifdef"
+          WHITESPACE " "
+          IDENT "A"
+        MACRO_CALL
+          WHITESPACE "\n      "
+          TICK_IDENT "`ARM"
+          MACRO_ARG_LIST
+            L_PAREN "("
+            MACRO_ARG
+              WHITESPACE "\n"
+              TICK_IDENT "`endif"
+              WHITESPACE "\n"
+              TICK_IDENT "`ifdef"
+              WHITESPACE " "
+              IDENT "B"
+              WHITESPACE "\n      "
+              INT_LITERAL "1"
+              COLON ":"
+              WHITESPACE " "
+              IDENT "x"
+              WHITESPACE " "
+              EQ "="
+              WHITESPACE " "
+              IDENT "y"
+              SEMICOLON ";"
+              WHITESPACE "\n"
+              TICK_IDENT "`endif"
             WHITESPACE "\n    "
             R_PAREN ")"
         WHITESPACE "\n    "

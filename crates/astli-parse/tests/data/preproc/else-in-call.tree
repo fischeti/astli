@@ -1,0 +1,77 @@
+SOURCE_FILE
+  MODULE_DECL
+    LINE_COMMENT "// The arguments of each call run over the `else, which is text among them, so"
+    WHITESPACE "\n"
+    LINE_COMMENT "// the `ifdef opens no region. After a line continuation the arguments are"
+    WHITESPACE "\n"
+    LINE_COMMENT "// parsed as code, where the `include is no directive to wait for."
+    WHITESPACE "\n"
+    MODULE_KW "module"
+    WHITESPACE " "
+    IDENT "m"
+    SEMICOLON ";"
+    DIRECTIVE
+      WHITESPACE "\n"
+      TICK_IDENT "`ifdef"
+      WHITESPACE " "
+      IDENT "FAST"
+    MACRO_CALL
+      WHITESPACE "\n  "
+      TICK_IDENT "`CHECK"
+      MACRO_ARG_LIST
+        L_PAREN "("
+        MACRO_ARG
+          L_BRACE "{"
+          WHITESPACE "\n"
+          TICK_IDENT "`else"
+          WHITESPACE "\n  "
+          R_PAREN ")"
+          WHITESPACE " "
+          UNION_KW "union"
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE "\n    "
+          TICK_IDENT "`include"
+          WHITESPACE "\n  "
+          R_BRACE "}"
+        R_PAREN ")"
+    DIRECTIVE
+      WHITESPACE "\n"
+      TICK_IDENT "`endif"
+    DIRECTIVE
+      WHITESPACE "\n"
+      TICK_IDENT "`ifdef"
+      WHITESPACE " "
+      IDENT "FAST"
+    MACRO_CALL
+      WHITESPACE "\n  "
+      TICK_IDENT "`CHECK"
+    VERBATIM
+      WHITESPACE " "
+      LINE_CONTINUATION "\\\n"
+      L_PAREN "("
+      L_BRACE "{"
+      MACRO_CALL
+        WHITESPACE "\n"
+        TICK_IDENT "`else"
+    VERBATIM
+      WHITESPACE "\n  "
+      R_PAREN ")"
+    VERBATIM
+      WHITESPACE " "
+      ENUM_KW "enum"
+      WHITESPACE " "
+      L_BRACE "{"
+      MACRO_CALL
+        WHITESPACE "\n    "
+        TICK_IDENT "`include"
+      WHITESPACE "\n  "
+      R_BRACE "}"
+    VERBATIM
+      R_PAREN ")"
+    DIRECTIVE
+      WHITESPACE "\n"
+      TICK_IDENT "`endif"
+    WHITESPACE "\n"
+    ENDMODULE_KW "endmodule"
+  WHITESPACE "\n"
