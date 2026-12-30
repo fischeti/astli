@@ -8,43 +8,39 @@ SOURCE_FILE
     WHITESPACE " "
     IDENT "m"
     SEMICOLON ";"
-    CONDITIONAL_REGION
-      CONDITIONAL_BRANCH
-        WHITESPACE "\n"
-        TICK_IDENT "`ifdef"
-        WHITESPACE " "
-        IDENT "S"
-        MACRO_CALL
-          WHITESPACE "\n  "
-          TICK_IDENT "`LOG"
-          MACRO_ARG_LIST
-            L_PAREN "("
-            MACRO_ARG
-      WHITESPACE "\n"
-      TICK_IDENT "`endif"
-    VERBATIM
-      WHITESPACE "\n  "
-      ASSIGN_KW "assign"
-      WHITESPACE " "
-      IDENT "x"
-      WHITESPACE " "
-      EQ "="
+    DIRECTIVE
       WHITESPACE "\n"
       TICK_IDENT "`ifdef"
       WHITESPACE " "
-      IDENT "A"
-      WHITESPACE "\n    "
-      IDENT "f"
-      L_PAREN "("
-      IDENT "b"
-      R_PAREN ")"
-      SEMICOLON ";"
-    VERBATIM
-      WHITESPACE "\n"
-      TICK_IDENT "`endif"
-    VERBATIM
-      WHITESPACE "\n"
-      R_PAREN ")"
+      IDENT "S"
+    MACRO_CALL
+      WHITESPACE "\n  "
+      TICK_IDENT "`LOG"
+      MACRO_ARG_LIST
+        L_PAREN "("
+        MACRO_ARG
+          WHITESPACE "\n"
+          TICK_IDENT "`endif"
+          WHITESPACE "\n  "
+          ASSIGN_KW "assign"
+          WHITESPACE " "
+          IDENT "x"
+          WHITESPACE " "
+          EQ "="
+          WHITESPACE "\n"
+          TICK_IDENT "`ifdef"
+          WHITESPACE " "
+          IDENT "A"
+          WHITESPACE "\n    "
+          IDENT "f"
+          L_PAREN "("
+          IDENT "b"
+          R_PAREN ")"
+          SEMICOLON ";"
+          WHITESPACE "\n"
+          TICK_IDENT "`endif"
+        WHITESPACE "\n"
+        R_PAREN ")"
     EXPR_STMT
       SEMICOLON ";"
     WHITESPACE "\n"
