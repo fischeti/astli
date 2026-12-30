@@ -43,9 +43,13 @@ jobs:
       - run: cargo build --release -p astli-fuzz
       - name: Every fetched file as it is
         run: target/release/astli-fuzz files
+      # An input that fills the memory ends the run, not the machine, whose log
+      # would not have it.
       - name: Random inputs
         if: ${{ !cancelled() }}
-        run: target/release/astli-fuzz random "$TIME" "$SEED"
+        run: |
+          ulimit -v 12000000
+          target/release/astli-fuzz random "$TIME" "$SEED"
         env:
           TIME: ${{ inputs.seconds || 3000 }}
           # Another each night, and one a later run can be given.
