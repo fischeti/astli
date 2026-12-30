@@ -4,3 +4,8 @@ arguments.sv:6:3 `CHECK((a && (b || c)), , $fatal)
 arguments.sv:7:3 `CHECK( x == {y, z}, "x is not y and z" )
   defined arguments.sv:3:1
   wrote if (!(x == {y, z})) $error("x is not y and z");
+arguments.sv:16:1 `ID(`ifdef)
+  defined arguments.sv:15:1
+  wrote (nothing)
+conditional-without-name arguments.sv:16:1
+unclosed-conditional arguments.sv:16:1
