@@ -92,7 +92,7 @@ jobs:
             echo "seed $SEED"
             # Now and then Verilator itself crashes, on the source alone.
             if ! cargo nextest run -p astli-ir -P verilator --run-ignored only > round.log 2>&1 &&
-              ! grep "Verilator internal fault" round.log; then
+              ! grep -E "Verilator internal fault|%Error: Internal Error" round.log; then
               cat round.log
               failed=1
             fi
