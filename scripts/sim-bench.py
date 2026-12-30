@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Runs CoreMark on two cores in the simulator and in Verilator.
+"""Runs three designs in the simulator and in Verilator.
 
-The cores are CV32E40P and CVA6 of `rtl-bench`, each with a memory beside it
+They are two cores of `rtl-bench`, CV32E40P and CVA6, that run CoreMark from a
+memory beside them, and serial_link with its pins looped back, all in a bench
 from `sim-bench/`. Verilator and the simulator's C are compiled by the same
 compiler, with `-march=native`. Each has to take the same number of cycles and
-end with the same sum over what the core has written, or this exits 1.
+end with the same sum over what it has written, or this exits 1.
 
     scripts/fetch-corpus.sh --rtl-bench
     scripts/sim-bench.py [--cc clang] [-k cva6]
@@ -29,9 +30,9 @@ WORK = ROOT / "target/sim-bench"
 COREMARK = "https://github.com/eembc/coremark"
 COMMIT = "96a71e474305e2ba177bcc5427a46f5429582bc8"
 
-# Each core's wrapper, the files of its filelist that others stand in for, and
+# Each design's bench, the files of its filelist that others stand in for, and
 # how its program is compiled.
-CORES = {
+DESIGNS = {
     "cv32e40p": (
         ["cv32e40p.sv"],
         [],
@@ -44,13 +45,15 @@ CORES = {
         ["--target=riscv64", "-march=rv64imac_zicsr", "-mabi=lp64"],
         0x8000_0000,
     ),
+    # Its clocks make others, and it runs no program.
+    "serial_link": (["serial_link.sv"], [], None, 0),
 }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--cc", default="cc", help="what compiles the C")
-    parser.add_argument("-k", dest="only", default="", help="cores with this name")
+    parser.add_argument("-k", dest="only", default="", help="those with this name")
     args = parser.parse_args()
 
     WORK.mkdir(parents=True, exist_ok=True)
@@ -59,8 +62,8 @@ def main() -> int:
     simulate = re.findall(r'"executable":"([^"]+)"', said)[-1]
 
     same = True
-    print(f"{'':<10}{'':<24}{'ready after':>12}{'CoreMark':>12}")
-    for core, (wrapper, without, flags, origin) in CORES.items():
+    print(f"{'':<13}{'':<24}{'ready after':>12}{'speed':>12}")
+    for core, (wrapper, without, flags, origin) in DESIGNS.items():
         if args.only not in core:
             continue
         dir = WORK / core
@@ -72,7 +75,7 @@ def main() -> int:
         results = verilator(dir, filelist, program, args.cc)
         results += astli(simulate, dir, filelist, program, args.cc)
         for name, ready, _, _, speed in results:
-            print(f"{core:<10}{name:<24}{ready:>10.2f} s{speed:>8.0f} kHz")
+            print(f"{core:<13}{name:<24}{ready:>10.2f} s{speed:>8.0f} kHz")
         ends = {(cycles, sum) for _, _, cycles, sum, _ in results}
         if len(ends) != 1:
             print(f"{core}: they end differently: {sorted(ends)}", file=sys.stderr)
@@ -93,13 +96,16 @@ def run(command: list, **options) -> str:
     return done.stdout
 
 
-def compile_program(dir: Path, flags: list[str], origin: int) -> Path:
+def compile_program(dir: Path, flags: list[str] | None, origin: int) -> Path:
+    program = dir / "coremark.bin"
+    if flags is None:
+        program.write_bytes(b"")
+        return program
     source = WORK / "coremark"
     if not source.exists():
         run(["git", "init", "-q", source])
         run(["git", "fetch", "-q", "--depth=1", COREMARK, COMMIT], cwd=source)
         run(["git", "checkout", "-q", "FETCH_HEAD"], cwd=source)
-    program = dir / "coremark.bin"
     parts = ["list_join", "main", "matrix", "state", "util"]
     run(
         ["clang", *flags, "-mcmodel=medany", "-O2", "-w"]

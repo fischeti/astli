@@ -13,7 +13,7 @@ use std::fmt::Write;
 use std::path::Path;
 use std::process::Command;
 
-use astli_ir::{Direction, Module, Of, Printer};
+use astli_ir::{Direction, Module, NodeKind, Of, Printer};
 use astli_preproc::Build;
 use astli_sema::{Bit, Bits};
 use astli_sim::Simulator;
@@ -49,26 +49,76 @@ struct Bench {
     width: u32,
 }
 
-/// The simulator of `module`, and the clock it has, if there is one: tried
-/// in turn, or why the last was refused.
+/// The simulator of `module`, and its clock if all of its registers load at
+/// that one's rising edge.
 fn simulated(modules: &[Module], module: &Module) -> Result<(Simulator, Option<String>), String> {
-    let mut clocks = vec![None];
-    for port in &module.ports {
-        let signal = &module[port.signal];
-        let name = signal.name.to_lowercase();
-        let is_clock = ["clk", "clock", "ck"].iter().any(|it| name.contains(it));
-        if port.direction == Direction::Input && signal.width() == Some(1) && is_clock {
-            clocks.push(Some(signal.name.to_string()));
+    let new = |clock: Option<&str>| {
+        let made = Simulator::new(modules, module.id, clock);
+        made.map_err(|refused| refused[0].to_string())
+    };
+    if holds_state(modules, module) {
+        for port in &module.ports {
+            let signal = &module[port.signal];
+            let is_one = port.direction == Direction::Input && signal.width() == Some(1);
+            if is_one && is_clock(&signal.name) {
+                let simulator = new(Some(&signal.name))?;
+                if simulator.by_cycles() {
+                    return Ok((simulator, Some(signal.name.to_string())));
+                }
+            }
         }
     }
-    let mut why = String::new();
-    for clock in clocks {
-        match Simulator::new(modules, module.id, clock.as_deref()) {
-            Ok(simulator) => return Ok((simulator, clock)),
-            Err(refused) => why = refused[0].to_string(),
-        }
-    }
-    Err(why)
+    Ok((new(None)?, None))
+}
+
+/// By its name.
+fn is_clock(port: &str) -> bool {
+    let name = port.to_lowercase();
+    ["clk", "clock", "ck"].iter().any(|it| name.contains(it))
+}
+
+fn holds_state(modules: &[Module], module: &Module) -> bool {
+    let is_state = |kind: &NodeKind| matches!(kind, NodeKind::Reg { .. } | NodeKind::Latch { .. });
+    (module.nodes.iter()).any(|it| is_state(&it.kind))
+        || module.instances.iter().any(|instance| match instance.of {
+            Of::Module(id) => holds_state(modules, &modules[id.index()]),
+            _ => false,
+        })
+}
+
+/// What the outputs of `module` hold where `given` are its other inputs, and
+/// `clock` is one too, that rises and falls after each of them.
+fn looked_at(
+    modules: &[Module],
+    module: &Module,
+    clock: &str,
+    given: &[Vec<Bits>],
+) -> Vec<Vec<u8>> {
+    let mut simulator = Simulator::new(modules, module.id, None).expect("it is simulated");
+    simulator.fill(Bit::Zero);
+    let ports: Vec<_> = simulator.ports().iter().cloned().enumerate().collect();
+    let clock_at = ports.iter().position(|(_, it)| it.name == clock);
+    let clock_at = clock_at.expect("the clock is a port");
+    let others: Vec<_> = ports.into_iter().filter(|it| it.0 != clock_at).collect();
+    let outputs: Vec<usize> = (others.iter())
+        .filter(|(_, it)| !it.input)
+        .map(|it| it.0)
+        .collect();
+    (given.iter())
+        .map(|given| {
+            for ((at, port), value) in others.iter().zip(given) {
+                if port.input {
+                    simulator.set(*at, value);
+                }
+            }
+            let made = joined(&mut simulator, &outputs);
+            for level in [1, 0] {
+                simulator.set(clock_at, &Bits::from_u64(1, false, level));
+                simulator.clock();
+            }
+            digits(&hex(&made))
+        })
+        .collect()
 }
 
 /// How many words the values of `module` and of what is below it have, those
@@ -149,13 +199,25 @@ fn agrees(name: &str, case: &Case) -> (u64, u64) {
         }
 
         // Each keeps its value for a while, some for long: one may be a reset
-        // or an enable, and what does not change is not computed again.
+        // or an enable, and what does not change is not computed again. Where
+        // there is no one clock, those there are change after the others do,
+        // as what a register loads of an input that changes with its clock is
+        // either value.
+        let clocks: Vec<bool> = (simulator.ports().iter())
+            .map(|it| clock.is_none() && is_clock(&it.name))
+            .collect();
         let widths: Vec<u32> = simulator.ports().iter().map(|it| it.width).collect();
         let mut held: Vec<Bits> = widths.iter().map(|&it| random.bits(it)).collect();
         let mut given = Vec::new();
         for cycle in 0..CYCLES {
             for &port in &inputs {
-                let seldom = [1, 1, 3, 15][(cycle / 50 * 7 + port) % 4];
+                let mut seldom = [1, 1, 3, 15][(cycle / 50 * 7 + port) % 4];
+                if clocks.contains(&true) {
+                    if clocks[port] != (cycle % 2 == 1) {
+                        continue;
+                    }
+                    seldom >>= 1;
+                }
                 if random.next() >> 20 & seldom == seldom {
                     held[port] = random.bits(widths[port]);
                 }
@@ -187,6 +249,26 @@ fn agrees(name: &str, case: &Case) -> (u64, u64) {
             for seed in [0, OWN_RUNS - 1] {
                 let is_same = run(&mut simulator, seed) == runs[seed as usize];
                 assert!(is_same, "{name}: {path} differs through C, seed {seed}");
+            }
+        }
+        // As if its clock were an input like others. What is not defined is
+        // not the same then.
+        if let Some(clock) = &clock
+            && size(&modules, module) <= LARGE_C
+        {
+            let looked = looked_at(&modules, module, clock, &given);
+            let is_defined = |cycle: usize, at: usize| {
+                let mut of = runs.iter().map(|run| run[cycle][at]);
+                let first = of.next();
+                of.all(|it| Some(it) == first)
+            };
+            for (cycle, given) in looked.iter().enumerate() {
+                let same = (0..given.len())
+                    .all(|at| !is_defined(cycle, at) || given[at] == runs[0][cycle][at]);
+                assert!(
+                    same,
+                    "{name}: {path} differs without its clock, cycle {cycle}"
+                );
             }
         }
 
@@ -384,6 +466,16 @@ fn verilator_cases_agree() {
         let (compared, all) = agrees(&found.name, &Case::of_text(&found.text()));
         println!("{}: {compared} of {all} bits compared", found.name);
     });
+}
+
+/// Each kind of clock there is, and latches.
+#[test]
+fn verilator_clocks_agree() {
+    let text =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/clocks.sv"));
+    let (compared, all) = agrees("clocks", &Case::of_text(&text.expect("it is there")));
+    println!("clocks: {compared} of {all} bits compared");
+    assert!(compared > all * 4 / 5, "clocks: {compared} of {all} bits");
 }
 
 fn benchmark_agrees(target: &str) {

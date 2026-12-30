@@ -12,7 +12,7 @@ use crate::arms::{self, Choice, Step};
 use crate::cut::Part;
 use crate::flat::Design;
 use crate::graph::{Graph, Id, Op, StateId};
-use crate::plan::{Flags, Plan, always_a_row};
+use crate::plan::{Flags, Group, Plan, always_a_row};
 use crate::wide::{self, DIVISIONS, words};
 
 /// The most bits of a value that are taken out of a wider one by the code
@@ -60,10 +60,12 @@ pub trait Target {
 pub enum Task<'p> {
     /// Computes the parts of the function at a place whose flags are set.
     Compute(usize),
+    /// Looks at the clocks: which rose since it last did, if any.
+    Look,
     /// Gives registers what they hold after an edge, those without a flag.
-    Copy(&'p [StateId]),
+    Copy(&'p Group),
     /// As that, those whose flags are set.
-    Load(&'p [StateId]),
+    Load(&'p Group),
     /// Gives the registers of each reset that is active its value, with what
     /// an edge that may end the reset has read.
     HoldAtEdge,
@@ -90,8 +92,11 @@ pub fn write<T: Target>(plan: &Plan, task: &Task, target: &mut T) -> T::Word {
     };
     match *task {
         Task::Compute(place) => body.compute(place, &plan.functions[place]),
-        Task::Copy(registers) => registers.iter().for_each(|&it| body.copy(it)),
-        Task::Load(registers) => body.load(registers),
+        Task::Look => body.look(),
+        Task::Copy(group) => body.at_edge(group.clock, |it| {
+            group.registers.iter().for_each(|&state| it.copy(state));
+        }),
+        Task::Load(group) => body.at_edge(group.clock, |it| it.load(&group.registers)),
         Task::HoldAtEdge => body.hold(&plan.resets(), Body::before),
         Task::Hold => {
             let resets = plan.resets();
@@ -275,6 +280,29 @@ impl<T: Target> Body<'_, T> {
     fn note(&mut self, changed: bool) {
         let changed = self.target.word(changed.into());
         self.target.put(self.changed, changed);
+    }
+
+    fn look(&mut self) {
+        let mut any = self.word(0);
+        for &clock in &self.plan.clocks {
+            let at = self.plan.looked[&clock];
+            let (is, was) = (self.get(clock), self.load_word(at));
+            let was_low = self.by(Xor, was, 1);
+            let rose = self.op(And, is, was_low);
+            self.store(at, is);
+            self.store(at + 8, rose);
+            any = self.op(Or, any, rose);
+        }
+        self.target.put(self.changed, any);
+    }
+
+    /// Does `then` if `clock` rose, or if there is none.
+    fn at_edge(&mut self, clock: Option<Id>, then: impl FnOnce(&mut Self)) {
+        let Some(clock) = clock else {
+            return then(self);
+        };
+        let rose = self.load_word(self.plan.looked[&clock] + 8);
+        self.only_if(rose, then);
     }
 
     /// Gives those of `registers` whose flags are set their next values.
