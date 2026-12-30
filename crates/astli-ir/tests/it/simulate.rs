@@ -479,7 +479,9 @@ pub fn compare(
 
     let output = Command::new("verilator")
         .current_dir(fixture.path())
-        .args(["--binary", "-j", "2", "--timescale", "1ns/1ns"])
+        // Not `-j`, which has Verilator itself use threads as well: those of
+        // 5.032 change a map without a lock, and now and then crash.
+        .args(["--binary", "--build-jobs", "2", "--timescale", "1ns/1ns"])
         .args(["--x-assign", "unique", "--x-initial", "unique"])
         // One that fails, as on random inputs it may, ends the run.
         .arg("--no-assert")
