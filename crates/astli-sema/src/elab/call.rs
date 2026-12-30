@@ -22,9 +22,10 @@ use crate::value::{self, Bit, Bits, Value};
 /// How deep constant functions may call each other, recursion included.
 const MAX_DEPTH: u32 = 64;
 
-/// How many statements the outermost constant function call may take, those
-/// of the functions it calls included. Enough to loop over every bit of a
-/// wide vector many times over, and soon reached by a loop that never ends.
+/// How many statements and calls the outermost constant function call may
+/// take, those of the functions it calls included. Enough to loop over every
+/// bit of a wide vector many times over, and soon reached by a loop that never
+/// ends.
 const MAX_STEPS: u32 = 1_000_000;
 
 thread_local! {
@@ -32,6 +33,14 @@ thread_local! {
     /// other, through the queries they ask too, as each takes the thread's
     /// stack. A run is one thread's, however many share the elaboration.
     static DEPTH: Cell<u32> = const { Cell::new(0) };
+}
+
+/// What `job` gives, run one call deeper.
+fn deeper<T>(job: impl FnOnce() -> T) -> T {
+    DEPTH.set(DEPTH.get() + 1);
+    let gives = job();
+    DEPTH.set(DEPTH.get() - 1);
+    gives
 }
 
 /// How a statement ends.
@@ -95,12 +104,7 @@ impl Elaboration {
     /// is given is cast to, or if it has none, of what it is given.
     pub(super) fn let_type(&self, cx: Cx, at: SymbolRef, args: &[Arg]) -> Ty {
         match self.let_body(cx, at, args) {
-            Ok(body) if DEPTH.get() < MAX_DEPTH => {
-                DEPTH.set(DEPTH.get() + 1);
-                let ty = self.type_of(body, at.symbol);
-                DEPTH.set(DEPTH.get() - 1);
-                ty
-            }
+            Ok(body) if DEPTH.get() < MAX_DEPTH => deeper(|| self.type_of(body, at.symbol)),
             Ok(_) => Ty::unknown(Reason::Budget),
             Err(reason) => Ty::unknown(reason),
         }
@@ -804,6 +808,11 @@ impl Elaboration {
             return Err(self.foreign(at));
         };
         if DEPTH.get() >= MAX_DEPTH {
+            // Nor may its callers go on: with two calls in each, they would
+            // soon be here again, until the budget is spent.
+            if let Some(steps) = cx.steps {
+                steps.set(0);
+            }
             return Err(Reason::Budget);
         }
         // An argument a constant function writes back is not constant.
@@ -823,6 +832,10 @@ impl Elaboration {
             kept: None,
             steps: Some(cx.steps.unwrap_or(&budget)),
         };
+        // A function may call others before it runs a statement.
+        if !self.tick(callee) {
+            return Err(Reason::Budget);
+        }
 
         let given = bind(hir, ports, args, self.design.names(cx.file));
         let mut bound = FxHashMap::default();
@@ -838,7 +851,7 @@ impl Elaboration {
             let value = match given {
                 Some(value) => self.eval_assign(cx, value, &ty),
                 None => match declared.default {
-                    Some(default) => self.eval_assign(callee, default, &ty),
+                    Some(default) => deeper(|| self.eval_assign(callee, default, &ty)),
                     None => return Err(Reason::Invalid),
                 },
             };
@@ -847,11 +860,15 @@ impl Elaboration {
         let returns = self.type_of(owner, at.symbol);
         bound.insert(at.symbol, initial(&returns));
         *run.locals.borrow_mut() = bound;
-        self.declare(callee, *scope)?;
-
-        DEPTH.set(DEPTH.get() + 1);
-        let flow = self.block(callee, body);
-        DEPTH.set(DEPTH.get() - 1);
+        let flow = deeper(|| {
+            self.declare(callee, *scope)?;
+            Ok(self.block(callee, body))
+        })?;
+        // A first value may have spent the budget, which a body without a
+        // statement does not notice.
+        if !self.tick(callee) {
+            return Err(Reason::Budget);
+        }
         if let Some(reason) = run.lost.get() {
             return Err(reason);
         }
