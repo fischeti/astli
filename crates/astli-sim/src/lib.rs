@@ -1,10 +1,11 @@
 //! A simulator on the word IR, an experiment: no command names it, and it is
 //! not published. `docs/sim.md` has its design.
 //!
-//! A [`Simulator`] runs the design below one module, whose only clock is an
-//! input of it: every register loads at the clock's rising edge, unless its
-//! clock is gated then. The design is made one graph, and that machine code
-//! in memory. All values are two-state: what a register holds before
+//! A [`Simulator`] runs the design below one module. The design is made one
+//! graph, and that machine code in memory. It runs fastest where every
+//! register loads at the rising edge of one input, unless its clock is gated
+//! then; of any other design the clocks are values like others, and looked at
+//! for edges. All values are two-state: what a register holds before
 //! something gives it a value, and what the source does not define, as a row
 //! past the end of an array, is drawn from a seed. A division by zero is 0.
 
@@ -28,7 +29,7 @@ use astli_sema::{Bit, Bits};
 
 use activity::Activity;
 use flat::{Design, Kind};
-use graph::{Id, Op};
+use graph::{Id, Op, StateId};
 use machine::{How, Machine};
 use wide::low;
 
@@ -64,20 +65,25 @@ impl fmt::Display for Refused {
     }
 }
 
-/// A design as it runs. Its inputs change while the clock is low.
+/// A design as it runs. Its inputs change while its clock is low.
 pub struct Simulator {
     design: Design,
     machine: Machine,
     activity: Option<Activity>,
     /// Whether the values are those of the inputs and the registers.
+    computed: bool,
+    /// And no clock has an edge that was not looked at.
     settled: bool,
+    /// Whether the clocks have been looked at.
+    begun: bool,
 }
 
 impl Simulator {
     /// The design below `top`, one of `modules`, which are all there are by
     /// their ids, as [`Modules::each`](astli_ir::Modules::each) gives them.
-    /// Its input `clock` is its only clock, and `None` for one that has no
-    /// registers. Its inputs are 0, and it begins as [`start`](Self::start)
+    /// Its input `clock` is what [`clock`](Self::clock) raises and lowers, and
+    /// is not one of its [`ports`](Self::ports). Any other clock is, and with
+    /// `None` all are. Its inputs are 0, and it begins as [`start`](Self::start)
     /// with the seed 0 has it.
     pub fn new(
         modules: &[Module],
@@ -90,7 +96,9 @@ impl Simulator {
             design,
             machine,
             activity: None,
+            computed: false,
             settled: false,
+            begun: false,
         };
         simulator.start(0);
         Ok(simulator)
@@ -137,6 +145,8 @@ impl Simulator {
         }
         self.machine.forget();
         self.settled = false;
+        self.computed = false;
+        self.begun = false;
     }
 
     /// Gives every bit of every register the value `bit`, 0 or 1.
@@ -150,6 +160,15 @@ impl Simulator {
         }
         self.machine.forget();
         self.settled = false;
+        self.computed = false;
+        self.begun = false;
+    }
+
+    /// Whether all its registers load at the rising edge of its clock, which
+    /// is what it is fastest at. The clocks of any other are looked at each
+    /// time something has changed.
+    pub fn by_cycles(&self) -> bool {
+        self.design.by_cycles
     }
 
     /// Its ports but for the clock, in the order the module declares them.
@@ -171,7 +190,7 @@ impl Simulator {
             unreachable!("an input is a state");
         };
         let words = value.words().expect("a two-state value");
-        self.settled &= !self.machine.set(state, words);
+        self.change(state, words);
     }
 
     /// What the port at `port` of [`ports`](Self::ports) holds while the
@@ -197,31 +216,80 @@ impl Simulator {
         &self.machine.memory[at..][..wide::words(port.width)]
     }
 
-    /// One cycle: the clock rises, each register loads, and it falls.
+    /// One cycle: the clock rises, each register loads, and it falls. Without
+    /// one, what the inputs have changed takes hold, as before
+    /// [`get`](Self::get).
     ///
     /// # Panics
     ///
     /// As [`get`](Self::get) does.
     pub fn clock(&mut self) {
         self.settle();
-        if let Some(activity) = &mut self.machine.activity {
-            activity.look(&self.machine.memory);
+        if self.design.by_cycles {
+            self.load();
+            // A reset that a register drives takes hold before an input
+            // changes.
+            self.reset();
+        } else if let Some(clock) = self.design.clock {
+            for level in [1, 0] {
+                self.change(clock, &[level]);
+                self.settle();
+            }
         }
-        self.machine.clock();
-        // A reset that a register drives takes hold before an input changes.
-        self.reset();
-        self.settled = false;
+    }
+
+    /// Gives an input a value.
+    fn change(&mut self, input: StateId, words: &[u64]) {
+        if self.machine.set(input, words) {
+            self.settled = false;
+            self.computed &= !self.machine.is_read(input);
+        }
     }
 
     fn settle(&mut self) {
         if self.settled {
             return;
         }
+        self.compute();
+        if !self.design.by_cycles {
+            // What a clock is at first is no edge.
+            if !std::mem::replace(&mut self.begun, true) {
+                self.machine.look();
+            }
+            let mut rounds = 0;
+            // The registers of one clock may be another.
+            while self.machine.look() {
+                self.load();
+                self.compute();
+                rounds += 1;
+                assert!(rounds < ROUNDS, "the clocks of the design do not settle");
+            }
+            // A latch goes on giving out what it now holds, so there is nothing
+            // to compute.
+            self.machine.step();
+        }
+        self.settled = true;
+    }
+
+    /// Each register loads whose clock has an edge.
+    fn load(&mut self) {
+        self.machine.clock();
+        self.settled = false;
+        self.computed = false;
+    }
+
+    fn compute(&mut self) {
+        if self.computed {
+            return;
+        }
         for _ in 0..ROUNDS {
             self.reset();
             self.machine.compute();
             if !self.machine.feed() {
-                self.settled = true;
+                self.computed = true;
+                if let Some(activity) = &mut self.machine.activity {
+                    activity.look(&self.machine.memory);
+                }
                 return;
             }
         }

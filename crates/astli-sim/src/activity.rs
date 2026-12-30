@@ -9,7 +9,7 @@ pub type Samples = [u64; 8];
 const MOST: usize = 64 * 8;
 
 /// In which of some cycles, spread over a whole run, each value was another
-/// than in the cycle before.
+/// than in the cycle before. A cycle is each time everything is computed.
 pub struct Activity {
     /// Where each value is, in words, and how many it has.
     places: Vec<(Id, usize, usize)>,
@@ -40,9 +40,13 @@ impl Activity {
         }
     }
 
-    /// Looks at the memory once a cycle.
+    /// Looks at the memory each time everything is computed.
     pub fn look(&mut self, memory: &[u64]) {
-        match self.cycles % self.every {
+        // Not at the same place of each stretch, or it might always be the
+        // same of a few steps that a clock takes.
+        let stretch = (self.cycles / self.every) as u32;
+        let place = stretch.wrapping_mul(0x9e37_79b9) as usize >> 8 & (self.every / 2 - 1);
+        match (self.cycles % self.every).wrapping_sub(place) {
             0 => {
                 self.before.clear();
                 self.before.extend_from_slice(memory);

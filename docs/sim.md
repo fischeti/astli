@@ -1,7 +1,7 @@
 # The simulator
 
-> **Status:** a design with one clock runs through Cranelift or C, with its
-> inputs set by a program that calls it; the rest is designed (M23 in
+> **Status:** a design runs through Cranelift or C, whatever its clocks are,
+> with its inputs set by a program that calls it; the rest is designed (M23 in
 > [`plan.md`](plan.md#5-milestones)). It is an experiment: no command and no
 > published crate depends on it, and no release waits for it (V1).
 
@@ -33,6 +33,7 @@ typed body ─▶ testbench processes
 | V9 | Parallel in this order: runs beside each other, a thread for each large part that meets the others once a cycle, and vector lanes for many small busy copies. No GPU | A cycle of CVA6 is about 3 µs, too little to split between threads. 16 CV32E40P in vector lanes run 2.9 times as fast in total as one alone, and CVA6 slower than when it skips. The one published comparison on an Apple GPU, of gate netlists, has Verilator ahead on every design. |
 | V10 | A recording holds the inputs, and each register and memory row that changes. Every other signal is computed from it when somebody asks. The questions, a signal's value over a range or the first cycle a condition holds, are a command's output before they are a waveform file | What changed is known at the clock edge already, so recording cost 5% where Verilator's waveforms cost a factor of four. A test's reader, a person or an agent, mostly has one question. |
 | V11 | Held to Verilator: the outputs of a module agree in every cycle of random input, on the designs that hold the word IR. The aim for speed is Verilator's, on long runs too | A simulator that is quick and wrong is worse than none. |
+| V12 | One clock is a special case, found, and any other design looks at its clocks for edges, as often as one changes another | It costs the special case nothing: which registers an edge loads is computed with the rest, once a cycle. The general one gives what a simulator with an event queue does, without the queue. A clock that nothing else reads has nothing computed again where it changes, which is worth a quarter of the speed on serial_link. |
 
 Testbench support grows as tests need it: processes that wait, delays, tasks,
 `fork`, queues, simple classes and `$display` first; UVM and a constraint
@@ -40,7 +41,7 @@ solver are not planned.
 
 ## What is built
 
-`astli-sim` makes a design with one clock run, in four steps:
+`astli-sim` makes a design run, in four steps:
 
 1. **One graph of the design.** Its outputs are followed back through the
    modules, and the next value of each register met is followed in turn, so
@@ -77,11 +78,26 @@ fast after 50,000 cycles of CoreMark as after all 563,281. With random inputs
 recorded instead it runs at 172 kHz, and with only the loading of the program
 at 138, both slower than with no recording.
 
-The clock is no value of that graph. Everything is computed while it is low,
-and a register is asked what its own clock is with the design's low and high:
-where it rises, the register loads. A gate made of a latch needs no rule of its
-own then. Two clocks, a falling edge, any other latch, an asynchronous reset to
-what is no constant and an `inout` port are refused.
+Where every register loads at the rising edge of one input, that clock is no
+value of the graph. Everything is computed while it is low, and a register is
+asked what its own clock is with the design's low and high: where it rises, the
+register loads. A gate made of a latch needs no rule of its own then.
+
+In any other design, one with a second clock, a falling edge, a clock that a
+register makes or another kind of latch, no clock is special (V12). Each is a
+value, and after everything is computed it is compared with what it was. The
+registers of each that rose load, all at once, and as one of them may be a
+clock too, this is done again until none rises. A latch is a register that
+takes on what the latch gives out each time, and is what it gives out while it
+is closed. Which of the two a design needs is found, not asked for.
+
+Two things are not as in the source. The word IR does not keep that a register
+is written by a blocking assignment, as some clock dividers are so that their
+clock rises before the other registers change: here it rises after. And a
+register that reads its own clock as data gets the level from before the edge
+where there is one clock, and from after it otherwise.
+
+An asynchronous reset to what is no constant and an `inout` port are refused.
 
 Its tests hold every operation to the constant the word IR folds it to, whole
 modules to Verilator, which reads them as `elab --verilog` prints them, and the
@@ -91,31 +107,38 @@ C to what Cranelift's code gives from the same start.
 
 ## Measured
 
-CoreMark on one thread of a four-core cloud machine, the best of three runs of
-`scripts/sim-bench.py`. Verilator is 5.054. All take the same number of cycles
-and end with the same checksum.
+One thread of a four-core cloud machine, the best of three runs of
+`scripts/sim-bench.py`: CoreMark on the two cores, and writes that serial_link
+sends to itself over its pins. Verilator is 5.054. All take the same number of
+cycles and end with the same checksum.
 
-| | Compiled by | CVA6, ready after | CVA6 | CV32E40P, ready after | CV32E40P |
-| --- | --- | --- | --- | --- | --- |
-| Cranelift | | 0.5 s | 132 kHz | 0.07 s | 670 kHz |
-| C | clang 18 | 8.0 s | 305 kHz | 1.4 s | 2,561 kHz |
-| C | GCC 13 | 9.4 s | 247 kHz | 2.7 s | 2,962 kHz |
-| Verilator | clang 18 | 13.3 s | 226 kHz | 4.6 s | 2,981 kHz |
-| Verilator | GCC 13 | 19.8 s | 191 kHz | 5.5 s | 2,658 kHz |
+| | Compiled by | CVA6 | CV32E40P | serial_link |
+| --- | --- | --- | --- | --- |
+| Cranelift | | 132 kHz | 670 kHz | 4,630 kHz |
+| C | clang 18 | 305 kHz | 2,561 kHz | 9,149 kHz |
+| C | GCC 13 | 247 kHz | 2,962 kHz | 7,745 kHz |
+| Verilator | clang 18 | 226 kHz | 2,981 kHz | 8,140 kHz |
+| Verilator | GCC 13 | 191 kHz | 2,658 kHz | 7,550 kHz |
 
-So CVA6 is a third faster than with Verilator, and CV32E40P level with it, if
-each is given the compiler that suits it. "Ready after" is from source, and C's
-includes the run that is recorded, here 50,000 cycles of CoreMark. The program
-measured is the one recorded, so another may gain less.
+So CVA6 is a third faster than with Verilator, serial_link a tenth, and
+CV32E40P level with it, if each is given the compiler that suits it. From
+source, each is ready after:
+
+| | Compiled by | CVA6 | CV32E40P | serial_link |
+| --- | --- | --- | --- | --- |
+| Cranelift | | 0.5 s | 0.07 s | 0.02 s |
+| C | clang 18 | 8.0 s | 1.4 s | 0.4 s |
+| Verilator | clang 18 | 13.3 s | 4.6 s | 4.4 s |
+
+C's includes the run that is recorded, here the first 50,000 cycles. The
+program measured is the one recorded, so another may gain less.
 
 ## Steps
 
 What is built is above. What follows, in this order:
 
-1. Several clocks, latches and starting values. serial_link agrees with
-   Verilator.
-2. Instances share code.
-3. Testbench processes, and with them `--sim astli` as a preview (V1).
-4. The recording and its questions.
-5. Threads for clusters, then vector lanes.
-6. Four-state values.
+1. Instances share code.
+2. Testbench processes, and with them `--sim astli` as a preview (V1).
+3. The recording and its questions.
+4. Threads for clusters, then vector lanes.
+5. Four-state values.

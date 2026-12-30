@@ -2,16 +2,24 @@
 //! is in the memory its code works on: what each state holds, each constant
 //! and result of more than 64 bits, and each result that another part reads.
 
+use std::collections::BTreeMap;
+
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::activity::Activity;
-use crate::cut::{self, Part};
+use crate::cut::{self, CHUNK, Part};
 use crate::flat::{Design, Held, Kind};
 use crate::graph::{Id, Op, StateId};
 use crate::wide::words;
 
 /// Flags to set: the bits of a word, by where it is.
 pub type Flags = Vec<(i32, u64)>;
+
+/// Registers that load where one clock rises, or in each step.
+pub struct Group {
+    pub clock: Option<Id>,
+    pub registers: Vec<StateId>,
+}
 
 /// Those of one word as one.
 fn join(flags: &mut Flags) {
@@ -38,11 +46,18 @@ pub struct Plan<'d> {
     /// what an output or a state needs, but for constants; of the states only
     /// those an edge reads, which are copied.
     pub functions: Vec<Vec<Part>>,
+    /// The clocks that are looked at.
+    pub clocks: Vec<Id>,
+    /// Where each clock's value is, as it was when last looked at, and beside
+    /// it whether it rose then.
+    pub looked: FxHashMap<Id, i32>,
     /// The registers of at most 64 bits that no flag has to be set for: to
     /// load one is as fast as to ask whether it has to.
-    pub loaded: Vec<StateId>,
+    pub loaded: Vec<Group>,
     /// The others, which load if their flag is set.
-    pub registers: Vec<StateId>,
+    pub registers: Vec<Group>,
+    /// Those flags.
+    due: FxHashMap<StateId, (i32, u64)>,
     /// The loops that something is made of, each with what it feeds itself
     /// with.
     pub loops: Vec<(StateId, Id)>,
@@ -53,6 +68,8 @@ pub struct Plan<'d> {
     pub wakes: FxHashMap<Id, Flags>,
     /// What a state does.
     pub readers: Vec<Flags>,
+    /// Whether a state is computed with at all. A clock may only be looked at.
+    pub is_read: Vec<bool>,
     pub states: Vec<i32>,
     /// The words of each value of more than 64 bits that has its own.
     pub wide: FxHashMap<Id, i32>,
@@ -74,12 +91,16 @@ impl<'d> Plan<'d> {
         let mut plan = Plan {
             design,
             functions: Vec::new(),
+            clocks: Vec::new(),
+            looked: FxHashMap::default(),
+            due: FxHashMap::default(),
             loaded: Vec::new(),
             registers: Vec::new(),
             loops: Vec::new(),
             flags: 0,
             wakes: FxHashMap::default(),
             readers: vec![Flags::new(); design.states.len()],
+            is_read: vec![false; design.states.len()],
             states: Vec::new(),
             wide: FxHashMap::default(),
             undefined: FxHashMap::default(),
@@ -91,16 +112,20 @@ impl<'d> Plan<'d> {
         let mut read_by_edge: Vec<(Id, Option<StateId>)> = Vec::new();
         for (place, state) in design.states.iter().enumerate() {
             match state.kind {
-                Kind::Register { next, reset } => {
+                Kind::Register { next, clock, reset } => {
                     let id = StateId(place as u32);
                     let read = plan.read_by_edge(id, next).into_iter();
                     read_by_edge.extend(read.map(|it| (it, Some(id))));
                     read_by_edge.extend(reset.map(|it| (it.when, None)));
                     roots.extend(reset.map(|it| it.value));
+                    roots.extend(clock);
+                    plan.clocks.extend(clock);
                 }
                 Kind::Input | Kind::Changing | Kind::Loop { .. } => {}
             }
         }
+        plan.clocks.sort_unstable();
+        plan.clocks.dedup();
         roots.extend(read_by_edge.iter().map(|it| it.0));
         let order = plan.order(&roots, &read_by_edge);
         roots.extend(plan.loops.iter().map(|it| it.1));
@@ -113,7 +138,10 @@ impl<'d> Plan<'d> {
                 let made: FxHashSet<Id> = values.iter().copied().collect();
                 let flag = (!always).then_some((function as i32 * 8, 1 << part));
                 let mut read = |of: Id| match graph[of].op {
-                    Op::State(state) => plan.readers[state.index()].extend(flag),
+                    Op::State(state) => {
+                        plan.readers[state.index()].extend(flag);
+                        plan.is_read[state.index()] = true;
+                    }
                     Op::Constant(_) | Op::Undef(_) => {}
                     _ if made.contains(&of) => {}
                     _ => {
@@ -129,11 +157,34 @@ impl<'d> Plan<'d> {
                 }
             }
         }
+        // So do the functions that have no parts.
+        let resets = plan.resets().into_iter();
+        let mut read: Vec<Id> = resets
+            .flat_map(|(when, of)| [when].into_iter().chain(of.into_iter().map(|it| it.1)))
+            .collect();
+        read.extend(plan.loops.iter().map(|it| it.1));
+        for id in plan.cone(read.iter().copied()) {
+            graph[id].op.operands(|of| read.push(of));
+        }
+        for id in read {
+            if let Op::State(state) = graph[id].op {
+                plan.is_read[state.index()] = true;
+            }
+        }
         let is_loaded = |it: &StateId| {
             design.states[it.index()].width <= 64 && plan.readers[it.index()].is_empty()
         };
-        (plan.loaded, plan.registers) = design.registers().partition(is_loaded);
-        plan.flags = plan.functions.len() + plan.registers.len().div_ceil(64);
+        let (loaded, registers): (Vec<_>, Vec<_>) = design.registers().partition(is_loaded);
+        plan.loaded = plan.groups(&loaded);
+        plan.registers = plan.groups(&registers);
+        plan.flags = plan.functions.len();
+        for group in &plan.registers {
+            for registers in group.registers.chunks(64) {
+                let flags = (0..64).map(|it| (plan.flags as i32 * 8, 1 << it));
+                plan.due.extend(registers.iter().copied().zip(flags));
+                plan.flags += 1;
+            }
+        }
         for (id, register) in read_by_edge {
             if let Some(flag) = register.and_then(|it| plan.due(it)) {
                 plan.wakes.entry(id).or_default().push(flag);
@@ -148,6 +199,11 @@ impl<'d> Plan<'d> {
         for state in &design.states {
             let at = plan.take(state.width);
             plan.states.push(at);
+        }
+        for at in 0..plan.clocks.len() {
+            let place = plan.take(64);
+            plan.take(64);
+            plan.looked.insert(plan.clocks[at], place);
         }
         roots.iter().for_each(|&id| plan.lay_constant(id));
 
@@ -178,9 +234,25 @@ impl<'d> Plan<'d> {
 
     /// The flag of a register that has one.
     pub fn due(&self, register: StateId) -> Option<(i32, u64)> {
-        let place = self.registers.binary_search(&register).ok()?;
-        let word = self.functions.len() + place / 64;
-        Some((word as i32 * 8, 1 << (place % 64)))
+        self.due.get(&register).copied()
+    }
+
+    /// `registers` by their clocks, in groups that a function can load.
+    fn groups(&self, registers: &[StateId]) -> Vec<Group> {
+        let mut by_clock: BTreeMap<Option<Id>, Vec<StateId>> = BTreeMap::new();
+        for &register in registers {
+            if let Kind::Register { clock, .. } = self.design.states[register.index()].kind {
+                by_clock.entry(clock).or_default().push(register);
+            }
+        }
+        let mut groups = Vec::new();
+        for (clock, registers) in by_clock {
+            groups.extend(registers.chunks(CHUNK).map(|registers| Group {
+                clock,
+                registers: registers.to_vec(),
+            }));
+        }
+        groups
     }
 
     /// Everything to compute, each after its operands and near what reads it

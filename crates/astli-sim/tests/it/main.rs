@@ -133,8 +133,38 @@ fn a_loop_is_computed_in_order() {
     }
 }
 
-/// Gives `check` the simulator as it is, as it records, and then through C, but on Windows,
-/// whose compiler takes other arguments. `name` is that of the test.
+/// A divided clock's registers load after those of the clock that makes it,
+/// so that they see what those hold then, and one of the falling edge half a
+/// cycle later.
+#[test]
+fn a_register_is_a_clock() {
+    let case = Case::of_text(
+        "module top (input logic clk_i, rst_ni, output logic [3:0] count_o, slow_o, late_o);\n  \
+         always_ff @(posedge clk_i or negedge rst_ni)\n    \
+         if (!rst_ni) count_o <= '0; else count_o <= count_o + 1'b1;\n  \
+         always_ff @(posedge count_o[1]) slow_o <= count_o;\n  \
+         always_ff @(negedge clk_i) late_o <= count_o;\nendmodule\n",
+    );
+    let modules = case.modules().each(|it| it);
+    let simulator = Simulator::new(&modules, modules[0].id, Some("clk_i")).expect("no gap");
+    assert!(!simulator.by_cycles());
+    let [reset, count, slow, late] =
+        ["rst_ni", "count_o", "slow_o", "late_o"].map(|it| port(&simulator, it));
+    both("divided", simulator, |simulator| {
+        let mut seen = Vec::new();
+        for cycle in 0..8 {
+            simulator.set(reset, &Bits::from_u64(1, false, u64::from(cycle > 0)));
+            simulator.clock();
+            seen.push([count, slow, late].map(|it| simulator.get(it).to_u64().expect("a number")));
+        }
+        assert_eq!(seen[2..6], [[2, 2, 2], [3, 2, 3], [4, 2, 4], [5, 2, 5]]);
+        assert_eq!(seen[6..], [[6, 6, 6], [7, 6, 7]]);
+    });
+}
+
+/// Gives `check` the simulator as it is, as it records, and then through C, but
+/// on Windows, whose compiler takes other arguments. `name` is that of the
+/// test.
 fn both(name: &str, mut simulator: Simulator, mut check: impl FnMut(&mut Simulator)) {
     check(&mut simulator);
     simulator.record();
@@ -172,33 +202,6 @@ fn refuses_what_it_would_get_wrong() {
     let clk = Some("clk_i");
     for (clock, body, why) in [
         (Some("clk"), "", "it has no input `clk` of one bit"),
-        (
-            None,
-            "always_ff @(posedge clk_i) q_o <= d_i;",
-            "a register is not clocked by the rising edge of the clock",
-        ),
-        (
-            clk,
-            "always_ff @(negedge clk_i) q_o <= d_i;",
-            "a register is not clocked by the rising edge of the clock",
-        ),
-        (
-            clk,
-            "always_ff @(posedge rst_i) q_o <= d_i;",
-            "a register is not clocked by the rising edge of the clock",
-        ),
-        (
-            clk,
-            "always_latch if (rst_i) q_o = d_i;",
-            "a latch that is not open whenever the clock is low",
-        ),
-        // The enable rises after the clock has.
-        (
-            clk,
-            "logic on;\nalways_ff @(posedge clk_i) on <= rst_i;\n\
-             wire gated = clk_i & on;\nalways_ff @(posedge gated) q_o <= d_i;",
-            "a register's clock is gated by what may change while the clock is high",
-        ),
         (
             clk,
             "always_ff @(posedge clk_i or posedge rst_i) if (rst_i) q_o <= d_i; else q_o <= '0;",

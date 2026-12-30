@@ -2,12 +2,17 @@
 //! registers need back to its inputs, so that what nothing reads is never
 //! met.
 //!
-//! The one clock is no value of the graph. Everything is computed while it is
-//! low, where a gate made of a latch is open, and a register is asked what
-//! its clock is in each [`Phase`]: it loads at the rising edge if its clock
-//! rises with it, which for a gated one is a value like any other. If that
-//! value depends on something that changes while the clock is high, such as a
-//! register, it could rise once more, and the design is refused.
+//! Where all registers load at the rising edge of one clock, that is no value
+//! of the graph. Everything is computed while it is low, where a gate made of
+//! a latch is open, and a register is asked what its clock is in each
+//! [`Phase`]: it loads at the rising edge if its clock rises with it, which
+//! for a gated one is a value like any other. If that value depends on
+//! something that changes while the clock is high, such as a register, it
+//! could rise once more.
+//!
+//! Then, and for a falling edge, a second clock or a latch that is open at
+//! another time, each clock is a value of the graph, and so is what a latch
+//! gives out, made of what it held.
 
 use std::ops::Range;
 
@@ -30,6 +35,12 @@ pub struct Design {
     pub graph: Graph,
     pub states: Vec<State>,
     pub ports: Vec<Port>,
+    /// The input that a cycle raises and lowers, where registers load as
+    /// their clocks change. Where all load at the rising edge of one input it
+    /// is no state, and neither is any clock.
+    pub clock: Option<StateId>,
+    /// Whether they do.
+    pub by_cycles: bool,
 }
 
 impl Design {
@@ -61,6 +72,9 @@ pub enum Kind {
     Register {
         /// What it holds after the next edge, its reset aside.
         next: Id,
+        /// It loads where this rises, or if there is none in each step, as
+        /// what a latch holds while it is closed does.
+        clock: Option<Id>,
         reset: Option<Held>,
     },
     /// Where logic feeds itself, what it feeds itself with. It has settled
@@ -142,7 +156,10 @@ struct Flat<'m> {
     looped: &'m mut Vec<(ModuleId, ValueId)>,
     /// The values that are being made, each for the one before it.
     within: Vec<(At, ValueId)>,
+    /// The input at whose rising edge all registers load, if that is so.
     clock: Option<SignalId>,
+    /// Whether it is not.
+    is_unfit: bool,
     /// What drives each signal of a module, once an instance of it is met.
     drivers: Vec<Option<Vec<Drivers>>>,
     instances: Vec<Instance<'m>>,
@@ -162,8 +179,7 @@ struct Flat<'m> {
     refused: Vec<Refused>,
 }
 
-/// The design below `top`, whose only clock, if it has one, is its input
-/// `clock`.
+/// The design below `top`, whose input `clock` is not one of its ports.
 pub fn flatten(
     modules: &[Module],
     top: ModuleId,
@@ -190,9 +206,15 @@ pub fn flatten(
             // Which values are asked for by their bits is found by the loops
             // that others make, so that one flattened for it costs nothing.
             let mut by_bits = FxHashSet::default();
+            let mut by_cycles = clock.is_some();
             loop {
                 let mut looped = Vec::new();
-                let design = Flat::new(modules, top, clock, &by_bits, &mut looped).run();
+                let only = clock.filter(|_| by_cycles);
+                let flat = Flat::new(modules, top, only, &by_bits, &mut looped);
+                let Some(design) = flat.run(clock) else {
+                    by_cycles = false;
+                    continue;
+                };
                 let before = by_bits.len();
                 by_bits.extend(looped);
                 if by_bits.len() == before {
@@ -226,6 +248,7 @@ impl<'m> Flat<'m> {
             looped,
             within: Vec::new(),
             clock,
+            is_unfit: false,
             drivers: vec![None; modules.len()],
             instances: Vec::new(),
             graph: Graph::default(),
@@ -339,9 +362,11 @@ impl<'m> Flat<'m> {
         }
     }
 
-    fn run(mut self) -> Result<Design, Vec<Refused>> {
+    /// The design, or none if its registers do not all load at the rising
+    /// edge of the clock there is.
+    fn run(mut self, pulsed: Option<SignalId>) -> Option<Result<Design, Vec<Refused>>> {
         if !self.refused.is_empty() {
-            return Err(self.refused);
+            return Some(Err(self.refused));
         }
         let top = At {
             phase: Phase::Low,
@@ -353,7 +378,7 @@ impl<'m> Flat<'m> {
             let width = width(module, port.signal);
             let name = module[port.signal].name.to_string();
             let input = port.direction == Direction::Input;
-            if input && Some(port.signal) == self.clock {
+            if input && Some(port.signal) == pulsed {
                 continue;
             }
             let value = self.signal(top, port.signal, 0..width);
@@ -365,6 +390,9 @@ impl<'m> Flat<'m> {
             });
         }
         while let Some((state, instance, node)) = self.open.pop() {
+            if self.is_unfit {
+                return None;
+            }
             let kind = self.register(state, instance, node);
             let width = match kind {
                 Kind::Register { next, .. } => self.graph.width(next),
@@ -372,15 +400,20 @@ impl<'m> Flat<'m> {
             };
             self.states[state.index()] = Some(State { width, kind });
         }
+        if self.is_unfit {
+            return None;
+        }
         if !self.refused.is_empty() {
-            return Err(self.refused);
+            return Some(Err(self.refused));
         }
         let states = self.states.into_iter();
-        Ok(Design {
+        Some(Ok(Design {
             graph: self.graph,
             states: states.map(|it| it.expect("each is made")).collect(),
             ports,
-        })
+            clock: pulsed.and_then(|it| self.inputs.get(&it).copied()),
+            by_cycles: self.clock.is_some(),
+        }))
     }
 
     fn add_state(&mut self, state: Option<State>) -> StateId {
@@ -392,17 +425,25 @@ impl<'m> Flat<'m> {
     fn register(&mut self, state: StateId, instance: usize, node: usize) -> Kind {
         let module = self.instances[instance].module;
         let node = &module.nodes[node];
-        let NodeKind::Reg {
-            clock,
-            edge,
-            enable,
-            data,
-            reset,
-        } = node.kind
-        else {
-            unreachable!("only a register is open");
-        };
         let at = |phase| At { phase, instance };
+        let (clock, edge, enable, data, reset) = match node.kind {
+            NodeKind::Reg {
+                clock,
+                edge,
+                enable,
+                data,
+                reset,
+            } => (clock, edge, enable, data, reset),
+            NodeKind::Latch { enable, data } => {
+                let bits = 0..module[data].width;
+                return Kind::Register {
+                    next: self.open_latch(at(Phase::Low), state, enable, data, bits),
+                    clock: None,
+                    reset: None,
+                };
+            }
+            _ => unreachable!("only a register or a latch is open"),
+        };
         let [before, after] = [Phase::Low, Phase::High].map(|phase| {
             let clock = self.whole(at(phase), clock);
             match edge {
@@ -410,19 +451,18 @@ impl<'m> Flat<'m> {
                 Edge::Neg => self.graph.not(clock),
             }
         });
+        // A constant has no edge.
+        let is_clocked = self.graph.known(before).is_none() || before != after;
+        let is_looked_at = is_clocked && self.clock.is_none();
         let mut loads = after;
-        if !self.graph.is(before, Bit::Zero) {
-            // A constant loads nothing, but another input may change.
-            if before != after || self.graph.known(before).is_none() {
-                let why = "a register is not clocked by the rising edge of the clock";
-                self.refuse(instance, Some(node.source), why);
-            }
+        if is_looked_at {
+            loads = self.graph.filled(Bit::One, 1);
+        } else if !self.graph.is(before, Bit::Zero) {
+            self.is_unfit |= is_clocked;
             loads = self.graph.filled(Bit::Zero, 1);
         }
-        if self.is_unsteady(loads) {
-            let why = "a register's clock is gated by what may change while the clock is high";
-            self.refuse(instance, Some(node.source), why);
-        }
+        // It is gated by what may change while the clock is high.
+        self.is_unfit |= self.is_unsteady(loads);
         if let Some(enable) = enable {
             let enable = self.whole(at(Phase::Low), enable);
             loads = self.graph.binary(astli_ir::Binary::And, loads, enable);
@@ -445,7 +485,11 @@ impl<'m> Flat<'m> {
             }
             held
         });
-        Kind::Register { next, reset }
+        Kind::Register {
+            next,
+            clock: is_looked_at.then_some(before),
+            reset,
+        }
     }
 
     /// `bits` of a signal.
@@ -549,7 +593,11 @@ impl<'m> Flat<'m> {
             By::Node(node) => match module.nodes[node].kind {
                 NodeKind::Assign(value) => return self.value(at, value, bits),
                 NodeKind::Latch { enable, data } => {
-                    return self.latch(at, node, enable, data, bits);
+                    if self.clock.is_none() {
+                        let state = self.register_at(at.instance, node);
+                        return self.open_latch(at, state, enable, data, bits);
+                    }
+                    return self.latch(at, enable, data, bits);
                 }
                 NodeKind::Reg { data, .. } => (node, data),
                 NodeKind::Opaque(it) => {
@@ -564,37 +612,46 @@ impl<'m> Flat<'m> {
                 .graph
                 .state(self.changing, (bits.end - bits.start) as u32);
         }
-        let state = match self.registers.get(&(at.instance, node)) {
-            Some(&state) => state,
-            None => {
-                let state = self.add_state(None);
-                self.registers.insert((at.instance, node), state);
-                self.open.push((state, at.instance, node));
-                state
-            }
-        };
+        let state = self.register_at(at.instance, node);
         let whole = self.graph.state(state, module[value].width as u32);
         self.cut(whole, bits)
     }
 
-    /// `bits` of a latch, which is one that is open while the clock is low, so
-    /// that it holds nothing then. While the clock is high it passes on what
-    /// was there before the edge, if it closes.
-    fn latch(
+    /// What the register or the latch at `node` of an instance holds.
+    fn register_at(&mut self, instance: usize, node: usize) -> StateId {
+        if let Some(&state) = self.registers.get(&(instance, node)) {
+            return state;
+        }
+        let state = self.add_state(None);
+        self.registers.insert((instance, node), state);
+        self.open.push((state, instance, node));
+        state
+    }
+
+    /// `bits` of a latch, where `state` is what it holds while it is closed.
+    fn open_latch(
         &mut self,
         at: At,
-        node: usize,
+        state: StateId,
         enable: ValueId,
         data: ValueId,
         bits: Range<u64>,
     ) -> Id {
+        let width = self.instances[at.instance].module[data].width as u32;
+        let held = self.graph.state(state, width);
+        let held = self.cut(held, bits.clone());
+        let open = self.whole(at, enable);
+        let data = self.value(at, data, bits);
+        self.graph.mux(open, data, held)
+    }
+
+    /// `bits` of a latch of a design that runs by cycles, which is one that is
+    /// open while the clock is low, so that it holds nothing then. While the
+    /// clock is high it passes on what was there before the edge, if it closes.
+    fn latch(&mut self, at: At, enable: ValueId, data: ValueId, bits: Range<u64>) -> Id {
         let phase = |phase| At { phase, ..at };
         let open = self.whole(phase(Phase::Low), enable);
-        if !self.graph.is(open, Bit::One) {
-            let source = self.instances[at.instance].module.nodes[node].source;
-            let why = "a latch that is not open whenever the clock is low";
-            self.refuse(at.instance, Some(source), why);
-        }
+        self.is_unfit |= !self.graph.is(open, Bit::One);
         let width = (bits.end - bits.start) as u32;
         let before = self.value(phase(Phase::Low), data, bits);
         if at.phase == Phase::Low {

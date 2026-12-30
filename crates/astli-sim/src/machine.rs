@@ -14,7 +14,6 @@ use rustc_hash::FxHashMap;
 
 use crate::activity::Activity;
 use crate::code::Task;
-use crate::cut::CHUNK;
 use crate::flat::Design;
 use crate::graph::{Id, StateId};
 use crate::plan::{Flags, Plan};
@@ -31,6 +30,7 @@ pub struct Machine {
     pub states: Vec<usize>,
     /// The flags of the parts that read each state.
     readers: Vec<Flags>,
+    is_read: Vec<bool>,
     /// How many words of flags the memory begins with.
     flags: usize,
     /// Where what is drawn from a seed is, and how many bits: what each
@@ -40,7 +40,11 @@ pub struct Machine {
     outputs: FxHashMap<Id, usize>,
     /// Makes every value.
     compute: Vec<Function>,
-    /// Gives each register what it holds after an edge.
+    /// Finds which clocks rose, and whether one did.
+    look: Function,
+    /// Gives the registers without a clock what they hold next.
+    step: Vec<Function>,
+    /// As that, those whose clock rose.
     clock: Vec<Function>,
     /// Gives the registers of each reset that is active its value.
     reset: Function,
@@ -74,8 +78,13 @@ impl Machine {
         let is_recorded = matches!(how, How::Recording);
         let plan = Plan::new(design, activity, is_recorded);
         let mut tasks: Vec<Task> = (0..plan.functions.len()).map(Task::Compute).collect();
-        tasks.extend(plan.loaded.chunks(CHUNK).map(Task::Copy));
-        tasks.extend(plan.registers.chunks(CHUNK).map(Task::Load));
+        tasks.push(Task::Look);
+        let copied = plan.loaded.iter().map(|it| (it.clock, Task::Copy(it)));
+        let loaded = plan.registers.iter().map(|it| (it.clock, Task::Load(it)));
+        let mut loads: Vec<_> = copied.chain(loaded).collect();
+        loads.sort_by_key(|it| it.0.is_some());
+        let steps = loads.partition_point(|it| it.0.is_none());
+        tasks.extend(loads.into_iter().map(|it| it.1));
         // Those active at the edge, which it may end.
         tasks.extend([Task::HoldAtEdge, Task::Hold, Task::Feed]);
         let (mut functions, code) = match dir {
@@ -84,7 +93,9 @@ impl Machine {
         };
         let [reset, feed] = [functions.len() - 2, functions.len() - 1].map(|at| functions[at]);
         functions.truncate(functions.len() - 2);
-        let clock = functions.split_off(plan.functions.len());
+        let clock = functions.split_off(plan.functions.len() + 1 + steps);
+        let step = functions.split_off(plan.functions.len() + 1);
+        let look = functions.pop().expect("one more than computes");
         Ok(Machine {
             memory: plan.memory(),
             states: plan.states.iter().map(|&at| at as usize / 8).collect(),
@@ -94,11 +105,14 @@ impl Machine {
                 .map(|it| (it.value, plan.place(it.value) as usize / 8))
                 .collect(),
             compute: functions,
+            look,
+            step,
             clock,
             reset,
             feed,
             activity: is_recorded.then(|| Activity::new(&plan)),
             readers: plan.readers,
+            is_read: plan.is_read,
             _code: code,
         })
     }
@@ -112,6 +126,11 @@ impl Machine {
     /// Where the words of `output` are.
     pub fn output(&self, output: Id) -> usize {
         self.outputs[&output]
+    }
+
+    /// Whether a value is computed with `state`.
+    pub fn is_read(&self, state: StateId) -> bool {
+        self.is_read[state.index()]
     }
 
     /// Gives a state other words, and says whether they differ.
@@ -139,8 +158,22 @@ impl Machine {
         }
     }
 
-    /// The edge of the clock, once everything is computed.
+    /// Whether a clock rose since this was last asked. The registers of those
+    /// that did load at the next [`clock`](Self::clock).
+    pub fn look(&mut self) -> bool {
+        self.run(self.look)
+    }
+
+    /// What is no register of a clock loads, once everything is computed.
+    pub fn step(&mut self) {
+        for at in 0..self.step.len() {
+            self.run(self.step[at]);
+        }
+    }
+
+    /// As that, and so do the registers whose clock rose.
     pub fn clock(&mut self) {
+        self.step();
         for at in 0..self.clock.len() {
             self.run(self.clock[at]);
         }
