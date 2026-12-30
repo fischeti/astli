@@ -256,13 +256,14 @@ fn port(simulator: &Simulator, name: &str) -> usize {
 fn refuses_what_it_would_get_wrong() {
     let refused = |clock: Option<&str>, body: &str| -> String {
         let text = format!(
-            "module top (input logic clk_i, rst_i, input logic [3:0] d_i, output logic [3:0] q_o);\n\
+            "package p; int seen; endpackage\n\
+             module top (input logic clk_i, rst_i, input logic [3:0] d_i, output logic [3:0] q_o);\n\
              {body}\nendmodule\n"
         );
         let case = Case::of_text(&text);
         let modules = case.modules().each(|it| it);
         let refused = match Simulator::new(&modules, modules[0].id, clock) {
-            Ok(_) => panic!("it is simulated: {body}"),
+            Ok(_) => return "nothing".to_string(),
             Err(refused) => refused,
         };
         let said: Vec<String> = refused.iter().map(|it| it.to_string()).collect();
@@ -286,6 +287,17 @@ fn refuses_what_it_would_get_wrong() {
             clk,
             "below u_below (.d_i, .q_o);",
             "nothing declares the module `below`",
+        ),
+        (
+            clk,
+            "always @(posedge clk_i) p::seen = $urandom;",
+            "a call only simulation runs is no hardware",
+        ),
+        // It changes nothing, whatever it says.
+        (
+            clk,
+            "int n;\nalways @(posedge clk_i) begin n = $urandom; if (p::seen > n) $display(n); end",
+            "nothing",
         ),
     ] {
         assert_eq!(refused(clock, body), why, "{body}");

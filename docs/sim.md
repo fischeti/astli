@@ -114,7 +114,10 @@ clock rises before the other registers change: here it rises after. And a
 register that reads its own clock as data gets the level from before the edge
 where there is one clock, and from after it otherwise.
 
-An asynchronous reset to what is no constant and an `inout` port are refused.
+An asynchronous reset to what is no constant and an `inout` port are refused,
+and so is a process that is not lowered and may write a signal of another
+module. One that only looks into other modules, as those that print a trace do,
+is left out.
 
 Its tests hold every operation to the constant the word IR folds it to, whole
 modules to Verilator, which reads them as `elab --verilog` prints them, and the
@@ -159,8 +162,11 @@ CoreMark beside each other, the others random inputs:
 | Four CVA6, C (clang 18) | 18 s to compile | 5 s to compile | 58 kHz | 81 kHz |
 | Ara, Cranelift | 2.7 s | 1.6 s | 16 kHz | 54 kHz |
 | RedMulE, Cranelift | 7.5 s | 1.3 s | 0.7 kHz | 5.2 kHz |
+| Snitch cluster, Cranelift | 6.3 s | 1.3 s | 1.5 kHz | 11.6 kHz |
 
-Verilator runs the four CVA6 at 53 kHz.
+Verilator runs the four CVA6 at 53 kHz. Code grows with the different modules,
+not with their instances: the 48 Snitch clusters of Occamy are ready after
+1.7 s, and run at 0.2 kHz on one thread.
 
 ## Steps
 
