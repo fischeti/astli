@@ -3,6 +3,7 @@
 //! Each bit is a pair, its value and whether it is unknown, kept in two
 //! vectors of 64-bit limbs, least significant first: 0 is (0, 0), 1 is
 //! (1, 0), `z` is (0, 1) and `x` is (1, 1). Above the width, both are 0.
+//! A value of up to 128 bits, as most are, is held without allocating.
 //!
 //! An operation on two values takes them at one width and signing, which
 //! the evaluator settles before calling it, as the standard sizes operands
@@ -12,6 +13,8 @@
 
 use std::cmp::Ordering;
 use std::fmt;
+
+use smallvec::{SmallVec, smallvec};
 
 /// One bit of a [`Bits`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -53,9 +56,12 @@ impl From<bool> for Bit {
 pub struct Bits {
     width: u32,
     signed: bool,
-    value: Vec<u64>,
-    unknown: Vec<u64>,
+    value: Limbs,
+    unknown: Limbs,
 }
+
+/// As many limbs as a `Vec` has room for in itself are kept in place.
+type Limbs = SmallVec<[u64; 2]>;
 
 fn limbs(width: u32) -> usize {
     width.div_ceil(64) as usize
@@ -104,7 +110,7 @@ fn copy(to: &mut [u64], to_lo: u32, from: &[u64], from_lo: u32, count: u32) {
     }
 }
 
-fn add_limbs(a: &[u64], b: &[u64], carry_in: bool) -> Vec<u64> {
+fn add_limbs(a: &[u64], b: &[u64], carry_in: bool) -> Limbs {
     let mut carry = carry_in as u64;
     (a.iter().zip(b))
         .map(|(&a, &b)| {
@@ -146,8 +152,8 @@ impl Bits {
         Bits {
             width,
             signed,
-            value: vec![0; count],
-            unknown: vec![0; count],
+            value: smallvec![0; count],
+            unknown: smallvec![0; count],
         }
     }
 
@@ -381,8 +387,8 @@ impl Bits {
         f(self, other)
     }
 
-    fn with_limbs(&self, value: Vec<u64>) -> Bits {
-        let unknown = vec![0; value.len()];
+    fn with_limbs(&self, value: Limbs) -> Bits {
+        let unknown = smallvec![0; value.len()];
         Bits {
             width: self.width,
             signed: self.signed,
@@ -400,7 +406,7 @@ impl Bits {
 
     pub fn sub(&self, other: &Bits) -> Bits {
         self.arithmetic(other, |a, b| {
-            let inverted: Vec<u64> = b.value.iter().map(|limb| !limb).collect();
+            let inverted: Limbs = b.value.iter().map(|limb| !limb).collect();
             a.with_limbs(add_limbs(&a.value, &inverted, true))
         })
     }
@@ -411,7 +417,7 @@ impl Bits {
 
     pub fn mul(&self, other: &Bits) -> Bits {
         self.arithmetic(other, |a, b| {
-            let mut product = vec![0u64; a.value.len()];
+            let mut product = smallvec![0u64; a.value.len()];
             let by = significant(&b.value);
             for (i, &limb) in significant(&a.value).iter().enumerate() {
                 let mut carry = 0u128;
@@ -429,7 +435,7 @@ impl Bits {
     /// The quotient and remainder of the magnitudes, `None` for a divisor
     /// of zero.
     fn divide_unsigned(&self, other: &Bits) -> Option<(Bits, Bits)> {
-        let mut quotient = vec![0u64; self.value.len()];
+        let mut quotient = smallvec![0u64; self.value.len()];
         let mut remainder = match significant(&other.value) {
             [] => return None,
             &[divisor] => {
@@ -439,11 +445,11 @@ impl Bits {
                     *at = (current / u128::from(divisor)) as u64;
                     remainder = (current % u128::from(divisor)) as u64;
                 }
-                vec![remainder]
+                smallvec![remainder]
             }
             divisor => {
-                let inverted: Vec<u64> = divisor.iter().map(|limb| !limb).collect();
-                let mut remainder = vec![0u64; divisor.len()];
+                let inverted: Limbs = divisor.iter().map(|limb| !limb).collect();
+                let mut remainder = smallvec![0u64; divisor.len()];
                 for index in (0..self.needed()).rev() {
                     // remainder = remainder << 1 | bit
                     let mut carry = (self.value[(index / 64) as usize] >> (index % 64)) & 1;
@@ -711,7 +717,7 @@ impl Bits {
         let value = (self.value.iter().zip(&self.unknown)).map(|(v, u)| v & !u);
         Bits {
             value: value.collect(),
-            unknown: vec![0; self.value.len()],
+            unknown: smallvec![0; self.value.len()],
             ..self.clone()
         }
     }
@@ -736,7 +742,7 @@ impl Bits {
             value: (self.value.iter().zip(&self.unknown))
                 .map(|(v, u)| v & !u)
                 .collect(),
-            unknown: vec![0; self.value.len()],
+            unknown: smallvec![0; self.value.len()],
             ..self.clone()
         };
         let negative = known.is_negative();

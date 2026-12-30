@@ -333,6 +333,7 @@ dependencies = [
  "rayon",
  "rowan",
  "rustc-hash 2.1.5",
+ "smallvec",
  "syn 3.0.10",
 ]
 
