@@ -12,4 +12,13 @@ module m;
       upstream_valid_q, upstream_data_q, upstream_last_q
   };
   logic [{2{1'b1}}:0] f;
+  // Each comment starts a line, on which the entry after it still fits.
+  assign io_data = io_opcode_is_widening == |io_vs1_sew ? {
+                       /* low */ &select ? io_vs1[63:56] : io_vs2[63:56],
+                       io_vs1_and_vs2_reduced_low_bits_q
+                   } :
+                   io_data_q;
+  assign io_data = {io_vs1_and_vs2_reduced_low_bits,
+                    /* low */ select_q ? io_vs1_data[63:56] : io_vs2_data[63:56],
+                    io_vs2_low_bits_q};
 endmodule
