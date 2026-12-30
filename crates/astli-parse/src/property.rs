@@ -462,16 +462,23 @@ fn is_property_group<T: Tokens>(parser: &Parser<T>) -> bool {
 /// Whether the `(` `start` tokens ahead holds a sequence or a property. So
 /// does one that opens with such a group, `((a, t = $time))`; a group
 /// further in may be a call's arguments.
+///
+/// All that open there are read in one pass: with a pass for each, the time
+/// would be quadratic in how many there are.
 fn is_property_group_at<T: Tokens>(parser: &Parser<T>, start: usize) -> bool {
-    let end = parser.past_group(start);
-    if parser.kind(start + 1) == L_PAREN && is_property_group_at(parser, start + 1) {
-        return true;
+    let mut open = 1;
+    while parser.kind(start + open) == L_PAREN {
+        open += 1;
     }
+    let mut ahead = start + open;
+    // How deep in a group further in.
     let mut depth = 0u32;
-    for ahead in start + 1..end.saturating_sub(1) {
+    while open > 0 {
         let kind = parser.kind(ahead);
         match kind {
+            EOF => return false,
             L_BRACK if depth == 0 && expr::is_repetition(parser, ahead) => return true,
+            R_PAREN if depth == 0 => open -= 1,
             _ if delimiters::bracket_depth(kind) != 0 => {
                 depth = depth.saturating_add_signed(delimiters::bracket_depth(kind));
             }
@@ -485,6 +492,7 @@ fn is_property_group_at<T: Tokens>(parser: &Parser<T>, start: usize) -> bool {
             }
             _ => {}
         }
+        ahead += 1;
     }
     false
 }
