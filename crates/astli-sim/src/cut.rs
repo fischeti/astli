@@ -67,7 +67,7 @@ pub fn functions(graph: &Graph, order: &[Id], activity: Option<&Activity>) -> Ve
     for mut part in parts(graph, order, activity) {
         let has = part.values.len();
         match functions.last_mut() {
-            Some(function) if has <= room && function.len() < 64 => {
+            Some(function) if has <= room && function.len() < 63 => {
                 room -= has;
                 match function.last_mut() {
                     Some(last) if last.always && part.always => {

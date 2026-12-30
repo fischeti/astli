@@ -2,7 +2,8 @@
 //! not published. `docs/sim.md` has its design.
 //!
 //! A [`Simulator`] runs the design below one module. The design is made one
-//! graph, and that machine code in memory. It runs fastest where every
+//! graph, but for large modules that are there more than once, which are one
+//! each, and those machine code in memory. It runs fastest where every
 //! register loads at the rising edge of one input, unless its clock is gated
 //! then; of any other design the clocks are values like others, and looked at
 //! for edges. All values are two-state: what a register holds before
@@ -28,7 +29,7 @@ use astli_ir::{Module, ModuleId, Source};
 use astli_sema::{Bit, Bits};
 
 use activity::Activity;
-use flat::{Design, Kind};
+use flat::Design;
 use graph::{Id, Op, StateId};
 use machine::{How, Machine};
 use wide::low;
@@ -36,6 +37,11 @@ use wide::low;
 /// How often what feeds itself is computed again before it counts as never
 /// settling.
 const ROUNDS: usize = 1000;
+
+/// How many values the instances of a module save at least where they share
+/// their code. Less code is sooner compiled and stays in the cache, but where
+/// there is little of it sharing only costs.
+const SHARED: u64 = 20_000;
 
 /// A port of the design, other than its clock.
 #[derive(Debug, Clone)]
@@ -69,13 +75,16 @@ impl fmt::Display for Refused {
 pub struct Simulator {
     design: Design,
     machine: Machine,
-    activity: Option<Activity>,
+    activity: Option<Vec<Activity>>,
     /// Whether the values are those of the inputs and the registers.
     computed: bool,
     /// And no clock has an edge that was not looked at.
     settled: bool,
     /// Whether the clocks have been looked at.
     begun: bool,
+    /// Whether the inputs of the units are as the registers were before they
+    /// were given other values.
+    stale: bool,
 }
 
 impl Simulator {
@@ -90,7 +99,19 @@ impl Simulator {
         top: ModuleId,
         clock: Option<&str>,
     ) -> Result<Simulator, Vec<Refused>> {
-        let design = flat::flatten(modules, top, clock)?;
+        Simulator::sharing(modules, top, clock, SHARED)
+    }
+
+    /// As [`new`](Self::new), but the instances of a module share their code
+    /// where that saves `least` values: with 0 those of each module that is
+    /// there more than once.
+    pub fn sharing(
+        modules: &[Module],
+        top: ModuleId,
+        clock: Option<&str>,
+        least: u64,
+    ) -> Result<Simulator, Vec<Refused>> {
+        let design = flat::flatten(modules, top, clock, least)?;
         let machine = made(&design, How::Fast);
         let mut simulator = Simulator {
             design,
@@ -99,6 +120,7 @@ impl Simulator {
             computed: false,
             settled: false,
             begun: false,
+            stale: false,
         };
         simulator.start(0);
         Ok(simulator)
@@ -121,7 +143,7 @@ impl Simulator {
     /// If a file can't be written or the compiler not be run, or it fails.
     pub fn optimize(&mut self, dir: &Path) -> io::Result<()> {
         self.activity = self.machine.activity.take().or(self.activity.take());
-        let how = How::Optimized(dir, self.activity.as_ref());
+        let how = How::Optimized(dir, self.activity.as_deref());
         self.machine = Machine::new(&self.design, how)?;
         self.start(0);
         Ok(())
@@ -147,21 +169,21 @@ impl Simulator {
         self.settled = false;
         self.computed = false;
         self.begun = false;
+        self.stale = self.design.units.len() > 1;
     }
 
     /// Gives every bit of every register the value `bit`, 0 or 1.
     pub fn fill(&mut self, bit: Bit) {
-        for (state, &at) in self.design.states.iter().zip(&self.machine.states) {
-            if let Kind::Register { .. } = state.kind {
-                let filled = Bits::filled(state.width, false, bit);
-                let words = filled.words().expect("a bit that is 0 or 1");
-                self.machine.memory[at..][..words.len()].copy_from_slice(words);
-            }
+        for &(at, width) in &self.machine.registers {
+            let filled = Bits::filled(width, false, bit);
+            let words = filled.words().expect("a bit that is 0 or 1");
+            self.machine.memory[at..][..words.len()].copy_from_slice(words);
         }
         self.machine.forget();
         self.settled = false;
         self.computed = false;
         self.begun = false;
+        self.stale = self.design.units.len() > 1;
     }
 
     /// Whether all its registers load at the rising edge of its clock, which
@@ -186,7 +208,7 @@ impl Simulator {
         let port = &self.design.ports[port];
         assert!(port.input, "`{}` is an input", port.name);
         assert_eq!(port.width, value.width(), "the width of `{}`", port.name);
-        let Op::State(state) = self.design.graph[port.value].op else {
+        let Op::State(state) = self.design.units[0].graph[port.value].op else {
             unreachable!("an input is a state");
         };
         let words = value.words().expect("a two-state value");
@@ -229,7 +251,10 @@ impl Simulator {
             self.load();
             // A reset that a register drives takes hold before an input
             // changes.
-            self.reset();
+            match self.design.resets_across {
+                true => self.compute(),
+                false => self.reset(),
+            }
         } else if let Some(clock) = self.design.clock {
             for level in [1, 0] {
                 self.change(clock, &[level]);
@@ -283,13 +308,16 @@ impl Simulator {
             return;
         }
         for _ in 0..ROUNDS {
-            self.reset();
-            self.machine.compute();
-            if !self.machine.feed() {
+            if !std::mem::take(&mut self.stale) {
+                self.reset();
+            }
+            // A reset of a unit is an input of it, computed only then.
+            let is_open = self.machine.compute()
+                || self.machine.feed()
+                || self.design.units.len() > 1 && self.machine.reset();
+            if !is_open {
                 self.computed = true;
-                if let Some(activity) = &mut self.machine.activity {
-                    activity.look(&self.machine.memory);
-                }
+                self.machine.record();
                 return;
             }
         }

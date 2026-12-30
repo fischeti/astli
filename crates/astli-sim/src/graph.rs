@@ -75,13 +75,20 @@ pub enum Op {
         low: u32,
         with: Id,
     },
+    /// Gives a child of the unit this is in one of its inputs. Nothing reads
+    /// it.
+    Give {
+        child: u32,
+        input: StateId,
+        of: Id,
+    },
 }
 
 impl Op {
     pub fn operands(&self, mut f: impl FnMut(Id)) {
         match self {
             Op::Constant(_) | Op::Undef(_) | Op::State(_) => {}
-            Op::Not(of) | Op::Parity(of) | Op::Extract { of, .. } => f(*of),
+            Op::Not(of) | Op::Parity(of) | Op::Extract { of, .. } | Op::Give { of, .. } => f(*of),
             Op::Binary { lhs, rhs, .. } => [*lhs, *rhs].into_iter().for_each(f),
             Op::Mux {
                 select,
@@ -162,6 +169,10 @@ impl Graph {
 
     pub fn state(&mut self, state: StateId, width: u32) -> Id {
         self.push(Op::State(state), width)
+    }
+
+    pub fn give(&mut self, child: u32, input: StateId, of: Id) -> Id {
+        self.push(Op::Give { child, input, of }, self.width(of))
     }
 
     pub fn not(&mut self, of: Id) -> Id {

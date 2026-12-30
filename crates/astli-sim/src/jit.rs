@@ -26,7 +26,7 @@ impl Drop for Code {
     }
 }
 
-pub fn compile(plan: &Plan, tasks: &[Task]) -> Compiled {
+pub fn compile(tasks: &[(&Plan, Task)]) -> Compiled {
     let mut flags = settings::builder();
     let check = if cfg!(debug_assertions) {
         "true"
@@ -57,7 +57,7 @@ pub fn compile(plan: &Plan, tasks: &[Task]) -> Compiled {
     let mut context = module.make_context();
     let mut builder = FunctionBuilderContext::new();
     let made: Vec<FuncId> = (tasks.iter())
-        .map(|task| {
+        .map(|(plan, task)| {
             let signature = &mut context.func.signature;
             signature.params.push(AbiParam::new(I64));
             signature.returns.push(AbiParam::new(I64));

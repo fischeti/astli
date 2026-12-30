@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use astli_parse::parse_expanded;
 use astli_preproc::{Build, Session};
-use astli_sema::{Bits, Built, Design, Elaboration, lower};
+use astli_sema::{Bit, Bits, Built, Design, Elaboration, lower};
 use astli_sim::Simulator;
 use astli_testing::Fixture;
 
@@ -159,6 +159,75 @@ fn a_register_is_a_clock() {
         }
         assert_eq!(seen[2..6], [[2, 2, 2], [3, 2, 3], [4, 2, 4], [5, 2, 5]]);
         assert_eq!(seen[6..], [[6, 6, 6], [7, 6, 7]]);
+    });
+}
+
+/// Instances that share their code do what a copy each does: `stage`s that are
+/// given another constant, that a value passes through in one cycle in either
+/// direction, or whose clock is gated, `turn`s that each give the other what it
+/// is made of, though never both at once, and `keep`s that are reset to another
+/// constant, by a register of what they are in.
+#[test]
+fn instances_share_their_code() {
+    let case = Case::of_text(
+        "module stage (input logic clk_i, rst_ni, input logic [7:0] id_i, up_i, down_i,\n  \
+         output logic [7:0] up_o, down_o, held_o);\n  \
+         always_ff @(posedge clk_i or negedge rst_ni)\n    \
+         if (!rst_ni) held_o <= '0; else held_o <= up_i ^ down_i;\n  \
+         assign up_o = up_i + id_i;\n  assign down_o = down_i + held_o;\nendmodule\n\
+         module turn (input logic clk_i, on_i, input logic [7:0] d_i, output logic [7:0] q_o, last_o);\n  \
+         assign q_o = on_i ? d_i + 8'd3 : 8'd1;\n  always_ff @(posedge clk_i) last_o <= d_i;\n\
+         endmodule\n\
+         module keep (input logic clk_i, rst_i, input logic [7:0] id_i, d_i, output logic [7:0] q_o);\n  \
+         always_ff @(posedge clk_i or posedge rst_i) if (rst_i) q_o <= id_i; else q_o <= d_i;\n\
+         endmodule\n\
+         module top (input logic clk_i, rst_ni, en_i, input logic [7:0] a_i, b_i,\n  \
+         output logic [7:0] up_o, down_o, output logic [3:0][7:0] held_o, output logic [1:0][7:0] q_o,\n  \
+         output logic [7:0] turn_o, last_o);\n  \
+         logic [1:0][7:0] turned, last;\n  \
+         turn u_there (.clk_i, .on_i(en_i), .d_i(turned[1]), .q_o(turned[0]), .last_o(last[0]));\n  \
+         turn u_back (.clk_i, .on_i(!en_i), .d_i(turned[0]), .q_o(turned[1]), .last_o(last[1]));\n  \
+         assign turn_o = turned[0] - turned[1];\n  assign last_o = last[0] + last[1];\n  \
+         logic [4:0][7:0] up, down;\n  logic gated, open, clear;\n  \
+         always_latch if (!clk_i) open = en_i;\n  assign gated = clk_i & open;\n  \
+         always_ff @(posedge clk_i) clear <= a_i[0];\n  \
+         assign up[0] = a_i;\n  assign down[4] = b_i;\n  \
+         assign up_o = up[4];\n  assign down_o = down[0];\n  \
+         for (genvar i = 0; i < 4; i++) begin : gen_stage\n    \
+         stage u_stage (.clk_i(i[0] ? gated : clk_i), .rst_ni, .id_i(8'(i / 2)), .up_i(up[i]),\n      \
+         .down_i(down[i+1]), .up_o(up[i+1]), .down_o(down[i]), .held_o(held_o[i]));\n  end\n  \
+         for (genvar i = 0; i < 2; i++) begin : gen_keep\n    \
+         keep u_keep (.clk_i, .rst_i(clear), .id_i(8'(i + 5)), .d_i(up[i+2]), .q_o(q_o[i]));\n  \
+         end\nendmodule\n",
+    );
+    let modules = case.modules().each(|it| it);
+    let top = modules.iter().find(|it| !it.instances.is_empty());
+    let top = top.expect("the top").id;
+    let made = |least| Simulator::sharing(&modules, top, Some("clk_i"), least).expect("one clock");
+    let run = |simulator: &mut Simulator| -> Vec<Vec<Bits>> {
+        simulator.fill(Bit::Zero);
+        let mut random = Random(0x9e37_79b9_7f4a_7c15);
+        let ports = simulator.ports().to_vec();
+        let mut seen = Vec::new();
+        for _ in 0..200 {
+            for (at, port) in ports.iter().enumerate().filter(|(_, it)| it.input) {
+                // Its reset is seldom active.
+                let is_reset = port.name == "rst_ni" && random.next() % 8 > 0;
+                let value = match is_reset {
+                    true => Bits::from_u64(1, false, 1),
+                    false => random.bits(port.width),
+                };
+                simulator.set(at, &value);
+            }
+            let outputs = (0..ports.len()).filter(|&at| !ports[at].input);
+            seen.push(outputs.map(|at| simulator.get(at)).collect());
+            simulator.clock();
+        }
+        seen
+    };
+    let copies = run(&mut made(u64::MAX));
+    both("shared", made(0), |simulator| {
+        assert_eq!(run(simulator), copies)
     });
 }
 

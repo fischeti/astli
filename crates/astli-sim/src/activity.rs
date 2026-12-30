@@ -19,13 +19,16 @@ pub struct Activity {
     /// How many cycles have run, and one of how many is looked at.
     cycles: usize,
     every: usize,
-    /// The memory in the cycle before one that is looked at.
+    /// The memory in the cycle before one that is looked at, of one instance
+    /// of what this is for: each in turn.
     before: Vec<u64>,
+    begin: usize,
+    size: usize,
 }
 
 impl Activity {
     pub fn new(plan: &Plan) -> Activity {
-        let graph = &plan.design.graph;
+        let graph = &plan.unit.graph;
         let mut places: Vec<_> = (graph.ids())
             .filter_map(|id| Some((id, plan.held(id)? as usize / 8, words(graph.width(id)))))
             .collect();
@@ -37,11 +40,14 @@ impl Activity {
             cycles: 0,
             every: 2,
             before: Vec::new(),
+            begin: 0,
+            size: plan.size as usize / 8,
         }
     }
 
-    /// Looks at the memory each time everything is computed.
-    pub fn look(&mut self, memory: &[u64]) {
+    /// Looks at the memory each time everything is computed, where the
+    /// instances begin at `begins`.
+    pub fn look(&mut self, memory: &[u64], begins: &[usize]) {
         // Not at the same place of each stretch, or it might always be the
         // same of a few steps that a clock takes.
         let stretch = (self.cycles / self.every) as u32;
@@ -49,12 +55,15 @@ impl Activity {
         match (self.cycles % self.every).wrapping_sub(place) {
             0 => {
                 self.before.clear();
+                self.begin = begins[stretch as usize % begins.len()];
+                let memory = &memory[self.begin..][..self.size];
                 self.before.extend_from_slice(memory);
             }
             1 => {
                 if self.taken == MOST {
                     self.halve();
                 }
+                let memory = &memory[self.begin..];
                 let (word, bit) = (self.taken / 64, 1 << (self.taken % 64));
                 for &(id, at, words) in &self.places {
                     if self.before[at..][..words] != memory[at..][..words] {

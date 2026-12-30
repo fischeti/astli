@@ -7,10 +7,11 @@
 use astli_ir::Binary::{self, *};
 use astli_sema::Bit;
 use rustc_hash::FxHashMap;
+use std::collections::BTreeMap;
 
 use crate::arms::{self, Choice, Step};
 use crate::cut::Part;
-use crate::flat::Design;
+use crate::flat::{Kind, Unit};
 use crate::graph::{Graph, Id, Op, StateId};
 use crate::plan::{Flags, Group, Plan, always_a_row};
 use crate::wide::{self, DIVISIONS, words};
@@ -60,6 +61,8 @@ pub trait Target {
 pub enum Task<'p> {
     /// Computes the parts of the function at a place whose flags are set.
     Compute(usize),
+    /// Sets the flags of what reads the outputs of a child that have changed.
+    Take(usize),
     /// Looks at the clocks: which rose since it last did, if any.
     Look,
     /// Gives registers what they hold after an edge, those without a flag.
@@ -82,8 +85,8 @@ pub fn write<T: Target>(plan: &Plan, task: &Task, target: &mut T) -> T::Word {
     let none = target.word(0);
     target.put(changed, none);
     let mut body = Body {
-        design: plan.design,
-        graph: &plan.design.graph,
+        unit: plan.unit,
+        graph: &plan.unit.graph,
         plan,
         target,
         changed,
@@ -92,6 +95,7 @@ pub fn write<T: Target>(plan: &Plan, task: &Task, target: &mut T) -> T::Word {
     };
     match *task {
         Task::Compute(place) => body.compute(place, &plan.functions[place]),
+        Task::Take(child) => body.take(child),
         Task::Look => body.look(),
         Task::Copy(group) => body.at_edge(group.clock, |it| {
             group.registers.iter().for_each(|&state| it.copy(state));
@@ -112,7 +116,7 @@ pub fn write<T: Target>(plan: &Plan, task: &Task, target: &mut T) -> T::Word {
 
 /// A function as it is written.
 struct Body<'f, T: Target> {
-    design: &'f Design,
+    unit: &'f Unit,
     graph: &'f Graph,
     plan: &'f Plan<'f>,
     target: &'f mut T,
@@ -282,6 +286,31 @@ impl<T: Target> Body<'_, T> {
         self.target.put(self.changed, changed);
     }
 
+    fn take(&mut self, of: usize) {
+        let plan = self.plan;
+        // By the word that has the flags of 64 of its outputs.
+        let mut read: BTreeMap<i32, Vec<(u64, &Flags)>> = BTreeMap::new();
+        for (state, flags) in self.unit.states.iter().zip(&plan.readers) {
+            if let Kind::Output { child, output } = state.kind
+                && child == of
+            {
+                let at = plan.children[child] + plan.told[child] + (output / 64) as i32 * 8;
+                let flag = 1 << (output % 64);
+                read.entry(at).or_default().push((flag, flags));
+            }
+        }
+        for (at, outputs) in read {
+            let told = self.load_word(at);
+            self.only_if(told, |it| {
+                let none = it.word(0);
+                it.store(at, none);
+                for (flag, flags) in outputs {
+                    it.only_if_flag(told, flag, |it| it.wake(flags));
+                }
+            });
+        }
+    }
+
     fn look(&mut self) {
         let mut any = self.word(0);
         for &clock in &self.plan.clocks {
@@ -322,7 +351,7 @@ impl<T: Target> Body<'_, T> {
     }
 
     fn copy(&mut self, state: StateId) {
-        let next = self.design.next(state);
+        let next = self.unit.next(state);
         if self.graph[next].op != Op::State(state) {
             let value = self.before(next);
             self.store(self.plan.states[state.index()], value);
@@ -331,7 +360,7 @@ impl<T: Target> Body<'_, T> {
 
     fn load_one(&mut self, state: StateId) {
         let plan = self.plan;
-        let next = self.design.next(state);
+        let next = self.unit.next(state);
         let at = plan.states[state.index()];
         self.note(false);
         if self.graph.width(next) > 64 {
@@ -528,7 +557,7 @@ impl<T: Target> Body<'_, T> {
         let plan = self.plan;
         let (at, width) = (
             plan.states[state.index()],
-            self.design.states[state.index()].width,
+            self.unit.states[state.index()].width,
         );
         self.update(at, value, width, |it| {
             it.note(true);
@@ -597,6 +626,11 @@ impl<T: Target> Body<'_, T> {
         let is_wide = width > 64;
         match &graph[id].op {
             Op::Constant(_) | Op::Undef(_) | Op::State(_) => unreachable!("nothing makes it"),
+            Op::Give { of, .. } => {
+                let (of, (at, flags)) = (self.get(*of), &self.plan.gives[&id]);
+                self.update_waking(*at, of, width, flags);
+                of
+            }
             Op::Not(of) => {
                 let of = self.get(*of);
                 if is_wide && width <= INLINE {
