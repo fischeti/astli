@@ -48,7 +48,8 @@ struct Found {
 pub(crate) struct Gathered {
     reads: BTreeMap<SignalId, Found>,
     writes: BTreeMap<SignalId, Found>,
-    pub beyond: bool,
+    beyond: bool,
+    writes_beyond: bool,
     /// Whether nothing of it is certain, as in code that may not be built.
     pub unsure: bool,
     /// Whether what is written is a part of what is named, as what each
@@ -74,6 +75,12 @@ impl Gathered {
             .add(bits, certain && !self.unsure);
     }
 
+    /// It names what is no signal of the module.
+    pub fn reach(&mut self, writes: bool) {
+        self.beyond = true;
+        self.writes_beyond |= writes;
+    }
+
     pub fn writes(&self) -> bool {
         !self.writes.is_empty()
     }
@@ -95,6 +102,7 @@ impl Gathered {
             reads: parts(self.reads),
             writes: parts(self.writes),
             beyond: self.beyond,
+            writes_beyond: self.writes_beyond,
         }
     }
 }
@@ -232,17 +240,21 @@ impl Scopes<'_> {
             // As a whole an instance is a handle, through which anything of
             // it can be reached.
             SymbolKind::Instance(_) => {
-                into.beyond |= access.whole || method;
+                if access.whole || method {
+                    into.reach(true);
+                }
                 return self.unresolved(at, file, access, into);
             }
             SymbolKind::Block(_) => return self.unresolved(at, file, access, into),
             SymbolKind::Port(_) if self.elaboration.interface_port(symbol).is_some() => {
-                into.beyond |= access.whole || method;
+                if access.whole || method {
+                    into.reach(true);
+                }
                 return self.unresolved(at, file, access, into);
             }
             SymbolKind::Port(_) => {}
             SymbolKind::Clocking(_) => {
-                into.beyond = true;
+                into.reach(true);
                 return;
             }
             _ => return,
@@ -266,7 +278,7 @@ impl Scopes<'_> {
                     | ScopeKind::Property
                     | ScopeKind::Match
             );
-            into.beyond |= match &named {
+            let beyond = match &named {
                 // A block's name shared by the arms of its construct names
                 // each arm's, and this one is not built.
                 Some(Some(Named::One(scope))) => self.place(*scope).1 == declared.scope,
@@ -275,6 +287,9 @@ impl Scopes<'_> {
                 None if design[symbol.file][declared.scope].kind == ScopeKind::Generate => false,
                 _ => true,
             };
+            if beyond {
+                into.reach(access.write.is_some());
+            }
             return;
         };
         self.record(at, file, access, signal, access.whole, into);
@@ -285,7 +300,9 @@ impl Scopes<'_> {
     /// Any other member is an access of its own.
     fn unresolved(&self, at: Option<At>, file: FileId, access: &Access, into: &mut Gathered) {
         let (Some(at), Some(mut expr)) = (at, access.place) else {
-            into.beyond |= access.place.is_some();
+            if access.place.is_some() {
+                into.reach(access.write.is_some());
+            }
             return;
         };
         let hir = &self.elaboration.design()[file];
@@ -307,7 +324,7 @@ impl Scopes<'_> {
                                 let whole = access.place == Some(expr);
                                 self.record(at, file, access, signal, whole, into);
                             }
-                            None => into.beyond = true,
+                            None => into.reach(access.write.is_some()),
                         }
                         return;
                     }
@@ -316,7 +333,7 @@ impl Scopes<'_> {
                 // Nothing of the module's: a name into another module, or
                 // one no declaration has.
                 _ => {
-                    into.beyond = true;
+                    into.reach(access.write.is_some());
                     return;
                 }
             }

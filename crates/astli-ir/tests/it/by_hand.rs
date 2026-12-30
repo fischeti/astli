@@ -97,7 +97,7 @@ impl Hand<'_> {
             uses: Uses {
                 reads: Vec::new(),
                 writes,
-                beyond: false,
+                ..Uses::default()
             },
         });
     }

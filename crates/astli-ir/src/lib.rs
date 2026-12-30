@@ -381,6 +381,8 @@ pub struct Uses {
     /// package's variable, a hierarchical name into another module, or
     /// whatever a region sema did not read holds.
     pub beyond: bool,
+    /// Whether it may write some of that.
+    pub writes_beyond: bool,
 }
 
 /// Bits of a signal.
