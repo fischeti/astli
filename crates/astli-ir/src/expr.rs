@@ -1572,6 +1572,13 @@ pub(crate) fn flat(
     ty: &Ty,
     source: Source,
 ) -> Option<ValueId> {
+    // Most are one known word, with nothing to join or to tell apart.
+    if let (sema::Value::Bits(bits), Ty::Packed(ty)) = (value, ty)
+        && bits.width() == ty.width
+        && !bits.has_unknown()
+    {
+        return Some(values.constant(bits.clone(), source));
+    }
     let mut leaves = Vec::new();
     leaves_of(value, ty, &mut leaves)?;
     let mut parts = Vec::new();
