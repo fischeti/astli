@@ -115,7 +115,7 @@ impl<'f> Body<'f> {
     fn finish(mut self, changed: Value) {
         self.builder.ins().return_(&[changed]);
         self.builder.seal_all_blocks();
-        self.builder.finalize();
+        self.builder.finalize(self.module.target_config());
     }
 }
 
@@ -128,17 +128,17 @@ impl Target for Body<'_> {
     }
 
     fn address(&mut self, at: i32) -> Value {
-        self.builder.ins().iadd_imm(self.memory, i64::from(at))
+        self.builder.ins().iadd_imm_s(self.memory, i64::from(at))
     }
 
     fn load(&mut self, from: Option<Value>, at: i32) -> Value {
         let from = from.unwrap_or(self.memory);
-        (self.builder.ins()).load(I64, MemFlags::trusted(), from, at)
+        (self.builder.ins()).load(I64, MemFlagsData::trusted(), from, at)
     }
 
     fn store(&mut self, to: Option<Value>, at: i32, value: Value) {
         let to = to.unwrap_or(self.memory);
-        (self.builder.ins()).store(MemFlags::trusted(), value, to, at);
+        (self.builder.ins()).store(MemFlagsData::trusted(), value, to, at);
     }
 
     fn op(&mut self, op: Binary, a: Value, b: Value) -> Value {

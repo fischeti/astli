@@ -3,7 +3,8 @@ name = "astli-sim"
 description = "A simulator on the word IR, an experiment"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# Of Cranelift, whose newest version needs a new Rust.
+rust-version = "1.98"
 license.workspace = true
 repository.workspace = true
 # Nothing that is released depends on it (V1 in docs/sim.md).
