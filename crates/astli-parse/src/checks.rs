@@ -13,8 +13,8 @@ use rowan::WalkEvent;
 /// `module` is inside the node; it is inside the element only once past the
 /// element's first token.
 pub(crate) fn checked(mut parsed: Parsed) -> Parsed {
-    let misplaced: Vec<Diagnostic> = (parsed.directives())
-        .filter(|token| token.text() == "`resetall")
+    let misplaced: Vec<Diagnostic> = (parsed.holds.resetalls.iter())
+        .filter_map(|&at| parsed.root.token_at_offset(at).right_biased())
         .filter(|token| {
             token.parent_ancestors().any(|node| {
                 matches!(
