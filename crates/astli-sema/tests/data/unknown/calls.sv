@@ -145,6 +145,15 @@ package p;
     return q.size();
   endfunction
   localparam int Filled = filled();
+  // So does a function that calls itself for a variable's first value, or for
+  // an argument's default, twice each time.
+  function automatic int declares();
+    int again = declares() + declares();
+  endfunction
+  localparam int Declares = declares();
+  function automatic int defaults(int again = defaults() + defaults());
+  endfunction
+  localparam int Defaults = defaults();
 endpackage
 
 // A queue an interface declares is no variable of the function's.

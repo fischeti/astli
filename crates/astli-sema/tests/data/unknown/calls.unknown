@@ -15,6 +15,8 @@ p
   132:18: DeletedSomewhere = runtime
   140:18: PoppedByLet = not modelled: let
   147:18: Filled = budget
+  153:18: Declares = budget
+  156:18: Defaults = budget
 pooled
-  160:18: Pushed = runtime
-  165:18: Popped = runtime
+  169:18: Pushed = runtime
+  174:18: Popped = runtime
