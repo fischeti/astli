@@ -70,8 +70,10 @@ fn formatted(tree: &SyntaxTree) -> Result<(), Failure> {
         _ if unreadable(tree) => return Ok(()),
         Ok(once) => once,
         Err(refusal) => {
+            // Without the node, as code this broken is refused at any of them,
+            // and what was refused is safe.
             let at = node_at(tree, refusal.offset);
-            return failure(format!("refused at {at}: {refusal}"), "");
+            return failure(format!("refused: {refusal}"), format!("at {at}"));
         }
     };
     let again = SyntaxTree::parse("fuzz.sv", once.clone());
