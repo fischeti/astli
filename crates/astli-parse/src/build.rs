@@ -83,6 +83,8 @@ pub(crate) struct Holds {
     /// Where each directive's name and each encrypted envelope starts, in
     /// order.
     pub(crate) directives: Vec<TextSize>,
+    /// Where each `` `resetall `` among them starts.
+    pub(crate) resetalls: Vec<TextSize>,
 }
 
 /// Reconstructs a Rowan [`GreenNode`] syntax tree from parser events and the tokens they were read from.
@@ -206,6 +208,9 @@ impl<L: Leaves + ?Sized> Builder<'_, L> {
         };
         if directive {
             self.holds.directives.push(self.offset);
+            if text == "`resetall" {
+                self.holds.resetalls.push(self.offset);
+            }
         }
         self.green.token(SystemVerilog::kind_to_raw(kind), text);
         self.at += 1;
