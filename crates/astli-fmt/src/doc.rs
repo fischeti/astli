@@ -119,6 +119,29 @@ impl Doc {
         Doc::Concat(docs.into_iter().collect())
     }
 
+    /// Whether a line break that no group can be flat around comes before
+    /// any text of it, as before a comment on a line of its own.
+    fn opens_line(&self) -> bool {
+        let mut todo = vec![self];
+        while let Some(doc) = todo.pop() {
+            match doc {
+                Doc::HardLine | Doc::BlankLine => return true,
+                Doc::Text(_) | Doc::Trailing(_) | Doc::Verbatim(_) => return false,
+                Doc::Group(inner)
+                | Doc::Flat(inner)
+                | Doc::Indent(inner)
+                | Doc::Margin(inner)
+                | Doc::Align(inner)
+                | Doc::Prefer(inner, _)
+                | Doc::Table(inner, _) => todo.push(inner),
+                Doc::Concat(docs) => todo.extend(docs.iter().rev()),
+                Doc::Fill(docs) => todo.extend(docs.iter().rev()),
+                Doc::Space | Doc::Line | Doc::SoftLine | Doc::KeptLine | Doc::Cell(_) => {}
+            }
+        }
+        false
+    }
+
     /// Nothing at all.
     pub(crate) fn nil() -> Doc {
         Doc::Concat(Vec::new())
@@ -432,7 +455,11 @@ impl Printer {
                 let flat = self.fits(&parts[..1], after(false));
                 let both = match rest {
                     [] => flat,
-                    [_, more @ ..] => self.starts(&parts[..3], after(more.is_empty())),
+                    // The separator is then that break, and what the part
+                    // holds is measured from the line it starts.
+                    [next, more @ ..] => {
+                        !next.opens_line() && self.starts(&parts[..3], after(more.is_empty()))
+                    }
                 };
                 if !rest.is_empty() {
                     stack.push(Command {
@@ -544,6 +571,7 @@ impl Printer {
                     continue;
                 }
                 Doc::SoftLine | Doc::Cell(_) | Doc::Trailing(_) => continue,
+                Doc::HardLine | Doc::BlankLine if matches!(gap, Gap::Lines { .. }) => continue,
                 Doc::HardLine | Doc::BlankLine => return mode == Mode::Break || first_line,
                 Doc::Group(inner)
                 | Doc::Prefer(inner, _)
