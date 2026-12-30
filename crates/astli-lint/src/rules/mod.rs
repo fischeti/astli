@@ -29,7 +29,7 @@ pub(crate) mod widths;
 
 use astli_sema::{BodyId, ScopeId, ScopeKind, SymbolKind};
 use astli_syntax::SyntaxKind::PACKAGE_KW;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::rule::DesignCx;
 
@@ -44,10 +44,11 @@ pub(crate) struct Bodies {
 impl Bodies {
     pub(crate) fn new(cx: &DesignCx) -> Bodies {
         let mut of: FxHashMap<ScopeId, Vec<BodyId>> = FxHashMap::default();
-        for &(scope, body) in cx.linter.frames(cx.file).unwrap_or_default() {
-            let bodies = of.entry(scope).or_default();
-            if !bodies.contains(&body) {
-                bodies.push(body);
+        // A generate loop may build a block thousands of times, each a body.
+        let mut seen = FxHashSet::default();
+        for &frame in cx.linter.frames(cx.file).unwrap_or_default() {
+            if seen.insert(frame) {
+                of.entry(frame.0).or_default().push(frame.1);
             }
         }
         Bodies { of }
