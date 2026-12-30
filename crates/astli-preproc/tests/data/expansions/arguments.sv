@@ -9,3 +9,8 @@ initial begin
     "x is not y and z"
   )
 end
+
+// A conditional that an argument opens and does not close has no name to test,
+// rather than one past the argument.
+`define ID(x) x
+`ID(`ifdef) after

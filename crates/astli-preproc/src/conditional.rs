@@ -67,6 +67,11 @@ impl Region {
 pub(crate) fn region(input: &Input, at: u32, limit: u32) -> Region {
     use DirectiveType::*;
 
+    // An argument's last directive has no name to test past the argument.
+    let input = &Input {
+        tokens: &input.tokens[..limit as usize],
+        ..*input
+    };
     let mut open = parse(input, at).expect("a region is introduced by a directive");
     let mut from = open.tokens.end.min(limit);
     let mut branches = Vec::new();
