@@ -966,7 +966,7 @@ impl<'a> Lower<'a> {
                 }
                 typed::Member::Opaque(opaque) if hir[*opaque].holds != Holds::Nothing => {
                     let mut found = self.part_of(at, file, Driver::Other, &hir[*opaque].names);
-                    found.beyond = true;
+                    found.reach(true);
                     let why = Why::Unread(hir[*opaque].construct);
                     let (span, source) = (hir[*opaque].span, source(hir[*opaque].span));
                     let kind = NodeKind::Opaque(Stopped { why, source });
@@ -1135,10 +1135,11 @@ impl<'a> Lower<'a> {
         match signal {
             Some(signal) => use_all(into, signal, direction, true),
             None => {
-                into.beyond |= matches!(
-                    self.modules.elaboration.design().symbol(symbol).kind,
-                    SymbolKind::Net(_) | SymbolKind::Variable(_)
-                );
+                if let SymbolKind::Net(_) | SymbolKind::Variable(_) =
+                    self.modules.elaboration.design().symbol(symbol).kind
+                {
+                    into.reach(true);
+                }
             }
         }
     }
@@ -1245,11 +1246,13 @@ impl<'a> Lower<'a> {
                         }
                         None => (Vec::new(), false),
                     };
-                    found.beyond = scopes.is_empty();
+                    if scopes.is_empty() {
+                        found.reach(true);
+                    }
                     for scope in scopes {
                         match self.scopes.signal_named(scope, name) {
                             Some(signal) => use_all(&mut found, signal, port.direction, certain),
-                            None => found.beyond = true,
+                            None => found.reach(true),
                         }
                     }
                 }
@@ -1546,7 +1549,9 @@ impl<'a> Lower<'a> {
             let driver = Driver::Instance(symbol.symbol);
             let mut found = self.part_of(at, symbol.file, driver, &[value]);
             // An interface, all of which it may use.
-            found.beyond |= self.scopes.name(at, symbol.file, value).is_some();
+            if self.scopes.name(at, symbol.file, value).is_some() {
+                found.reach(true);
+            }
             connections.push(Connection {
                 port,
                 direction: None,
@@ -1792,7 +1797,7 @@ impl<'a> Lower<'a> {
         let hir = &self.modules.elaboration.design()[file];
         let mut found = Gathered::default();
         found.unsure = true;
-        found.beyond = true;
+        found.reach(true);
         let mut open = scopes.to_vec();
         while let Some(scope) = open.pop() {
             for member in &hir[scope].members {
