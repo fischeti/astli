@@ -18,7 +18,7 @@ use crate::wide::HELPERS;
 const FLAGS: [&str; 5] = ["-O3", "-march=native", "-fPIC", "-w", "-c"];
 
 /// Compiles `tasks` in `dir`, with the compiler that `CC` names, or `cc`.
-pub fn compile(plan: &Plan, tasks: &[Task], dir: &Path) -> Result<Compiled> {
+pub fn compile(tasks: &[(&Plan, Task)], dir: &Path) -> Result<Compiled> {
     std::fs::create_dir_all(dir)?;
     let compiler = std::env::var_os("CC").unwrap_or_else(|| "cc".into());
     let run = |command: &mut Command| {
@@ -29,7 +29,7 @@ pub fn compile(plan: &Plan, tasks: &[Task], dir: &Path) -> Result<Compiled> {
         }
     };
     let objects = (tasks.par_iter().enumerate())
-        .map(|(at, task)| {
+        .map(|(at, (plan, task))| {
             let mut body = Body::default();
             let changed = code::write(plan, task, &mut body);
             let text = format!(

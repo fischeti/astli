@@ -87,14 +87,15 @@ fn holds_state(modules: &[Module], module: &Module) -> bool {
 }
 
 /// What the outputs of `module` hold where `given` are its other inputs, and
-/// `clock` is one too, that rises and falls after each of them.
+/// `clock` is one too, that rises and falls after each of them. All that is
+/// there more than once shares its code.
 fn looked_at(
     modules: &[Module],
     module: &Module,
     clock: &str,
     given: &[Vec<Bits>],
 ) -> Vec<Vec<u8>> {
-    let mut simulator = Simulator::new(modules, module.id, None).expect("it is simulated");
+    let mut simulator = Simulator::sharing(modules, module.id, None, 0).expect("it is simulated");
     simulator.fill(Bit::Zero);
     let ports: Vec<_> = simulator.ports().iter().cloned().enumerate().collect();
     let clock_at = ports.iter().position(|(_, it)| it.name == clock);
@@ -241,34 +242,38 @@ fn agrees(name: &str, case: &Case) -> (u64, u64) {
                 .collect()
         };
         let runs: Vec<_> = (0..OWN_RUNS).map(|it| run(&mut simulator, it)).collect();
-        if cfg!(unix) && size(&modules, module) <= LARGE_C {
-            simulator.record();
-            run(&mut simulator, OWN_RUNS - 1);
-            let dir = fixture.dir(&format!("c_{at}"));
-            simulator.optimize(&dir).expect("C that compiles");
-            for seed in [0, OWN_RUNS - 1] {
-                let is_same = run(&mut simulator, seed) == runs[seed as usize];
-                assert!(is_same, "{name}: {path} differs through C, seed {seed}");
+        // As if all that is there more than once were large enough to share
+        // its code, and as if the clock were an input like others. What is
+        // not defined is not the same then.
+        if size(&modules, module) <= LARGE_C {
+            let shared = Simulator::sharing(&modules, module.id, clock.as_deref(), 0);
+            let mut simulator = shared.expect("it is simulated");
+            let seeds = [0, OWN_RUNS - 1];
+            let [shared, drawn] = seeds.map(|seed| run(&mut simulator, seed));
+            if cfg!(unix) {
+                simulator.record();
+                run(&mut simulator, OWN_RUNS - 1);
+                let dir = fixture.dir(&format!("c_{at}"));
+                simulator.optimize(&dir).expect("C that compiles");
+                // In the other order, as a run leaves nothing to the next.
+                for (seed, before) in seeds.into_iter().zip([&shared, &drawn]).rev() {
+                    let is_same = run(&mut simulator, seed) == *before;
+                    assert!(is_same, "{name}: {path} differs through C, seed {seed}");
+                }
             }
-        }
-        // As if its clock were an input like others. What is not defined is
-        // not the same then.
-        if let Some(clock) = &clock
-            && size(&modules, module) <= LARGE_C
-        {
-            let looked = looked_at(&modules, module, clock, &given);
+            let looked = (clock.as_ref()).map(|it| looked_at(&modules, module, it, &given));
             let is_defined = |cycle: usize, at: usize| {
                 let mut of = runs.iter().map(|run| run[cycle][at]);
                 let first = of.next();
                 of.all(|it| Some(it) == first)
             };
-            for (cycle, given) in looked.iter().enumerate() {
-                let same = (0..given.len())
-                    .all(|at| !is_defined(cycle, at) || given[at] == runs[0][cycle][at]);
-                assert!(
-                    same,
-                    "{name}: {path} differs without its clock, cycle {cycle}"
-                );
+            let others = [("shared", Some(shared)), ("without its clock", looked)];
+            for (how, seen) in others {
+                for (cycle, seen) in seen.iter().flatten().enumerate() {
+                    let same = (0..seen.len())
+                        .all(|at| !is_defined(cycle, at) || seen[at] == runs[0][cycle][at]);
+                    assert!(same, "{name}: {path} differs {how}, cycle {cycle}");
+                }
             }
         }
 

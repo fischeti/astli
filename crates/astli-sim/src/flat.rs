@@ -1,6 +1,7 @@
 //! The modules of a design made one [`Graph`], from what its outputs and its
 //! registers need back to its inputs, so that what nothing reads is never
-//! met.
+//! met. A large module that is there more than once is a graph of its own, a
+//! [`Unit`], which all its instances share.
 //!
 //! Where all registers load at the rising edge of one clock, that is no value
 //! of the graph. Everything is computed while it is low, where a gate made of
@@ -20,7 +21,7 @@ use astli_ir::{
     Binary, Bits as Part, Direction, Edge, Link, Module, ModuleId, NodeKind, Of, Op as Word,
     SignalId, Source, ValueId, Why,
 };
-use astli_sema::Bit;
+use astli_sema::{Bit, Bits};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::graph::{Graph, Id, Op, StateId};
@@ -32,8 +33,9 @@ const STACK: usize = 1 << 30;
 
 #[derive(Debug)]
 pub struct Design {
-    pub graph: Graph,
-    pub states: Vec<State>,
+    /// The first has the ports. Each other is that of a large module that is
+    /// there more than once, and comes after one that has it as a child.
+    pub units: Vec<Unit>,
     pub ports: Vec<Port>,
     /// The input that a cycle raises and lowers, where registers load as
     /// their clocks change. Where all load at the rising edge of one input it
@@ -41,9 +43,24 @@ pub struct Design {
     pub clock: Option<StateId>,
     /// Whether they do.
     pub by_cycles: bool,
+    /// Whether what resets a register of a unit is computed outside of it.
+    pub resets_across: bool,
 }
 
-impl Design {
+/// A module as one graph, with all that is below it but other units.
+#[derive(Debug)]
+pub struct Unit {
+    pub graph: Graph,
+    pub states: Vec<State>,
+    /// What those it is in read of it.
+    pub outputs: Vec<Id>,
+    /// Which unit each one in it is, by its place in [`Design::units`].
+    pub children: Vec<usize>,
+    /// Each [`Op::Give`] there is.
+    pub gives: Vec<Id>,
+}
+
+impl Unit {
     pub fn registers(&self) -> impl Iterator<Item = StateId> {
         let states = (0..).map(StateId).zip(&self.states);
         states
@@ -68,7 +85,10 @@ pub struct State {
 
 #[derive(Debug)]
 pub enum Kind {
+    /// Given from outside: by a [`Op::Give`] to each instance of a unit.
     Input,
+    /// What is read of a child.
+    Output { child: usize, output: usize },
     Register {
         /// What it holds after the next edge, its reset aside.
         next: Id,
@@ -79,9 +99,7 @@ pub enum Kind {
     },
     /// Where logic feeds itself, what it feeds itself with. It has settled
     /// once `next` is what it holds.
-    Loop {
-        next: Id,
-    },
+    Loop { next: Id },
     /// What may change while the clock is high. Only a clock is made of it,
     /// and one that depends on it is refused.
     Changing,
@@ -115,7 +133,93 @@ struct Instance<'m> {
     /// it has of what a connection gives an array of them.
     parent: Option<(usize, usize, u64)>,
     /// The elements of each instance in it, the last of an array first.
-    children: Vec<Vec<usize>>,
+    children: Vec<Vec<Below>>,
+    /// The unit it is part of.
+    unit: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Below {
+    Instance(usize),
+    /// A unit, and which child it is of the one it is in.
+    Unit {
+        unit: usize,
+        child: usize,
+    },
+}
+
+/// A unit that is being made.
+#[derive(Default)]
+struct Making {
+    graph: Graph,
+    states: Vec<Option<State>>,
+    /// Whether each clock asked about depends on [`CHANGING`].
+    unsteady: FxHashMap<Id, bool>,
+    inputs: FxHashMap<(Phase, SignalId, Range<u64>), StateId>,
+    children: Vec<usize>,
+    /// The state that stands for each output of a child.
+    taken: FxHashMap<(usize, usize), StateId>,
+    /// Which output some bits of a signal are.
+    asked: FxHashMap<(SignalId, Range<u64>), usize>,
+    outputs: Vec<Option<Id>>,
+    gives: Vec<Id>,
+    /// The instance that stands for all there are, and where each is: the
+    /// instance it is in, its place there, its first bit of what is given to
+    /// an array, and which child it is.
+    root: usize,
+    uses: Vec<(usize, usize, u64, usize)>,
+}
+
+/// The state of each unit that is [`Kind::Changing`].
+const CHANGING: StateId = StateId(0);
+
+/// Which modules are units: those that are there more than once, where this
+/// saves `least` values. One is then no small module, as what passes between
+/// two units costs more than what stays in one.
+fn units(modules: &[Module], top: ModuleId, least: u64, not: &FxHashSet<ModuleId>) -> Vec<bool> {
+    fn visit(modules: &[Module], id: ModuleId, sizes: &mut [u64], order: &mut Vec<ModuleId>) {
+        if sizes[id.index()] > 0 {
+            return;
+        }
+        let module = &modules[id.index()];
+        let mut size = 1 + module.values.len() as u64;
+        for (of, count) in below(module) {
+            visit(modules, of, sizes, order);
+            size = size.saturating_add(sizes[of.index()].saturating_mul(count));
+        }
+        sizes[id.index()] = size;
+        order.push(id);
+    }
+    let (mut sizes, mut order) = (vec![0; modules.len()], Vec::new());
+    visit(modules, top, &mut sizes, &mut order);
+    let mut copies = vec![0_u64; modules.len()];
+    let mut are = vec![false; modules.len()];
+    copies[top.index()] = 1;
+    for id in order.into_iter().rev() {
+        let at = id.index();
+        let saved = sizes[at].saturating_mul(copies[at] - 1);
+        let is_large = saved >= least && sizes[at] >= least / 20;
+        are[at] = copies[at] > 1 && is_large && !not.contains(&id);
+        let copies_of = if are[at] { 1 } else { copies[at] };
+        for (of, count) in below(&modules[at]) {
+            copies[of.index()] = copies[of.index()].saturating_add(copies_of * count);
+        }
+    }
+    are
+}
+
+/// The modules in one, and how many of each there are in an array.
+fn below(module: &Module) -> impl Iterator<Item = (ModuleId, u64)> {
+    module.instances.iter().filter_map(|it| match it.of {
+        Of::Module(id) => Some((id, count(it))),
+        Of::Unknown(_) => None,
+    })
+}
+
+fn count(of: &astli_ir::Instance) -> u64 {
+    let dims = of.dims.iter().flatten();
+    dims.map(|(left, right)| left.abs_diff(*right) + 1)
+        .product()
 }
 
 /// What drives a signal.
@@ -154,6 +258,9 @@ struct Flat<'m> {
     by_bits: &'m FxHashSet<(ModuleId, ValueId)>,
     /// Those that would have to be for what feeds itself not to.
     looped: &'m mut Vec<(ModuleId, ValueId)>,
+    /// Which modules are units, and those that can't be.
+    are_units: Vec<bool>,
+    no_units: &'m mut Vec<ModuleId>,
     /// The values that are being made, each for the one before it.
     within: Vec<(At, ValueId)>,
     /// The input at whose rising edge all registers load, if that is so.
@@ -163,27 +270,30 @@ struct Flat<'m> {
     /// What drives each signal of a module, once an instance of it is met.
     drivers: Vec<Option<Vec<Drivers>>>,
     instances: Vec<Instance<'m>>,
-    graph: Graph,
-    states: Vec<Option<State>>,
+    /// Each unit, by the module it is, but for the one that is being made,
+    /// which is `here`.
+    units: Vec<Making>,
+    unit_of: FxHashMap<ModuleId, usize>,
+    here: Making,
+    at: usize,
     made: Made,
     /// The register that each node of an instance is.
     registers: FxHashMap<(usize, usize), StateId>,
     /// Those whose next value is not made yet.
     open: Vec<(StateId, usize, usize)>,
+    /// The outputs of units that are not made yet.
+    open_outputs: Vec<(usize, usize, SignalId, Range<u64>)>,
     loops: FxHashMap<(At, ValueId, Range<u64>), StateId>,
-    inputs: FxHashMap<SignalId, StateId>,
-    /// The state that is [`Kind::Changing`].
-    changing: StateId,
-    /// Whether each clock asked about depends on that.
-    unsteady: FxHashMap<Id, bool>,
     refused: Vec<Refused>,
 }
 
-/// The design below `top`, whose input `clock` is not one of its ports.
+/// The design below `top`, whose input `clock` is not one of its ports, with
+/// a unit for each module that saves `least` values.
 pub fn flatten(
     modules: &[Module],
     top: ModuleId,
     clock: Option<&str>,
+    least: u64,
 ) -> Result<Design, Vec<Refused>> {
     let module = &modules[top.index()];
     let named = |clock: &str| {
@@ -207,17 +317,28 @@ pub fn flatten(
             // that others make, so that one flattened for it costs nothing.
             let mut by_bits = FxHashSet::default();
             let mut by_cycles = clock.is_some();
+            let mut no_units = FxHashSet::default();
             loop {
-                let mut looped = Vec::new();
+                let (mut looped, mut no) = (Vec::new(), Vec::new());
                 let only = clock.filter(|_| by_cycles);
-                let flat = Flat::new(modules, top, only, &by_bits, &mut looped);
+                let are_units = units(modules, top, least, &no_units);
+                let flat = Flat::new(
+                    modules,
+                    top,
+                    only,
+                    &by_bits,
+                    &mut looped,
+                    are_units,
+                    &mut no,
+                );
                 let Some(design) = flat.run(clock) else {
                     by_cycles = false;
                     continue;
                 };
-                let before = by_bits.len();
+                let before = by_bits.len() + no_units.len();
                 by_bits.extend(looped);
-                if by_bits.len() == before {
+                no_units.extend(no);
+                if by_bits.len() + no_units.len() == before {
                     return design;
                 }
             }
@@ -241,59 +362,101 @@ impl<'m> Flat<'m> {
         clock: Option<SignalId>,
         by_bits: &'m FxHashSet<(ModuleId, ValueId)>,
         looped: &'m mut Vec<(ModuleId, ValueId)>,
+        are_units: Vec<bool>,
+        no_units: &'m mut Vec<ModuleId>,
     ) -> Flat<'m> {
         let mut flat = Flat {
             modules,
             by_bits,
             looped,
+            are_units,
+            no_units,
             within: Vec::new(),
             clock,
             is_unfit: false,
             drivers: vec![None; modules.len()],
             instances: Vec::new(),
-            graph: Graph::default(),
-            states: vec![Some(State {
-                width: 1,
-                kind: Kind::Changing,
-            })],
-            changing: StateId(0),
-            unsteady: FxHashMap::default(),
+            units: vec![Making::default()],
+            unit_of: FxHashMap::default(),
+            here: Making::new(0),
+            at: 0,
             made: Made::default(),
             registers: FxHashMap::default(),
             open: Vec::new(),
+            open_outputs: Vec::new(),
             loops: FxHashMap::default(),
-            inputs: FxHashMap::default(),
             refused: Vec::new(),
         };
-        flat.build(top, None);
+        flat.build(top, None, 0);
         flat
     }
 
-    /// Adds an instance of `module` and those below it.
-    fn build(&mut self, module: ModuleId, parent: Option<(usize, usize, u64)>) -> usize {
+    /// Does `then` where `unit` is the one being made.
+    fn enter<R>(&mut self, unit: usize, then: impl FnOnce(&mut Self) -> R) -> R {
+        let before = std::mem::replace(&mut self.at, unit);
+        std::mem::swap(&mut self.here, &mut self.units[before]);
+        std::mem::swap(&mut self.here, &mut self.units[unit]);
+        let done = then(self);
+        std::mem::swap(&mut self.here, &mut self.units[unit]);
+        std::mem::swap(&mut self.here, &mut self.units[before]);
+        self.at = before;
+        done
+    }
+
+    /// Adds an instance of `module` and those below it to `unit`.
+    fn build(
+        &mut self,
+        module: ModuleId,
+        parent: Option<(usize, usize, u64)>,
+        unit: usize,
+    ) -> usize {
         let at = self.instances.len();
         let module = &self.modules[module.index()];
         self.instances.push(Instance {
             module,
             parent,
             children: Vec::new(),
+            unit,
         });
         if self.drivers[module.id.index()].is_none() {
             self.drivers[module.id.index()] = Some(drivers(module));
             self.judge(module, at);
         }
         for (place, instance) in module.instances.iter().enumerate() {
-            let count = (instance.dims.iter().flatten())
-                .map(|(left, right)| left.abs_diff(*right) + 1)
-                .product();
             let mut children = Vec::new();
             if let Of::Module(of) = instance.of {
-                children
-                    .extend((0..count).map(|element| self.build(of, Some((at, place, element)))));
+                let each = 0..count(instance);
+                children.extend(each.map(|element| self.below(of, (at, place, element), unit)));
             }
             self.instances[at].children.push(children);
         }
         at
+    }
+
+    /// An instance of `module` at `place`, in `unit`.
+    fn below(&mut self, module: ModuleId, place: (usize, usize, u64), unit: usize) -> Below {
+        if !self.are_units[module.index()] {
+            return Below::Instance(self.build(module, Some(place), unit));
+        }
+        let of = match self.unit_of.get(&module) {
+            Some(&of) => of,
+            None => {
+                let of = self.units.len();
+                self.unit_of.insert(module, of);
+                self.units.push(Making::new(self.instances.len()));
+                self.build(module, Some(place), of);
+                of
+            }
+        };
+        let child = self.enter(unit, |it| {
+            it.here.children.push(of);
+            it.here.children.len() - 1
+        });
+        let (instance, at, element) = place;
+        self.enter(of, |it| {
+            it.here.uses.push((instance, at, element, child));
+        });
+        Below::Unit { unit: of, child }
     }
 
     fn path(&self, mut at: usize) -> String {
@@ -389,36 +552,49 @@ impl<'m> Flat<'m> {
                 value,
             });
         }
-        while let Some((state, instance, node)) = self.open.pop() {
+        loop {
             if self.is_unfit {
                 return None;
             }
-            let kind = self.register(state, instance, node);
-            let width = match kind {
-                Kind::Register { next, .. } => self.graph.width(next),
-                _ => unreachable!("a register is one"),
-            };
-            self.states[state.index()] = Some(State { width, kind });
-        }
-        if self.is_unfit {
-            return None;
+            if let Some((state, instance, node)) = self.open.pop() {
+                self.enter(self.instances[instance].unit, |it| {
+                    let kind = it.register(state, instance, node);
+                    let width = match kind {
+                        Kind::Register { next, .. } => it.here.graph.width(next),
+                        _ => unreachable!("a register is one"),
+                    };
+                    it.here.states[state.index()] = Some(State { width, kind });
+                });
+            } else if let Some((unit, output, signal, bits)) = self.open_outputs.pop() {
+                self.enter(unit, |it| {
+                    let at = At {
+                        phase: Phase::Low,
+                        instance: it.here.root,
+                    };
+                    it.here.outputs[output] = Some(it.signal(at, signal, bits));
+                });
+            } else {
+                break;
+            }
         }
         if !self.refused.is_empty() {
             return Some(Err(self.refused));
         }
-        let states = self.states.into_iter();
+        let clock = pulsed.and_then(|it| self.here.inputs.get(&(Phase::Low, it, 0..1)).copied());
+        self.units[0] = self.here;
+        let units: Vec<Unit> = self.units.into_iter().map(Making::made).collect();
         Some(Ok(Design {
-            graph: self.graph,
-            states: states.map(|it| it.expect("each is made")).collect(),
+            resets_across: resets_across(&units),
+            units,
             ports,
-            clock: pulsed.and_then(|it| self.inputs.get(&it).copied()),
+            clock,
             by_cycles: self.clock.is_some(),
         }))
     }
 
     fn add_state(&mut self, state: Option<State>) -> StateId {
-        self.states.push(state);
-        StateId(self.states.len() as u32 - 1)
+        self.here.states.push(state);
+        StateId(self.here.states.len() as u32 - 1)
     }
 
     /// What the register at `node` of `instance` does at an edge.
@@ -448,38 +624,43 @@ impl<'m> Flat<'m> {
             let clock = self.whole(at(phase), clock);
             match edge {
                 Edge::Pos => clock,
-                Edge::Neg => self.graph.not(clock),
+                Edge::Neg => self.here.graph.not(clock),
             }
         });
         // A constant has no edge.
-        let is_clocked = self.graph.known(before).is_none() || before != after;
+        let is_clocked = self.here.graph.known(before).is_none() || before != after;
         let is_looked_at = is_clocked && self.clock.is_none();
         let mut loads = after;
         if is_looked_at {
-            loads = self.graph.filled(Bit::One, 1);
-        } else if !self.graph.is(before, Bit::Zero) {
+            loads = self.here.graph.filled(Bit::One, 1);
+        } else if !self.here.graph.is(before, Bit::Zero) {
             self.is_unfit |= is_clocked;
-            loads = self.graph.filled(Bit::Zero, 1);
+            loads = self.here.graph.filled(Bit::Zero, 1);
         }
         // It is gated by what may change while the clock is high.
         self.is_unfit |= self.is_unsteady(loads);
         if let Some(enable) = enable {
             let enable = self.whole(at(Phase::Low), enable);
-            loads = self.graph.binary(astli_ir::Binary::And, loads, enable);
+            loads = self.here.graph.binary(astli_ir::Binary::And, loads, enable);
         }
         let data = self.whole(at(Phase::Low), data);
-        let held = self.graph.state(state, self.graph.width(data));
-        let next = self.graph.mux(loads, data, held);
+        let held = self.here.graph.state(state, self.here.graph.width(data));
+        let next = self.here.graph.mux(loads, data, held);
         let reset = reset.map(|it| {
             let signal = self.whole(at(Phase::Low), it.signal);
             let held = Held {
                 when: match it.edge {
                     Edge::Pos => signal,
-                    Edge::Neg => self.graph.not(signal),
+                    Edge::Neg => self.here.graph.not(signal),
                 },
                 value: self.whole(at(Phase::Low), it.value),
             };
             if self.depends(held.value, |_| true) {
+                // It may be one that each instance has another of.
+                if self.at != 0 {
+                    let unit = self.instances[self.here.root].module.id;
+                    self.no_units.push(unit);
+                }
                 let why = "an asynchronous reset to a value that is no constant";
                 self.refuse(instance, Some(node.source), why);
             }
@@ -495,10 +676,12 @@ impl<'m> Flat<'m> {
     /// `bits` of a signal.
     fn signal(&mut self, at: At, signal: SignalId, bits: Range<u64>) -> Id {
         let Instance { module, parent, .. } = self.instances[at.instance];
+        let is_unit = self.at > 0 && at.instance == self.here.root;
         // The ports are the first signals.
         let port = module.ports.get(signal.index());
         if port.is_some_and(|it| it.direction == Direction::Input) {
             return match parent {
+                _ if is_unit => self.unit_input(at, signal, bits),
                 Some((parent, place, element)) => {
                     self.input(at, signal, bits, (parent, place, element))
                 }
@@ -510,7 +693,7 @@ impl<'m> Flat<'m> {
         if *clash {
             let why = format!("more than one thing drives `{}`", module[signal].name);
             self.refuse(at.instance, None, why);
-            return self.graph.undef((bits.end - bits.start) as u32);
+            return self.here.graph.undef((bits.end - bits.start) as u32);
         }
         let first = each.partition_point(|it| it.bits.end <= bits.start);
         let drivers: Vec<Driver> = (each[first..].iter())
@@ -521,7 +704,7 @@ impl<'m> Flat<'m> {
         let mut low = bits.start;
         for driver in drivers {
             if driver.bits.start > low {
-                parts.push(self.graph.undef((driver.bits.start - low) as u32));
+                parts.push(self.here.graph.undef((driver.bits.start - low) as u32));
             }
             let from = low.max(driver.bits.start);
             low = bits.end.min(driver.bits.end);
@@ -529,28 +712,78 @@ impl<'m> Flat<'m> {
             parts.push(self.driven(at, driver.by, from - start..low - start));
         }
         if low < bits.end {
-            parts.push(self.graph.undef((bits.end - low) as u32));
+            parts.push(self.here.graph.undef((bits.end - low) as u32));
         }
-        self.graph.concat(parts)
+        self.here.graph.concat(parts)
     }
 
     fn top_input(&mut self, at: At, signal: SignalId, bits: Range<u64>) -> Id {
         if Some(signal) == self.clock {
             let high = at.phase == Phase::High;
-            return self.graph.filled(high.into(), 1);
+            return self.here.graph.filled(high.into(), 1);
         }
         let width = width(self.instances[0].module, signal) as u32;
-        let state = match self.inputs.get(&signal) {
-            Some(&state) => state,
-            None => {
-                let kind = Kind::Input;
-                let state = self.add_state(Some(State { width, kind }));
-                self.inputs.insert(signal, state);
-                state
-            }
-        };
-        let whole = self.graph.state(state, width);
+        let state = self.input_at(Phase::Low, signal, 0..width.into());
+        let whole = self.here.graph.state(state, width);
         self.cut(whole, bits)
+    }
+
+    /// The state that some bits of an input are.
+    fn input_at(&mut self, phase: Phase, signal: SignalId, bits: Range<u64>) -> StateId {
+        let width = (bits.end - bits.start) as u32;
+        let key = (phase, signal, bits);
+        if let Some(&state) = self.here.inputs.get(&key) {
+            return state;
+        }
+        let kind = Kind::Input;
+        let state = self.add_state(Some(State { width, kind }));
+        self.here.inputs.insert(key, state);
+        state
+    }
+
+    /// `bits` of an input of a unit: a state, which each that has the unit
+    /// in it gives a value of its own, or a constant that all give it.
+    fn unit_input(&mut self, at: At, signal: SignalId, bits: Range<u64>) -> Id {
+        let width = (bits.end - bits.start) as u32;
+        if let Some(&state) = (self.here.inputs).get(&(at.phase, signal, bits.clone())) {
+            return self.here.graph.state(state, width);
+        }
+        let mut given = Vec::new();
+        let mut known: Option<Option<Bits>> = None;
+        let mut any_unsteady = false;
+        for (instance, place, element, child) in self.here.uses.clone() {
+            let unit = self.instances[instance].unit;
+            let (value, constant, is_unsteady) = self.enter(unit, |it| {
+                let instance = At { instance, ..at };
+                let module = it.instances[at.instance].module;
+                let value = it.given(module, instance, signal, bits.clone(), place, element);
+                let is_unsteady = at.phase == Phase::High && it.is_unsteady(value);
+                (value, it.here.graph.known(value).cloned(), is_unsteady)
+            });
+            any_unsteady |= is_unsteady;
+            given.push((unit, child, value));
+            match &known {
+                None => known = Some(constant),
+                Some(before) if *before != constant => known = Some(None),
+                Some(_) => {}
+            }
+        }
+        if let Some(Some(constant)) = known {
+            return self.here.graph.constant(constant);
+        }
+        if any_unsteady {
+            // That a clock depends on it is only seen where it is made.
+            self.no_units.push(self.instances[at.instance].module.id);
+            return self.here.graph.undef(width);
+        }
+        let state = self.input_at(at.phase, signal, bits);
+        for (unit, child, value) in given {
+            self.enter(unit, |it| {
+                let give = it.here.graph.give(child as u32, state, value);
+                it.here.gives.push(give);
+            });
+        }
+        self.here.graph.state(state, width)
     }
 
     /// `bits` of the input `signal` of an instance: those of what its parent
@@ -563,21 +796,35 @@ impl<'m> Flat<'m> {
         (parent, place, element): (usize, usize, u64),
     ) -> Id {
         let module = self.instances[at.instance].module;
+        let at = At {
+            instance: parent,
+            ..at
+        };
+        self.given(module, at, signal, bits, place, element)
+    }
+
+    /// `bits` of what the instance at `at` gives the input `signal` of an
+    /// element of the instance at `place` in it, one of `module`.
+    fn given(
+        &mut self,
+        module: &Module,
+        at: At,
+        signal: SignalId,
+        bits: Range<u64>,
+        place: usize,
+        element: u64,
+    ) -> Id {
         let name = &module[signal].name;
-        let connections = &self.instances[parent].module.instances[place].connections;
+        let connections = &self.instances[at.instance].module.instances[place].connections;
         match connections.iter().find(|it| it.port == *name) {
             Some(connection) => {
                 let Link::In(value) = connection.link else {
                     unreachable!("an input is given a value");
                 };
                 let low = element * width(module, signal);
-                let at = At {
-                    instance: parent,
-                    ..at
-                };
                 self.value(at, value, low + bits.start..low + bits.end)
             }
-            None => self.graph.undef((bits.end - bits.start) as u32),
+            None => self.here.graph.undef((bits.end - bits.start) as u32),
         }
     }
 
@@ -602,18 +849,19 @@ impl<'m> Flat<'m> {
                 NodeKind::Reg { data, .. } => (node, data),
                 NodeKind::Opaque(it) => {
                     self.refuse(at.instance, Some(it.source), opaque(it.why));
-                    return self.graph.undef((bits.end - bits.start) as u32);
+                    return self.here.graph.undef((bits.end - bits.start) as u32);
                 }
                 NodeKind::Simulation => unreachable!("it drives nothing"),
             },
         };
         if at.phase == Phase::High {
             return self
+                .here
                 .graph
-                .state(self.changing, (bits.end - bits.start) as u32);
+                .state(CHANGING, (bits.end - bits.start) as u32);
         }
         let state = self.register_at(at.instance, node);
-        let whole = self.graph.state(state, module[value].width as u32);
+        let whole = self.here.graph.state(state, module[value].width as u32);
         self.cut(whole, bits)
     }
 
@@ -638,11 +886,11 @@ impl<'m> Flat<'m> {
         bits: Range<u64>,
     ) -> Id {
         let width = self.instances[at.instance].module[data].width as u32;
-        let held = self.graph.state(state, width);
+        let held = self.here.graph.state(state, width);
         let held = self.cut(held, bits.clone());
         let open = self.whole(at, enable);
         let data = self.value(at, data, bits);
-        self.graph.mux(open, data, held)
+        self.here.graph.mux(open, data, held)
     }
 
     /// `bits` of a latch of a design that runs by cycles, which is one that is
@@ -651,24 +899,24 @@ impl<'m> Flat<'m> {
     fn latch(&mut self, at: At, enable: ValueId, data: ValueId, bits: Range<u64>) -> Id {
         let phase = |phase| At { phase, ..at };
         let open = self.whole(phase(Phase::Low), enable);
-        self.is_unfit |= !self.graph.is(open, Bit::One);
+        self.is_unfit |= !self.here.graph.is(open, Bit::One);
         let width = (bits.end - bits.start) as u32;
         let before = self.value(phase(Phase::Low), data, bits);
         if at.phase == Phase::Low {
             return before;
         }
         let open = self.whole(at, enable);
-        let changing = self.graph.state(self.changing, width);
-        self.graph.mux(open, changing, before)
+        let changing = self.here.graph.state(CHANGING, width);
+        self.here.graph.mux(open, changing, before)
     }
 
     /// Whether `clock` depends on what may change while the clock is high.
     fn is_unsteady(&mut self, clock: Id) -> bool {
-        if let Some(&known) = self.unsteady.get(&clock) {
+        if let Some(&known) = self.here.unsteady.get(&clock) {
             return known;
         }
-        let found = self.depends(clock, |state| state == self.changing);
-        self.unsteady.insert(clock, found);
+        let found = self.depends(clock, |state| state == CHANGING);
+        self.here.unsteady.insert(clock, found);
         found
     }
 
@@ -677,9 +925,9 @@ impl<'m> Flat<'m> {
         let mut seen = FxHashSet::default();
         let mut open = vec![value];
         while let Some(id) = open.pop() {
-            match self.graph[id].op {
+            match self.here.graph[id].op {
                 Op::State(state) if is(state) => return true,
-                _ if seen.insert(id) => self.graph[id].op.operands(|it| open.push(it)),
+                _ if seen.insert(id) => self.here.graph[id].op.operands(|it| open.push(it)),
                 _ => {}
             }
         }
@@ -692,7 +940,10 @@ impl<'m> Flat<'m> {
         let of = &self.instances[at.instance];
         let port = &of.module.instances[instance].connections[connection].port;
         let children = of.children[instance].clone();
-        let module = self.instances[children[0]].module;
+        let module = match children[0] {
+            Below::Instance(at) => self.instances[at].module,
+            Below::Unit { unit, .. } => self.instances[self.units[unit].root].module,
+        };
         let mut ports = module.ports.iter();
         let signal = ports
             .find(|it| module[it.signal].name == *port)
@@ -704,14 +955,49 @@ impl<'m> Flat<'m> {
         while low < bits.end {
             let (element, from) = (low / width, low % width);
             let to = width.min(from + bits.end - low);
-            let at = At {
-                instance: children[element as usize],
-                ..at
-            };
-            parts.push(self.signal(at, signal, from..to));
+            parts.push(match children[element as usize] {
+                Below::Instance(instance) => self.signal(At { instance, ..at }, signal, from..to),
+                Below::Unit { unit, child } => {
+                    self.unit_output(at.phase, unit, child, signal, from..to)
+                }
+            });
             low += to - from;
         }
-        self.graph.concat(parts)
+        self.here.graph.concat(parts)
+    }
+
+    /// `bits` of what a unit gives out.
+    fn unit_output(
+        &mut self,
+        phase: Phase,
+        unit: usize,
+        child: usize,
+        signal: SignalId,
+        bits: Range<u64>,
+    ) -> Id {
+        let width = (bits.end - bits.start) as u32;
+        if phase == Phase::High {
+            let root = self.units[unit].root;
+            self.no_units.push(self.instances[root].module.id);
+            return self.here.graph.undef(width);
+        }
+        let of = &mut self.units[unit];
+        let output = *of.asked.entry((signal, bits.clone())).or_insert_with(|| {
+            of.outputs.push(None);
+            let output = of.outputs.len() - 1;
+            self.open_outputs.push((unit, output, signal, bits));
+            output
+        });
+        let state = match self.here.taken.get(&(child, output)) {
+            Some(&state) => state,
+            None => {
+                let kind = Kind::Output { child, output };
+                let state = self.add_state(Some(State { width, kind }));
+                self.here.taken.insert((child, output), state);
+                state
+            }
+        };
+        self.here.graph.state(state, width)
     }
 
     fn whole(&mut self, at: At, value: ValueId) -> Id {
@@ -721,7 +1007,7 @@ impl<'m> Flat<'m> {
 
     fn cut(&mut self, of: Id, bits: Range<u64>) -> Id {
         let width = (bits.end - bits.start) as u32;
-        self.graph.extract(of, bits.start as u32, width)
+        self.here.graph.extract(of, bits.start as u32, width)
     }
 
     /// `bits` of a value. Of what only carries bits no others are asked for,
@@ -733,9 +1019,9 @@ impl<'m> Flat<'m> {
         match &of.op {
             Word::Constant(known) => {
                 let bits = known.slice(bits.start as i64, (bits.end - bits.start) as u32);
-                return self.graph.constant(bits);
+                return self.here.graph.constant(bits);
             }
-            Word::Undef => return self.graph.undef((bits.end - bits.start) as u32),
+            Word::Undef => return self.here.graph.undef((bits.end - bits.start) as u32),
             Word::Extract { of, low } => {
                 return self.value(at, *of, low + bits.start..low + bits.end);
             }
@@ -761,7 +1047,7 @@ impl<'m> Flat<'m> {
                         state
                     }
                 };
-                return self.graph.state(state, width);
+                return self.here.graph.state(state, width);
             }
             None => {}
         }
@@ -770,8 +1056,8 @@ impl<'m> Flat<'m> {
         let made = self.op(at, value, bits);
         self.within.pop();
         if let Some(state) = self.loops.get(&key) {
-            self.states[state.index()] = Some(State {
-                width: self.graph.width(made),
+            self.here.states[state.index()] = Some(State {
+                width: self.here.graph.width(made),
                 kind: Kind::Loop { next: made },
             });
         }
@@ -822,15 +1108,15 @@ impl<'m> Flat<'m> {
                     }
                     low = end;
                 }
-                self.graph.concat(taken)
+                self.here.graph.concat(taken)
             }
             Word::Not(of) => {
                 let of = self.value(at, *of, bits);
-                self.graph.not(of)
+                self.here.graph.not(of)
             }
             Word::Parity(of) => {
                 let of = self.whole(at, *of);
-                self.graph.parity(of)
+                self.here.graph.parity(of)
             }
             Word::Binary {
                 op: op @ (Binary::And | Binary::Or | Binary::Xor),
@@ -840,19 +1126,19 @@ impl<'m> Flat<'m> {
                 let lhs = self.value(at, *lhs, bits.clone());
                 // What a tied-off operand rules out may be a loop.
                 let decided = match op {
-                    Binary::And => self.graph.is(lhs, Bit::Zero),
-                    Binary::Or => self.graph.is(lhs, Bit::One),
+                    Binary::And => self.here.graph.is(lhs, Bit::Zero),
+                    Binary::Or => self.here.graph.is(lhs, Bit::One),
                     _ => false,
                 };
                 if decided {
                     return lhs;
                 }
                 let rhs = self.value(at, *rhs, bits);
-                self.graph.binary(*op, lhs, rhs)
+                self.here.graph.binary(*op, lhs, rhs)
             }
             Word::Binary { op, lhs, rhs } => {
                 let (lhs, rhs) = (self.whole(at, *lhs), self.whole(at, *rhs));
-                self.graph.binary(*op, lhs, rhs)
+                self.here.graph.binary(*op, lhs, rhs)
             }
             // The first arm that holds counts, `unique` or not.
             Word::Mux { arms, other, .. } => {
@@ -861,17 +1147,17 @@ impl<'m> Flat<'m> {
                 let mut last = *other;
                 for arm in arms {
                     let select = self.whole(at, arm.select);
-                    if self.graph.is(select, Bit::One) {
+                    if self.here.graph.is(select, Bit::One) {
                         last = arm.then;
                         break;
                     }
-                    if !self.graph.is(select, Bit::Zero) {
+                    if !self.here.graph.is(select, Bit::Zero) {
                         taken.push((select, self.value(at, arm.then, bits.clone())));
                     }
                 }
                 let last = self.value(at, last, bits);
                 (taken.into_iter().rev()).fold(last, |other, (select, then)| {
-                    self.graph.mux(select, then, other)
+                    self.here.graph.mux(select, then, other)
                 })
             }
             Word::Pick {
@@ -880,7 +1166,9 @@ impl<'m> Flat<'m> {
                 row: rows,
             } => {
                 let (from, row) = (self.whole(at, *from), self.whole(at, *row));
-                self.graph.pick(from, row, *rows as u32, of.width as u32)
+                self.here
+                    .graph
+                    .pick(from, row, *rows as u32, of.width as u32)
             }
             Word::Put {
                 of,
@@ -891,10 +1179,91 @@ impl<'m> Flat<'m> {
             } => {
                 let (of, row) = (self.whole(at, *of), self.whole(at, *row));
                 let with = self.whole(at, *with);
-                self.graph.put(of, row, *rows as u32, *low as u32, with)
+                self.here
+                    .graph
+                    .put(of, row, *rows as u32, *low as u32, with)
             }
         }
     }
+}
+
+impl Making {
+    fn new(root: usize) -> Making {
+        let changing = State {
+            width: 1,
+            kind: Kind::Changing,
+        };
+        Making {
+            states: vec![Some(changing)],
+            root,
+            ..Making::default()
+        }
+    }
+
+    fn made(self) -> Unit {
+        let states = self.states.into_iter();
+        let outputs = self.outputs.into_iter();
+        Unit {
+            graph: self.graph,
+            states: states.map(|it| it.expect("each is made")).collect(),
+            outputs: outputs.map(|it| it.expect("each is made")).collect(),
+            children: self.children,
+            gives: self.gives,
+        }
+    }
+}
+
+/// Whether a register of a unit is reset by more than an input of the top: a
+/// reset that another register drives then takes hold as all is computed.
+fn resets_across(units: &[Unit]) -> bool {
+    fn is_plain(units: &[Unit], unit: usize, input: StateId) -> bool {
+        let gives = units.iter().enumerate().flat_map(|(parent, of)| {
+            let of_it = of
+                .gives
+                .iter()
+                .filter_map(move |&id| match of.graph[id].op {
+                    Op::Give {
+                        child,
+                        input: to,
+                        of: value,
+                    } if of.children[child as usize] == unit && to == input => Some(value),
+                    _ => None,
+                });
+            of_it.map(move |value| (parent, value))
+        });
+        unit == 0
+            || (gives.into_iter()).all(|(parent, value)| match units[parent].graph[value].op {
+                Op::State(state)
+                    if matches!(units[parent].states[state.index()].kind, Kind::Input) =>
+                {
+                    is_plain(units, parent, state)
+                }
+                _ => false,
+            })
+    }
+    units.iter().enumerate().skip(1).any(|(place, unit)| {
+        let mut open: Vec<Id> = (unit.states.iter())
+            .filter_map(|it| match it.kind {
+                Kind::Register { reset, .. } => reset.map(|it| it.when),
+                _ => None,
+            })
+            .collect();
+        let mut seen = FxHashSet::default();
+        while let Some(id) = open.pop() {
+            match unit.graph[id].op {
+                _ if !seen.insert(id) => {}
+                Op::State(state) => {
+                    if matches!(unit.states[state.index()].kind, Kind::Input)
+                        && !is_plain(units, place, state)
+                    {
+                        return true;
+                    }
+                }
+                ref op => op.operands(|of| open.push(of)),
+            }
+        }
+        false
+    })
 }
 
 /// What drives each signal of `module`.

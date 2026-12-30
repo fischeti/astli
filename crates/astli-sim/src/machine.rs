@@ -14,43 +14,52 @@ use rustc_hash::FxHashMap;
 
 use crate::activity::Activity;
 use crate::code::Task;
-use crate::flat::Design;
+use crate::flat::{Design, Kind};
 use crate::graph::{Id, StateId};
-use crate::plan::{Flags, Plan};
+use crate::plan::{Flags, Plan, Step};
 use crate::{c, jit};
 
 /// What each function is: it is given the memory, and says whether it
 /// changed a state that others are computed from.
 pub type Function = unsafe extern "C" fn(*mut u64) -> u64;
 
+/// A function, and where the memory of the instance it is for begins.
+type Call = (Function, usize);
+
 pub struct Machine {
     /// Never resized: some of its words point to others.
     pub memory: Vec<u64>,
-    /// Where each state is.
-    pub states: Vec<usize>,
-    /// The flags of the parts that read each state.
+    /// Where each state of the top is.
+    states: Vec<usize>,
+    /// The flags of the parts that read each.
     readers: Vec<Flags>,
     is_read: Vec<bool>,
-    /// How many words of flags the memory begins with.
-    flags: usize,
+    /// Where the flags are, and how many words.
+    flags: Vec<(usize, usize)>,
     /// Where what is drawn from a seed is, and how many bits: what each
     /// register holds at first, and each value that is not defined.
     pub drawn: Vec<(usize, u32)>,
+    /// Those that are registers.
+    pub registers: Vec<(usize, u32)>,
     /// Where each output is.
     outputs: FxHashMap<Id, usize>,
     /// Makes every value.
-    compute: Vec<Function>,
+    compute: Vec<Call>,
+    /// The words of flags that something sets after what they are for ran.
+    late: Vec<usize>,
     /// Finds which clocks rose, and whether one did.
-    look: Function,
+    look: Vec<Call>,
     /// Gives the registers without a clock what they hold next.
-    step: Vec<Function>,
+    step: Vec<Call>,
     /// As that, those whose clock rose.
-    clock: Vec<Function>,
+    clock: Vec<Call>,
     /// Gives the registers of each reset that is active its value.
-    reset: Function,
+    reset: Vec<Call>,
     /// Gives each loop what it feeds itself with.
-    feed: Function,
-    pub activity: Option<Activity>,
+    feed: Vec<Call>,
+    /// Of each unit, and where the instances of each begin.
+    pub activity: Option<Vec<Activity>>,
+    begins: Vec<Vec<usize>>,
     /// What the functions are in, for as long as they may run.
     _code: Box<dyn Any>,
 }
@@ -66,7 +75,116 @@ pub enum How<'a> {
     /// As that, but it records which values change.
     Recording,
     /// Through C in a directory, by what was recorded.
-    Optimized(&'a Path, Option<&'a Activity>),
+    Optimized(&'a Path, Option<&'a [Activity]>),
+}
+
+/// Which functions do what for a unit, by their places.
+#[derive(Default)]
+struct Functions {
+    compute: Vec<usize>,
+    take: Vec<usize>,
+    look: Vec<usize>,
+    step: Vec<usize>,
+    clock: Vec<usize>,
+    reset: Vec<usize>,
+    feed: Vec<usize>,
+}
+
+/// The plan of each unit, after those of the units in it.
+fn plans<'d>(design: &'d Design, activity: Option<&[Activity]>, keep_all: bool) -> Vec<Plan<'d>> {
+    let ports: Vec<Id> = design.ports.iter().map(|it| it.value).collect();
+    let mut plans: Vec<Option<Plan>> = design.units.iter().map(|_| None).collect();
+    let mut open = vec![0];
+    while let Some(&at) = open.last() {
+        let unit = &design.units[at];
+        let before = open.len();
+        open.extend(unit.children.iter().filter(|&&it| plans[it].is_none()));
+        if open.len() > before {
+            continue;
+        }
+        open.pop();
+        if plans[at].is_none() {
+            let children: Vec<&Plan> = (unit.children.iter())
+                .map(|&it| plans[it].as_ref().expect("it is made before"))
+                .collect();
+            let read = if at == 0 { &ports } else { &unit.outputs };
+            let activity = activity.map(|it| &it[at]);
+            let plan = Plan::new(unit, &children, activity, keep_all, read, at == 0);
+            plans[at] = Some(plan);
+        }
+    }
+    let plans = plans.into_iter();
+    plans.map(|it| it.expect("each is in another")).collect()
+}
+
+/// Puts the functions of every instance in the order they run in.
+struct Schedule<'p> {
+    plans: &'p [Plan<'p>],
+    functions: Vec<Functions>,
+    made: Vec<Function>,
+    /// When the flags of each word are read.
+    read: FxHashMap<usize, usize>,
+    /// When some of a word are set.
+    set: Vec<(usize, usize)>,
+}
+
+impl Schedule<'_> {
+    /// Every instance below one of `unit` at `begin`, those within it first.
+    fn instances(&self, unit: usize, begin: usize, to: &mut Vec<(usize, usize)>) {
+        let plan = &self.plans[unit];
+        for (&child, &at) in plan.unit.children.iter().zip(&plan.children) {
+            self.instances(child, begin + at as usize / 8, to);
+        }
+        to.push((unit, begin));
+    }
+
+    fn compute(&mut self, unit: usize, begin: usize, class: usize, to: &mut Vec<Call>) {
+        let plans = self.plans;
+        let plan = &plans[unit];
+        for &step in &plan.classes[class].steps {
+            let function = match step {
+                Step::Child { child, class } => {
+                    let at = begin + plan.children[child] as usize / 8;
+                    self.compute(plan.unit.children[child], at, class, to);
+                    continue;
+                }
+                Step::Compute(at) => {
+                    self.read.insert(begin + at, to.len());
+                    for id in plan.functions[at].iter().flat_map(|it| &it.values) {
+                        let given = plan.gives.get(id).map(|it| &it.1);
+                        for flags in given.into_iter().chain(plan.wakes.get(id)) {
+                            self.sets(begin, flags, to.len());
+                        }
+                    }
+                    self.functions[unit].compute[at]
+                }
+                Step::Take(child) => {
+                    for (state, flags) in plan.unit.states.iter().zip(&plan.readers) {
+                        if matches!(state.kind, Kind::Output { child: of, .. } if of == child) {
+                            self.sets(begin, flags, to.len());
+                        }
+                    }
+                    self.functions[unit].take[child]
+                }
+            };
+            to.push((self.made[function], begin));
+        }
+    }
+
+    fn sets(&mut self, begin: usize, flags: &Flags, now: usize) {
+        let words = flags.iter().map(|it| begin + it.0 as usize / 8);
+        self.set.extend(words.map(|word| (word, now)));
+    }
+
+    /// The words that are set after they are read.
+    fn late(&self) -> Vec<usize> {
+        let set = self.set.iter();
+        let late = set.filter(|(word, now)| self.read.get(word).is_some_and(|it| it < now));
+        let mut late: Vec<usize> = late.map(|it| it.0).collect();
+        late.sort_unstable();
+        late.dedup();
+        late
+    }
 }
 
 impl Machine {
@@ -76,51 +194,123 @@ impl Machine {
             How::Optimized(dir, activity) => (activity, Some(dir)),
         };
         let is_recorded = matches!(how, How::Recording);
-        let plan = Plan::new(design, activity, is_recorded);
-        let mut tasks: Vec<Task> = (0..plan.functions.len()).map(Task::Compute).collect();
-        tasks.push(Task::Look);
-        let copied = plan.loaded.iter().map(|it| (it.clock, Task::Copy(it)));
-        let loaded = plan.registers.iter().map(|it| (it.clock, Task::Load(it)));
-        let mut loads: Vec<_> = copied.chain(loaded).collect();
-        loads.sort_by_key(|it| it.0.is_some());
-        let steps = loads.partition_point(|it| it.0.is_none());
-        tasks.extend(loads.into_iter().map(|it| it.1));
-        // Those active at the edge, which it may end.
-        tasks.extend([Task::HoldAtEdge, Task::Hold, Task::Feed]);
-        let (mut functions, code) = match dir {
-            None => jit::compile(&plan, &tasks),
-            Some(dir) => c::compile(&plan, &tasks, dir)?,
+        let plans = plans(design, activity, is_recorded);
+
+        let mut tasks = Vec::new();
+        let mut functions = Vec::new();
+        for plan in &plans {
+            let mut of = Functions::default();
+            let mut add = |task| {
+                tasks.push((plan, task));
+                tasks.len() - 1
+            };
+            let computed = 0..plan.functions.len();
+            of.compute = computed.map(|it| add(Task::Compute(it))).collect();
+            let children = 0..plan.children.len();
+            of.take = children.map(|it| add(Task::Take(it))).collect();
+            if !plan.clocks.is_empty() {
+                of.look.push(add(Task::Look));
+            }
+            let loaded = plan.loaded.iter().map(|it| (it.clock, Task::Copy(it)));
+            let flagged = plan.registers.iter().map(|it| (it.clock, Task::Load(it)));
+            for (clock, task) in loaded.chain(flagged) {
+                match clock {
+                    None => of.step.push(add(task)),
+                    Some(_) => of.clock.push(add(task)),
+                }
+            }
+            if !plan.resets().is_empty() {
+                // Those active at the edge, which it may end.
+                of.clock.push(add(Task::HoldAtEdge));
+                of.reset.push(add(Task::Hold));
+            }
+            if !plan.loops.is_empty() {
+                of.feed.push(add(Task::Feed));
+            }
+            functions.push(of);
+        }
+        let (made, code) = match dir {
+            None => jit::compile(&tasks),
+            Some(dir) => c::compile(&tasks, dir)?,
         };
-        let [reset, feed] = [functions.len() - 2, functions.len() - 1].map(|at| functions[at]);
-        functions.truncate(functions.len() - 2);
-        let clock = functions.split_off(plan.functions.len() + 1 + steps);
-        let step = functions.split_off(plan.functions.len() + 1);
-        let look = functions.pop().expect("one more than computes");
+
+        let mut schedule = Schedule {
+            plans: &plans,
+            functions,
+            made,
+            read: FxHashMap::default(),
+            set: Vec::new(),
+        };
+        let mut instances = Vec::new();
+        schedule.instances(0, 0, &mut instances);
+        let all = |of: fn(&Functions) -> &Vec<usize>| -> Vec<Call> {
+            let calls = instances.iter().flat_map(|&(unit, begin)| {
+                let functions = of(&schedule.functions[unit]).iter();
+                functions.map(move |&it| (it, begin))
+            });
+            calls
+                .map(|(it, begin)| (schedule.made[it], begin))
+                .collect()
+        };
+        // An edge may have changed what a child gives out.
+        let mut compute = all(|it| &it.take);
+        let look = all(|it| &it.look);
+        let step = all(|it| &it.step);
+        let clock = all(|it| &it.clock);
+        let reset = all(|it| &it.reset);
+        let feed = all(|it| &it.feed);
+        for class in 0..plans[0].classes.len() {
+            schedule.compute(0, 0, class, &mut compute);
+        }
+
+        let mut memory = vec![0; plans[0].size as usize / 8];
+        let mut begins = vec![Vec::new(); plans.len()];
+        let (mut flags, mut drawn, mut registers) = (Vec::new(), Vec::new(), Vec::new());
+        for &(unit, begin) in &instances {
+            let plan = &plans[unit];
+            plan.begin(&mut memory[begin..]);
+            begins[unit].push(begin);
+            flags.push((begin, plan.flags));
+            drawn.extend(plan.drawn().map(|(at, width)| (begin + at, width)));
+            registers.extend(plan.unit.registers().map(|it| {
+                let width = plan.unit.states[it.index()].width;
+                (begin + plan.states[it.index()] as usize / 8, width)
+            }));
+        }
+        let top = &plans[0];
         Ok(Machine {
-            memory: plan.memory(),
-            states: plan.states.iter().map(|&at| at as usize / 8).collect(),
-            flags: plan.flags,
-            drawn: plan.drawn().collect(),
+            memory,
+            states: top.states.iter().map(|&at| at as usize / 8).collect(),
+            readers: top.readers.clone(),
+            is_read: top.is_read.clone(),
+            flags,
+            drawn,
+            registers,
             outputs: (design.ports.iter())
-                .map(|it| (it.value, plan.place(it.value) as usize / 8))
+                .map(|it| (it.value, top.place(it.value) as usize / 8))
                 .collect(),
-            compute: functions,
+            compute,
+            late: schedule.late(),
             look,
             step,
             clock,
             reset,
             feed,
-            activity: is_recorded.then(|| Activity::new(&plan)),
-            readers: plan.readers,
-            is_read: plan.is_read,
+            activity: is_recorded.then(|| plans.iter().map(Activity::new).collect()),
+            begins,
             _code: code,
         })
     }
 
-    fn run(&mut self, function: Function) -> bool {
-        // SAFETY: the code reads and writes the words the plan laid out,
-        // which are all in `memory`.
-        unsafe { function(self.memory.as_mut_ptr()) != 0 }
+    /// Whether one of `calls` says so.
+    fn run(memory: &mut [u64], calls: &[Call]) -> bool {
+        let mut any = 0;
+        for &(function, begin) in calls {
+            // SAFETY: the code reads and writes the words that the plan of
+            // its unit laid out, which are all in `memory` from there on.
+            any |= unsafe { function(memory.as_mut_ptr().add(begin)) };
+        }
+        any != 0
     }
 
     /// Where the words of `output` are.
@@ -148,45 +338,50 @@ impl Machine {
 
     /// Has everything computed again.
     pub fn forget(&mut self) {
-        self.memory[..self.flags].fill(u64::MAX);
+        for &(at, words) in &self.flags {
+            self.memory[at..][..words].fill(u64::MAX);
+        }
     }
 
-    /// Computes every value that something it is made of has changed for.
-    pub fn compute(&mut self) {
-        for at in 0..self.compute.len() {
-            self.run(self.compute[at]);
+    /// Computes every value that something it is made of has changed for, and
+    /// says whether there may be more.
+    pub fn compute(&mut self) -> bool {
+        Self::run(&mut self.memory, &self.compute);
+        self.late.iter().any(|&at| self.memory[at] != 0)
+    }
+
+    /// Looks at the memory for what is recorded.
+    pub fn record(&mut self) {
+        for (activity, begins) in self.activity.iter_mut().flatten().zip(&self.begins) {
+            activity.look(&self.memory, begins);
         }
     }
 
     /// Whether a clock rose since this was last asked. The registers of those
     /// that did load at the next [`clock`](Self::clock).
     pub fn look(&mut self) -> bool {
-        self.run(self.look)
+        Self::run(&mut self.memory, &self.look)
     }
 
     /// What is no register of a clock loads, once everything is computed.
     pub fn step(&mut self) {
-        for at in 0..self.step.len() {
-            self.run(self.step[at]);
-        }
+        Self::run(&mut self.memory, &self.step);
     }
 
     /// As that, and so do the registers whose clock rose.
     pub fn clock(&mut self) {
         self.step();
-        for at in 0..self.clock.len() {
-            self.run(self.clock[at]);
-        }
+        Self::run(&mut self.memory, &self.clock);
     }
 
     /// Whether a register changed as its reset is active. It may drive
     /// another's.
     pub fn reset(&mut self) -> bool {
-        self.run(self.reset)
+        Self::run(&mut self.memory, &self.reset)
     }
 
     /// Whether a loop has not settled.
     pub fn feed(&mut self) -> bool {
-        self.run(self.feed)
+        Self::run(&mut self.memory, &self.feed)
     }
 }

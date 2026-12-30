@@ -29,7 +29,7 @@ typed body ─▶ testbench processes
 | V5 | The simulator has a graph of its own, of the whole design, and its passes work on that | The word IR is one fixed form, with nothing optimised (D23), since `check`, `lint` and synthesis read it. A code generator can do little of this: it does not know that nothing reads an output, that two modules are copies, or that a group is idle. |
 | V6 | One plan, two outputs with the same layout of the state: Cranelift by default, and C for `--release` | CVA6 starts after 0.5 s through Cranelift and runs at 132 kHz, and through C at 305, where Verilator runs at 226. C rather than Rust, which compiles as fast, because more machines have a C compiler, and a C++ testbench links with it. |
 | V7 | A short run at the start may record which values change, and the groups are cut by it. It decides what is grouped, never what is computed, and it can be left out | It takes CVA6 from 193 to 305 kHz and CV32E40P from 1,100 to 2,962, the largest gain of any pass. |
-| V8 | Instances of one module share its code, with a pointer to their state | With four busy CVA6 a copy each no longer fits the second-level cache: 13 kHz, against 48 shared. Large designs are mostly copies: Occamy's 27.5 million values are 410,000 different ones. |
+| V8 | Instances of one module share its code, with a pointer to their state, where that saves much of it | With four busy CVA6 a copy each no longer fits the second-level cache: 12 kHz through Cranelift, against 35 shared, and 58 against 81 through C. Large designs are mostly copies: Occamy's 27.5 million values are 410,000 different ones. Where little is saved, sharing costs up to a tenth of the speed, as nothing can be folded or cut across it. |
 | V9 | Parallel in this order: runs beside each other, a thread for each large part that meets the others once a cycle, and vector lanes for many small busy copies. No GPU | A cycle of CVA6 is about 3 µs, too little to split between threads. 16 CV32E40P in vector lanes run 2.9 times as fast in total as one alone, and CVA6 slower than when it skips. The one published comparison on an Apple GPU, of gate netlists, has Verilator ahead on every design. |
 | V10 | A recording holds the inputs, and each register and memory row that changes. Every other signal is computed from it when somebody asks. The questions, a signal's value over a range or the first cycle a condition holds, are a command's output before they are a waveform file | What changed is known at the clock edge already, so recording cost 5% where Verilator's waveforms cost a factor of four. A test's reader, a person or an agent, mostly has one question. |
 | V11 | Held to Verilator: the outputs of a module agree in every cycle of random input, on the designs that hold the word IR. The aim for speed is Verilator's, on long runs too | A simulator that is quick and wrong is worse than none. |
@@ -66,6 +66,23 @@ solver are not planned.
    its own optimizer off: the graph is folded already, so it takes a fifth
    longer to start and gains nothing. The C is compiled by `cc`, or what `CC`
    names, a file for each function, and loaded as a library.
+
+Where a module is there more than once and a copy each would be 20,000 values
+more, it is a **unit**: a graph, an order and code of its own, compiled once.
+Each instance has memory of its own within its parent's, and the code is given
+where that begins. A parent gives an instance its inputs as values it makes,
+and reads its outputs where the instance keeps them, each with the flags of
+what it changes. An input that is the same constant for all instances is
+folded.
+
+An instance is not computed in one go, since an output may depend on an input
+that another output of it feeds. The outputs that need the same inputs are
+made together, each such class once what it needs is there, and all that an
+instance can do at once it does at once. That is known from the module alone,
+so two units can seem to feed each other where their values do not. One of them
+is then computed before what it reads, and once more if that changes. What one
+instance's register clocks or resets in another works as within one graph. Only
+a module whose clock is gated by what changes with the clock itself is no unit.
 
 For the C a first run, through Cranelift, records in 512 cycles spread over it
 which values change. The parts are cut anew by that, up to 800 values each,
@@ -133,12 +150,23 @@ source, each is ready after:
 C's includes the run that is recorded, here the first 50,000 cycles. The
 program measured is the one recorded, so another may gain less.
 
+What sharing code is worth shows where a module is there often. Four CVA6 run
+CoreMark beside each other, the others random inputs:
+
+| | Ready, a copy each | Ready, shared | Speed, a copy each | Speed, shared |
+| --- | --- | --- | --- | --- |
+| Four CVA6, Cranelift | 1.7 s | 0.5 s | 12 kHz | 35 kHz |
+| Four CVA6, C (clang 18) | 18 s to compile | 5 s to compile | 58 kHz | 81 kHz |
+| Ara, Cranelift | 2.7 s | 1.6 s | 16 kHz | 54 kHz |
+| RedMulE, Cranelift | 7.5 s | 1.3 s | 0.7 kHz | 5.2 kHz |
+
+Verilator runs the four CVA6 at 53 kHz.
+
 ## Steps
 
 What is built is above. What follows, in this order:
 
-1. Instances share code.
-2. Testbench processes, and with them `--sim astli` as a preview (V1).
-3. The recording and its questions.
-4. Threads for clusters, then vector lanes.
-5. Four-state values.
+1. Testbench processes, and with them `--sim astli` as a preview (V1).
+2. The recording and its questions.
+3. Threads for clusters, then vector lanes.
+4. Four-state values.

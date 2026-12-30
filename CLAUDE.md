@@ -104,9 +104,9 @@ formatter.
   by the release-pr workflow, so a dependency update leaves it alone.
   `scripts/npm-licenses.sh` does the same for the VS Code extension and the
   explorer as they are built.
-- `scripts/sim-bench.py` runs CoreMark on two cores of `rtl-bench`, and
-  serial_link looped back, in the simulator and in Verilator, with the benches
-  that `scripts/sim-bench/` holds.
+- `scripts/sim-bench.py` runs CoreMark on two cores of `rtl-bench` and on four
+  of one at once, and serial_link looped back, in the simulator and in
+  Verilator, with the benches that `scripts/sim-bench/` holds.
 - `site/` — the user documentation on GitHub Pages, a Zensical project;
   `scripts/site.sh` builds it, generating the command and lint rule
   references from the CLI. `site/explorer/` is the explorer page, a

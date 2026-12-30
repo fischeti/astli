@@ -48,6 +48,8 @@ DESIGNS = {
     # Its clocks make others, and it runs no program.
     "serial_link": (["serial_link.sv"], [], None, 0),
 }
+# Four of it beside each other, as designs with many cores are.
+DESIGNS["cva6-x4"] = DESIGNS["cva6"]
 
 
 def main() -> int:
@@ -70,10 +72,13 @@ def main() -> int:
         dir.mkdir(exist_ok=True)
         program = compile_program(dir, flags, origin)
         filelist = dir / "bench.f"
-        filelist.write_text(whole_filelist(core, wrapper, without))
+        design, _, copies = core.partition("-")
+        top = "four" if copies else "bench"
+        wrapper = wrapper + ["four.sv"] * bool(copies)
+        filelist.write_text(whole_filelist(design, wrapper, without))
 
-        results = verilator(dir, filelist, program, args.cc)
-        results += astli(simulate, dir, filelist, program, args.cc)
+        results = verilator(dir, filelist, top, program, args.cc)
+        results += astli(simulate, dir, filelist, top, program, args.cc)
         for name, ready, _, _, speed in results:
             print(f"{core:<13}{name:<24}{ready:>10.2f} s{speed:>8.0f} kHz")
         ends = {(cycles, sum) for _, _, cycles, sum, _ in results}
@@ -134,14 +139,15 @@ def whole_filelist(core: str, wrapper: list[str], without: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def verilator(dir: Path, filelist: Path, program: Path, cc: str) -> list:
+def verilator(dir: Path, filelist: Path, top: str, program: Path, cc: str) -> list:
     cxx = {"cc": "c++", "gcc": "g++", "clang": "clang++"}.get(cc, cc)
     model = dir / "verilator"
     begun = time.monotonic()
     run(
         ["verilator", "--cc", "--exe", "--build", "-j", os.cpu_count(), "-O3"]
         + ["--x-assign", "0", "--x-initial", "0", "--no-assert", "-Wno-fatal"]
-        + ["-Wno-lint", "-Wno-style", "--top-module", "bench", "-Mdir", model]
+        + ["-Wno-lint", "-Wno-style", "--top-module", top]
+        + ["--prefix", "Vbench", "-Mdir", model]
         + ["-CFLAGS", "-O3 -march=native", "-MAKEFLAGS", "OPT_FAST=-O3"]
         + ["-MAKEFLAGS", f"CXX={cxx}", "-MAKEFLAGS", f"LINK={cxx}"]
         + ["-f", filelist, BENCH / "main.cpp"],
@@ -153,8 +159,10 @@ def verilator(dir: Path, filelist: Path, program: Path, cc: str) -> list:
     return [("Verilator", ready, *ended)]
 
 
-def astli(simulate: str, dir: Path, filelist: Path, program: Path, cc: str) -> list:
-    command = [simulate, filelist, "bench", "clk_i", "--program", program]
+def astli(
+    simulate: str, dir: Path, filelist: Path, top: str, program: Path, cc: str
+) -> list:
+    command = [simulate, filelist, top, "clk_i", "--program", program]
     environment = {**os.environ, "CC": cc}
     said = run([*command, "--c", dir / "c"], env=environment)
     ready, compiled = (float(it) for it in re.findall(r"(?:after|in) ([\d.]+) s", said))
