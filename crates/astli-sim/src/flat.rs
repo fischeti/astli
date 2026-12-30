@@ -500,7 +500,7 @@ impl<'m> Flat<'m> {
         for node in &module.nodes {
             // Whatever else is not lowered matters where something reads it.
             if let NodeKind::Opaque(it) = node.kind
-                && node.uses.beyond
+                && node.uses.writes_beyond
             {
                 self.refuse(at, Some(it.source), opaque(it.why));
             }
