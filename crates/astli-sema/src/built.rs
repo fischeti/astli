@@ -49,6 +49,9 @@ pub struct Built {
     tops: Vec<BodyId>,
     /// The generate blocks walked.
     blocks: Blocks,
+    /// The scope of the first generate block built for sure that the walk
+    /// did not enter.
+    cut: Option<(FileId, ScopeId)>,
     /// Each instance built for sure where the tree never ends, once.
     endless: Vec<Endless>,
 }
@@ -103,14 +106,14 @@ struct Pending {
 
 /// Elaborates the bodies below `tops` on every core, so that the walk
 /// after, which must go in order, finds each one's children made. It
-/// stops near as many blocks as the walk enters, though not at the same
-/// ones, which only saves the walk the work.
-fn prefetch(elaboration: &Elaboration, tops: &[BodyId]) {
+/// stops near as many blocks as the walk enters, `limit`, though not at the
+/// same ones, which only saves the walk the work.
+fn prefetch(elaboration: &Elaboration, tops: &[BodyId], limit: usize) {
     let seen = Mutex::new(FxHashSet::default());
     let blocks = AtomicUsize::new(0);
     rayon::scope(|scope| {
         for &top in tops {
-            visit(scope, elaboration, &seen, &blocks, top, 0);
+            visit(scope, elaboration, &seen, &blocks, limit, top, 0);
         }
     });
 }
@@ -121,6 +124,7 @@ fn visit<'a>(
     elaboration: &'a Elaboration,
     seen: &'a Mutex<FxHashSet<BodyId>>,
     blocks: &'a AtomicUsize,
+    limit: usize,
     body: BodyId,
     depth: usize,
 ) {
@@ -130,18 +134,16 @@ fn visit<'a>(
     scope.spawn(move |scope| {
         // The blocks of an outer loop are all counted before the first is
         // looked into, and each may build as many again.
-        if blocks.load(Ordering::Relaxed) >= Elaboration::BLOCKS {
+        if blocks.load(Ordering::Relaxed) >= limit {
             return;
         }
         for child in elaboration.children(body).iter() {
             match child.kind {
                 ChildKind::Instance { body, .. } => {
-                    visit(scope, elaboration, seen, blocks, body, depth + 1);
+                    visit(scope, elaboration, seen, blocks, limit, body, depth + 1);
                 }
-                ChildKind::Block { body }
-                    if blocks.fetch_add(1, Ordering::Relaxed) < Elaboration::BLOCKS =>
-                {
-                    visit(scope, elaboration, seen, blocks, body, depth + 1);
+                ChildKind::Block { body } if blocks.fetch_add(1, Ordering::Relaxed) < limit => {
+                    visit(scope, elaboration, seen, blocks, limit, body, depth + 1);
                 }
                 _ => {}
             }
@@ -152,8 +154,16 @@ fn visit<'a>(
 impl Built {
     /// Elaborates from each of `tops`.
     pub fn new(elaboration: &Elaboration, tops: &[BodyId]) -> Built {
-        prefetch(elaboration, tops);
-        let mut built = Built::default();
+        Built::up_to(elaboration, tops, Elaboration::BLOCKS)
+    }
+
+    /// [`Built::new`], entering at most `limit` generate blocks.
+    fn up_to(elaboration: &Elaboration, tops: &[BodyId], limit: usize) -> Built {
+        prefetch(elaboration, tops, limit);
+        let mut built = Built {
+            blocks: Blocks::up_to(limit),
+            ..Built::default()
+        };
         let mut seen = FxHashSet::default();
         for &top in tops {
             let (file, scope) = elaboration.scope(top);
@@ -347,6 +357,12 @@ impl Built {
         &self.endless
     }
 
+    /// The scope of the first generate block the walk did not enter, if it
+    /// stopped at a limit.
+    pub(crate) fn cut(&self) -> Option<(FileId, ScopeId)> {
+        self.cut
+    }
+
     /// Walks `body`, built for sure if `certain`, below the bodies `above`.
     #[allow(clippy::too_many_arguments)]
     fn instance(
@@ -464,6 +480,9 @@ impl Built {
                     let (_, scope) = elaboration.scope(*body);
                     if !self.blocks.enter(*body) {
                         self.scopes.entry((file, scope)).or_insert(Fate::Undecided);
+                        if certain {
+                            self.cut.get_or_insert((file, scope));
+                        }
                         continue;
                     }
                     let fate = if certain {
@@ -496,6 +515,59 @@ impl Built {
                 }
                 ChildKind::Missing { .. } | ChildKind::Gate { .. } => {}
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use astli_parse::parse_expanded;
+    use astli_preproc::Session;
+
+    use super::*;
+    use crate::diagnostics::EVALUATION_LIMIT;
+    use crate::{check_built, lower};
+
+    /// `check` tells of the first block past the limit, once, and of nothing
+    /// where the design ends at it. The limit itself takes gigabytes to
+    /// reach, so the walk is given a smaller one.
+    #[test]
+    fn a_walk_that_stops_is_told() {
+        let text = "module top;
+            for (genvar i = 0; i < 3; i++) begin : gen_row
+                for (genvar j = 0; j < 3; j++) begin : gen_cell
+                    logic a;
+                end
+            end
+            for (genvar i = 0; i < 2; i++) logic b;
+        endmodule";
+        let mut session = Session::new();
+        let file = session.add("top.sv", text.to_string());
+        let expanded = session.expand(file);
+        let parsed = parse_expanded(&session, &expanded.tokens);
+        let elaboration = Elaboration::new(Arc::new(Design::new(vec![Arc::new(lower(&parsed))])));
+        let top = elaboration.top("top").unwrap();
+        // Three rows of three cells, then two blocks without a name.
+        for (limit, at) in [
+            (0, Some("gen_row")),
+            (3, Some("gen_cell")),
+            (4, Some("gen_row")),
+            (12, Some("top")),
+            (13, Some("top")),
+            (14, None),
+        ] {
+            let built = Built::up_to(&elaboration, &[top], limit);
+            let found: Vec<_> = check_built(&elaboration, &built)
+                .into_iter()
+                .map(|(_, it)| (it.code, session.origins().slice(it.at).to_string()))
+                .collect();
+            let expected: Vec<_> = at
+                .map(|at| (EVALUATION_LIMIT, at.to_string()))
+                .into_iter()
+                .collect();
+            assert_eq!(found, expected, "at most {limit} blocks");
         }
     }
 }
