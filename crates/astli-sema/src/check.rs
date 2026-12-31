@@ -749,8 +749,8 @@ fn imported(design: &Design, import: &Import, found: &mut Vec<Diagnostic>) {
 /// level may be in several. A declaration that announces another, a
 /// forward `typedef`, an `extern` or a prototype, is none; nor is a
 /// constraint, which a class may declare with no body and define outside
-/// it, nor a generate block's label, which each arm of one construct may
-/// share, nor what sema leaves opaque.
+/// it, nor a block one generate `if` or `case` names as another of its
+/// arms, nor what sema leaves opaque.
 fn redeclared(
     design: &Design,
     at: SymbolRef,
@@ -771,9 +771,22 @@ fn redeclared(
                     ..
                 }
                 | SymbolKind::Constraint(_)
-                | SymbolKind::Block(_)
                 | SymbolKind::Other(_)
         )
+    };
+    // The generate `if` or `case` a block is an arm of, by its place in the
+    // scope around it.
+    let construct = |at: SymbolRef| {
+        let symbol = design.symbol(at);
+        let SymbolKind::Block(block) = symbol.kind else {
+            return None;
+        };
+        (hir[symbol.scope].members.iter()).position(|member| match member {
+            Member::GenerateIf(arms) | Member::GenerateCase { arms, .. } => {
+                (arms.iter()).any(|arm| hir.blocks(arm.body).contains(&block))
+            }
+            _ => false,
+        })
     };
     if name.text.is_empty() || exempt(at) {
         return None;
@@ -785,7 +798,8 @@ fn redeclared(
             .filter(|it| design.symbol(at).scope == hir.root() && !element && it.file < at.file)
             .unwrap_or(at)
     });
-    (first != at && !exempt(first)).then(|| {
+    let arms = || construct(at).is_some_and(|it| construct(first) == Some(it));
+    (first != at && !exempt(first) && !arms()).then(|| {
         let first = design.symbol(first).name.span;
         diagnostics::declared_twice(&name.text, name.span, first)
     })
