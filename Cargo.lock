@@ -111,7 +111,7 @@ checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
 
 [[package]]
 name = "astli"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "astli-diag",
  "astli-fmt",
@@ -127,7 +127,7 @@ dependencies = [
 
 [[package]]
 name = "astli-cli"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "anstream",
  "anstyle",
@@ -164,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "astli-diag"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "anstyle",
  "ariadne",
@@ -175,7 +175,7 @@ dependencies = [
 
 [[package]]
 name = "astli-fmt"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "astli-parse",
  "astli-preproc",
@@ -188,7 +188,7 @@ dependencies = [
 
 [[package]]
 name = "astli-fuzz"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "astli",
  "astli-testing",
@@ -198,7 +198,7 @@ dependencies = [
 
 [[package]]
 name = "astli-index"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "astli-parse",
  "astli-preproc",
@@ -210,7 +210,7 @@ dependencies = [
 
 [[package]]
 name = "astli-ir"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "astli-parse",
  "astli-preproc",
@@ -225,7 +225,7 @@ dependencies = [
 
 [[package]]
 name = "astli-lint"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "astli-ir",
  "astli-parse",
@@ -243,7 +243,7 @@ dependencies = [
 
 [[package]]
 name = "astli-lsp"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "astli-diag",
  "astli-fmt",
@@ -269,7 +269,7 @@ dependencies = [
 
 [[package]]
 name = "astli-package"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
  "astli-preproc",
  "astli-testing",
@@ -286,7 +286,7 @@ dependencies = [
 
 [[package]]
 name = "astli-parse"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "astli-preproc",
  "astli-syntax",
@@ -299,7 +299,7 @@ dependencies = [
 
 [[package]]
 name = "astli-preproc"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "astli-syntax",
  "astli-testing",
@@ -310,7 +310,7 @@ dependencies = [
 
 [[package]]
 name = "astli-resolve"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "astli-package",
  "astli-testing",
@@ -328,7 +328,7 @@ dependencies = [
 
 [[package]]
 name = "astli-sema"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "astli-index",
  "astli-parse",
@@ -349,7 +349,7 @@ dependencies = [
 
 [[package]]
 name = "astli-syntax"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "astli-testing",
  "expect-test",
@@ -365,7 +365,7 @@ dependencies = [
 
 [[package]]
 name = "astli-testing"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "expect-test",
  "toml",
@@ -373,14 +373,14 @@ dependencies = [
 
 [[package]]
 name = "astli-text"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "astli-testing",
 ]
 
 [[package]]
 name = "astli-wasm"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "astli-diag",
  "astli-fmt",
