@@ -394,6 +394,18 @@ function it calls reads by itself, which is not reported either.
 **Revisit when** a design hides a mismatch in one of these.
 **Where** `astli-lint/src/hardware.rs` (`unlisted`)
 
+### `read-before-write` judges only an `always_comb`
+
+As for `inferred-latch`, a process that does not lower is not judged, and
+conditions are not related to each other. An `always @*` with the same
+mistake is not reported: with a nonblocking assignment it runs again once
+the variable changes, so nothing is wrong, and the graph does not keep which
+assignment made a value. A read by an index that is not constant counts only
+if the process assigns every bit it may pick. A read in a function the
+process calls is reported at the process.
+**Revisit when** a design hides the mistake in an `always @*`.
+**Where** `astli-lint/src/hardware.rs` (`early`)
+
 ### `always-ff-registers-only` judges a reset and an enable by their shape
 
 Nothing says which signal is a synchronous reset, a clear or an enable, so

@@ -374,6 +374,7 @@ fn verilator(code: &str) -> &'static [&'static str] {
         "case-incomplete" => &["CASEINCOMPLETE"],
         "case-overlap" => &["CASEOVERLAP"],
         "inferred-latch" => &["LATCH"],
+        "read-before-write" => &["ALWCOMBORDER"],
         "real-conversion" => &["REALCVT"],
         "constant-comparison" => &["CMPCONST", "UNSIGNED"],
         "select-out-of-range" => &["SELRANGE"],
