@@ -366,7 +366,7 @@ impl Elaboration {
     /// loops can cost. A body's children are built for whoever asks first
     /// and kept, so the bound is the walk's, as [`Blocks`] counts it, and
     /// what a walk enters depends on the walk alone.
-    pub const BLOCKS: usize = 1 << 22;
+    pub const BLOCKS: usize = 1 << 20;
 
     /// How many generate blocks a definition checked [`alone`](Self::alone)
     /// builds, and each loop in it: its defaults may be values it is never
