@@ -10,11 +10,11 @@
   "dependencies": {
     "@codemirror/lint": "^6.9.8",
     "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.44.3",
+    "@codemirror/view": "^6.44.4",
     "codemirror": "^6.0.2"
   },
   "devDependencies": {
     "esbuild": "^0.28.0",
-    "typescript": "^7.0.0"
+    "typescript": "^7.1.2"
   }
 }
