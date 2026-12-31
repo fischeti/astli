@@ -1,0 +1,4 @@
+8:66: [unused-signal] input `spare` is never read
+9:17: [unused-signal] signal `left` is never read
+20:11: [unused-signal] signal `n` is never read
+40:44: [unused-signal] input `a` is never read
