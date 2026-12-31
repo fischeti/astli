@@ -1,8 +1,9 @@
 //! What is declared and never used: signals, parameters, types,
 //! subroutines, genvars, imports.
 //!
-//! Only in a module, interface or program: what a package declares is for
-//! whatever imports it. A name the rule's `ignore` patterns match, by
+//! Only in a module, interface or program, but for the arguments and
+//! variables of a subroutine, which are its own wherever it stands: what a
+//! package declares is for whatever imports it. A name the rule's `ignore` patterns match, by
 //! default one containing `unused`, says it is meant not to be, as the
 //! `unused_` signals that silence other tools do. A declaration a macro
 //! wrote can be changed only in the macro, so it is not reported.
@@ -20,7 +21,16 @@ use crate::rule::DesignCx;
 /// A net, variable or input port that nothing reads.
 pub(crate) fn unused_signal(cx: &mut DesignCx) {
     let read = read(cx);
-    for symbol in declared(cx, |kind| match kind {
+    let hir = cx.hir();
+    let within = |id| {
+        // A package's, or one outside any definition.
+        let outside = match definition(hir, id) {
+            Some(keyword) => keyword == PACKAGE_KW,
+            None => hir.enclosing(id, ScopeKind::Definition).is_none(),
+        };
+        in_design(hir, id) || (outside && hir.enclosing(id, ScopeKind::Subroutine).is_some())
+    };
+    for symbol in declared_within(cx, within, |kind| match kind {
         SymbolKind::Net(_) | SymbolKind::Variable(_) => true,
         SymbolKind::Port(port) => port.direction == Some(INPUT_KW),
         _ => false,
@@ -222,11 +232,29 @@ fn read(cx: &DesignCx) -> FxHashSet<SymbolRef> {
 }
 
 /// The symbols of the file's modules, interfaces and programs whose kind
-/// `wanted` says, the nets names declare by their use among them; not the
-/// ports of a prototype, a subroutine's or an `extern` definition's, which
-/// has no body to use them, nor what a class holds, which any file may
-/// reach through a handle and a class extending it may use.
+/// `wanted` says, as [`declared_within`] has them.
 pub(super) fn declared(cx: &DesignCx, wanted: impl Fn(&SymbolKind) -> bool) -> Vec<SymbolRef> {
+    declared_within(cx, |id| in_design(cx.hir(), id), wanted)
+}
+
+/// Whether `scope` is in a module, an interface or a program.
+fn in_design(hir: &Hir, scope: ScopeId) -> bool {
+    matches!(
+        definition(hir, scope),
+        Some(MODULE_KW | INTERFACE_KW | PROGRAM_KW)
+    )
+}
+
+/// The symbols of the file's scopes `within` says whose kind `wanted` says,
+/// the nets names declare by their use among them; not the ports of a
+/// prototype, a subroutine's or an `extern` definition's, which has no body
+/// to use them, nor what a class holds, which any file may reach through a
+/// handle and a class extending it may use.
+fn declared_within(
+    cx: &DesignCx,
+    within: impl Fn(ScopeId) -> bool,
+    wanted: impl Fn(&SymbolKind) -> bool,
+) -> Vec<SymbolRef> {
     let hir = cx.hir();
     let held = |id: ScopeId| {
         let prototype = hir[id].owner.is_some_and(|owner| {
@@ -241,12 +269,7 @@ pub(super) fn declared(cx: &DesignCx, wanted: impl Fn(&SymbolKind) -> bool) -> V
                 }
             )
         });
-        hir.enclosing(id, ScopeKind::Class).is_none()
-            && !prototype
-            && matches!(
-                definition(hir, id),
-                Some(MODULE_KW | INTERFACE_KW | PROGRAM_KW)
-            )
+        hir.enclosing(id, ScopeKind::Class).is_none() && !prototype && within(id)
     };
     let mut found = Vec::new();
     for (id, scope) in hir.scopes() {

@@ -66,7 +66,7 @@ A fix doesn't change what the code means. It only rewrites the text it has to, s
 
 Some rules need to know whether a name is used anywhere in the design, what a parameter's value is, or which ports the module an instance names declares. When any of them is on, `astli lint` reads the whole design, as [`astli check`](checking.md) does:
 
-- `unused-signal`: a signal nothing reads or writes.
+- `unused-signal`: a signal or input nothing reads. The arguments and variables of a function or task count too, also in a package, but not those of a class's methods.
 - `undriven-signal`: a signal something reads and nothing drives.
 - `unused-parameter`: a parameter its module never uses.
 - `unused-type`: a typedef, or the enum, struct or union it names, that no name uses. An enum with a member that is read is used.

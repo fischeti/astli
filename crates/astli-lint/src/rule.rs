@@ -194,7 +194,7 @@ pub static RULES: &[Rule] = &[
     Rule {
         name: "unused-signal",
         group: Group::Suspicious,
-        summary: "a net, variable or input of a module, interface or program nothing reads",
+        summary: "a net, variable or input of a module, interface or program, or of a function or task but a class's, nothing reads",
         check: Check::Design(unused::unused_signal),
         options: &[IGNORE],
     },
