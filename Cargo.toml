@@ -49,7 +49,7 @@ lsp-server = "0.10"
 # `Uri` as `url::Url`, which parses a `file:` URI into a path; `url` is built
 # for `reqwest` already.
 lsp-types = { package = "gen-lsp-types", version = "0.11", features = ["url"] }
-mimalloc = "0.1"
+mimalloc = "3.7"
 prettyplease = "0.3"
 proc-macro2 = "1"
 # Its uncontended lock is a compare-and-swap inline, where the platform's is
