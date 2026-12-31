@@ -7,6 +7,241 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0](https://github.com/fischeti/astli/compare/v0.8.1...v0.9.0) - 2026-12-31
+
+### ⚠️ Breaking
+
+- **lint**: add rules for resets used as logic and for a project's kind of reset
+- **cli**: give each set of `-D` defines a build directory
+- **sema**: check reports what astli does not read, at its root
+- **lint**: remove `async-reset-style`
+
+### ✨ Added
+
+- a package can be a top
+
+#### check
+
+- read a filelist as one unit with `--single-unit`
+- report what a synthesized top builds that is no hardware
+- tell when a design has more generate blocks than astli builds
+- refuse two generate blocks of one name
+- refuse a select against its declared direction
+- report a `uwire` that two things drive
+- find multiple drivers on the hardware built
+- report hardware that reads only an initial value
+
+#### elab
+
+- write a design as plain Verilog with `--verilog`
+
+#### ir
+
+- lower continuous assignments and port connections
+- the graph of each module, printed by `elab --ir`
+- lower functions declared outside any module
+- lower loops, calls and targets an index picks
+- follow clocks and resets through the hierarchy
+- lower processes to registers, latches and logic
+- keep what `unique` says of the arms of a mux
+- make one driver of equal constants on a net
+- lower a memory that several processes write
+- keep a `case` as one mux with all its arms
+- find the constant that every instance gives a reset's input
+- lower an index that picks one member of a word nothing holds
+- unroll a loop bounded by a narrow signal
+- reset a register to a constant that signals hold
+- drive a variable nothing writes with its initial value
+- lower `**` of any operands
+- index memories by row
+- find data that crosses from one clock to another
+- say what stops an opaque node, and check a synthesized top
+- print a module as plain Verilog
+
+#### lint
+
+- report `$onehot` and `$countones` in synthesized logic
+- add `clock-crossing`
+- let `reset-kind` ask that every register resets asynchronously
+- a pattern without a `*` names one name exactly
+- add unused-waiver
+- add missing-doc-comment
+- add file-without-design-element
+- a {package} placeholder in pattern options
+- report resets from another clock in `clock-crossing`
+- add `forbid-derived-clock`
+- add `read-before-write`
+- report unused arguments of a package's functions
+- leave a `const` out of `variable-initializer`
+- add `incomplete-sensitivity`
+- `forbid-macro` and `forbid-attribute` take `allow`
+- add assignment-pattern-key
+- add type-operator
+- add assignment-pattern-port
+- add parenthesized-member-select
+- add the portability group and assignment-pattern-cast
+- add forbid-assertion, forbid-attribute and forbid-macro
+- add conditional-macro
+- add end-label
+- add interface-filename
+- add module-name-style and package-name-style
+
+#### package
+
+- `[workspace] members` names the members
+- a workspace member's own [profile] for its own builds
+
+#### resolve
+
+- fetch over HTTPS with graviola, and aws-lc-rs behind a feature
+
+#### sema
+
+- an opaque region has a span and a construct, and an unknown its reason
+- check what class a handle given to another is of
+- an array's methods have types
+- give a top's interface ports their interface
+- keep whether a variable is written automatic or static
+- type `new[n](a)`, a shallow copy and `$system`
+- check the element type of an array given to another
+- give a process and an instance the span of the whole construct
+- keep the attributes of declarations, processes and statements
+- an interface has a type
+- a use of a `let` has a type
+- an associative array has a type
+- the typed body of a frame
+- a foreach's variable has the type of its array's index
+- a streaming concatenation and `&&&` have a type
+- the type and value of an expression where it stands
+
+### 🐛 Fixed
+
+#### check
+
+- warn of a wrong connection in a module no top builds
+
+#### cli
+
+- read a file named twice once
+
+#### elab
+
+- write instances of `extern` modules as Verilog
+
+#### fmt
+
+- break a line once before a comment of its own
+- end a line at a comment right before an `end`
+- do not move a comment at the start of a file on a second run
+- lay out a ternary chain in a list the same twice
+
+#### ir
+
+- keep the assignment a port's net declaration makes
+- give an open input variable what its type starts as
+- give an empty port position the port's default
+- keep the initial values of unwritten bits and struct members
+- give 0 where a two-state variable meets an `x`
+- end the walk of a clock at what is not lowered
+
+#### lint
+
+- check a `{package}` pattern with the name in place
+- find latches on the hardware built
+- check what a package declares in the built rules
+- an operand written with a size sizes its operation
+- compare a constant index as written in constant-comparison
+- skip a reg in a macro argument in forbid-reg
+
+#### parse
+
+- do not hang on a directive left of a macro call's arguments
+- do not hang on a directive in an unclosed call in a `case`
+- do not take exponential time on unclosed bodies
+- do not panic on a directive in an unclosed call
+
+#### preproc
+
+- read a conditional only up to its argument's end
+- end a region where the text it is looked for in does
+- a macro written right after a name continues it
+
+#### sema
+
+- an escaped name in the tree is written escaped
+- keep nested generate loops from filling the memory
+- stop a function that calls itself for a first value
+- give a struct's members the values they are declared with
+- name directly nested generate blocks as the standard does
+- divide a wide value by the bits it uses
+- hide what a class's missing include would declare
+- give a `string` compared with a string literal a value
+- read a directive right after a `timescale
+- do not decide a case over an enum wider than 64 bits
+- size the bounds of a range in case inside
+- give a pattern's default to a packed union whole
+- compare drivers of parts of an interface's variable
+- warn of an unknown definition in what no top builds
+- type-check what a file declares at its top level
+- keep the name of a block with an attribute
+- apply or refuse every call a constant function makes
+- check the overrides of an array of instances
+- check a call's arguments in an override or a connection
+- a default is checked wherever an instance leaves it
+- a tree that never ends is an error, not a stack overflow
+
+#### text
+
+- read a device only if it is empty, and a file of at most 1 GiB
+
+### ⚡ Performance
+
+#### ir
+
+- lower a constant of one known word directly
+
+#### lint
+
+- find a block's body in a set
+
+#### package
+
+- walk for workspace members in parallel
+
+#### parse
+
+- look up only the `resetall`s of a tree
+- read nested groups of an assertion in one pass
+- note a tree's directives as it is built
+
+#### sema
+
+- hold a value of up to 128 bits in place
+- stop sooner in a module checked at its defaults
+- fold a typed body's constant when a reader asks
+- build a typed body's expressions as the walk leaves them
+- look up a name's body and read a literal without allocating
+
+### ♻️ Changed
+
+#### ir
+
+- give what does not print as errors with their files
+
+#### sema
+
+- keep why a name is unknown in its resolution
+- read conversions from the typed body
+- check operands from the typed body
+
+### 📚 Documentation
+
+- write down the principles a design is held to
+
+#### sema
+
+- list the constructs sema models, and those it does not
+
 ## [0.8.1](https://github.com/fischeti/astli/compare/v0.8.0...v0.8.1) - 2026-12-09
 
 ### ✨ Added
