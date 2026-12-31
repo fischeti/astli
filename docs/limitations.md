@@ -917,12 +917,12 @@ needs resolving. **Where** `astli-sema/src/elab/tree.rs`
 
 Past that the loop is undecided, and a walk of the tree takes the blocks
 past the 1M it enters for undecided ([S24](sema.md#decisions)), so a loop
-that never ends, or loops nested deep, cost no more. `check` counts the
+that never ends, or loops nested deep, cost no more. `check` tells the first
+block past the 1M, but `elab` and `lint` say nothing. `check` counts the
 blocks of all its tops together, so a second top may be cut where it
-alone would not be, and nothing is told of the blocks past the 1M. In a
-module no top builds, checked at its defaults, a loop and all of the module
-stop at 8,192, and nothing is told of those past that either. **Revisit
-when** a design needs more. **Where** `astli-sema/src/elab/tree.rs`,
+alone would not be. In a module no top builds, checked at its defaults, a
+loop and all of the module stop at 8,192, and nothing is told of those past
+that. **Revisit when** a design needs more. **Where** `astli-sema/src/elab/tree.rs`,
 `astli-sema/src/elab.rs`
 
 ### A `` `timescale `` reaches only the rest of its file
@@ -988,11 +988,10 @@ type with no slots, a conversion between two types it does not relate.
 but not every root: a root inside a constant function's body is told at the
 call only where the function runs a statement sema does not, and not
 otherwise; a type a typedef in another scope leaves unknown is not followed
-to the typedef; a parameter defined through itself (`Cycle`) and a walk of
-the instance tree past its depth or its blocks are not told; and a limit is
-told only where the tops build it, as a definition's defaults may run a
-loop no instance runs. Each leaves the check it would have fed undone, as
-before, but silent. **Revisit when** a design passes `check --top` with one
+to the typedef; a parameter defined through itself (`Cycle`) is not told;
+and a limit is told only where the tops build it, as a definition's defaults
+may run a loop no instance runs. Each leaves the check it would have fed
+undone, as before, but silent. **Revisit when** a design passes `check --top` with one
 of them hiding an error. **Where** `Roots` in `astli-sema/src/unread.rs`
 
 ### Some of what is read through an interface is not checked

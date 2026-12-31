@@ -498,6 +498,7 @@ pub fn check_built(elaboration: &Elaboration, built: &Built) -> Vec<(FileId, Dia
     found.extend(unset_parameters(elaboration, built));
     found.extend(connected_modports(elaboration, built));
     found.extend(endless(elaboration, built));
+    found.extend(cut(elaboration, built));
     found
 }
 
@@ -518,6 +519,18 @@ fn endless(elaboration: &Elaboration, built: &Built) -> Vec<(FileId, Diagnostic)
             Some((endless.instance.file, diagnostic))
         })
         .collect()
+}
+
+/// The first generate block past those the walk enters, told at its name,
+/// or without one at the name of what holds it. Nothing past it is checked,
+/// so a pass would say more than `check` found out.
+fn cut(elaboration: &Elaboration, built: &Built) -> Option<(FileId, Diagnostic)> {
+    let (file, block) = built.cut()?;
+    let hir = &elaboration.design()[file];
+    let owner = std::iter::successors(Some(block), |&scope| hir[scope].parent)
+        .find_map(|scope| hir[scope].owner)?;
+    let diagnostic = diagnostics::too_many_blocks(hir[owner].name.span);
+    Some((file, diagnostic))
 }
 
 /// What each definition in what is built reaches through an interface

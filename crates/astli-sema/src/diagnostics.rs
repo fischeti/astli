@@ -171,7 +171,8 @@ pub const UNSUPPORTED_CONSTRUCT: Code = Code("unsupported-construct");
 
 /// What astli stops evaluating at a limit that keeps it from running
 /// without end, where something needs it: an error where the tops build
-/// it, a warning elsewhere.
+/// it, a warning elsewhere. Also the first generate block past those a
+/// walk of what the tops build enters.
 pub const EVALUATION_LIMIT: Code = Code("evaluation-limit");
 
 /// The codes of what astli does not read, which the language server does
@@ -793,6 +794,15 @@ pub(crate) fn declared_past_limit(name: &str, at: Span, error: bool) -> Diagnost
     let found = unsupported(EVALUATION_LIMIT, at, message, error)
         .note("what is checked by its type is not");
     limit(found, EVALUATION_LIMIT)
+}
+
+/// The generate block at `at`, or in what is named there, is one more than
+/// the [`Elaboration::BLOCKS`] a walk of the design enters.
+pub(crate) fn too_many_blocks(at: Span) -> Diagnostic {
+    let message = "the design builds more than a million generate blocks, where astli stops";
+    unsupported(EVALUATION_LIMIT, at, message.to_string(), true)
+        .pointing("the limit is reached here")
+        .note("nothing in the generate blocks past the limit is checked")
 }
 
 /// "astli does not `verb` `what`", or the subroutine `callee` it calls.
