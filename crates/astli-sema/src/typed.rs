@@ -1646,6 +1646,17 @@ impl Builder<'_> {
             .unwrap_or_else(|| ExprKind::Other(operands.iter().map(|it| it.1).collect()))
     }
 
+    /// Whether the select `expr` is a type with packed dimensions.
+    fn dimensions_type(&self, expr: hir::ExprId) -> bool {
+        let mut at = expr;
+        while let hir::ExprKind::Select { base, .. } = self.hir[at].kind {
+            at = base;
+        }
+        !self
+            .elaboration
+            .is_value(self.elaboration.cx(self.body), at)
+    }
+
     fn operator(
         &mut self,
         expr: hir::ExprId,
@@ -1699,6 +1710,8 @@ impl Builder<'_> {
                     else_value,
                 }
             }
+            // `nib_t [3:0]` is a type, not a part of a value.
+            hir::ExprKind::Select { .. } if self.dimensions_type(expr) => return None,
             hir::ExprKind::Select { base, index, range } => {
                 let range = match range {
                     Some((op, end)) => Some((*op, find(*end)?)),

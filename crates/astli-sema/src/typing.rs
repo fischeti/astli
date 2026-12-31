@@ -639,11 +639,12 @@ impl<'a> Walk<'a> {
     }
 
     /// A select of a real, or by one: only an integral value has bits, or
-    /// counts them. An indexed part-select takes at least one bit, which only
-    /// what is built is held to: a definition's defaults may leave a width
-    /// at 0 that no instance does.
-    /// A constant array is held to its range only where the select is
-    /// evaluated, not `unevaluated` in a branch a constant rules out.
+    /// counts them. An indexed part-select takes at least one bit, and `[a:b]`
+    /// runs the way its range is declared, which only what is built is held
+    /// to: a definition's defaults may leave a width at 0 that no instance
+    /// does. That order, and a constant array's range, hold only where the
+    /// select is evaluated, not `unevaluated` in a branch a constant rules
+    /// out.
     fn select(
         &mut self,
         base: &typed::Expr,
@@ -660,7 +661,20 @@ impl<'a> Walk<'a> {
             let at = self.hir()[width.hir].span;
             self.report(diagnostics::empty_select(width_of, at));
         }
-        if !unevaluated
+        if let Some((COLON, end)) = range
+            && !self.defaults
+            && !unevaluated
+            && let Some(bounds) = bounds(&base.own)
+            && let (Value::Bits(from), Value::Bits(to)) =
+                (self.walked.eval(index.hir), self.walked.eval(end.hir))
+            && let (Some(from), Some(to)) = (from.to_i64(), to.to_i64())
+            && against(bounds, (from, to))
+        {
+            let hir = self.hir();
+            let first = hir[index.hir].span;
+            let at = first.cover(hir[end.hir].span).unwrap_or(first);
+            self.report(diagnostics::reversed_select((from, to), bounds, at));
+        } else if !unevaluated
             && let Ty::Array(array) = &base.own
             && let Value::Array(_) = self.walked.eval(base.hir)
             && let Some((low, high)) =
@@ -722,6 +736,21 @@ impl<'a> Walk<'a> {
             self.report(diagnostics::invalid_operand(spelled, &operand.own, at));
         }
     }
+}
+
+/// The bounds a select of a `ty` indexes, where its declaration fixes them.
+fn bounds(ty: &Ty) -> Option<(i64, i64)> {
+    match ty {
+        Ty::Packed(packed) => packed.range(),
+        Ty::Array(array) => Some((array.left, array.right)),
+        _ => None,
+    }
+}
+
+/// Whether `[from:to]` runs against `[left:right]`. A range of one index
+/// runs neither way.
+fn against((left, right): (i64, i64), (from, to): (i64, i64)) -> bool {
+    left != right && from != to && (left < right) != (from < to)
 }
 
 /// Why a value of type `source`, written as `expr` where it is known, and

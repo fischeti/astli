@@ -746,14 +746,15 @@ a design's constant needs one. **Where** `astli-sema/src/elab/call.rs`
 
 `check` reports a constant index or slice outside an unpacked array of
 constants ([S67](sema.md#decisions)), and `select-out-of-range` a constant
-select outside any other vector or fixed array, in what `--top` builds.
-Neither looks in a type's dimensions, a generate condition, a constant
+select outside any other vector or fixed array, in what `--top` builds;
+`reversed-select` is `check`'s there for one whose ends are the other way
+round. None looks in a type's dimensions, a generate condition, a constant
 function's body or an instance's overrides, which the walk that types
 expressions does not reach, nor into a dynamic array or a queue, whose size
 a constant does not give. A range of `[-1:0]`, and an index past what an
 `int` holds, are taken for a width left at a placeholder 0, as `[W-1:0]`
-and `W-1` of an unsigned `W` are, and not reported, though a range written
-`[-1:0]` is one too. **Revisit when** a design's mistake hides in one.
+and `W-1` of an unsigned `W` are, and not reported as outside, though a range
+written `[-1:0]` is one too. **Revisit when** a design's mistake hides in one.
 **Where** `astli-sema/src/operations.rs`
 
 ### `mixed-signedness` reports a signed operand only where its sign is lost
