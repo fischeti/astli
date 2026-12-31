@@ -130,6 +130,10 @@ pub const SPECPARAM_OUTSIDE_SPECIFY: Code = Code("specparam-outside-specify");
 /// An indexed part-select of no bits, or fewer.
 pub const EMPTY_SELECT: Code = Code("empty-select");
 
+/// A part-select or slice whose ends are not in the order of the range it
+/// selects from.
+pub const REVERSED_SELECT: Code = Code("reversed-select");
+
 /// A constant index outside the range of an unpacked array of constants.
 pub const INDEX_OUT_OF_RANGE: Code = Code("index-out-of-range");
 
@@ -617,6 +621,21 @@ pub(crate) fn empty_select(width: i64, at: Span) -> Diagnostic {
         at,
         format!("an indexed part-select is at least one bit wide, but this one is {width}"),
     )
+}
+
+/// `[from:to]` of what is declared `[left:right]`, the other way round.
+pub(crate) fn reversed_select(
+    (from, to): (i64, i64),
+    (left, right): (i64, i64),
+    at: Span,
+) -> Diagnostic {
+    Diagnostic::error(
+        REVERSED_SELECT,
+        at,
+        format!("select [{from}:{to}] runs against the declared range, [{left}:{right}]"),
+    )
+    .pointing("the ends are reversed")
+    .note("the first end of a select is the one nearer the left bound of what it selects from")
 }
 
 /// `index` outside an array's range `[left:right]`, or with `slice`, the
