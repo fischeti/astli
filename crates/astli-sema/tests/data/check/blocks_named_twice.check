@@ -1,0 +1,5 @@
+9:42: error[declared-twice] `g_dup` is declared twice in one scope
+25:23: error[declared-twice] `g_one` is declared twice in one scope
+41:18: error[declared-twice] `g_sig` is declared twice in one scope
+46:8: error[declared-twice] `g_late` is declared twice in one scope
+50:17: error[declared-twice] `p_dup` is declared twice in one scope

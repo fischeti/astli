@@ -600,8 +600,7 @@ names. **Revisit when** a design's mistake hides in one. **Where**
 ### Some names declared twice, and some nets a procedure writes, are not reported
 
 A name is not reported declared twice where either declaration is a
-generate block's label, a constraint, a prototype or a region left opaque,
-nor where a body declares again a port its ANSI header or a subroutine's
+constraint, a prototype or a region left opaque, nor where a body declares again a port its ANSI header or a subroutine's
 declares, which completes the port instead ([S56](sema.md#decisions)). A
 net written through a hierarchical name or an interface port, or given to
 a task's `output` or `ref` argument, is not reported as written by a
