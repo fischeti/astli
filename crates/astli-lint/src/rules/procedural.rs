@@ -398,3 +398,28 @@ pub(crate) fn inferred_latch(cx: &mut DesignCx) {
         cx.report(diagnostic);
     }
 }
+
+/// An `always_comb` does not wait for what it assigns itself, so one that
+/// reads a variable before it assigns it reads what its last run left there,
+/// while the hardware has one value of it, the new one.
+pub(crate) fn read_before_write(cx: &mut DesignCx) {
+    if cx.hardware.early.is_empty() {
+        return;
+    }
+    let processes = processes(cx);
+    for early in &cx.hardware.early {
+        let name = &cx.design().symbol(early.variable).name.text;
+        let Some(what) = described(name, &early.ty, &early.bits) else {
+            continue;
+        };
+        let message = format!("{what} read before the `always_comb` assigns it");
+        let process = processes[&early.process];
+        let mut diagnostic = (cx.diagnostic(early.at.unwrap_or(process), message))
+            .pointing("assign it before it is read")
+            .note("an `always_comb` does not run again when a variable it assigns changes, so simulation reads the old value, while the hardware reads the new one");
+        if early.at.is_some() {
+            diagnostic = diagnostic.label(process, "in this process");
+        }
+        cx.report(diagnostic);
+    }
+}

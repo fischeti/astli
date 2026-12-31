@@ -685,9 +685,9 @@ rules and those that read its operations, and it is given the levels its
 files are linted under, to walk for neither where none leaves such a
 rule on. The word IR is made only where a rule that reads it is on, and
 for `bit-counting-function` only where one of the tops is synthesized. For
-that rule, `inferred-latch` and `incomplete-sensitivity` each module is
-dropped once read; the rules on clocks and resets keep them all, to follow a clock through
-them. `Waivers` holds
+that rule, `inferred-latch`, `incomplete-sensitivity` and
+`read-before-write` each module is dropped once read; the rules on clocks
+and resets keep them all, to follow a clock through them. `Waivers` holds
 no tree, so it is read off the tree as written in the parallel pass and
 used after every tree is gone. It is read apart from `lint`, and the
 waivers that do not parse come with it, so a file's are read once and

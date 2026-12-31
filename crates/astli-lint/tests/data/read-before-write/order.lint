@@ -1,0 +1,5 @@
+18:11: [read-before-write] `t` is read before the `always_comb` assigns it (assign it before it is read)
+31:21: [read-before-write] `v` is read before the `always_comb` assigns it (assign it before it is read)
+40:3: [read-before-write] `late` is read before the `always_comb` assigns it (assign it before it is read)
+48:11: [read-before-write] `n` is read before the `always_comb` assigns it (assign it before it is read)
+59:18: [read-before-write] `x` is read before the `always_comb` assigns it (assign it before it is read)

@@ -122,6 +122,13 @@ pub static RULES: &[Rule] = &[
         options: &[CONVERSIONS],
     },
     Rule {
+        name: "read-before-write",
+        group: Group::Suspicious,
+        summary: "a variable an `always_comb` reads before it assigns it, so that simulation reads an old value, in what `--top` builds",
+        check: Check::Modules(procedural::read_before_write),
+        options: &[],
+    },
+    Rule {
         name: "real-conversion",
         group: Group::Suspicious,
         summary: "a real rounded to an integral target, port or argument, in what `--top` builds",

@@ -33,6 +33,7 @@ pub(crate) struct Hardware {
     pub latches: Vec<Latched>,
     pub unlisted: Vec<Unlisted>,
     pub counts: Vec<Count>,
+    pub early: Vec<Early>,
 }
 
 /// The clocks a project names in a top: each by its name, with the signals
@@ -140,6 +141,19 @@ pub(crate) struct Count {
     pub function: Box<str>,
 }
 
+/// A variable that an `always_comb` reads before it assigns it.
+#[derive(Debug, Clone)]
+pub(crate) struct Early {
+    /// Where the process reads it; `None` where only a function it calls does.
+    pub at: Option<Span>,
+    pub process: StmtId,
+    pub variable: SymbolRef,
+    /// The type it has where it is first built.
+    pub ty: Ty,
+    /// The bits read, sorted and apart.
+    pub bits: Vec<Range<u64>>,
+}
+
 /// What the hardware rules read of each file, by its index, in what `built`
 /// builds, and each signal that `said`, if a rule asks for crossings, names
 /// but no top has. Calls that count bits are those in what `synthesized`
@@ -159,12 +173,15 @@ pub(crate) fn read(
     // A module is dropped once read, unless clocks are followed through it.
     let processes = |module: &Module| {
         let latches = latches(elaboration, module);
+        let processes = combinational_processes(module);
+        let unlisted = unlisted(elaboration, built, module, &processes);
+        let early = early(module, &processes);
         let body = built.frames()[module.frame].body;
         let counts = match synthesized.is_some_and(|it| it.frame_of(body).is_some()) {
             true => counts(&calls, module),
             false => Vec::new(),
         };
-        (latches, unlisted(elaboration, built, module), counts)
+        (latches, unlisted, counts, early)
     };
     let (clocks, processes) = match clocked {
         true => {
@@ -178,8 +195,9 @@ pub(crate) fn read(
         FxHashSet::default(),
         FxHashSet::default(),
         FxHashSet::default(),
+        FxHashSet::default(),
     );
-    for (latches, unlisted, counts) in processes {
+    for (latches, unlisted, counts, early) in processes {
         for (file, latch) in latches {
             if (latch.read || remote(latch.variable))
                 && seen.0.insert((file, latch.process, latch.variable))
@@ -195,6 +213,11 @@ pub(crate) fn read(
         for (file, count) in counts {
             if seen.2.insert((file, count.at)) {
                 found[file.index()].counts.push(count);
+            }
+        }
+        for (file, read) in early {
+            if seen.3.insert((file, read.process, read.variable)) {
+                found[file.index()].early.push(read);
             }
         }
     }
@@ -333,12 +356,13 @@ fn latches(elaboration: &Elaboration, module: &Module) -> Vec<(FileId, Latched)>
     found.into_iter().map(latched).collect()
 }
 
-/// Each signal that a process of `module` reads, does not wait for though
-/// it waits for others without a clock, and does not write itself, which
-/// `always_comb` does not wait for either.
-fn unlisted(elaboration: &Elaboration, built: &Built, module: &Module) -> Vec<(FileId, Unlisted)> {
-    // A process in a generate loop is one for each block it is built in.
-    let mut processes: BTreeMap<(FileId, StmtId, usize), Vec<&Node>> = BTreeMap::new();
+/// The nodes of each process that waits for no edge, by its file, its body
+/// and its frame: one in a generate loop is one for each block it is built
+/// in.
+type Processes<'m> = BTreeMap<(FileId, StmtId, usize), Vec<&'m Node>>;
+
+fn combinational_processes(module: &Module) -> Processes<'_> {
+    let mut processes = Processes::new();
     for node in &module.nodes {
         if let (NodeKind::Assign(_) | NodeKind::Latch { .. }, Driver::Process(process)) =
             (node.kind, node.driver)
@@ -347,9 +371,78 @@ fn unlisted(elaboration: &Elaboration, built: &Built, module: &Module) -> Vec<(F
             processes.entry(at).or_default().push(node);
         }
     }
+    processes
+}
+
+/// The variables each `always_comb` of `module` reads and then assigns on
+/// every path. A read after the assignment is one of the value assigned, so
+/// what the hardware reads of the variable itself was read before it. One
+/// that some path leaves unassigned is a latch, which is `latches`'s.
+fn early(module: &Module, processes: &Processes) -> Vec<(FileId, Early)> {
+    let mut found = Vec::new();
+    for (&(file, process, _), nodes) in processes {
+        if nodes[0].what != What::Process(ALWAYS_COMB_KW) {
+            continue;
+        }
+        let mut assigned: FxHashMap<SignalId, Vec<Range<u64>>> = FxHashMap::default();
+        for node in nodes {
+            let part = &node.uses.writes[0];
+            if let (NodeKind::Assign(_), Some(bits)) = (node.kind, range(module, part)) {
+                assigned.entry(part.signal).or_default().push(bits);
+            }
+        }
+        let mut read: BTreeMap<SignalId, Vec<Range<u64>>> = BTreeMap::new();
+        for part in nodes.iter().flat_map(|node| &node.uses.reads) {
+            let (Some(assigned), Some(bits)) = (assigned.get(&part.signal), range(module, part))
+            else {
+                continue;
+            };
+            let rest = missing(vec![bits.clone()], assigned);
+            // Which bits an index picks is not known, so all of them must be
+            // assigned for the one to be.
+            if part.bits != Bits::Some || rest.is_empty() {
+                let early = missing(vec![bits], &rest);
+                read.entry(part.signal).or_default().extend(early);
+            }
+        }
+        for (signal, bits) in read {
+            if bits.is_empty() {
+                continue;
+            }
+            let extent = nodes[0].source.span;
+            let within = |source: &Source| source.file == file && extent.contains(source.span);
+            let at = (module.values.iter())
+                .filter(|value| matches!(value.op, Op::Read { signal: it, .. } if it == signal))
+                .map(|value| value.source)
+                .filter(within)
+                .map(|source| source.span)
+                .min_by_key(|span| (span.src_id, span.start));
+            let Signal { ty, declared, .. } = &module[signal];
+            let early = Early {
+                at,
+                process,
+                variable: *declared,
+                ty: ty.clone(),
+                bits: missing(bits, &[]),
+            };
+            found.push((file, early));
+        }
+    }
+    found
+}
+
+/// Each signal that a process of `module` reads, does not wait for though
+/// it waits for others without a clock, and does not write itself, which
+/// `always_comb` does not wait for either.
+fn unlisted(
+    elaboration: &Elaboration,
+    built: &Built,
+    module: &Module,
+    processes: &Processes,
+) -> Vec<(FileId, Unlisted)> {
     let mut found = Vec::new();
     let mut changing = None;
-    for ((file, process, frame), nodes) in processes {
+    for (&(file, process, frame), nodes) in processes {
         let StmtKind::Timed {
             timing: Timing::Events(events),
             ..

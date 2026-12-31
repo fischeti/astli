@@ -298,6 +298,9 @@ same on the benchmarks.
 - `incomplete-sensitivity`, from what the nodes of a process without a clock
   read. The graph follows all of it and keeps nothing of the list, which the
   rule reads from the source.
+- `read-before-write`, from what the nodes of an `always_comb` read of the
+  bits that it assigns on every path: a read after the write takes the value
+  written, not the signal.
 - `bit-counting-function`, from where the values of a module below a top
   marked `synthesis = true` are written: a `$onehot` is additions in the graph,
   and the source says what they were.
