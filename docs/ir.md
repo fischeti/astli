@@ -298,6 +298,9 @@ same on the benchmarks.
 - `incomplete-sensitivity`, from what the nodes of a process without a clock
   read. The graph follows all of it and keeps nothing of the list, which the
   rule reads from the source.
+- `bit-counting-function`, from where the values of a module below a top
+  marked `synthesis = true` are written: a `$onehot` is additions in the graph,
+  and the source says what they were.
 - `clock-crossing`, from `Clocks::crossings`.
 - `reset-in-logic`, `reset-kind` and `forbid-derived-clock`, from
   `Clocks`' nets. Of what an opaque node does with a clock or a reset they say

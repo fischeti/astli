@@ -1,6 +1,6 @@
 //! What the hardware rules read: where the resets and clocks of what the
-//! tops build are used and made, its latches, and what a sensitivity list
-//! leaves out, found on the word IR.
+//! tops build are used and made, its latches, what a sensitivity list leaves
+//! out, and the system functions that count bits, found on the word IR.
 //!
 //! A reset is known by what a register takes as its asynchronous reset, and
 //! what an opaque node does with one is not known, so nothing is said of it.
@@ -32,6 +32,7 @@ pub(crate) struct Hardware {
     pub crossings: Vec<Crossed>,
     pub latches: Vec<Latched>,
     pub unlisted: Vec<Unlisted>,
+    pub counts: Vec<Count>,
 }
 
 /// The clocks a project names in a top: each by its name, with the signals
@@ -132,23 +133,38 @@ pub(crate) struct Unlisted {
     pub bits: Vec<Range<u64>>,
 }
 
+/// A call of a system function that counts the bits of a signal.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Count {
+    pub at: Span,
+    pub function: Box<str>,
+}
+
 /// What the hardware rules read of each file, by its index, in what `built`
 /// builds, and each signal that `said`, if a rule asks for crossings, names
-/// but no top has. Clocks and resets are followed only if `clocked`, and
-/// `remote` says whether another file reads a signal.
+/// but no top has. Calls that count bits are those in what `synthesized`
+/// builds, if a rule asks for them. Clocks and resets are followed only if
+/// `clocked`, and `remote` says whether another file reads a signal.
 pub(crate) fn read(
     elaboration: &Elaboration,
     built: &Built,
+    synthesized: Option<&Built>,
     clocked: bool,
     said: Option<Said>,
     remote: impl Fn(SymbolRef) -> bool,
 ) -> (Vec<Hardware>, Vec<String>) {
     let mut found = vec![Hardware::default(); elaboration.design().files().count()];
     let modules = Modules::new(elaboration, built);
+    let calls = synthesized.map_or_else(FxHashMap::default, |_| calls(elaboration));
     // A module is dropped once read, unless clocks are followed through it.
     let processes = |module: &Module| {
         let latches = latches(elaboration, module);
-        (latches, unlisted(elaboration, built, module))
+        let body = built.frames()[module.frame].body;
+        let counts = match synthesized.is_some_and(|it| it.frame_of(body).is_some()) {
+            true => counts(&calls, module),
+            false => Vec::new(),
+        };
+        (latches, unlisted(elaboration, built, module), counts)
     };
     let (clocks, processes) = match clocked {
         true => {
@@ -158,8 +174,12 @@ pub(crate) fn read(
         }
         false => (None, modules.each(|module| processes(&module))),
     };
-    let mut seen = (FxHashSet::default(), FxHashSet::default());
-    for (latches, unlisted) in processes {
+    let mut seen = (
+        FxHashSet::default(),
+        FxHashSet::default(),
+        FxHashSet::default(),
+    );
+    for (latches, unlisted, counts) in processes {
         for (file, latch) in latches {
             if (latch.read || remote(latch.variable))
                 && seen.0.insert((file, latch.process, latch.variable))
@@ -170,6 +190,11 @@ pub(crate) fn read(
         for (file, signal) in unlisted {
             if seen.1.insert((file, signal.process, signal.signal)) {
                 found[file.index()].unlisted.push(signal);
+            }
+        }
+        for (file, count) in counts {
+            if seen.2.insert((file, count.at)) {
+                found[file.index()].counts.push(count);
             }
         }
     }
@@ -374,6 +399,41 @@ fn unlisted(elaboration: &Elaboration, built: &Built, module: &Module) -> Vec<(F
             found.push((file, unlisted));
         }
     }
+    found
+}
+
+/// Each call in the design of a system function that counts bits, by where it
+/// stands.
+fn calls(elaboration: &Elaboration) -> FxHashMap<(FileId, Span), &str> {
+    let mut calls = FxHashMap::default();
+    for (file, hir) in elaboration.design().files() {
+        for (_, expr) in hir.exprs() {
+            if let ExprKind::Call { callee, .. } = expr.kind
+                && let ExprKind::System(name) = &hir[callee].kind
+                && matches!(&**name, "$onehot" | "$onehot0" | "$countones")
+            {
+                calls.insert((file, expr.span), &**name);
+            }
+        }
+    }
+    calls
+}
+
+/// Those of `calls` that `module` computes, with the file of each: a
+/// constant is not, nor what only simulation runs, which has no value.
+fn counts(calls: &FxHashMap<(FileId, Span), &str>, module: &Module) -> Vec<(FileId, Count)> {
+    let mut found = Vec::new();
+    for value in &module.values {
+        let Source { file, span, .. } = value.source;
+        if !matches!(value.op, Op::Constant(_) | Op::Undef)
+            && let Some(&function) = calls.get(&(file, span))
+        {
+            let function = function.into();
+            found.push((file, Count { at: span, function }));
+        }
+    }
+    // One call is many additions.
+    found.dedup();
     found
 }
 

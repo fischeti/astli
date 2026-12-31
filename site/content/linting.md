@@ -325,6 +325,15 @@ Each rule names the tool that rejects the construct: with the version and error 
 
 `assignment-pattern-port` reports an untyped assignment pattern connected to a port of an instance, by name or by position, `.cfg_i('{default: '0})`, which Synopsys VCS or RTL Architect was reported to reject (version unknown, not reproduced). Write a typed pattern of the port's type, `cfg_t'{default: '0}`, or connect a signal of that type. A parameter's value and a subroutine's argument are not reported.
 
+`bit-counting-function` reports `$onehot`, `$onehot0` and `$countones` in logic that is synthesized, as in `assign oh = $onehot(d_i);`, which Synopsys VCS or RTL Architect was reported to reject (version unknown, not reproduced). Count the bits in a function of your own, or in a library's cell. The functions are fine in assertions and simulation code, so the rule reads only the hardware built below a top with [`synthesis = true`](checking.md#tops-that-are-synthesized), and without one it reports nothing:
+
+```toml
+[top.my_chip]
+synthesis = true
+```
+
+A call whose operand is a constant, such as a parameter, is not reported.
+
 `parenthesized-member-select` reports a member selected from a parenthesized expression, `(s).f`, which Synopsys VCS or RTL Architect was reported to reject (version unknown, not reproduced), and which Verible's parser rejects with `syntax error at token "."`. Whether `f` is a field, a method or an interface's signal is not known to `lint`, so any `.name` after the parentheses is reported. Assign the expression to a signal and select from that. Where the parentheses hold only a name or a select of one, as in `(a[1]).f`, they change nothing, and the fix removes them.
 
 `type-operator` reports `type(...)` anywhere but as a type parameter's value, as in `var type(a) b;`, a typedef, a cast or a comparison of types, which Synopsys VCS or RTL Architect was reported to reject (version unknown, not reproduced). Name the type instead, through a `typedef` or the type the operand was declared with. The default of a type parameter, `parameter type T = type(a)`, and a type parameter's value in a `#(...)`, `#(.T(type(a)))`, are not reported.

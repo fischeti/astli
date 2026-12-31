@@ -249,6 +249,7 @@ fn of_design(
         Linter::new(
             elaboration,
             built.filter(|_| built_rules),
+            &analysed.synthesized,
             &analysed.clocks,
             linted.iter().copied(),
         )

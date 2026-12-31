@@ -665,6 +665,13 @@ pub static RULES: &[Rule] = &[
         options: &[],
     },
     Rule {
+        name: "bit-counting-function",
+        group: Group::Portability,
+        summary: "`$onehot`, `$onehot0` or `$countones` of a signal in hardware that a top with `synthesis = true` builds, reported rejected by Synopsys VCS or RTL Architect",
+        check: Check::Synthesized(portability::bit_counting_function),
+        options: &[],
+    },
+    Rule {
         name: "parenthesized-member-select",
         group: Group::Portability,
         summary: "a member selected from a parenthesized expression, `(s).f`, reported rejected by Synopsys VCS or RTL Architect, and rejected by Verible",
@@ -836,7 +843,9 @@ impl Rule {
         match self.check {
             Check::Tree(_) | Check::Waivers => Layer::Tree,
             Check::Design(_) => Layer::Design,
-            Check::Built(_) | Check::Modules(_) | Check::Clocks(_) => Layer::Built,
+            Check::Built(_) | Check::Modules(_) | Check::Synthesized(_) | Check::Clocks(_) => {
+                Layer::Built
+            }
         }
     }
 }
@@ -863,6 +872,9 @@ pub(crate) enum Check {
     /// costs more to make than the rest together, so no other rule waits for
     /// it.
     Modules(fn(&mut DesignCx)),
+    /// Of that hardware below the tops that are synthesized alone, and so not
+    /// run without one.
+    Synthesized(fn(&mut DesignCx)),
     /// Of the clocks and resets followed through all of that hardware.
     Clocks(fn(&mut DesignCx)),
     /// A rule over what the others made of a file's waivers, which neither

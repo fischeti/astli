@@ -682,6 +682,44 @@ endmodule
     );
 }
 
+/// Only what a synthesized top builds, under its defines, is hardware, and
+/// without one the rule has not run, so its waiver is not judged either.
+#[test]
+fn a_rule_of_synthesized_logic_reads_the_tops_marked_so() {
+    let fixture = Fixture::new("lint-synthesized");
+    fixture.file(
+        "top.sv",
+        "module top (input logic [3:0] d_i, output logic a_o, output logic b_o);
+  assign a_o = $onehot(d_i);
+  (* astli_allow = \"bit-counting-function\" *)
+  assign b_o = $onehot0(d_i);
+`ifndef SYNTHESIS
+  logic [31:0] ones;
+  assign ones = $countones(d_i);
+`endif
+endmodule
+",
+    );
+    let lint = |top: &str| {
+        let manifest = format!(
+            "[lint]\ndeny = [\"bit-counting-function\", \"unused-waiver\"]\nallow = [\"unused-signal\"]\n\n[top.top]\n{top}\n"
+        );
+        fixture.file("astli.toml", &manifest);
+        driver(&fixture).args(["lint", "--diag", "short"])
+    };
+
+    let unmarked = lint("");
+    let marked = lint("synthesis = true");
+
+    assert!(unmarked.status.success(), "{}", stderr(&unmarked));
+    let said = stderr(&marked);
+    assert!(
+        said.contains("top.sv:2:16: error[bit-counting-function]: `$onehot` in synthesized logic"),
+        "{said}"
+    );
+    assert_eq!(said.matches("error[").count(), 1, "{said}");
+}
+
 #[test]
 fn an_astli_toml_a_command_cannot_read_is_refused_with_its_path() {
     let lint = "lint";

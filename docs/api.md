@@ -665,7 +665,7 @@ writes them, a flag's `true` or `false` too, so a driver reading
 reports through `SyntaxTree::span`, which gives a node's range in the file.
 
 ```rust
-let linter = Linter::new(&elaboration, Some(&built), &clocks, [&config]);  // once: what every file spells, and what `built` builds
+let linter = Linter::new(&elaboration, Some(&built), &synthesized, &clocks, [&config]);  // once: what every file spells, and what `built` builds
 linter.lint(file, &origins, &waivers, &config)  // design and built rules
 config.needs(Layer::Design)          // whether to build a design at all
 config.needs(Layer::Built)           // whether `--top` gives a rule more
@@ -683,9 +683,10 @@ what a width rule tolerates is the linter's, not sema's. Typing a body
 is most of what the linter costs, so one walk of each serves the width
 rules and those that read its operations, and it is given the levels its
 files are linted under, to walk for neither where none leaves such a
-rule on. The word IR is made only where a rule that reads it is on. For
-`inferred-latch` and `incomplete-sensitivity` each module is dropped once
-read; the rules on clocks and resets keep them all, to follow a clock through
+rule on. The word IR is made only where a rule that reads it is on, and
+for `bit-counting-function` only where one of the tops is synthesized. For
+that rule, `inferred-latch` and `incomplete-sensitivity` each module is
+dropped once read; the rules on clocks and resets keep them all, to follow a clock through
 them. `Waivers` holds
 no tree, so it is read off the tree as written in the parallel pass and
 used after every tree is gone. It is read apart from `lint`, and the
