@@ -231,7 +231,13 @@ impl Lint {
             && !tops.is_empty();
         let built = built.then(|| Built::new(elaboration, &analysis.bodies()));
         let levels = reported.iter().map(|&(_, own)| trees[own].levels);
-        let linter = Linter::new(elaboration, built.as_ref(), &analysis.clocks(), levels);
+        let linter = Linter::new(
+            elaboration,
+            built.as_ref(),
+            &analysis.synthesized(),
+            &analysis.clocks(),
+            levels,
+        );
         if let Some(signal) = linter.unknown_clocks().first() {
             return Err(Error::failed(format!(
                 "{} names {}, which is no signal of the top",

@@ -234,6 +234,8 @@ pub struct Linter<'d> {
     built: Option<Vec<Findings>>,
     /// What the hardware rules read of each file, as `built` is.
     hardware: Option<Vec<Hardware>>,
+    /// Whether that has what the synthesized tops build.
+    synthesized: bool,
     /// Each signal a clock is named by that its top does not have.
     unknown_clocks: Vec<String>,
 }
@@ -245,11 +247,14 @@ impl<'d> Linter<'d> {
     /// [`Linter::lint`] is then given: what a built rule reads is most of
     /// what the linter costs, so it is not read for a rule no file runs.
     ///
+    /// `synthesized` are the tops of `built` that are synthesized, and a rule
+    /// that judges only what those build does not run without one.
     /// `clocks` are those named in each top, by its body, for
     /// `clock-crossing`: any it does not name is a clock of its own.
     pub fn new<'c>(
         elaboration: &'d Elaboration,
         built: Option<&Built>,
+        synthesized: &[BodyId],
         clocks: &[(BodyId, NamedClocks)],
         configs: impl IntoIterator<Item = &'c Config>,
     ) -> Linter<'d> {
@@ -308,9 +313,16 @@ impl<'d> Linter<'d> {
         });
         let read_afar = |it: SymbolRef| remote.get(&it).is_some_and(|used| used.0);
         let clocked = on(|check| matches!(check, Check::Clocks(_))).is_some();
+        let synthesized = on(|check| matches!(check, Check::Synthesized(_)))
+            .filter(|_| !synthesized.is_empty())
+            .map(|_| Built::new(elaboration, synthesized));
+        let synthesized = synthesized.as_ref();
         let (hardware, unknown_clocks) =
             on(|check| matches!(check, Check::Modules(_) | Check::Clocks(_)))
-                .map(|built| hardware::read(elaboration, built, clocked, said, read_afar))
+                .or(built.filter(|_| synthesized.is_some()))
+                .map(|built| {
+                    hardware::read(elaboration, built, synthesized, clocked, said, read_afar)
+                })
                 .unzip();
         let found = on(|check| matches!(check, Check::Built(_)))
             .map(|built| built::read(elaboration, built));
@@ -331,6 +343,7 @@ impl<'d> Linter<'d> {
             frames,
             built: found,
             hardware,
+            synthesized: synthesized.is_some(),
             unknown_clocks: unknown_clocks.unwrap_or_default(),
         }
     }
@@ -397,6 +410,7 @@ impl<'d> Linter<'d> {
                     Check::Design(check) => check,
                     Check::Built(check) if built.is_some() => check,
                     Check::Modules(check) | Check::Clocks(check) if hardware.is_some() => check,
+                    Check::Synthesized(check) if self.synthesized => check,
                     _ => return false,
                 };
                 check(&mut DesignCx {

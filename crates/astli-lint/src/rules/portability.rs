@@ -11,7 +11,7 @@ use astli_syntax::ast::{
 use astli_syntax::{SyntaxElement, SyntaxToken};
 use rowan::TextRange;
 
-use crate::rule::Cx;
+use crate::rule::{Cx, DesignCx};
 
 /// Verilator 5.054 rejects an untyped assignment pattern as a cast's
 /// operand, `s_t'('{f: 4'h1})`, under `--lint-only` too: "Unsupported/Illegal:
@@ -100,6 +100,27 @@ pub(crate) fn assignment_pattern_key(cx: &mut Cx) {
         let diagnostic = cx
             .diagnostic(Cx::range(key.syntax()), message)
             .pointing(pointing)
+            .note("reported rejected by Synopsys VCS or RTL Architect");
+        cx.report(diagnostic);
+    }
+}
+
+/// `$onehot`, `$onehot0` and `$countones` in logic that synthesis reads were
+/// seen rejected by Synopsys VCS or RTL Architect, version unknown, and not
+/// reproduced; Verilator 5.054, slang 12.2 and Verible accept them. In an
+/// assertion, an `initial` block or a branch synthesis does not take they
+/// are fine, so only a call that hardware is built of is reported, below a
+/// top the project says is synthesized: no other code is known to be read
+/// by a synthesis tool. A call of constants is evaluated before any
+/// hardware is, and is not reported. The rewrite every tool accepts is a
+/// function or a library's cell that counts the bits. There is no fix, as
+/// that is declared elsewhere.
+pub(crate) fn bit_counting_function(cx: &mut DesignCx) {
+    for count in &cx.hardware.counts {
+        let function = &count.function;
+        let diagnostic = cx
+            .diagnostic(count.at, format!("`{function}` in synthesized logic"))
+            .pointing("count the bits in a function of your own, or in a library's cell")
             .note("reported rejected by Synopsys VCS or RTL Architect");
         cx.report(diagnostic);
     }

@@ -1,0 +1,6 @@
+7:12: [bit-counting-function] `$onehot0` in synthesized logic (count the bits in a function of your own, or in a library's cell)
+28:42: [bit-counting-function] `$countones` in synthesized logic (count the bits in a function of your own, or in a library's cell)
+43:16: [bit-counting-function] `$onehot` in synthesized logic (count the bits in a function of your own, or in a library's cell)
+47:9: [bit-counting-function] `$onehot0` in synthesized logic (count the bits in a function of your own, or in a library's cell)
+55:20: [bit-counting-function] `$onehot` in synthesized logic (count the bits in a function of your own, or in a library's cell)
+61:17: [bit-counting-function] `$countones` in synthesized logic (count the bits in a function of your own, or in a library's cell)

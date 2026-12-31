@@ -135,7 +135,7 @@ fn analysed(tree: &SyntaxTree, text: &str) {
     astli::sema::check(&elaboration, file, Some(&built));
     astli::sema::check_built(&elaboration, &built);
     astli::ir::check(&elaboration, &built, built.tops());
-    Linter::new(&elaboration, Some(&built), &[], [&config]).lint(
+    Linter::new(&elaboration, Some(&built), built.tops(), &[], [&config]).lint(
         file,
         session.origins(),
         &waivers,

@@ -14,7 +14,8 @@
 //!
 //! A line `// option: <key> <value>...` in a case sets the rule's option
 //! `key` to the values after it, none for an empty list, and a line
-//! `// clock: <name> <signal>...` names a clock of each top.
+//! `// clock: <name> <signal>...` names a clock of each top. A line
+//! `// synthesized: <module>...` names those of the tops that are synthesized.
 //!
 //! Where a rule's findings carry a fix, the case with every fix applied is
 //! compared with the `.fixed` beside it, and must parse whole and leave
@@ -160,7 +161,7 @@ fn in_design(case: &Case, tree: &SyntaxTree, config: &Config) -> Vec<Diagnostic>
             _ => None,
         })
         .collect();
-    let tops: Vec<_> = (hir.symbols())
+    let tops: Vec<(&str, _)> = (hir.symbols())
         .filter(|(_, symbol)| {
             matches!(
                 symbol.kind,
@@ -170,8 +171,20 @@ fn in_design(case: &Case, tree: &SyntaxTree, config: &Config) -> Vec<Diagnostic>
                 }
             ) && !instantiated.contains(&&*symbol.name.text)
         })
-        .filter_map(|(symbol, _)| elaboration.body(SymbolRef { file, symbol }))
+        .filter_map(|(symbol, declared)| {
+            let body = elaboration.body(SymbolRef { file, symbol })?;
+            Some((&*declared.name.text, body))
+        })
         .collect();
+    let synthesized: Vec<_> = (tree.source().lines())
+        .filter_map(|line| line.trim().strip_prefix("// synthesized:"))
+        .flat_map(str::split_whitespace)
+        .map(|name| {
+            let top = tops.iter().find(|it| it.0 == name);
+            top.expect("a top that is synthesized").1
+        })
+        .collect();
+    let tops: Vec<_> = tops.into_iter().map(|it| it.1).collect();
     let named: NamedClocks = (tree.source().lines())
         .filter_map(|line| line.trim().strip_prefix("// clock:"))
         .map(|line| {
@@ -183,6 +196,7 @@ fn in_design(case: &Case, tree: &SyntaxTree, config: &Config) -> Vec<Diagnostic>
     let linter = Linter::new(
         &elaboration,
         Some(&Built::new(&elaboration, &tops)),
+        &synthesized,
         &clocks,
         [config],
     );
