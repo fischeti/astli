@@ -128,6 +128,11 @@ fn visit<'a>(
         return;
     }
     scope.spawn(move |scope| {
+        // The blocks of an outer loop are all counted before the first is
+        // looked into, and each may build as many again.
+        if blocks.load(Ordering::Relaxed) >= Elaboration::BLOCKS {
+            return;
+        }
         for child in elaboration.children(body).iter() {
             match child.kind {
                 ChildKind::Instance { body, .. } => {

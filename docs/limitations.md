@@ -904,13 +904,14 @@ needs resolving. **Where** `astli-sema/src/elab/tree.rs`
 ### A generate loop builds at most 65,536 blocks
 
 Past that the loop is undecided, and a walk of the tree takes the blocks
-past the 4M it enters for undecided ([S24](sema.md#decisions)), so a loop
+past the 1M it enters for undecided ([S24](sema.md#decisions)), so a loop
 that never ends, or loops nested deep, cost no more. `check` counts the
 blocks of all its tops together, so a second top may be cut where it
-alone would not be. In a module no top builds, checked at its defaults, a
-loop and all of the module stop at 8,192, and nothing is told of the blocks
-past that. **Revisit when** a design needs more. **Where**
-`astli-sema/src/elab/tree.rs`, `astli-sema/src/elab.rs`
+alone would not be, and nothing is told of the blocks past the 1M. In a
+module no top builds, checked at its defaults, a loop and all of the module
+stop at 8,192, and nothing is told of those past that either. **Revisit
+when** a design needs more. **Where** `astli-sema/src/elab/tree.rs`,
+`astli-sema/src/elab.rs`
 
 ### A `` `timescale `` reaches only the rest of its file
 
