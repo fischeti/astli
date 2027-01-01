@@ -17,65 +17,32 @@ use astli_syntax::SyntaxKind::{self, *};
 use astli_text::{Diagnostic, Label, Severity, Span};
 use rustc_hash::FxHashMap;
 
-use crate::access::{Access, Driver, Write, accesses};
+use crate::access::{Access, Driver, Write};
 use crate::design::{Design, FileId, SymbolRef};
 use crate::diagnostics;
 use crate::elab::Elaboration;
 use crate::hir::*;
-use crate::resolve::{Names, Resolution};
+use crate::resolve::Resolution;
 use crate::value::Value;
 
 /// The generate arms a driver stands in, outermost first: each as the scope
 /// and place of its `if` or `case` there, and the arm.
 type Arms = Vec<(ScopeId, usize, usize)>;
 
-/// The drivers of one file: where each stands, and what each writes.
+/// The drivers of one file: what each is, and where it stands.
 struct Drivers {
     /// Each process's keyword.
     kinds: FxHashMap<Driver, SyntaxKind>,
     arms: FxHashMap<Driver, Arms>,
-    /// What each writes, certainly, of the file's variables, but for those
-    /// `through` holds.
-    writes: FxHashMap<Driver, Vec<Access>>,
-    /// What each writes, certainly, of an interface's variables, as
-    /// `base.name`: through an interface port or an interface instance.
-    through: FxHashMap<Driver, Vec<Access>>,
 }
 
 impl Drivers {
-    fn new(design: &Design, file: FileId, names: &Names) -> Drivers {
-        let hir = &design[file];
+    fn new(hir: &Hir) -> Drivers {
         let mut drivers = Drivers {
             kinds: FxHashMap::default(),
             arms: FxHashMap::default(),
-            writes: FxHashMap::default(),
-            through: FxHashMap::default(),
         };
         drivers.place(hir, hir.root(), &mut Vec::new());
-        for access in accesses(design, file, names) {
-            // What the instance writes through a `ref` port it writes
-            // procedurally, as any number of procedures may.
-            if matches!(access.write, None | Some(Write::Reference))
-                || !access.certain
-                || !drivers.arms.contains_key(&access.driver)
-                || !(variable(design, access.symbol) || uwire(design, access.symbol))
-            {
-                continue;
-            }
-            if access.base.is_some() && in_interface(design, access.symbol) {
-                drivers
-                    .through
-                    .entry(access.driver)
-                    .or_default()
-                    .push(access);
-            } else if access.symbol.file == file {
-                drivers
-                    .writes
-                    .entry(access.driver)
-                    .or_default()
-                    .push(access);
-            }
-        }
         drivers
     }
 
@@ -174,16 +141,6 @@ impl Drivers {
         }
     }
 
-    /// The first writer in `list` that clashes with one before it, and that
-    /// one, as [`clash`] has it.
-    fn clash<'a>(
-        &self,
-        list: &'a [Writer],
-        together: impl Fn(&Writer, &Writer) -> bool,
-    ) -> Option<(&'a Writer, &'a Writer)> {
-        clash(list, |writer| self.sole(writer.driver), together)
-    }
-
     /// The error for `name`, written by `first` and then by `second`.
     fn diagnostic(&self, hir: &Hir, name: &str, first: &Writer, second: &Writer) -> Diagnostic {
         let message = format!(
@@ -202,7 +159,7 @@ impl Drivers {
 
 /// The first writer in `list` that clashes with one before it, and that
 /// one: some bit both write, one of them a sole driver, and both existing
-/// together as `together` tells.
+/// [`together`](Drivers::together).
 ///
 /// Two writers write some bit both where one writes all of the variable or
 /// the parts they write overlap; a part whose bits sema cannot tell clashes
@@ -210,14 +167,10 @@ impl Drivers {
 /// code may drive each bit of a variable by itself, so rather than comparing every pair,
 /// each writer of all of it is paired with the others, and the parts are
 /// swept in the order of their bits.
-fn clash(
-    list: &[Writer],
-    sole: impl Fn(&Writer) -> bool,
-    together: impl Fn(&Writer, &Writer) -> bool,
-) -> Option<(&Writer, &Writer)> {
+fn clash<'a>(drivers: &Drivers, list: &'a [Writer]) -> Option<(&'a Writer, &'a Writer)> {
     let clashes = |(second, first): (usize, usize)| {
         let (a, b) = (&list[first], &list[second]);
-        (sole(a) || sole(b)) && together(a, b)
+        (drivers.sole(a.driver) || drivers.sole(b.driver)) && drivers.together(a.driver, b.driver)
     };
     // The clash found, as (second, first): the earliest second, and for it
     // the earliest first.
@@ -343,26 +296,38 @@ fn reference(design: &Design, file: FileId, expr: ExprId) -> Option<(SymbolRef, 
 }
 
 /// The clashes in the definitions of `file` that `reached` does not name,
-/// at their parameters' defaults, each a warning.
+/// at their parameters' defaults, each a warning: `accesses` are the file's.
 pub(crate) fn at_defaults(
     elaboration: &Elaboration,
     file: FileId,
+    accesses: &[Access],
     reached: impl Fn(SymbolId) -> bool,
 ) -> Vec<Diagnostic> {
     let design = elaboration.design();
     let hir = &design[file];
-    let drivers = Drivers::new(design, file, elaboration.names(file));
-    let mut writers = Writers::new();
+    // What is certainly written to a variable or a `uwire` in each. What an
+    // instance writes through a `ref` port it writes procedurally, as any
+    // number of procedures may.
+    let mut written: Vec<(SymbolId, &Access)> = (accesses.iter())
+        .filter_map(|access| Some((access.within.filter(|&it| !reached(it))?, access)))
+        .filter(|(_, access)| {
+            access.certain
+                && !matches!(access.write, None | Some(Write::Reference))
+                && (variable(design, access.symbol) || uwire(design, access.symbol))
+        })
+        .collect();
+    if written.is_empty() {
+        return Vec::new();
+    }
     // In the order written, as the first write is the one a message names
     // first.
-    let mut written: Vec<&Access> = (drivers.writes.values().flatten())
-        .chain(drivers.through.values().flatten())
-        .collect();
-    written.sort_by_key(|access| (access.at.src_id, access.at.start));
-    for access in written {
-        let Some(within) = access.within.filter(|&it| !reached(it)) else {
+    written.sort_by_key(|(_, access)| (access.at.src_id, access.at.start));
+    let drivers = Drivers::new(hir);
+    let mut writers = Writers::new();
+    for (within, access) in written {
+        if !drivers.arms.contains_key(&access.driver) {
             continue;
-        };
+        }
         let body = elaboration.body(SymbolRef {
             file,
             symbol: within,
@@ -392,6 +357,7 @@ pub(crate) fn at_defaults(
                 };
                 Some((head, index))
             }
+            _ if access.symbol.file != file => continue,
             _ => None,
         };
         let reach =
@@ -406,8 +372,7 @@ pub(crate) fn at_defaults(
     }
     let mut found = Vec::new();
     for ((symbol, through), list) in &writers.lists {
-        let together = |a: &Writer, b: &Writer| drivers.together(a.driver, b.driver);
-        let Some((first, second)) = drivers.clash(list, together) else {
+        let Some((first, second)) = clash(&drivers, list) else {
             continue;
         };
         let name = &design.symbol(*symbol).name.text;
