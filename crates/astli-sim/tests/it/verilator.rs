@@ -421,9 +421,9 @@ fn digits(of: &str) -> Vec<u8> {
 fn build(dir: &Path) {
     let output = Command::new("verilator")
         .current_dir(dir)
-        .args(["--binary", "-j", "2", "--timescale", "1ns/1ns"])
+        // As the tests of `astli-ir` say of each that is unusual.
+        .args(["--binary", "--build-jobs", "2", "--timescale", "1ns/1ns"])
         .args(["--x-assign", "unique", "--x-initial", "unique"])
-        // As the tests of `astli-ir` say of each.
         .args(["-Wno-fatal", "-fno-dfg", "-fno-gate"])
         .args(["--output-split", "20000", "-CFLAGS", "-O0"])
         .args(["--top-module", "compare", "-o", "compare"])
