@@ -1,0 +1,31 @@
+# What `cargo deny check` holds the dependencies to, run by the `Dependencies`
+# workflow.
+
+[graph]
+# `aws-lc-rs` too, which a build may choose over graviola.
+all-features = true
+
+[licenses]
+# A new licence here is a decision, so a dependency that has another one
+# fails. Each must allow shipping astli under MIT OR Apache-2.0, and is also
+# in `about.toml`, which puts its text beside the binary.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+    # Covers the files of the crate alone. One that astli changed would have
+    # to be published.
+    "MPL-2.0",
+]
+
+[bans]
+multiple-versions = "allow"
+
+[sources]
+# crates.io is allowed by default, and nothing else.
+unknown-registry = "deny"
+unknown-git = "deny"
