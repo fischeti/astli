@@ -17,7 +17,7 @@
 use astli_syntax::SyntaxKind;
 use astli_text::Diagnostic;
 
-use crate::built::Built;
+use crate::built::{Built, Fate};
 use crate::conversions::{Conversion, ConversionKind};
 use crate::design::{Design, FileId, SymbolRef};
 use crate::diagnostics;
@@ -56,32 +56,26 @@ impl Root {
     }
 }
 
-/// Whether what stands in `scope` of `file` is built: `Some(true)` for
-/// sure, `Some(false)` maybe, `None` never. With tops, a definition they
-/// reach, a package and a file's top level are built, and a generate block
-/// as they decide it; without, nothing is sure to be, and nor is a class's
-/// contents, which sema reads at its defaults whatever the tops.
-fn built_at(design: &Design, file: FileId, scope: ScopeId, built: Option<&Built>) -> Option<bool> {
+/// The fate of what stands in `scope` of `file`, in a generate block or not.
+/// With tops, a definition they reach, a package and a file's top level are
+/// built, and a generate block as they decide it; without, nothing is sure
+/// to be, and nor is a class's contents, which sema reads at its defaults
+/// whatever the tops.
+fn built_at(design: &Design, file: FileId, scope: ScopeId, built: Option<&Built>) -> Fate {
     let Some(built) = built else {
-        return Some(false);
+        return Fate::Maybe;
     };
     let hir = &design[file];
     // Sema builds no class for a top: it reads each at its defaults.
     if hir.enclosing(scope, ScopeKind::Class).is_some() {
-        return Some(false);
+        return Fate::Maybe;
     }
-    if let Some(block) = hir.enclosing(scope, ScopeKind::Generate) {
-        return match crate::check::fate(design, file, block, Some(built)) {
-            crate::check::Generated::Never => None,
-            crate::check::Generated::Maybe => Some(false),
-            _ => Some(true),
-        };
+    if hir.enclosing(scope, ScopeKind::Generate).is_some() {
+        return Fate::of(design, file, scope, Some(built));
     }
-    let Some(definition) = hir.enclosing(scope, ScopeKind::Definition) else {
-        return Some(true);
-    };
-    let Some(owner) = hir[definition].owner else {
-        return Some(true);
+    let Some(owner) = (hir.enclosing(scope, ScopeKind::Definition)).and_then(|it| hir[it].owner)
+    else {
+        return Fate::Built;
     };
     let package = matches!(
         hir[owner].kind,
@@ -90,13 +84,14 @@ fn built_at(design: &Design, file: FileId, scope: ScopeId, built: Option<&Built>
             ..
         }
     );
-    Some(
-        package
-            || built.reaches(SymbolRef {
-                file,
-                symbol: owner,
-            }),
-    )
+    let at = SymbolRef {
+        file,
+        symbol: owner,
+    };
+    match package || built.reaches(at) {
+        true => Fate::Built,
+        false => Fate::Maybe,
+    }
 }
 
 /// Each region `file` leaves opaque that holds code: an error where the
@@ -111,15 +106,12 @@ pub(crate) fn regions(design: &Design, file: FileId, built: Option<&Built>) -> V
         if region.holds != Holds::Code || region.construct == Construct::Include {
             continue;
         }
-        let Some(error) = built_at(design, file, region.scope, built) else {
-            continue;
-        };
-        let at = region.span;
-        found.push(diagnostics::unread_region(
-            &what(region.construct),
-            at,
-            error,
-        ));
+        let fate = built_at(design, file, region.scope, built);
+        if fate != Fate::Never {
+            let what = what(region.construct);
+            let error = fate == Fate::Built;
+            found.push(diagnostics::unread_region(&what, region.span, error));
+        }
     }
     found
 }

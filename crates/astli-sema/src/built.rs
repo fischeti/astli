@@ -5,6 +5,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use astli_syntax::SyntaxKind::PACKAGE_KW;
+use astli_text::{Diagnostic, Severity};
 use parking_lot::Mutex;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -12,13 +13,54 @@ use crate::design::{Design, FileId, SymbolRef};
 use crate::elab::{Blocks, BodyId, ChildKind, Elaboration};
 use crate::hir::*;
 
-/// Whether a generate block is built.
+/// Whether what stands in a generate block is built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Fate {
-    /// In some body the tops reach.
+    /// In some body the tops reach, or it stands in no generate block.
     Built,
-    /// Under a construct sema cannot decide, and built in none.
-    Undecided,
+    /// Maybe, for all sema knows: under a construct it cannot decide, and
+    /// built in no body, in a definition no top builds, or without tops.
+    Maybe,
+    /// Never, in a definition the tops build.
+    Never,
+}
+
+impl Fate {
+    /// The fate of what stands in `scope` of `file`, as the generate blocks
+    /// around it decide.
+    pub(crate) fn of(design: &Design, file: FileId, scope: ScopeId, built: Option<&Built>) -> Fate {
+        let hir = &design[file];
+        let Some(block) = hir.enclosing(scope, ScopeKind::Generate) else {
+            return Fate::Built;
+        };
+        let Some(built) = built else {
+            return Fate::Maybe;
+        };
+        let fate = |scope| built.scopes.get(&(file, scope)).copied();
+        if fate(block) == Some(Fate::Built) {
+            return Fate::Built;
+        }
+        for scope in std::iter::successors(Some(block), |&it| hir[it].parent) {
+            if hir[scope].kind == ScopeKind::Definition {
+                let reached = (hir[scope].owner)
+                    .is_some_and(|symbol| built.reaches(SymbolRef { file, symbol }));
+                return if reached { Fate::Never } else { Fate::Maybe };
+            }
+            if fate(scope) == Some(Fate::Maybe) {
+                return Fate::Maybe;
+            }
+        }
+        Fate::Maybe
+    }
+
+    /// `diagnostic`, an error in what has this fate: a warning where it may
+    /// not be built.
+    pub(crate) fn told(self, mut diagnostic: Diagnostic) -> Diagnostic {
+        if self == Fate::Maybe {
+            diagnostic.severity = Severity::Warning;
+        }
+        diagnostic
+    }
 }
 
 /// What elaborating a design from its tops builds.
@@ -36,7 +78,8 @@ pub(crate) enum Fate {
 /// checked against it in parallel.
 #[derive(Debug, Default)]
 pub struct Built {
-    /// Each generate block's scope, by whether it is built.
+    /// Whether each generate block the walk meets is built, by its scope:
+    /// one it does not meet is not listed.
     scopes: FxHashMap<(FileId, ScopeId), Fate>,
     /// The definitions some instance, or a top, builds a body of.
     definitions: FxHashSet<SymbolRef>,
@@ -347,10 +390,6 @@ impl Built {
         self.definitions.contains(&definition)
     }
 
-    pub(crate) fn fate(&self, file: FileId, scope: ScopeId) -> Option<Fate> {
-        self.scopes.get(&(file, scope)).copied()
-    }
-
     /// Each instance built for sure where the tree never ends: one that
     /// builds a body holding it, or one past [`Elaboration::DEPTH`].
     pub(crate) fn endless(&self) -> &[Endless] {
@@ -479,17 +518,13 @@ impl Built {
                 ChildKind::Block { body } => {
                     let (_, scope) = elaboration.scope(*body);
                     if !self.blocks.enter(*body) {
-                        self.scopes.entry((file, scope)).or_insert(Fate::Undecided);
+                        self.scopes.entry((file, scope)).or_insert(Fate::Maybe);
                         if certain {
                             self.cut.get_or_insert((file, scope));
                         }
                         continue;
                     }
-                    let fate = if certain {
-                        Fate::Built
-                    } else {
-                        Fate::Undecided
-                    };
+                    let fate = if certain { Fate::Built } else { Fate::Maybe };
                     let entry = self.scopes.entry((file, scope)).or_insert(fate);
                     if fate == Fate::Built {
                         *entry = Fate::Built;
@@ -510,7 +545,7 @@ impl Built {
                 }
                 ChildKind::Undecided { scopes, .. } => {
                     for &scope in scopes {
-                        self.scopes.entry((file, scope)).or_insert(Fate::Undecided);
+                        self.scopes.entry((file, scope)).or_insert(Fate::Maybe);
                     }
                 }
                 ChildKind::Missing { .. } | ChildKind::Gate { .. } => {}

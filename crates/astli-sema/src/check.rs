@@ -102,11 +102,8 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
     // generate block that may not be built is a warning, and one in a block
     // never built is not told.
     for &(id, scope) in names.members() {
-        let generated = match hir.enclosing(scope, ScopeKind::Generate) {
-            None => Generated::No,
-            Some(block) => fate(design, file, block, built),
-        };
-        if generated == Generated::Never {
+        let fate = Fate::of(design, file, scope, built);
+        if fate == Fate::Never {
             continue;
         }
         if let ExprKind::Member { base, name } = &hir[id].kind
@@ -114,12 +111,9 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
             && !ty.members.iter().any(|member| member.name == name.text)
             && design.indexed(file, *base, &name.text).is_none()
         {
-            let mut diagnostic =
+            let diagnostic =
                 diagnostics::not_in_struct(ty.union, ty.name.as_deref(), &name.text, name.span);
-            if generated == Generated::Maybe {
-                diagnostic.severity = Severity::Warning;
-            }
-            found.push(diagnostic);
+            found.push(fate.told(diagnostic));
         }
     }
     let (accesses, unassignable, members) = accesses_and_writes(design, file, names);
@@ -229,19 +223,14 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
         }
     }
 
-    // Where each procedure stands, whose writes of a net are errors, and
-    // each expression that must be constant.
-    let mut procedures = FxHashMap::default();
-    // Where each thing that writes stands: a procedure, a continuous
+    // Whether each thing that writes is built: a procedure, a continuous
     // assignment, an instance's connections.
     let mut writers = FxHashMap::default();
-    let mut constants: Vec<(ExprId, Generated)> = Vec::new();
+    // Each expression that must be constant.
+    let mut constants: Vec<(ExprId, Fate)> = Vec::new();
     for (id, scope) in hir.scopes() {
-        let generated = match hir.enclosing(id, ScopeKind::Generate) {
-            None => Generated::No,
-            Some(block) => fate(design, file, block, built),
-        };
-        if generated == Generated::Never {
+        let fate = Fate::of(design, file, id, built);
+        if fate == Fate::Never {
             continue;
         }
         // Whether tops were given and build no body of the definition
@@ -254,21 +243,20 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
             match member {
                 Member::Import(import) => imported(design, import, &mut found),
                 Member::Process(process) => {
-                    procedures.insert(Driver::Process(process.body), generated);
-                    writers.insert(Driver::Process(process.body), generated);
+                    writers.insert(Driver::Process(process.body), fate);
                 }
                 Member::Assign(assignments) => {
                     let drivers = assignments.iter().map(|&it| Driver::Assign(it));
-                    writers.extend(drivers.map(|driver| (driver, generated)));
+                    writers.extend(drivers.map(|driver| (driver, fate)));
                 }
                 Member::GenerateIf(arms) => {
                     let conditions = arms.iter().flat_map(|arm| &arm.conditions);
-                    constants.extend(conditions.map(|&expr| (expr, generated)));
+                    constants.extend(conditions.map(|&expr| (expr, fate)));
                 }
                 Member::GenerateCase { selector, arms } => {
                     let labels = arms.iter().flat_map(|arm| &arm.conditions);
                     let exprs = std::iter::once(selector).chain(labels);
-                    constants.extend(exprs.map(|&expr| (expr, generated)));
+                    constants.extend(exprs.map(|&expr| (expr, fate)));
                 }
                 Member::GenerateFor { header, .. } => {
                     let exprs = header
@@ -276,46 +264,42 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                         .iter()
                         .chain(&header.condition)
                         .chain(&header.step);
-                    constants.extend(exprs.map(|&expr| (expr, generated)));
+                    constants.extend(exprs.map(|&expr| (expr, fate)));
                 }
                 Member::Declare(symbol) => {
                     match &hir[*symbol].kind {
                         SymbolKind::Parameter(Parameter {
                             value: Some(value), ..
-                        }) => constants.push((*value, generated)),
+                        }) => constants.push((*value, fate)),
                         SymbolKind::Instance(instance) => {
                             let at = SymbolRef {
                                 file,
                                 symbol: *symbol,
                             };
-                            instantiated(design, at, instance, generated, unbuilt, &mut found);
-                            let judged = if unbuilt { Generated::Maybe } else { generated };
+                            instantiated(design, at, instance, fate, unbuilt, &mut found);
+                            let judged = if unbuilt { Fate::Maybe } else { fate };
                             writers.insert(Driver::Instance(*symbol), judged);
                             let overrides =
                                 instance.parameters.iter().filter_map(|arg| match arg {
                                     Arg::Positional(value) | Arg::Named { value, .. } => *value,
                                     _ => None,
                                 });
-                            constants.extend(overrides.map(|expr| (expr, generated)));
+                            constants.extend(overrides.map(|expr| (expr, fate)));
                         }
                         SymbolKind::Subroutine { .. } => {
-                            procedures.insert(Driver::Subroutine(*symbol), generated);
-                            writers.insert(Driver::Subroutine(*symbol), generated);
+                            writers.insert(Driver::Subroutine(*symbol), fate);
                         }
                         _ => {}
                     }
                     let mut bounds = Vec::new();
                     declared_bounds(hir, &hir[*symbol].kind, &mut bounds);
-                    constants.extend(bounds.into_iter().map(|expr| (expr, generated)));
+                    constants.extend(bounds.into_iter().map(|expr| (expr, fate)));
                     let at = SymbolRef {
                         file,
                         symbol: *symbol,
                     };
-                    if let Some(mut diagnostic) = redeclared(design, at, &mut declared) {
-                        if generated == Generated::Maybe {
-                            diagnostic.severity = Severity::Warning;
-                        }
-                        found.push(diagnostic);
+                    if let Some(diagnostic) = redeclared(design, at, &mut declared) {
+                        found.push(fate.told(diagnostic));
                     }
                 }
                 Member::Bind(id) => {
@@ -333,7 +317,7 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                         _ => None,
                     };
                     if let Some(target) = undeclared
-                        && generated != Generated::Maybe
+                        && fate != Fate::Maybe
                         && !design.spelled_opaque(&target.text)
                     {
                         found.push(unknown_definition(target, unbuilt));
@@ -350,8 +334,8 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                     for &symbol in &bind.instances {
                         if let SymbolKind::Instance(instance) = &hir[symbol].kind {
                             let at = SymbolRef { file, symbol };
-                            instantiated(design, at, instance, generated, unbuilt, &mut found);
-                            let judged = if unbuilt { Generated::Maybe } else { generated };
+                            instantiated(design, at, instance, fate, unbuilt, &mut found);
+                            let judged = if unbuilt { Fate::Maybe } else { fate };
                             writers.insert(Driver::Instance(symbol), judged);
                         }
                     }
@@ -373,16 +357,13 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
         let constant = constants
             .iter()
             .find(|(at, _)| hir[*at].span.contains(expr.span));
-        if let Some(&(_, generated)) = constant {
-            let mut diagnostic = diagnostics::not_constant(&name.text, expr.span);
-            if generated == Generated::Maybe {
-                diagnostic.severity = Severity::Warning;
-            }
-            found.push(diagnostic);
+        if let Some(&(_, fate)) = constant {
+            let diagnostic = diagnostics::not_constant(&name.text, expr.span);
+            found.push(fate.told(diagnostic));
         }
     }
     // A net, a variable or a port in an expression that must be constant.
-    for &(constant, generated) in &constants {
+    for &(constant, fate) in &constants {
         let mut read = Vec::new();
         constant_reads(hir, constant, &mut read);
         for id in read {
@@ -399,25 +380,18 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
             // A span is read against the file the diagnostic is in, or a
             // header that file includes.
             let place = (at.file == file).then_some(declared.span);
-            let mut diagnostic =
+            let diagnostic =
                 diagnostics::not_constant_value(&declared.text, what, hir[id].span, place);
-            if generated == Generated::Maybe {
-                diagnostic.severity = Severity::Warning;
-            }
-            found.push(diagnostic);
+            found.push(fate.told(diagnostic));
         }
     }
 
-    for (&driver, &generated) in &procedures {
-        for mut diagnostic in crate::control::control(hir, driver) {
-            if generated == Generated::Maybe {
-                diagnostic.severity = Severity::Warning;
-            }
-            found.push(diagnostic);
-        }
+    for (&driver, &fate) in &writers {
+        let problems = crate::control::control(hir, driver);
+        found.extend(problems.into_iter().map(|it| fate.told(it)));
     }
     for target in unassignable {
-        if let Some(&generated) = writers.get(&target.driver) {
+        if let Some(&fate) = writers.get(&target.driver) {
             let what = match hir[target.expr].kind {
                 ExprKind::Literal { .. } | ExprKind::Time { .. } => "a literal",
                 ExprKind::Replication { .. } => "a replication",
@@ -430,25 +404,18 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
                 | ExprKind::Dist { .. } => "an operator's result",
                 _ => "a call's result",
             };
-            let mut diagnostic = diagnostics::not_assignable(what, hir[target.expr].span);
-            if generated == Generated::Maybe {
-                diagnostic.severity = Severity::Warning;
-            }
-            found.push(diagnostic);
+            let diagnostic = diagnostics::not_assignable(what, hir[target.expr].span);
+            found.push(fate.told(diagnostic));
         }
     }
-    for access in accesses {
-        if let Some(&generated) = writers.get(&access.driver)
-            && let Some(mut diagnostic) = unwritable(elaboration, file, &access)
-        {
-            if generated == Generated::Maybe {
-                diagnostic.severity = Severity::Warning;
-            }
-            found.push(diagnostic);
-        }
-        let Some(&generated) = procedures.get(&access.driver) else {
+    for access in &accesses {
+        let Some(&fate) = writers.get(&access.driver) else {
             continue;
         };
+        found.extend(unwritable(elaboration, file, access).map(|it| fate.told(it)));
+        if !matches!(access.driver, Driver::Process(_) | Driver::Subroutine(_)) {
+            continue;
+        }
         // What an assignment writes, rather than an argument a task may;
         // what a clocking block or a hierarchical name writes is not told
         // apart here.
@@ -457,16 +424,13 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
         }
         if let Some(direction) = net(design, access.symbol) {
             let declared = &design.symbol(access.symbol).name;
-            let mut diagnostic = diagnostics::procedural_net_assignment(
+            let diagnostic = diagnostics::procedural_net_assignment(
                 &declared.text,
                 direction,
                 access.at,
                 declared.span,
             );
-            if generated == Generated::Maybe {
-                diagnostic.severity = Severity::Warning;
-            }
-            found.push(diagnostic);
+            found.push(fate.told(diagnostic));
         }
     }
 
@@ -1187,11 +1151,8 @@ fn through_modports(
             continue;
         };
         let interface = theirs[modport.symbol].scope;
-        let generated = match hir.enclosing(scope, ScopeKind::Generate) {
-            None => Generated::No,
-            Some(block) => fate(design, file, block, built),
-        };
-        if generated == Generated::Never {
+        let fate = Fate::of(design, file, scope, built);
+        if fate == Fate::Never {
             continue;
         }
         // What the interface declares by that name; a modport expression's
@@ -1242,13 +1203,7 @@ fn through_modports(
             }
             _ => continue,
         };
-        found.push(match generated {
-            Generated::Maybe => Diagnostic {
-                severity: Severity::Warning,
-                ..diagnostic
-            },
-            _ => diagnostic,
-        });
+        found.push(fate.told(diagnostic));
     }
 }
 
@@ -1402,56 +1357,6 @@ fn constant_reads(hir: &Hir, expr: ExprId, read: &mut Vec<ExprId>) {
     }
 }
 
-/// Whether an instance stands in a generate block, and whether that is
-/// built.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Generated {
-    No,
-    Built,
-    /// Maybe, for all sema knows.
-    Maybe,
-    /// Never, in a definition the tops build.
-    Never,
-}
-
-/// Whether the generate block `block` of `file` is built: if it or one
-/// around it is undecided, maybe; otherwise never, if its definition is
-/// built.
-pub(crate) fn fate(
-    design: &Design,
-    file: FileId,
-    block: ScopeId,
-    built: Option<&Built>,
-) -> Generated {
-    let Some(built) = built else {
-        return Generated::Maybe;
-    };
-    let hir = &design[file];
-    if built.fate(file, block) == Some(Fate::Built) {
-        return Generated::Built;
-    }
-    let mut at = Some(block);
-    while let Some(scope) = at {
-        match hir[scope].kind {
-            ScopeKind::Definition => {
-                let reached = hir[scope]
-                    .owner
-                    .is_some_and(|symbol| built.reaches(SymbolRef { file, symbol }));
-                return if reached {
-                    Generated::Never
-                } else {
-                    Generated::Maybe
-                };
-            }
-            ScopeKind::File => return Generated::Maybe,
-            _ if built.fate(file, scope) == Some(Fate::Undecided) => return Generated::Maybe,
-            _ => {}
-        }
-        at = hir[scope].parent;
-    }
-    Generated::Maybe
-}
-
 /// Whether there are tops and none builds a body of `definition`.
 fn unreached(built: Option<&Built>, definition: SymbolRef) -> bool {
     built.is_some_and(|built| !built.reaches(definition))
@@ -1481,7 +1386,7 @@ fn instantiated(
     design: &Design,
     symbol: SymbolRef,
     instance: &Instance,
-    generated: Generated,
+    fate: Fate,
     unbuilt: bool,
     found: &mut Vec<Diagnostic>,
 ) {
@@ -1489,10 +1394,10 @@ fn instantiated(
         return;
     }
     let name = &design.symbol(symbol).name;
-    let generated = generated == Generated::Maybe;
+    let maybe = fate == Fate::Maybe;
     let definition = &instance.definition;
     let Some(at) = design.instantiated(symbol) else {
-        if !generated && !design.spelled_opaque(&definition.text) {
+        if !maybe && !design.spelled_opaque(&definition.text) {
             found.push(unknown_definition(definition, unbuilt));
         }
         return;
@@ -1562,12 +1467,12 @@ fn instantiated(
     }
     // The standard makes it an error once the instance is built, which an
     // instance in a generate branch, or in what no top builds, may never be.
-    let maybe = match (unbuilt, generated) {
+    let note = match (unbuilt, maybe) {
         (true, _) => Some(UNBUILT),
         (_, true) => Some("in a generate construct, so an error only if elaboration builds it"),
         _ => None,
     };
-    if let Some(note) = maybe {
+    if let Some(note) = note {
         for diagnostic in &mut wrong {
             diagnostic.severity = Severity::Warning;
             diagnostic.notes.push(note.to_string());
