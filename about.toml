@@ -1,0 +1,31 @@
+# What `cargo about` writes `THIRD_PARTY_LICENSES.txt` from: the licence of
+# each crate linked into what astli ships, as `about.hbs` lays it out. The
+# release PR writes it anew. By hand:
+#
+#     cargo about generate --workspace --locked -o THIRD_PARTY_LICENSES.txt about.hbs
+
+# In order of preference, for a crate that offers several. `deny.toml` says
+# which a new dependency may have.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+    "MPL-2.0",
+]
+# The platforms `dist-workspace.toml` lists, and the explorer's module.
+targets = [
+    "aarch64-apple-darwin",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-unknown-linux-musl",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "x86_64-pc-windows-msvc",
+    "wasm32-unknown-unknown",
+]
+# Neither is part of a binary.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true

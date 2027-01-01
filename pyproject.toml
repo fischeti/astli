@@ -9,7 +9,7 @@ name = "astli"
 description = "The astli command: SystemVerilog formatting, linting and checking, and the dependencies a design needs"
 readme = "README.md"
 license = "MIT OR Apache-2.0"
-license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+license-files = ["LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_LICENSES.txt"]
 requires-python = ">=3.8"
 keywords = ["systemverilog", "verilog", "formatter", "parser", "hdl"]
 classifiers = [

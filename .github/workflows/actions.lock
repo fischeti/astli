@@ -32,6 +32,7 @@ workflows:
     '.github/workflows/release-plz.yml':
         - 'actions/checkout@v7.0.1'
         - 'release-plz/action@v0.5.149'
+        - 'taiki-e/install-action@v2.91.7'
     '.github/workflows/release.yml':
         - 'actions/attest@v4.2.2'
         - 'actions/checkout@v7.0.1'

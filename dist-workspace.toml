@@ -17,6 +17,9 @@ install-path = ["$XDG_BIN_HOME/", "$XDG_DATA_HOME/../bin", "~/.local/bin"]
 # A gzipped tarball, not dist's default xz: editors such as Zed unpack
 # a download themselves, and read no xz.
 unix-archive = ".tar.gz"
+# Beside the licences, readme and changelog, which dist finds itself: the
+# licences of the crates in the binary
+include = ["THIRD_PARTY_LICENSES.txt"]
 # Where to host releases
 hosting = "github"
 # Sign each artifact with GitHub's build provenance, which `gh attestation
