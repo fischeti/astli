@@ -647,6 +647,22 @@ impl<'d> Plan<'d> {
             .map(|(at, width)| (at as usize / 8, width))
     }
 
+    /// Where everything is that is not computed from anything else, and how
+    /// many words: the same for each plan of a unit, in the same order.
+    pub fn carried(&self) -> impl Iterator<Item = (usize, usize)> {
+        let states = self.states.iter().zip(&self.unit.states);
+        let states = states
+            .filter(|(_, state)| !matches!(state.kind, Kind::Output { .. }))
+            .map(|(&at, state)| (at as usize / 8, words(state.width)));
+        // What each clock was, and whether it rose.
+        let looked = self
+            .clocks
+            .iter()
+            .map(|it| (self.looked[it] as usize / 8, 2));
+        let drawn = self.drawn().map(|(at, width)| (at, words(width)));
+        states.chain(looked).chain(drawn)
+    }
+
     /// Where a value is that holds what it did when nothing it reads changes.
     pub fn held(&self, id: Id) -> Option<i32> {
         match self.unit.graph[id].op {

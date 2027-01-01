@@ -23,16 +23,25 @@ mod plan;
 mod wide;
 
 use std::path::Path;
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 use std::{fmt, io};
 
 use astli_ir::{Module, ModuleId, Source};
 use astli_sema::{Bit, Bits};
 
-use activity::Activity;
+use activity::{Activity, ENOUGH};
 use flat::Design;
 use graph::{Id, Op, StateId};
 use machine::{How, Machine};
 use wide::low;
+
+const RECORDING: How = How {
+    records: true,
+    activity: None,
+    through_c: None,
+};
 
 /// How often what feeds itself is computed again before it counts as never
 /// settling.
@@ -42,6 +51,18 @@ const ROUNDS: usize = 1000;
 /// their code. Less code is sooner compiled and stays in the cache, but where
 /// there is little of it sharing only costs.
 const SHARED: u64 = 20_000;
+
+/// A design makes itself faster once it has run for so many times as long as its
+/// code took to compile: what has run for long is likely to go on. `CoreMark` on
+/// CVA6, 4 s, takes no longer for it, and all that follows is half as fast
+/// again.
+const WORTH: u32 = 5;
+
+/// And the part of that time for which it records.
+const RECORDED: u32 = 5;
+
+/// How many cycles pass before the time is looked at again.
+const LOOKED: u32 = 64;
 
 /// A port of the design, other than its clock.
 #[derive(Debug, Clone)]
@@ -71,10 +92,30 @@ impl fmt::Display for Refused {
     }
 }
 
+/// Whether the design makes itself faster as it runs. Its code is compiled
+/// beside it, so that it goes on meanwhile.
+enum Profile {
+    /// It doesn't, or has done so.
+    Off,
+    /// It will if it runs for long enough from its first cycle on.
+    Waiting(Option<Instant>),
+    /// The code that records is compiled.
+    Begun(JoinHandle<Machine>),
+    /// It records from then on.
+    Recording(Instant),
+    /// The code cut by what was recorded is compiled.
+    Recorded(JoinHandle<(Machine, Vec<Activity>)>),
+}
+
 /// A design as it runs. Its inputs change while its clock is low.
 pub struct Simulator {
-    design: Design,
+    design: Arc<Design>,
     machine: Machine,
+    profile: Profile,
+    /// How long the code took to compile, and after how many cycles the time
+    /// is looked at.
+    took: Duration,
+    cycles: u32,
     activity: Option<Vec<Activity>>,
     /// Whether the values are those of the inputs and the registers.
     computed: bool,
@@ -111,11 +152,15 @@ impl Simulator {
         clock: Option<&str>,
         least: u64,
     ) -> Result<Simulator, Vec<Refused>> {
-        let design = flat::flatten(modules, top, clock, least)?;
-        let machine = made(&design, How::Fast);
+        let design = Arc::new(flat::flatten(modules, top, clock, least)?);
+        let begun = Instant::now();
+        let machine = made(&design, How::default());
         let mut simulator = Simulator {
             design,
             machine,
+            profile: Profile::Waiting(None),
+            took: begun.elapsed(),
+            cycles: 0,
             activity: None,
             computed: false,
             settled: false,
@@ -126,27 +171,103 @@ impl Simulator {
         Ok(simulator)
     }
 
-    /// Records which values change from here on, for
-    /// [`optimize`](Self::optimize), and begins anew. The design runs half as
-    /// fast until then, so a stretch of its usual work is enough.
-    pub fn record(&mut self) {
-        self.machine = made(&self.design, How::Recording);
-        self.start(0);
+    /// Whether a long run makes itself faster, which it does if nobody says:
+    /// after a while it records for a stretch which values change, and goes on
+    /// with code that is compiled by that. What it computes is the same.
+    pub fn profile(&mut self, is_on: bool) {
+        self.profile = match is_on {
+            true => Profile::Waiting(None),
+            false => Profile::Off,
+        };
     }
 
-    /// Makes the design run faster: its code is compiled again, as C in the
-    /// directory `dir`, by the compiler that `CC` names or `cc`. That takes a
-    /// while. It begins anew, as after [`new`](Self::new).
+    /// Records which values change from here on, for
+    /// [`optimize`](Self::optimize). The design runs half as fast until then,
+    /// so a stretch of its usual work is enough.
+    pub fn record(&mut self) {
+        self.profile = Profile::Off;
+        self.go_on(made(&self.design, RECORDING));
+    }
+
+    /// Goes on with code that is compiled again, by what was recorded if
+    /// something was: as C in the directory `through_c`, by the compiler that
+    /// `CC` names or `cc`, which takes a while and runs fastest.
     ///
     /// # Errors
     ///
-    /// If a file can't be written or the compiler not be run, or it fails.
-    pub fn optimize(&mut self, dir: &Path) -> io::Result<()> {
-        self.activity = self.machine.activity.take().or(self.activity.take());
-        let how = How::Optimized(dir, self.activity.as_deref());
-        self.machine = Machine::new(&self.design, how)?;
-        self.start(0);
+    /// If a file can't be written or the compiler not be run, or it fails. The
+    /// design can go on as it was then.
+    pub fn optimize(&mut self, through_c: Option<&Path>) -> io::Result<()> {
+        self.profile = Profile::Off;
+        let recorded = self.machine.activity.take();
+        self.activity = recorded.or(self.activity.take());
+        let how = How {
+            activity: self.activity.as_deref(),
+            through_c,
+            ..How::default()
+        };
+        let machine = Machine::new(&self.design, how)?;
+        self.go_on(machine);
         Ok(())
+    }
+
+    /// Whether its code is compiled by what a run of it recorded.
+    pub fn is_profiled(&self) -> bool {
+        self.activity.is_some()
+    }
+
+    /// Goes on from the same state with the code of `machine`.
+    fn go_on(&mut self, mut machine: Machine) {
+        machine.take_over(&self.machine);
+        self.machine = machine;
+        self.settled = false;
+        self.computed = false;
+    }
+
+    /// Makes the design faster if it is time to.
+    fn adapt(&mut self) {
+        self.cycles = self.cycles.wrapping_add(1);
+        if !self.cycles.is_multiple_of(LOOKED) {
+            return;
+        }
+        let worth = self.took * WORTH;
+        self.profile = match std::mem::replace(&mut self.profile, Profile::Off) {
+            Profile::Waiting(None) => Profile::Waiting(Some(Instant::now())),
+            Profile::Waiting(Some(since)) if since.elapsed() > worth => {
+                let design = self.design.clone();
+                Profile::Begun(thread::spawn(move || made(&design, RECORDING)))
+            }
+            Profile::Begun(code) if code.is_finished() => {
+                self.go_on(code.join().expect("code that compiles"));
+                Profile::Recording(Instant::now())
+            }
+            Profile::Recording(since) if since.elapsed() > worth / RECORDED => {
+                let recorded = self.machine.activity.iter().flatten();
+                match recorded.map(Activity::taken).all(|it| it >= ENOUGH) {
+                    true => self.compile_recorded(),
+                    false => Profile::Recording(since),
+                }
+            }
+            Profile::Recorded(code) if code.is_finished() => {
+                let (machine, activity) = code.join().expect("code that compiles");
+                self.go_on(machine);
+                self.activity = Some(activity);
+                Profile::Off
+            }
+            profile => profile,
+        };
+    }
+
+    fn compile_recorded(&mut self) -> Profile {
+        let activity = self.machine.activity.take().expect("it was recorded");
+        let design = self.design.clone();
+        Profile::Recorded(thread::spawn(move || {
+            let how = How {
+                activity: Some(&activity),
+                ..How::default()
+            };
+            (made(&design, how), activity)
+        }))
     }
 
     /// Gives each register, and each value that is not defined, one drawn
@@ -246,6 +367,9 @@ impl Simulator {
     ///
     /// As [`get`](Self::get) does.
     pub fn clock(&mut self) {
+        if !matches!(self.profile, Profile::Off) {
+            self.adapt();
+        }
         self.settle();
         if self.design.by_cycles {
             self.load();

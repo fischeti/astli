@@ -7,6 +7,7 @@ mod verilator;
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use astli_parse::parse_expanded;
 use astli_preproc::{Build, Session};
@@ -231,6 +232,41 @@ fn instances_share_their_code() {
     });
 }
 
+/// A long run goes on with faster code of its own accord, unless it is told not
+/// to, and computes the same all the while: with one clock, and with one that
+/// a register makes.
+#[test]
+fn a_long_run_makes_itself_faster() {
+    for slow in ["clk_i", "state[3]"] {
+        let case = Case::of_text(&format!(
+            "module top (input logic clk_i, input logic [31:0] d_i, output logic [31:0] q_o);\n  \
+             logic [31:0] state, other;\n  \
+             always_ff @(posedge clk_i) state <= {{state[30:0], ^(state & 32'h80200003)}} ^ d_i;\n  \
+             always_ff @(posedge {slow}) other <= other * 5 + state;\n  \
+             assign q_o = state ^ other;\nendmodule\n"
+        ));
+        let modules = case.modules().each(|it| it);
+        let made = || Simulator::new(&modules, modules[0].id, Some("clk_i")).expect("no gap");
+        let (mut simulator, mut plain) = (made(), made());
+        plain.profile(false);
+        let [d, q] = ["d_i", "q_o"].map(|it| port(&simulator, it));
+        let begun = Instant::now();
+        let mut random = Random(0x9e37_79b9_7f4a_7c15);
+        let mut left = 1000;
+        while left > 0 {
+            let given = random.bits(32);
+            for simulator in [&mut simulator, &mut plain] {
+                simulator.set(d, &given);
+                simulator.clock();
+            }
+            assert_eq!(simulator.words(q), plain.words(q), "{slow}");
+            left -= u32::from(simulator.is_profiled());
+            assert!(begun.elapsed().as_secs() < 60, "{slow}: it is as it was");
+        }
+        assert!(!plain.is_profiled());
+    }
+}
+
 /// Gives `check` the simulator as it is, as it records, and then through C, but
 /// on Windows, whose compiler takes other arguments. `name` is that of the
 /// test.
@@ -240,7 +276,9 @@ fn both(name: &str, mut simulator: Simulator, mut check: impl FnMut(&mut Simulat
     check(&mut simulator);
     if cfg!(unix) {
         let dir = Fixture::new(&format!("sim-{name}"));
-        simulator.optimize(dir.path()).expect("C that compiles");
+        simulator
+            .optimize(Some(dir.path()))
+            .expect("C that compiles");
         check(&mut simulator);
     }
 }

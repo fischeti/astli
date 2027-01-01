@@ -7,6 +7,8 @@ use crate::wide::words;
 /// A bit for each of the cycles looked at.
 pub type Samples = [u64; 8];
 const MOST: usize = 64 * 8;
+/// How many of them show how often something changes.
+pub const ENOUGH: usize = MOST / 2;
 
 /// In which of some cycles, spread over a whole run, each value was another
 /// than in the cycle before. A cycle is each time everything is computed.
@@ -89,6 +91,11 @@ impl Activity {
         }
         self.taken /= 2;
         self.every *= 2;
+    }
+
+    /// How many cycles were looked at.
+    pub fn taken(&self) -> usize {
+        self.taken
     }
 
     /// When something that a value is computed from changed.
