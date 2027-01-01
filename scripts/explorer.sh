@@ -27,3 +27,8 @@ mkdir -p "../../$out"
 npx esbuild src/main.ts --bundle --format=esm --minify --log-level=warning \
     --define:ASTLI_VERSION="\"$version\"" --outfile="../../$out/main.js"
 cp index.html style.css pkg/astli_wasm_bg.wasm "../../$out/"
+# The licences of the crates in the module and of the packages in the bundle.
+{
+    cat ../../THIRD_PARTY_LICENSES.txt
+    ../../scripts/npm-licenses.sh
+} >"../../$out/licenses.txt"

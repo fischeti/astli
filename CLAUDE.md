@@ -96,6 +96,13 @@ formatter.
   designs of `rtl-bench`: `main.yml`, which CodSpeed measures on every
   push to `main`, and `pr.yml`, the few of them it measures on a pull
   request; `scripts/bench.py` runs either here with hyperfine.
+- `deny.toml` — the licences a dependency may have, which the `Dependencies`
+  workflow checks along with known vulnerabilities. `about.toml` — the same
+  licences, for the `THIRD_PARTY_LICENSES.txt` that every download carries:
+  the licence text of each crate in the binary, generated, and written anew
+  by the release-pr workflow, so a dependency update leaves it alone.
+  `scripts/npm-licenses.sh` does the same for the VS Code extension and the
+  explorer as they are built.
 - `site/` — the user documentation on GitHub Pages, a Zensical project;
   `scripts/site.sh` builds it, generating the command and lint rule
   references from the CLI. `site/explorer/` is the explorer page, a
