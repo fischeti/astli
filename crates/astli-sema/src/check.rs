@@ -6,7 +6,7 @@ use astli_text::{Diagnostic, Severity, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::Arc;
 
-use crate::access::{Access, Driver, Write, accesses_and_writes};
+use crate::access::{Access, Accessed, Driver, Write};
 use crate::bind::Bound;
 use crate::built::{Built, Fate};
 use crate::design::{BindTarget, Design, FileId, SymbolRef};
@@ -116,10 +116,9 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
             found.push(fate.told(diagnostic));
         }
     }
-    let (accesses, unassignable, members) = accesses_and_writes(design, file, names);
+    let accessed = Accessed::new(design, file, names);
     let declared = |port| design.modport_of(port);
-    let written = (&accesses[..], &members[..]);
-    through_modports(elaboration, file, built, written, declared, &mut found);
+    through_modports(elaboration, file, built, &accessed, declared, &mut found);
     for (id, [first, second]) in names.ambiguous() {
         let ExprKind::Name(name) = &hir[*id].kind else {
             continue;
@@ -390,7 +389,7 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
         let problems = crate::control::control(hir, driver);
         found.extend(problems.into_iter().map(|it| fate.told(it)));
     }
-    for target in unassignable {
+    for target in &accessed.unwritable {
         if let Some(&fate) = writers.get(&target.driver) {
             let what = match hir[target.expr].kind {
                 ExprKind::Literal { .. } | ExprKind::Time { .. } => "a literal",
@@ -408,7 +407,7 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
             found.push(fate.told(diagnostic));
         }
     }
-    for access in &accesses {
+    for access in &accessed.accesses {
         let Some(&fate) = writers.get(&access.driver) else {
             continue;
         };
@@ -435,7 +434,8 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
     }
 
     let reached = |symbol| built.is_some_and(|built| built.reaches(SymbolRef { file, symbol }));
-    found.extend(drivers::at_defaults(elaboration, file, reached));
+    let accesses = &accessed.accesses;
+    found.extend(drivers::at_defaults(elaboration, file, accesses, reached));
     found.extend(typing::at_defaults(
         elaboration,
         file,
@@ -506,10 +506,9 @@ fn connected_modports(elaboration: &Elaboration, built: &Built) -> Vec<(FileId, 
     let design = elaboration.design();
     let mut found = Vec::new();
     let mut judged = FxHashSet::default();
-    // Each file's accesses, and how its members that name no symbol are
-    // written, made for the first port of it a connection restricts.
-    type Written = (Vec<Access>, Vec<(Span, Write)>);
-    let mut written: FxHashMap<FileId, Written> = FxHashMap::default();
+    // What each file reads and writes, found for the first port of it a
+    // connection restricts.
+    let mut accessed: FxHashMap<FileId, Accessed> = FxHashMap::default();
     for frame in built.frames() {
         let hir = &design[frame.file];
         let names = design.names(frame.file);
@@ -568,19 +567,15 @@ fn connected_modports(elaboration: &Elaboration, built: &Built) -> Vec<(FileId, 
                     continue;
                 }
                 let file = port.file;
-                let (accesses, members) = written.entry(file).or_insert_with(|| {
-                    let (accesses, _, members) =
-                        accesses_and_writes(design, file, design.names(file));
-                    (accesses, members)
-                });
+                let accessed = (accessed.entry(file))
+                    .or_insert_with(|| Accessed::new(design, file, design.names(file)));
                 let restricts = |it| (it == port).then_some(modport);
-                let written = (&accesses[..], &members[..]);
                 let mut theirs = Vec::new();
                 through_modports(
                     elaboration,
                     file,
                     Some(built),
-                    written,
+                    accessed,
                     restricts,
                     &mut theirs,
                 );
@@ -1105,8 +1100,7 @@ fn own_part(elaboration: &Elaboration, file: FileId, access: &Access) -> bool {
 /// What `file` reaches through a port, or a virtual interface, that its
 /// modport does not allow, the modport `restricts` gives it: a signal or a
 /// subroutine the interface declares and the modport does not list, and a
-/// write to what it lists as an input, among those `written` holds, the
-/// file's accesses and how its members that name no symbol are written. A
+/// write to what it lists as an input, among what the file has `accessed`. A
 /// parameter, a type and whatever else a modport cannot list is reached all
 /// the same. One in a generate block that may not be built is a warning,
 /// and one in a block never built is not told.
@@ -1114,7 +1108,7 @@ fn through_modports(
     elaboration: &Elaboration,
     file: FileId,
     built: Option<&Built>,
-    written: (&[Access], &[(Span, Write)]),
+    accessed: &Accessed,
     restricts: impl Fn(SymbolRef) -> Option<SymbolRef>,
     found: &mut Vec<Diagnostic>,
 ) {
@@ -1126,12 +1120,11 @@ fn through_modports(
     let writes = std::cell::OnceCell::new();
     let writes = || {
         writes.get_or_init(|| {
-            let (accesses, members) = written;
-            let through = (accesses.iter())
+            let through = (accessed.accesses.iter())
                 .filter(|access| access.base.is_some() && access.certain)
                 .filter_map(|access| Some((access.at, access.write?)));
             through
-                .chain(members.iter().copied())
+                .chain(accessed.members.iter().copied())
                 .collect::<FxHashMap<Span, Write>>()
         })
     };
