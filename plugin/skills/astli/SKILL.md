@@ -17,11 +17,11 @@ If `astli` is not on `PATH`, `uvx astli ...` runs it without installing.
 
 ## Files or a package
 
-With no files on the command line, every command works on the package around
-the working directory: the nearest `astli.toml` going up, stopping at the
-repository root, or the repository root itself if there is none. It finds
-every `.sv`, `.svh`, `.v` and `.vh` file, respecting `.gitignore`, and pulls
-in the package's dependencies.
+With no files on the command line, every command but `pickle` works on the
+package around the working directory: the nearest `astli.toml` going up,
+stopping at the repository root, or the repository root itself if there is
+none. It finds every `.sv`, `.svh`, `.v` and `.vh` file, respecting
+`.gitignore`, and pulls in the package's dependencies.
 
 Naming files or a filelist turns that off, and astli reads only what it was
 given:
@@ -111,7 +111,7 @@ checked leniently, so pass `--top` for a complete check, or set
 check from every table, each under its own defines; `--tests` adds every
 point of each test (CI, not after every edit), and with `--top` the tops named
 and every point. `default-top` is only
-for `files`, `build` and `run`. A `[top.NAME]` table holds what its top needs:
+for `files`, `elab`, `build` and `run`. A `[top.NAME]` table holds what its top needs:
 `defines = { SIM = true, W = 8 }` and `params = { Depth = 8, Mode = "fast" }`.
 `-G NAME=VALUE` sets a parameter of every top that declares it, over the
 table, as Verilator's `-G` does, and fails if no top does; a string needs its quotes, `-G 'Mode="fast"'`. To check that
@@ -138,7 +138,7 @@ astli files -f all.f --top soc_top --order
 astli files -f all.f --emit tops     # modules nothing instantiates
 astli files --top soc_top --why rtl/fifo.sv
 astli files --emit incdirs
-astli pickle --top soc_top --order > bundle.sv
+astli pickle -f all.f --top soc_top --order > bundle.sv   # only files named, not a package
 ```
 
 `files` refuses to write a filelist when any source has an error, since an
@@ -286,7 +286,7 @@ astli snapshot common_cells  # pin the pushed patch commit, drop the patch
   outside a workspace it runs on the one package.
   A root with `[workspace]` and no `[package]` is virtual: it holds no
   files and depends on nothing, `fmt`/`lint`/`check`/`test`/`tree`/`bender
-  export` there act on every member, and `files`/`build`/`run`/`add`/`remove` there need `-p`.
+  export` there act on every member, and `files`/`elab`/`build`/`run`/`path`/`add`/`remove` there need `-p`.
   Only its `[workspace]`, `[resolve]`, `[described]`, `[build]`,
   `[profile]`, `[fmt]` and `[lint]` are read; dependencies, tops and
   `[test]` go in a member.

@@ -31,7 +31,7 @@ Used by `astli check`, `astli elab`, `astli files`, `astli pickle`, `astli build
 
 ## Defining a design
 
-Named no files, `astli` reads the design from the current [package](packages.md) and its [dependencies](dependencies.md). Otherwise it reads the files and filelists you name:
+Named no files, every command but `astli pickle` reads the design from the current [package](packages.md) and its [dependencies](dependencies.md). Otherwise it reads the files and filelists you name:
 
 ```sh
 astli check -f design.f                    # Load files from a filelist
@@ -86,7 +86,7 @@ astli check -f design.f --top soc_top
 ```
 
 !!! tip "Configuring tops in `astli.toml`"
-    A top that needs defines, such as `SIMULATION`, or parameters set, can have a [`[top.NAME]`](reference/manifest.md#topname) table. `--top NAME` then applies them. Without `--top`, `astli check` and `astli lint` check every table, and `default-top` names the one `files`, `build` and `run` build.
+    A top that needs defines, such as `SIMULATION`, or parameters set, can have a [`[top.NAME]`](reference/manifest.md#topname) table. `--top NAME` then applies them. Without `--top`, `astli check` and `astli lint` check every table, and `default-top` names the one `files`, `elab`, `build` and `run` build.
 
 !!! tip "Setting a top's parameters"
     `-G NAME=VALUE` sets a parameter of each top that declares it, as Verilator's `-G` does, so `check` and `elab` see the configuration a simulation builds: `astli check --top tb_fifo -G Depth=8`. It is an error if no top declares it. A value is a number, sized or not, or a string in quotes: `-G 'Mode="fast"'`.

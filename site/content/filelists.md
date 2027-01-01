@@ -42,11 +42,15 @@ In a package, `astli files` always orders its output, since files it found have 
 
 ## Single-file bundling (`astli pickle`)
 
-`astli pickle` writes the files a top needs as one SystemVerilog file, with the headers they include inlined, and their text and comments as written:
+`astli pickle` writes the files a top needs as one SystemVerilog file, with the headers they include inlined, and their text and comments as written. It reads only the files and filelists you name, so a package takes `astli files` first:
 
 ```sh
 # Generate a single self-contained source file
 astli pickle -f design.f --top soc_top --order > soc_bundle.sv
+
+# The same from the current package
+astli files --top soc_top > soc.f
+astli pickle -f soc.f > soc_bundle.sv
 ```
 
 ### Macro expansion and namespace prefixing

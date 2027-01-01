@@ -130,8 +130,8 @@ wherever it stands. The `[~]`s are entries in [`limitations.md`](limitations.md)
 
 ## Metrics
 
-`cargo run --release --example metrics` prints per-repo figures, and
-`--example verbatim-report` ranks what the fallback still takes.
+`cargo run --release -p astli-parse --example metrics` prints per-repo
+figures, and `--example verbatim-report` ranks what the fallback still takes.
 
 Over the [pinned corpus](plan.md#6-corpus-and-testing), deduplicated, 0.17%
 of tokens are verbatim.
@@ -144,7 +144,6 @@ Corpus tests (the M3 gate):
 - `corpus_shells_close_what_they_open`: every shell node starts with its
   keyword and ends with its matching `end…`, so the rate cannot fall by
   being wrong.
-- `corpus_spliced_files_round_trip`: files cut at random points.
 - `corpus_references_stay_inside_their_file`: raw mode follows no include.
 - `corpus_trees_have_the_shapes_the_grammar_names`: every node's children
   are what `astli.ungram` names.

@@ -14,7 +14,7 @@ You can configure global behavior for `astli` using environment variables. Comma
 | `ASTLI_LOCKFILE` | `--lockfile <FILE>` | unset | The lock to read and write instead of `astli.lock` beside the package's manifest. It is written for a package with only a `Bender.yml` too. |
 | `NO_COLOR` | `--color never` | unset | When set to anything but an empty string, nothing is coloured, even on a terminal. |
 | `CLICOLOR_FORCE` | `--color always` | unset | When set to anything but an empty string, output is coloured even when piped. `NO_COLOR` wins over it. |
-| `ASTLI_CACHE_DIR` | *(none)* | Platform cache directory | Filesystem path where `astli` downloads, caches, and checks out external Git dependencies. Defaults to `$XDG_CACHE_HOME/astli` (Linux), `~/Library/Caches/astli` (macOS), or `%LOCALAPPDATA%\astli` (Windows). |
+| `ASTLI_CACHE_DIR` | *(none)* | Platform cache directory | Filesystem path where `astli` downloads, caches, and checks out external Git dependencies. Defaults to `$XDG_CACHE_HOME/astli`, or `~/.cache/astli` where that is not set (Linux and macOS), or `%LOCALAPPDATA%\astli\cache` (Windows). |
 
 !!! tip "Environment variable expansion in filelists"
     `astli` automatically expands environment variables referenced inside EDA filelists (`.f`), supporting both `$VAR` and `${VAR}` syntax. If a referenced environment variable is not set, `astli` raises an error identifying the missing variable.

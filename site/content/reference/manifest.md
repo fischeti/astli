@@ -44,8 +44,9 @@ default = ["vip"]
 vip = { sources = ["hw/vip/**"], include-dirs = ["hw/vip/include"], dependencies = ["axi/vip"] }
 
 [dependencies]
+axi = { git = "https://github.com/pulp-platform/axi.git", version = "0.39" }
 common_cells = { git = "https://github.com/pulp-platform/common_cells.git", version = "1.38", features = ["asic"] }
-idma = { git = "https://github.com/pulp-platform/iDMA.git", rev = "main" }
+idma = { git = "https://github.com/pulp-platform/iDMA.git", rev = "master" }
 tech = { path = "../tech" }
 
 [dev-dependencies]
@@ -97,7 +98,7 @@ See [Packages](../packages.md) for details.
 
 ## `[top.NAME]`
 
-Configures elaboration roots, target-specific preprocessor defines, and parameter values for top-level modules. Used by `check`, `lint`, `files`, and `build` to eliminate repetitive command-line flags. When generating filelists, `astli files` outputs these defines as `+define+` plusargs.
+Configures elaboration roots, target-specific preprocessor defines, and parameter values for top-level modules. Used by `check`, `lint`, `elab`, `files`, `build`, `run` and `test` to eliminate repetitive command-line flags. When generating filelists, `astli files` outputs these defines as `+define+` plusargs.
 
 | Key | Default | Description |
 | :--- | :--- | :--- |

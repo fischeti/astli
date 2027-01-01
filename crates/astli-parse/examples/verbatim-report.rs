@@ -1,7 +1,7 @@
 //! What the verbatim rate is *made of*, run by run.
 //!
-//!     cargo run --release --example verbatim-report -- corpus
-//!     cargo run --release --example verbatim-report -- corpus/FlooNoC
+//!     cargo run --release -p astli-parse --example verbatim-report -- corpus
+//!     cargo run --release -p astli-parse --example verbatim-report -- corpus/FlooNoC
 //!
 //! `metrics` reports the rate and `corpus_verbatim_rate_does_not_rise`
 //! asserts it; neither says which rule to write next. This prints one line per
