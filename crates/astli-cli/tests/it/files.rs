@@ -151,6 +151,15 @@ fn files_says_why_a_top_needs_a_file() {
          alu.sv: declares `alu`, used at core.sv:4:3\n"
     );
 
+    // A package's files have full paths, and a relative one names them too.
+    fixture.file("astli.toml", "");
+    let output = driver(&fixture).args(["files", "--top", "top", "--why", "spare.sv"]);
+    assert!(
+        stderr(&output).contains("the tops do not need it"),
+        "{}",
+        stderr(&output)
+    );
+
     let output = driver(&fixture).args([
         "files", "-f", "design.f", "--top", "top", "--why", "spare.sv",
     ]);

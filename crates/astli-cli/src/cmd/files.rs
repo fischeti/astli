@@ -187,11 +187,13 @@ impl RunWith<Ctx<'_>> for Files {
 
 /// Prints the chain of references from a top to `file`.
 fn why(out: &mut dyn Write, index: &Index, tops: &[String], file: &Path) -> Result {
-    let wanted = clean(file);
+    // A package's files have full paths, and a filelist's are as it has them.
+    let absolute = |path: &Path| clean(&std::path::absolute(path).unwrap_or_else(|_| path.into()));
+    let wanted = absolute(file);
     let Some(at) = index
         .summaries()
         .iter()
-        .position(|summary| clean(&summary.path) == wanted)
+        .position(|summary| absolute(&summary.path) == wanted)
     else {
         return Err(Error::failed(format!(
             "{}: not in the filelist",
