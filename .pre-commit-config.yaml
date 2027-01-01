@@ -33,8 +33,9 @@ repos:
       - id: typos
         # What astli prints over real designs: commit ids and their
         # identifiers, which are not words to correct. The VS Code grammars
-        # are copied verbatim, and their regexes are not words either.
-        exclude: ^(scripts/corpus/|editors/vscode/syntaxes/)
+        # are copied verbatim, and their regexes are not words either. Nor are
+        # other projects' licences for us to correct.
+        exclude: ^(scripts/corpus/|editors/vscode/syntaxes/|THIRD_PARTY_LICENSES\.txt$)
 
   # release-plz reads the type for the version bump and the changelog group. A
   # scope names the crate a change is in.

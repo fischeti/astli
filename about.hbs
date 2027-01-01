@@ -1,0 +1,21 @@
+Licences of the software astli contains
+=======================================
+
+astli itself is licensed under MIT OR Apache-2.0. Its binaries contain the
+crates below, astli's own among them, each under the licence it is listed
+with. The source of each is at https://crates.io/crates/<name>/<version>.
+
+They also contain the Rust standard library, Copyright (c) The Rust Project
+Contributors, and the static Linux binaries musl, Copyright (c) 2005-2020 Rich
+Felker, et al. Both are under the MIT License, whose text is below.
+{{#each licenses}}
+
+--------------------------------------------------------------------------------
+{{{name}}}
+
+{{#each used_by}}
+- {{{crate.name}}} {{{crate.version}}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

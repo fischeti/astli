@@ -66,6 +66,7 @@ jobs:
                 tar -xf "$RUNNER_TEMP/archives/astli-cli-$triple.tar.gz" -C unpacked --strip-components=1
                 install -m 755 unpacked/astli bundled/ ;;
             esac
+            cp unpacked/THIRD_PARTY_LICENSES.txt bundled/
             npx vsce package --target "$platform" --out "$out/astli-$platform.vsix"
           done <<'EOF'
           aarch64-apple-darwin darwin-arm64
