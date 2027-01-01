@@ -4,12 +4,14 @@
 //!
 //! ```text
 //! cargo run --release -p astli-sim --example simulate -- \
-//!     <filelist> <top> <clock> [--cycles N | --program FILE] \
-//!     [--c DIR [--record N]]
+//!     <filelist> <top> <clock> [--cycles N | --program FILE] [--runs N] \
+//!     [--c DIR] [--no-pgo]
 //! ```
 //!
-//! With `--c` it then runs again as C, compiled in that directory by what its
-//! first `--record` cycles recorded, or by no recording if that is 0.
+//! With `--runs` it does all of it so many times, one after another. With
+//! `--c` it then does it once more as C, compiled in that directory. A long run
+//! is recorded for a while and compiled again by that, and so is the C, but
+//! not with `--no-pgo`.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -23,12 +25,15 @@ use astli_sema::{Bits, Built, Design, Elaboration, lower};
 use astli_sim::Simulator;
 use rayon::prelude::*;
 
-/// How many cycles are recorded if nobody says. CVA6 and CV32E40P run
-/// `CoreMark` as fast after them as after all of it.
+/// How many cycles are recorded for the C. CVA6 and CV32E40P run `CoreMark` as
+/// fast after them as after all of it.
 const RECORDED: u32 = 50_000;
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let all = args.len();
+    args.retain(|it| it != "--no-pgo");
+    let is_profiled = args.len() == all;
     let mut option = |name: &str| {
         let at = args.iter().position(|it| it == name)?;
         Some(
@@ -40,13 +45,13 @@ fn main() -> ExitCode {
     let mut number =
         |name: &str, or: u32| option(name).map_or(or, |it| it.parse().expect("a number"));
     let cycles = number("--cycles", 10_000);
-    let record = number("--record", RECORDED);
+    let runs = number("--runs", 1);
     let program = option("--program").map(|it| std::fs::read(it).expect("the program is there"));
     let through_c = option("--c").map(PathBuf::from);
     let [filelist, top, clock] = &args[..] else {
         eprintln!(
             "usage: simulate <filelist> <top> <clock> \
-             [--cycles N | --program FILE] [--c DIR [--record N]]"
+             [--cycles N | --program FILE] [--runs N] [--c DIR] [--no-pgo]"
         );
         return ExitCode::FAILURE;
     };
@@ -72,18 +77,24 @@ fn main() -> ExitCode {
     };
     println!("ready after {:.2} s", begun.elapsed().as_secs_f64());
 
-    let run = |simulator: &mut Simulator, most: u32| match &program {
-        Some(program) => run_program(simulator, program, most),
-        None => run_random(simulator, cycles.min(most)),
+    let run = |simulator: &mut Simulator, most: u32| {
+        simulator.start(0);
+        match &program {
+            Some(program) => run_program(simulator, program, most),
+            None => run_random(simulator, cycles.min(most)),
+        }
     };
-    run(&mut simulator, u32::MAX);
+    simulator.profile(is_profiled);
+    for _ in 0..runs {
+        run(&mut simulator, u32::MAX);
+    }
     if let Some(dir) = through_c {
-        if record > 0 {
+        if is_profiled {
             simulator.record();
-            run(&mut simulator, record);
+            run(&mut simulator, RECORDED);
         }
         let begun = Instant::now();
-        if let Err(error) = simulator.optimize(&dir) {
+        if let Err(error) = simulator.optimize(Some(&dir)) {
             eprintln!("{error}");
             return ExitCode::FAILURE;
         }

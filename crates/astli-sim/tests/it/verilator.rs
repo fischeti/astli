@@ -23,6 +23,10 @@ use astli_testing::{Fixture, snapshots};
 use crate::{Case, Random};
 
 const CYCLES: usize = 400;
+/// The cycles in which a run goes on with other code.
+const RECORDS: usize = 61;
+const OPTIMIZES: usize = 250;
+const THROUGH_C: usize = 333;
 /// How many runs of the simulator and of the model are compared, and how many
 /// of the model a difference has to outlast.
 const OWN_RUNS: u64 = 8;
@@ -225,22 +229,28 @@ fn agrees(name: &str, case: &Case) -> (u64, u64) {
             }
             given.push(held.clone());
         }
-        let run = |simulator: &mut Simulator, seed| -> Vec<Vec<u8>> {
+        // `between` is done in each cycle, once its inputs have changed.
+        let run_with = |simulator: &mut Simulator,
+                        seed,
+                        between: &dyn Fn(&mut Simulator, usize)|
+         -> Vec<Vec<u8>> {
             simulator.start(seed);
             match seed {
                 0 => simulator.fill(Bit::Zero),
                 1 => simulator.fill(Bit::One),
                 _ => {}
             }
-            (given.iter())
-                .map(|given| {
+            (given.iter().enumerate())
+                .map(|(cycle, given)| {
                     inputs.iter().for_each(|&it| simulator.set(it, &given[it]));
+                    between(simulator, cycle);
                     let made = joined(simulator, &outputs);
                     simulator.clock();
                     digits(&hex(&made))
                 })
                 .collect()
         };
+        let run = |simulator: &mut Simulator, seed| run_with(simulator, seed, &|_, _| {});
         let runs: Vec<_> = (0..OWN_RUNS).map(|it| run(&mut simulator, it)).collect();
         // As if all that is there more than once were large enough to share
         // its code, and as if the clock were an input like others. What is
@@ -250,11 +260,22 @@ fn agrees(name: &str, case: &Case) -> (u64, u64) {
             let mut simulator = shared.expect("it is simulated");
             let seeds = [0, OWN_RUNS - 1];
             let [shared, drawn] = seeds.map(|seed| run(&mut simulator, seed));
+            // It goes on with other code from where it is, in any cycle.
+            let dir = fixture.dir(&format!("c_{at}"));
+            let changed = run_with(
+                &mut simulator,
+                OWN_RUNS - 1,
+                &|simulator, cycle| match cycle {
+                    RECORDS => simulator.record(),
+                    OPTIMIZES => simulator.optimize(None).expect("no file is written"),
+                    THROUGH_C if cfg!(unix) => {
+                        (simulator.optimize(Some(&dir))).expect("C that compiles");
+                    }
+                    _ => {}
+                },
+            );
+            assert!(changed == drawn, "{name}: {path} differs as its code does");
             if cfg!(unix) {
-                simulator.record();
-                run(&mut simulator, OWN_RUNS - 1);
-                let dir = fixture.dir(&format!("c_{at}"));
-                simulator.optimize(&dir).expect("C that compiles");
                 // In the other order, as a run leaves nothing to the next.
                 for (seed, before) in seeds.into_iter().zip([&shared, &drawn]).rev() {
                     let is_same = run(&mut simulator, seed) == *before;

@@ -164,15 +164,20 @@ def astli(
 ) -> list:
     command = [simulate, filelist, top, "clk_i", "--program", program]
     environment = {**os.environ, "CC": cc}
-    said = run([*command, "--c", dir / "c"], env=environment)
+    plain = best([*command, "--no-pgo"])
+    # The third run of the program is as fast as it gets, and what is recorded
+    # for the C comes after it.
+    through_c = [*command, "--runs", "3", "--c", dir / "c"]
+    said = run(through_c, env=environment)
     ready, compiled = (float(it) for it in re.findall(r"(?:after|in) ([\d.]+) s", said))
-    _, recorded, _ = ends(said)
-    # What it takes until the C runs, the recorded run too.
+    recorded = ends(said)[3]
+    # What it takes until the C runs, the recorded cycles too.
     ready_c = ready + recorded[0] / recorded[2] / 1e3 + compiled
-    quick, _, through_c = best([*command, "--c", dir / "c"], env=environment)
+    found = best(through_c, env=environment)
     return [
-        ("astli", ready, *quick),
-        ("astli, recorded and as C", ready_c, *through_c),
+        ("astli, no PGO", ready, *plain[0]),
+        ("astli", ready, *found[2]),
+        ("astli, as C", ready_c, *found[4]),
     ]
 
 

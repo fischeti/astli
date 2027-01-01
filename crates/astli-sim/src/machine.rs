@@ -41,6 +41,9 @@ pub struct Machine {
     pub drawn: Vec<(usize, u32)>,
     /// Those that are registers.
     pub registers: Vec<(usize, u32)>,
+    /// What another machine of the design has to hold to go on from here:
+    /// where it is, and how many words.
+    carried: Vec<(usize, usize)>,
     /// Where each output is.
     outputs: FxHashMap<Id, usize>,
     /// Makes every value.
@@ -61,21 +64,21 @@ pub struct Machine {
     pub activity: Option<Vec<Activity>>,
     begins: Vec<Vec<usize>>,
     /// What the functions are in, for as long as they may run.
-    _code: Box<dyn Any>,
+    _code: Box<dyn Any + Send>,
 }
 
 /// The functions of some tasks, in their order, and what they are in.
-pub type Compiled = (Vec<Function>, Box<dyn Any>);
+pub type Compiled = (Vec<Function>, Box<dyn Any + Send>);
 
 /// How a machine is made.
-#[derive(Clone, Copy)]
-pub enum How<'a> {
-    /// Soon.
-    Fast,
-    /// As that, but it records which values change.
-    Recording,
-    /// Through C in a directory, by what was recorded.
-    Optimized(&'a Path, Option<&'a [Activity]>),
+#[derive(Clone, Copy, Default)]
+pub struct How<'a> {
+    /// Whether it records which values change.
+    pub records: bool,
+    /// What was recorded, to cut it by.
+    pub activity: Option<&'a [Activity]>,
+    /// Where it is compiled as C, if it is.
+    pub through_c: Option<&'a Path>,
 }
 
 /// Which functions do what for a unit, by their places.
@@ -189,12 +192,7 @@ impl Schedule<'_> {
 
 impl Machine {
     pub fn new(design: &Design, how: How) -> io::Result<Machine> {
-        let (activity, dir) = match how {
-            How::Fast | How::Recording => (None, None),
-            How::Optimized(dir, activity) => (activity, Some(dir)),
-        };
-        let is_recorded = matches!(how, How::Recording);
-        let plans = plans(design, activity, is_recorded);
+        let plans = plans(design, how.activity, how.records);
 
         let mut tasks = Vec::new();
         let mut functions = Vec::new();
@@ -229,7 +227,7 @@ impl Machine {
             }
             functions.push(of);
         }
-        let (made, code) = match dir {
+        let (made, code) = match how.through_c {
             None => jit::compile(&tasks),
             Some(dir) => c::compile(&tasks, dir)?,
         };
@@ -266,11 +264,13 @@ impl Machine {
         let mut memory = vec![0; plans[0].size as usize / 8];
         let mut begins = vec![Vec::new(); plans.len()];
         let (mut flags, mut drawn, mut registers) = (Vec::new(), Vec::new(), Vec::new());
+        let mut carried = Vec::new();
         for &(unit, begin) in &instances {
             let plan = &plans[unit];
             plan.begin(&mut memory[begin..]);
             begins[unit].push(begin);
             flags.push((begin, plan.flags));
+            carried.extend(plan.carried().map(|(at, words)| (begin + at, words)));
             drawn.extend(plan.drawn().map(|(at, width)| (begin + at, width)));
             registers.extend(plan.unit.registers().map(|it| {
                 let width = plan.unit.states[it.index()].width;
@@ -286,6 +286,7 @@ impl Machine {
             flags,
             drawn,
             registers,
+            carried,
             outputs: (design.ports.iter())
                 .map(|it| (it.value, top.place(it.value) as usize / 8))
                 .collect(),
@@ -296,7 +297,7 @@ impl Machine {
             clock,
             reset,
             feed,
-            activity: is_recorded.then(|| plans.iter().map(Activity::new).collect()),
+            activity: (how.records).then(|| plans.iter().map(Activity::new).collect()),
             begins,
             _code: code,
         })
@@ -334,6 +335,15 @@ impl Machine {
             }
         }
         differs
+    }
+
+    /// Has it go on from where another machine of the same design is, once
+    /// everything is computed again.
+    pub fn take_over(&mut self, from: &Machine) {
+        for (&(at, words), &(there, _)) in self.carried.iter().zip(&from.carried) {
+            self.memory[at..][..words].copy_from_slice(&from.memory[there..][..words]);
+        }
+        self.forget();
     }
 
     /// Has everything computed again.
