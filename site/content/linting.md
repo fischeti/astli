@@ -59,6 +59,8 @@ A fix doesn't change what the code means. It only rewrites the text it has to, s
 | `legacy-generate-region` | Removes `generate` and `endgenerate` |
 | `comparison-parentheses` | Parenthesizes a comparison inside `&&` or `\|\|`, as `(a == b) && c` |
 | `mixed-operator-parentheses` | Parenthesizes the operator that binds tighter, as `a \|\| (b && c)` |
+| `explicit-static` | Adds `static` before the variable's type |
+| `assignment-pattern-cast` | Writes the typed pattern, as `s_t'{f: 1}` for `s_t'('{f: 1})` |
 | `unused-waiver` | Removes the name from `astli_allow`, or the whole attribute with its last name |
 | `parenthesized-member-select` | Removes the parentheses before a `.`, as `s.f` for `(s).f`, where they hold only a name or a select of one |
 
@@ -75,6 +77,7 @@ Some rules need to know whether a name is used anywhere in the design, what a pa
 - `unused-import`: an import nothing uses.
 - `unconnected-input`: an input or inout an instance leaves out of its connections, so it floats. A port with a default value, or one written `.port()` to leave it open on purpose, is not reported, nor is an output.
 - `shadowed-declaration`: a declaration hiding one of the same name around it, or one a wildcard import brings in.
+- `always-ff-registers-only`: logic in an `always_ff` beyond what a flop takes: a reset, a clear and an enable.
 - `implicit-net`: a name nothing declares, connected to a port or assigned with `assign`, which declares a one-bit net, as a misspelling does. Under `` `default_nettype none `` it declares nothing, and [`astli check`](checking.md) reports it instead.
 
 With `--top`, or without it in a package with [`[top.NAME]`](reference/manifest.md#topname) tables, which a plain run then builds from, each under its own defines, these rules report only on the files the tops reach. Style rules still read every file.

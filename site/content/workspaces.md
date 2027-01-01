@@ -213,7 +213,7 @@ astli build -p dma --top tb_dma   # a member's testbench, from the root
 astli add -p uart --path ip/dma   # requires dma in ip/uart/astli.toml
 ```
 
-`fmt`, `lint`, `check`, `tree`, `files`, `elab`, `build`, `run`, `path`, `add`, `remove` and `bender export` take it.
+`fmt`, `lint`, `check`, `tree`, `files`, `elab`, `build`, `run`, `test`, `path`, `add`, `remove` and `bender export` take it.
 
 **`--workspace`** runs `fmt`, `lint`, `check`, `tree` or `bender export` once for each package, the root first and the members in the order of their paths. A package that fails is named, the others still run, and the command fails at the end:
 
@@ -232,7 +232,7 @@ error: 2 of 3 packages failed
 
 `soc` depends on `uart`, so its run checks `uart`'s files too, as a dependent [checks a `path` dependency](dependencies.md#specifying-dependency-sources). The finding is told once, by the first run that meets it, and fails both packages that hold it. The runs share what they read alike, so `--workspace` costs little more than the root's own run.
 
-`files`, `build` and `run` describe one design, so they take `-p` and not `--workspace`. [`astli test --workspace`](testing.md#in-a-workspace) runs the tests of every package under one `-j` and one summary, rather than package by package. Outside a workspace, `--workspace` runs on the one package, so a script can always pass it.
+`files`, `elab`, `build` and `run` describe one design, so they take `-p` and not `--workspace`. [`astli test --workspace`](testing.md#in-a-workspace) runs the tests of every package under one `-j` and one summary, rather than package by package. Outside a workspace, `--workspace` runs on the one package, so a script can always pass it.
 
 !!! tip "Several tops"
     Without `--top`, `check` and `lint` check every `[top.NAME]` table of a package, each under its own defines, so a member with several tables is checked whole under `--workspace` too.
@@ -251,7 +251,7 @@ pinned = ["common_cells"]
 
 A virtual root holds no files and depends on nothing. Of its tables, only `[workspace]`, `[resolve]`, `[described.NAME]`, `[build]`, `[profile.NAME]`, and `[fmt]` and `[lint]`, which its members share, are read; `[dependencies]`, `[features]`, `[top.NAME]`, `[test]` and the like are warned of, and belong in a member. A virtual root has no dev-dependencies, so its `[lint] extends` is a path.
 
-Run at a virtual root, `fmt`, `lint`, `check`, `test`, `tree` and `bender export` act on every member, as `--workspace` does. `files`, `build`, `run`, `add` and `remove` there need `-p` to say which member.
+Run at a virtual root, `fmt`, `lint`, `check`, `test`, `tree` and `bender export` act on every member, as `--workspace` does. `files`, `elab`, `build`, `run`, `path`, `add` and `remove` there need `-p` to say which member.
 
 ## In CI
 

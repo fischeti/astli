@@ -1,7 +1,7 @@
 //! The table [`docs/grammar-coverage.md`](../../../docs/grammar-coverage.md)
 //! records at the end of a milestone, in one walk of the corpus.
 //!
-//!     cargo run --release --example metrics
+//!     cargo run --release -p astli-parse --example metrics
 //!
 //! # Why an example and not the tests that assert these things
 //!

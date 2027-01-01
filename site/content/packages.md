@@ -6,7 +6,7 @@ description: "An astli package is a directory with an optional astli.toml: how a
 
 A package is a library, an IP or an SoC, with its configuration and its dependencies.
 
-Named no files, a command works on the package around the current directory:
+Named no files, every command but [`astli pickle`](filelists.md#single-file-bundling-astli-pickle) works on the package around the current directory:
 
 ```sh
 astli fmt --check   # Check all files in the current package

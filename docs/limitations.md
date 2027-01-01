@@ -766,7 +766,7 @@ a constant does not give. A range of `[-1:0]`, and an index past what an
 `int` holds, are taken for a width left at a placeholder 0, as `[W-1:0]`
 and `W-1` of an unsigned `W` are, and not reported as outside, though a range
 written `[-1:0]` is one too. **Revisit when** a design's mistake hides in one.
-**Where** `astli-sema/src/operations.rs`
+**Where** `astli-lint/src/operations.rs`
 
 ### `mixed-signedness` reports a signed operand only where its sign is lost
 

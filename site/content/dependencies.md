@@ -9,7 +9,7 @@ description: "Fetch SystemVerilog IP from Git repositories or local directories,
 ```toml
 [dependencies]
 common_cells = { git = "https://github.com/pulp-platform/common_cells.git", version = "1.38" }
-idma = { git = "https://github.com/pulp-platform/iDMA.git", rev = "main" }
+idma = { git = "https://github.com/pulp-platform/iDMA.git", rev = "master" }
 tech = { path = "../tech" }
 ```
 
@@ -19,7 +19,7 @@ tech = { path = "../tech" }
 
 ```sh
 astli add https://github.com/pulp-platform/common_cells.git   # latest semver release
-astli add https://github.com/pulp-platform/iDMA.git --rev main
+astli add https://github.com/pulp-platform/iDMA.git --rev master
 astli add --path ../tech
 astli add axi --features vip     # a package already in the design
 astli add tb_utils --dev         # add to [dev-dependencies]

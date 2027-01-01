@@ -95,7 +95,7 @@ Each of these tools excels in specific areas, and several remain mature industry
 *(Legend: ✅ Full support, ◐ Partial support, ❌ Not supported)*
 
 > [!NOTE]
-> `astli`'s parser covers modern synthesizable SystemVerilog, but preserves some niche verification constructs (such as `specify` blocks and UDPs) verbatim without full interior lowering. For detailed grammar status, see [`docs/grammar-coverage.md`](https://github.com/fischeti/astli/blob/main/docs/grammar-coverage.md).
+> `astli`'s parser covers modern SystemVerilog, and keeps what it does not recognize as written. `astli check` does not read every construct the parser does, such as a `specify` block, and reports each one it leaves out. For detailed grammar status, see [`docs/grammar-coverage.md`](https://github.com/fischeti/astli/blob/main/docs/grammar-coverage.md).
 
 ---
 
@@ -270,6 +270,7 @@ cargo run -- parse top.sv --quiet
 | `crates/astli` | Top-level library re-exporting the library crates |
 | `crates/astli-cli` | The main command-line executable (`astli`) |
 | `crates/astli-wasm` | The stages as a WebAssembly module, for the explorer page (never published) |
+| `crates/astli-fuzz` | Random input for the parser, the formatter, `check` and `lint` (never published) |
 | `crates/astli-testing` | Test helpers the crates share: the corpus walker and the snapshot loop (never published) |
 | `editors/vscode` | The VS Code extension, bundling the binary |
 | `editors/zed` | The Zed extension, which starts `astli lsp` |
