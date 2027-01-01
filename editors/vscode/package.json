@@ -98,7 +98,8 @@
   "scripts": {
     "check": "tsc --noEmit",
     "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --minify --outfile=out/extension.js",
-    "vscode:prepublish": "npm run bundle"
+    "licenses": "../../scripts/npm-licenses.sh > out/THIRD_PARTY_LICENSES.txt",
+    "vscode:prepublish": "npm run bundle && npm run licenses"
   },
   "dependencies": {
     "vscode-languageclient": "^12.0.0"

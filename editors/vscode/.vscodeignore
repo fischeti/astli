@@ -3,6 +3,7 @@
 **
 !package.json
 !out/extension.js
+!out/THIRD_PARTY_LICENSES.txt
 !syntaxes/*.tmLanguage.json
 !language-configuration.json
 !README.md
