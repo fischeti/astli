@@ -15,6 +15,9 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'codspeedhq/action@v5.8.3'
         - 'swatinem/rust-cache@v2.9.3'
+    '.github/workflows/dependencies.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'taiki-e/install-action@v2.91.7'
     '.github/workflows/fuzz.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'

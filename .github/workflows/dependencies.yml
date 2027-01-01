@@ -1,0 +1,40 @@
+# The licences of the crates astli depends on, where they come from, and the
+# known vulnerabilities in them, as `deny.toml` has it.
+#
+# A pull request runs it only if it changes a dependency: a vulnerability can
+# be published on any day, and is no fault of a change that touches none. The
+# weekly run finds those.
+name: Dependencies
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - '**/Cargo.toml'
+      - Cargo.lock
+      - deny.toml
+      - .github/workflows/dependencies.yml
+  pull_request:
+    paths: *paths
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: dependencies-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@v2.91.7
+        with:
+          tool: cargo-deny
+      - run: cargo deny check
