@@ -489,6 +489,18 @@ each frame's names are its own places. `typed` is a module rather than
 names at the crate's root, as its `Member`, `Expr` and `Stmt` stand
 beside the HIR's.
 
+A concurrent assertion is a statement, `StmtKind::ConcurrentAssertion`. Its
+`property` is a `Property` tree: its boolean expressions are typed by
+themselves, beside what the frame evaluates, and a form that is not read is
+`Unsupported` at its place, `property.hir`. `typed.sampled(&walked, call)`
+says whether a call is a sampled value function, `$past`, `$stable`,
+`$changed`, `$rose` or `$fell`, and if so what it samples, how many cycles
+back and its gate, or why it is not read. `clock` and `disable` are what is
+written: `None` is none written, where a `default clocking` or a `default
+disable iff` of the scope, or the clock of the `always` around it, applies.
+The typed body lists no label: the name of an assertion is the `Label` symbol
+of its scope whose statement is the HIR's `stmt.hir`.
+
 `Bits` is an integral value of any width with four states
 a bit, and carries the standard's operators. A `Ty` is structural: a
 `Packed` type is its width and `Shape` (scalar, vector, packed array,
