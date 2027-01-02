@@ -3,8 +3,8 @@
 > **Status:** lexer, preprocessor, parser, formatter v0, the crate APIs, file
 > selection and pickling, sv-tests, syntactic lint and names in a definition
 > done (M1–M9), then elaboration, discovery and terminal output (M11, M10,
-> M15), conformance and structure (M14, M18). M12, M13, M16, M17, M19, M20,
-> M21 and M22 are open.
+> M15), conformance and structure (M14, M18). M12, M13, M16, M17, M19 to
+> M24 are open.
 
 ## 1. What this is
 
@@ -281,6 +281,11 @@ one is for, and where the design it produced is written down.
   and run, for the loop of editing, building and running a test, and faster
   than Verilator on long runs too ([D26](#4-decisions),
   [`sim.md`](sim.md)). Ready when it is ready: no release waits for it.
+- **M24 — Assertions.** Concurrent assertions as data beside the word IR: the
+  property and its sampled values typed, lowered when asked for, with what a
+  `bind` adds and the value each register is declared with. For tools that
+  check properties, and for the simulator, which leaves clocked assertions
+  out. Needs M21 and M22.
 
 ### M6: `astli files` and `astli pickle`
 
