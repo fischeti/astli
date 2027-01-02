@@ -34,7 +34,7 @@ expect-test = "1"
 # Only what fetching, reading and writing out a mirror needs. HTTPS goes through
 # rustls, so that no system TLS library is linked, with `reqwest` and `rustls`
 # below choosing its crypto.
-gix = { version = "0.90", default-features = false, features = [
+gix = { version = "0.91", default-features = false, features = [
     "blocking-http-transport-reqwest",
     "blocking-network-client",
     "max-performance",
@@ -62,7 +62,7 @@ prettyplease = "0.3"
 proc-macro2 = "1"
 # Its uncontended lock is a compare-and-swap inline, where the platform's is
 # a call; an elaboration takes one for every answer it looks up.
-parking_lot = "0.12"
+parking_lot = "0.13"
 pubgrub = "0.4"
 quote = "1"
 rayon = "1"
