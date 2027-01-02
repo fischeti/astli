@@ -41,6 +41,8 @@ pub fn lower_after(parsed: &Parsed, before: InForce) -> (Hir, InForce) {
             owner: None,
             members: Vec::new(),
             opaque: false,
+            automatic: false,
+            timescale: before.top_level,
         });
         return (hir, before);
     };
@@ -59,6 +61,7 @@ pub fn lower_after(parsed: &Parsed, before: InForce) -> (Hir, InForce) {
     if let Some(file) = ast::SourceFile::cast(parsed.root.clone()) {
         lower.before.top_level = before.top_level.declared(&parsed.root);
         lower.timescale = lower.before.top_level;
+        lower.hir.scopes[root.index()].timescale = lower.timescale;
         for item in file.items() {
             lower.member(root, item);
         }
@@ -140,14 +143,33 @@ impl Lower<'_> {
         parent: Option<ScopeId>,
         owner: Option<SymbolId>,
     ) -> ScopeId {
+        // A class's methods have no other lifetime.
+        let automatic =
+            kind == ScopeKind::Class || parent.is_some_and(|parent| self.hir[parent].automatic);
         self.hir.scopes.push(Scope {
             kind,
             parent,
             owner,
             members: Vec::new(),
             opaque: false,
+            automatic,
+            timescale: self.timescale,
         });
         ScopeId(self.hir.scopes.len() as u32 - 1)
+    }
+
+    /// The lifetime that `node`, a design element or a subroutine whose body
+    /// is `scope`, is declared with holds for what is in it.
+    fn lifetime(&mut self, scope: ScopeId, node: &SyntaxNode) {
+        let tokens = (node.children_with_tokens()).filter_map(|element| element.into_token());
+        let written = (tokens.map(|token| token.kind()))
+            .find(|kind| matches!(kind, AUTOMATIC_KW | STATIC_KW));
+        // Before a method, `static` says that it is the class's.
+        let in_class = (self.hir[scope].parent)
+            .is_some_and(|parent| self.hir[parent].kind == ScopeKind::Class);
+        if let Some(written) = written.filter(|_| !in_class) {
+            self.hir.scopes[scope.index()].automatic = written == AUTOMATIC_KW;
+        }
     }
 
     fn push(&mut self, scope: ScopeId, member: Member) {
@@ -824,6 +846,8 @@ impl Lower<'_> {
         let outer_timescale = self.timescale;
         let at = keyword.text_range().start();
         self.timescale = self.timescale_at(scope, at).declared(node);
+        self.hir.scopes[body.index()].timescale = self.timescale;
+        self.lifetime(body, node);
 
         let outer_ports = std::mem::take(&mut self.ports);
         let outer_overridable = self.overridable;
@@ -1038,6 +1062,7 @@ impl Lower<'_> {
         let prototype = tokens()
             .any(|token| matches!(token.kind(), IMPORT_KW | EXPORT_KW | EXTERN_KW | PURE_KW));
         let body = self.scope(ScopeKind::Subroutine, Some(scope), None);
+        self.lifetime(body, node);
         let kind = SymbolKind::Subroutine {
             keyword: keyword.kind(),
             scope: body,
@@ -2423,14 +2448,6 @@ fn directives(parsed: &Parsed) -> Directives {
         }
     }
     directives
-}
-
-/// A time unit and a precision, each a power of ten of a second: `1ns` is
-/// -9, `100ps` -10.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Timescale {
-    unit: i32,
-    precision: i32,
 }
 
 impl Timescale {

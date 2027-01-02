@@ -63,7 +63,10 @@ fn read(typed: &TypedBody, root: ExprId, out: &mut Vec<Read>) {
         node: at,
     });
     let mut operands = Vec::new();
-    typed.operands(at, |operand| operands.push(operand));
+    // The walk does not go into a constraint, of which each is a root.
+    if !matches!(node.kind, ExprKind::Constrained { .. }) {
+        typed.operands(at, |operand| operands.push(operand));
+    }
     for operand in operands {
         read(typed, operand, out);
     }
@@ -442,7 +445,9 @@ fn check_body(
     let mut outermost: FxHashMap<hir::ExprId, Vec<ExprId>> = FxHashMap::default();
     let mut contexts = 0;
     for (root, expr) in typed.exprs() {
-        if parent[root.index()].is_some() {
+        if parent[root.index()]
+            .is_some_and(|it| !matches!(typed[it].kind, ExprKind::Constrained { .. }))
+        {
             continue;
         }
         let mut read_back = Vec::new();
