@@ -22,7 +22,7 @@ impl Module {
         writeln!(out, "{prototype}module {name} at {}", modules.path(self.id)).unwrap();
         for port in &self.ports {
             let signal = &self[port.signal];
-            let direction = direction(port.direction);
+            let direction = port.direction.name();
             writeln!(out, "  {direction} {}: {}", signal.name, signal.ty).unwrap();
         }
         for signal in &self.signals[self.ports.len()..] {
@@ -43,13 +43,13 @@ impl Module {
                     data,
                     reset,
                 } => {
-                    let mut text = format!("reg {} {}", edge(*at), id(*clock));
+                    let mut text = format!("reg {} {}", at.name(), id(*clock));
                     if let Some(enable) = enable {
                         write!(text, " if {}", id(*enable)).unwrap();
                     }
                     write!(text, " {}", id(*data)).unwrap();
                     if let Some(reset) = reset {
-                        let (at, signal) = (edge(reset.edge), id(reset.signal));
+                        let (at, signal) = (reset.edge.name(), id(reset.signal));
                         write!(text, ", reset {at} {signal} {}", id(reset.value)).unwrap();
                     }
                     text
@@ -89,7 +89,7 @@ impl Module {
             };
             writeln!(out, "  instance {}{dims}: {of}", instance.name).unwrap();
             for connection in &instance.connections {
-                let direction = connection.direction.map_or("unknown", direction);
+                let direction = connection.direction.map_or("unknown", Direction::name);
                 write!(out, "    {direction} {}", connection.port).unwrap();
                 match &connection.link {
                     Link::Opaque(_) => out.push_str(", opaque"),
@@ -181,9 +181,31 @@ impl Module {
     }
 }
 
+impl Edge {
+    /// The keyword for it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Edge::Pos => "posedge",
+            Edge::Neg => "negedge",
+        }
+    }
+}
+
+impl Direction {
+    /// The keyword for it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Direction::Input => "input",
+            Direction::Output => "output",
+            Direction::Inout => "inout",
+            Direction::Ref => "ref",
+        }
+    }
+}
+
 impl What {
     /// What a dump, or a message, calls it.
-    pub(crate) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             What::Process(keyword) => keyword.keyword_text().unwrap_or("process"),
             What::Assign => "assign",
@@ -217,21 +239,5 @@ fn bits(low: u64, width: u64) -> String {
     match width {
         1 => format!("[{low}]"),
         _ => format!("[{}:{low}]", (low + width).saturating_sub(1)),
-    }
-}
-
-fn edge(edge: Edge) -> &'static str {
-    match edge {
-        Edge::Pos => "posedge",
-        Edge::Neg => "negedge",
-    }
-}
-
-fn direction(direction: Direction) -> &'static str {
-    match direction {
-        Direction::Input => "input",
-        Direction::Output => "output",
-        Direction::Inout => "inout",
-        Direction::Ref => "ref",
     }
 }

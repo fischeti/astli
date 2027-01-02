@@ -485,6 +485,240 @@ fn elab_writes_the_design_as_json() {
 }
 
 #[test]
+fn elab_writes_the_hardware_as_json() {
+    let fixture = Fixture::new("elab-ir-json");
+    fixture.file(
+        "d.sv",
+        "module leaf (input logic [3:0] a_i, output logic [1:0] y_o, output logic p_o, output logic [3:0] w_o);\n\
+         \x20 assign y_o = a_i[3] ? a_i[2:1] : a_i[1:0] + 2'd1;\n\
+         \x20 assign p_o = a_i[a_i[1:0]];\n\
+         \x20 always_comb begin w_o = a_i; w_o[a_i[1:0]] = 1'b1; end\n\
+         endmodule\n\
+         module top (input logic clk_i, rst_ni, en_i, input logic [1:0] i_i, d_i, output logic [3:0] q_o);\n\
+         \x20 logic held, mixed;\n\
+         \x20 logic [1:0] y;\n\
+         \x20 always_ff @(posedge clk_i or negedge rst_ni)\n\
+         \x20   if (!rst_ni) q_o <= 4'd5;\n\
+         \x20   else if (en_i) q_o <= {y, d_i};\n\
+         \x20 always_latch if (en_i) held = d_i[0];\n\
+         \x20 and u_and (mixed, held, q_o[i_i]);\n\
+         \x20 leaf u_leaf [0:0] (.a_i(q_o), .y_o(y));\n\
+         \x20 absent u_absent (.a(mixed));\n\
+         endmodule\n",
+    );
+    let output = driver(&fixture).args(["elab", "d.sv", "--top", "top", "--ir", "--json"]);
+    expect_test::expect![[r#"
+        {
+          "tops": [{"name": "top", "definition": "top", "module": 0}],
+          "modules": [
+            {
+              "id": 0,
+              "definition": "top",
+              "at": "top",
+              "path": "d.sv",
+              "line": 6,
+              "extern": false,
+              "signals": [
+                {"name": "clk_i", "direction": "input", "net": true, "type": "logic", "width": 1},
+                {"name": "rst_ni", "direction": "input", "net": true, "type": "logic", "width": 1},
+                {"name": "en_i", "direction": "input", "net": true, "type": "logic", "width": 1},
+                {"name": "i_i", "direction": "input", "net": true, "type": "logic [1:0]", "width": 2},
+                {"name": "d_i", "direction": "input", "net": true, "type": "logic [1:0]", "width": 2},
+                {"name": "q_o", "direction": "output", "net": false, "type": "logic [3:0]", "width": 4},
+                {"name": "held", "direction": null, "net": false, "type": "logic", "width": 1},
+                {"name": "mixed", "direction": null, "net": false, "type": "logic", "width": 1},
+                {"name": "y", "direction": null, "net": false, "type": "logic [1:0]", "width": 2}
+              ],
+              "values": [
+                {"id": 0, "width": 1, "op": "read", "signal": "clk_i", "low": 0},
+                {"id": 1, "width": 1, "op": "read", "signal": "rst_ni", "low": 0},
+                {"id": 2, "width": 4, "op": "constant", "value": "4'd5", "integer": 5},
+                {"id": 3, "width": 1, "op": "read", "signal": "en_i", "low": 0},
+                {"id": 4, "width": 2, "op": "read", "signal": "y", "low": 0},
+                {"id": 5, "width": 2, "op": "read", "signal": "d_i", "low": 0},
+                {"id": 6, "width": 4, "op": "concat", "of": [4, 5]},
+                {"id": 7, "width": 1, "op": "read", "signal": "en_i", "low": 0},
+                {"id": 8, "width": 1, "op": "read", "signal": "d_i", "low": 0},
+                {"id": 9, "width": 4, "op": "read", "signal": "q_o", "low": 0}
+              ],
+              "nodes": [
+                {
+                  "kind": "reg",
+                  "clock": 0,
+                  "edge": "posedge",
+                  "enable": 3,
+                  "data": 6,
+                  "reset": {"signal": 1, "edge": "negedge", "value": 2},
+                  "from": "always_ff",
+                  "path": "d.sv",
+                  "line": 9,
+                  "reads": [
+                    {"signal": "clk_i", "low": 0, "width": 1, "certain": true},
+                    {"signal": "rst_ni", "low": 0, "width": 1, "certain": true},
+                    {"signal": "en_i", "low": 0, "width": 1, "certain": true},
+                    {"signal": "d_i", "low": 0, "width": 2, "certain": true},
+                    {"signal": "y", "low": 0, "width": 2, "certain": true}
+                  ],
+                  "writes": [{"signal": "q_o", "low": 0, "width": 4, "certain": true}],
+                  "beyond": false
+                },
+                {
+                  "kind": "latch",
+                  "enable": 7,
+                  "data": 8,
+                  "from": "always_latch",
+                  "path": "d.sv",
+                  "line": 12,
+                  "reads": [
+                    {"signal": "en_i", "low": 0, "width": 1, "certain": true},
+                    {"signal": "d_i", "low": 0, "width": 1, "certain": true}
+                  ],
+                  "writes": [{"signal": "held", "low": 0, "width": 1, "certain": true}],
+                  "beyond": false
+                },
+                {
+                  "kind": "opaque",
+                  "cause": {"why": "not lowered", "construct": "a gate", "path": "d.sv", "line": 13},
+                  "from": "gate",
+                  "path": "d.sv",
+                  "line": 13,
+                  "reads": [
+                    {"signal": "i_i", "low": 0, "width": 2, "certain": true},
+                    {"signal": "q_o", "low": null, "width": null, "certain": true},
+                    {"signal": "held", "low": 0, "width": 1, "certain": true}
+                  ],
+                  "writes": [{"signal": "mixed", "low": 0, "width": 1, "certain": true}],
+                  "beyond": false
+                }
+              ],
+              "instances": [
+                {
+                  "name": "u_leaf",
+                  "definition": "leaf",
+                  "module": 1,
+                  "dims": [[0, 0]],
+                  "path": "d.sv",
+                  "line": 14,
+                  "connections": [
+                    {
+                      "port": "a_i",
+                      "direction": "input",
+                      "value": 9,
+                      "to": null,
+                      "cause": null,
+                      "reads": [{"signal": "q_o", "low": 0, "width": 4, "certain": true}],
+                      "writes": [],
+                      "beyond": false
+                    },
+                    {
+                      "port": "y_o",
+                      "direction": "output",
+                      "value": null,
+                      "to": [{"signal": "y", "low": 0, "width": 2, "certain": true}],
+                      "cause": null,
+                      "reads": [],
+                      "writes": [{"signal": "y", "low": 0, "width": 2, "certain": true}],
+                      "beyond": false
+                    }
+                  ]
+                },
+                {
+                  "name": "u_absent",
+                  "definition": "absent",
+                  "module": null,
+                  "dims": [],
+                  "path": "d.sv",
+                  "line": 15,
+                  "connections": [
+                    {
+                      "port": "a",
+                      "direction": null,
+                      "value": null,
+                      "to": null,
+                      "cause": {"why": "unknown", "construct": null, "path": "d.sv", "line": 15},
+                      "reads": [{"signal": "mixed", "low": 0, "width": 1, "certain": false}],
+                      "writes": [{"signal": "mixed", "low": 0, "width": 1, "certain": false}],
+                      "beyond": false
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 1,
+              "definition": "leaf",
+              "at": "top.u_leaf",
+              "path": "d.sv",
+              "line": 1,
+              "extern": false,
+              "signals": [
+                {"name": "a_i", "direction": "input", "net": true, "type": "logic [3:0]", "width": 4},
+                {"name": "y_o", "direction": "output", "net": false, "type": "logic [1:0]", "width": 2},
+                {"name": "p_o", "direction": "output", "net": false, "type": "logic", "width": 1},
+                {"name": "w_o", "direction": "output", "net": false, "type": "logic [3:0]", "width": 4}
+              ],
+              "values": [
+                {"id": 0, "width": 1, "op": "read", "signal": "a_i", "low": 3},
+                {"id": 1, "width": 2, "op": "read", "signal": "a_i", "low": 1},
+                {"id": 2, "width": 2, "op": "read", "signal": "a_i", "low": 0},
+                {"id": 3, "width": 2, "op": "constant", "value": "2'd1", "integer": 1},
+                {"id": 4, "width": 2, "op": "add", "lhs": 2, "rhs": 3},
+                {
+                  "id": 5,
+                  "width": 2,
+                  "op": "mux",
+                  "arms": [{"if": 0, "then": 1}],
+                  "else": 4,
+                  "unique": false
+                },
+                {"id": 6, "width": 2, "op": "read", "signal": "a_i", "low": 0},
+                {"id": 7, "width": 4, "op": "read", "signal": "a_i", "low": 0},
+                {"id": 8, "width": 1, "op": "pick", "of": 7, "at": 6, "row": 1},
+                {"id": 9, "width": 4, "op": "read", "signal": "a_i", "low": 0},
+                {"id": 10, "width": 1, "op": "constant", "value": "1'd1", "integer": 1},
+                {"id": 11, "width": 2, "op": "read", "signal": "a_i", "low": 0},
+                {"id": 12, "width": 4, "op": "put", "of": 9, "at": 11, "row": 1, "low": 0, "with": 10}
+              ],
+              "nodes": [
+                {
+                  "kind": "assign",
+                  "value": 5,
+                  "from": "assign",
+                  "path": "d.sv",
+                  "line": 2,
+                  "reads": [{"signal": "a_i", "low": 0, "width": 4, "certain": true}],
+                  "writes": [{"signal": "y_o", "low": 0, "width": 2, "certain": true}],
+                  "beyond": false
+                },
+                {
+                  "kind": "assign",
+                  "value": 8,
+                  "from": "assign",
+                  "path": "d.sv",
+                  "line": 3,
+                  "reads": [{"signal": "a_i", "low": 0, "width": 4, "certain": true}],
+                  "writes": [{"signal": "p_o", "low": 0, "width": 1, "certain": true}],
+                  "beyond": false
+                },
+                {
+                  "kind": "assign",
+                  "value": 12,
+                  "from": "always_comb",
+                  "path": "d.sv",
+                  "line": 4,
+                  "reads": [{"signal": "a_i", "low": 0, "width": 4, "certain": true}],
+                  "writes": [{"signal": "w_o", "low": 0, "width": 4, "certain": true}],
+                  "beyond": false
+                }
+              ],
+              "instances": []
+            }
+          ]
+        }
+    "#]].assert_eq(&stdout(&output));
+}
+
+#[test]
 fn a_parameter_set_as_a_top_cannot_take_it_is_refused() {
     let fixture = Fixture::new("top-params-refused");
     cuts(&fixture);
