@@ -1,6 +1,6 @@
 19:32: error[unknown-port] `chk` has no port `b`
 21:22: error[undeclared-name] `no_net` is not declared
 22:27: error[undeclared-name] `a` is not declared
-27:6: error[unknown-definition] no module, interface or program is called `nowhere`
-36:30: error[undeclared-name] `absent` is not declared
-40:8: error[unknown-definition] no module, interface or program is called `elsewhere`
+28:6: error[unknown-definition] no module, interface or program is called `nowhere`
+37:30: error[undeclared-name] `absent` is not declared
+41:8: error[unknown-definition] no module, interface or program is called `elsewhere`

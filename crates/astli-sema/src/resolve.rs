@@ -1121,7 +1121,7 @@ impl<'d> Resolver<'d> {
         }
     }
 
-    /// Resolves `args`, which are a port's connections if `connect`: what a
+    /// Resolves `args`, a port's connections or in one if `connect`: what a
     /// name there that a `bind`'s target does not declare stands for is not
     /// known, as a port connection may declare a net (6.10).
     fn args(&mut self, scope: ScopeId, args: &[Arg], connect: bool) {
@@ -1299,7 +1299,7 @@ impl<'d> Resolver<'d> {
                 let object = self.randomized(scope, expr, None);
                 let outer = self.object;
                 self.object = object.or(outer);
-                self.args(scope, args, false);
+                self.args(scope, args, self.connected);
                 self.object = outer;
             }
             ExprKind::Pattern { ty, items } => {

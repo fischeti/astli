@@ -21,6 +21,7 @@ bind target chk u_implicit (.a(maybe_net));
 bind target chk #(.P(no_net)) u_absent (.a(q));
 bind target chk u_short (.a);
 bind target chk u_linked (.a(later));
+bind target chk u_called (.a($signed(later)));
 bind target chk u_iterator (.a(arr.sum() with (item + 1)));
 bind target drv u_first (.i(arr[0]), .o(link));
 bind target drv u_second (.i(link), .o());
