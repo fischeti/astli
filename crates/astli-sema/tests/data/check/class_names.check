@@ -1,0 +1,5 @@
+5:11: error[undefined-type] `nowhere` is announced and never defined
+6:17: error[undefined-type] `nowhere_class` is announced and never defined
+30:5: error[unspecialized-class] `table_of` has parameters, which `table_of::row_t` does not give
+31:68: error[unspecialized-class] `table_of` has parameters, which `table_of::count` does not give
+36:11: error[unspecialized-class] `table_of` has parameters, which `table_of::total` does not give

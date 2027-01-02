@@ -451,7 +451,7 @@ A region sema does not read is told where it stands, and
 [`constructs.md`](constructs.md) lists every kind of one. A detail of a
 construct it does read has no such mark when the HIR has no field for it: a
 UDP's table, a drive or charge strength, a union's `tagged` and `soft`, a
-class's own qualifiers, a bin's `wildcard`. Nothing astli reports depends on
+class's lifetime, a bin's `wildcard`. Nothing astli reports depends on
 one, but a tool built on sema cannot tell a design that writes one from a
 design that does not. **Revisit when** such a tool needs one, with a field on
 the kind that carries it. **Where** `astli-sema/src/lower.rs`
@@ -571,6 +571,15 @@ the HIR declares no symbol for it ([S30](sema.md#decisions)). A struct's
 member has a type, which `Elaboration::expr_type` gives, and no symbol.
 **Revisit when** a lint misses a signal read this way. **Where**
 `astli-sema/src/resolve.rs`
+
+### A class's methods are matched by name alone
+
+`check` says that a class lacks a method it inherits `pure` or implements
+([S96](sema.md#decisions)), but not that the one it has takes other arguments
+or is not `virtual`, nor that two interface classes it takes the same name
+from disagree on it, and it follows no interface class to find a member
+inherited from one. **Revisit when** a design has such a mistake that `check`
+should have found. **Where** `astli-sema/src/classes.rs`
 
 ### `check` reports a subset of what typing rejects
 

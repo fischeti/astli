@@ -597,6 +597,9 @@ pub enum SymbolKind {
 /// and those of the class it extends.
 #[derive(Debug, Clone)]
 pub struct Class {
+    /// `VIRTUAL_KW` of an abstract class, `INTERFACE_KW` of an interface
+    /// class: no object is of either.
+    pub qualifier: Option<SyntaxKind>,
     /// Holds its parameters, its members, and those defined outside it.
     pub scope: ScopeId,
     /// Its parameter port list's parameters, in order.

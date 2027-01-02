@@ -831,6 +831,24 @@ impl Design {
         None
     }
 
+    /// The classes `class` extends and implements, those that are known.
+    pub(crate) fn bases(&self, class: SymbolRef) -> Vec<SymbolRef> {
+        let SymbolKind::Class(Class { implements, .. }) = &self.symbol(class).kind else {
+            return Vec::new();
+        };
+        let scope = self.symbol(class).scope;
+        let implemented = implements.iter().map(|ty| match ty.kind {
+            TypeKind::Named(name) => self.class_named(class.file, scope, name, 0, &mut 0),
+            _ => Base::Unknown,
+        });
+        (std::iter::once(self.base(class, 0)).chain(implemented))
+            .filter_map(|base| match base {
+                Base::Class(base) => Some(base),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The class `class` extends, its name found from where `class` is
     /// declared, `depth` classes and typedefs in.
     fn base(&self, class: SymbolRef, depth: usize) -> Base {

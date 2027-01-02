@@ -1,0 +1,4 @@
+14:20: error[invalid-randc] `id` is `randc`, where only a `rand` variable may stand
+15:10: error[invalid-randc] `id` is `randc`, where only a `rand` variable may stand
+16:5: error[invalid-randc] `id` is `randc`, where only a `rand` variable may stand
+19:41: error[invalid-randc] `id` is `randc`, where only a `rand` variable may stand

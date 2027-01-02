@@ -62,6 +62,7 @@ mod access;
 mod bind;
 mod built;
 mod check;
+mod classes;
 mod control;
 mod conversions;
 mod design;

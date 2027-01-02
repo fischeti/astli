@@ -974,7 +974,12 @@ impl Lower<'_> {
         let implements = (decl.implements())
             .map(|it| self.data_type(body, Some(ast::DataType::TypeRef(it))))
             .collect();
+        let qualifier = (decl.syntax().children_with_tokens())
+            .map(|it| it.kind())
+            .take_while(|&it| it != CLASS_KW)
+            .find(|it| matches!(it, VIRTUAL_KW | INTERFACE_KW));
         let kind = SymbolKind::Class(Class {
+            qualifier,
             scope: body,
             parameters,
             extends,
@@ -985,7 +990,7 @@ impl Lower<'_> {
         self.hir.scopes[body.index()].owner = Some(symbol);
         let mut qualifiers = Vec::new();
         for item in decl.items() {
-            // A class's own keywords are not its member's.
+            // A class's own keywords are its `qualifier`.
             if let ast::Item::ClassDecl(_) = item {
                 self.member(body, item);
                 continue;

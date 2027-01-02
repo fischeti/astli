@@ -1,0 +1,13 @@
+52:9: error[abstract-class] `blob` does not define `name`, which `polygon` declares `pure`
+52:9: error[abstract-class] `blob` does not define `edges`, which `shape` declares `pure`
+52:9: error[abstract-class] `blob` does not define `positive`, which `shape` declares `pure`
+52:9: error[abstract-class] `blob` does not define `print`, which `printable` declares `pure`
+58:32: error[abstract-class] `f` is `pure`, which only a `virtual` class declares
+59:26: error[missing-body] `g` is `extern` and has no body
+60:23: error[missing-body] `c` is `extern` and has no body
+63:18: error[built-in-method] `randomize` is a method of every class, which none can replace
+66:26: error[built-in-method] `rand_mode` is a method of every class, which none can replace
+82:28: error[missing-body] `g` is `extern` and has no body
+99:15: error[abstract-class] `shape` is a `virtual` class, which has no objects
+101:9: error[abstract-class] `printable` is an interface class, which has no objects
+110:28: warning[missing-body] `f` is `extern` and has no body
