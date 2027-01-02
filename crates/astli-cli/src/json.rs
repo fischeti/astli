@@ -7,6 +7,9 @@
 
 use std::fmt::Write as _;
 
+/// How wide a line may be that holds a whole list or object.
+const WIDTH: usize = 100;
+
 /// A JSON value, built up and then written whole, indented for a person
 /// to read as well as a program.
 pub enum Json {
@@ -35,14 +38,49 @@ impl Json {
         value.map_or(Json::Null, json)
     }
 
-    /// Writes it at `depth` levels of indentation, two spaces each, and a
-    /// list or an object with nothing in it, or a list of numbers, on one
-    /// line.
+    /// Writes it at `depth` levels of indentation, two spaces each: a list
+    /// or an object on one line if it fits there, or if it is a list of
+    /// numbers, else with each item on a line of its own.
     fn write(&self, out: &mut String, depth: usize) {
+        let start = out.len();
+        let line = out.rfind('\n').map_or(0, |at| at + 1);
+        if self.write_line(out, line + WIDTH) {
+            return;
+        }
+        out.truncate(start);
+        let (open, close, count) = match self {
+            Json::Array(items) => ('[', ']', items.len()),
+            Json::Object(fields) => ('{', '}', fields.len()),
+            _ => unreachable!("anything else is one line"),
+        };
         let indent = |out: &mut String, depth: usize| {
             out.push('\n');
             out.extend(std::iter::repeat_n("  ", depth));
         };
+        out.push(open);
+        for at in 0..count {
+            if at > 0 {
+                out.push(',');
+            }
+            indent(out, depth + 1);
+            match self {
+                Json::Array(items) => items[at].write(out, depth + 1),
+                Json::Object(fields) => {
+                    let (key, value) = &fields[at];
+                    out.push_str(&string(key));
+                    out.push_str(": ");
+                    value.write(out, depth + 1);
+                }
+                _ => {}
+            }
+        }
+        indent(out, depth);
+        out.push(close);
+    }
+
+    /// Writes it on the line `out` ends in, and whether that is well: a list
+    /// or an object stops once `out` is longer than `limit`.
+    fn write_line(&self, out: &mut String, limit: usize) -> bool {
         match self {
             Json::Null => out.push_str("null"),
             Json::Bool(value) => out.push_str(if *value { "true" } else { "false" }),
@@ -50,44 +88,38 @@ impl Json {
                 let _ = write!(out, "{value}");
             }
             Json::String(text) => out.push_str(&string(text)),
-            Json::Array(items) if items.iter().all(|item| matches!(item, Json::Int(_))) => {
+            Json::Array(items) => {
+                let numbers = items.iter().all(|item| matches!(item, Json::Int(_)));
+                let limit = if numbers { usize::MAX } else { limit };
                 out.push('[');
                 for (at, item) in items.iter().enumerate() {
                     if at > 0 {
                         out.push_str(", ");
                     }
-                    item.write(out, depth);
-                }
-                out.push(']');
-            }
-            Json::Array(items) => {
-                out.push('[');
-                for (at, item) in items.iter().enumerate() {
-                    if at > 0 {
-                        out.push(',');
+                    if !item.write_line(out, limit) || out.len() > limit {
+                        return false;
                     }
-                    indent(out, depth + 1);
-                    item.write(out, depth + 1);
                 }
-                indent(out, depth);
                 out.push(']');
+                return out.len() <= limit;
             }
-            Json::Object(fields) if fields.is_empty() => out.push_str("{}"),
             Json::Object(fields) => {
                 out.push('{');
                 for (at, (key, value)) in fields.iter().enumerate() {
                     if at > 0 {
-                        out.push(',');
+                        out.push_str(", ");
                     }
-                    indent(out, depth + 1);
                     out.push_str(&string(key));
                     out.push_str(": ");
-                    value.write(out, depth + 1);
+                    if !value.write_line(out, limit) || out.len() > limit {
+                        return false;
+                    }
                 }
-                indent(out, depth);
                 out.push('}');
+                return out.len() <= limit;
             }
         }
+        true
     }
 }
 
