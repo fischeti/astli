@@ -103,7 +103,7 @@ pub use hir::{
     Expr, ExprId, ExprKind, Field, For, GenerateArm, Hir, Holds, Import, Instance, Member,
     ModportItem, Name, Node, Opaque, OpaqueId, Parameter, ParameterKind, PatternItem, PatternStep,
     Port, Process, Property, PropertyArm, PropertySpec, Scope, ScopeId, ScopeKind, Stmt, StmtId,
-    StmtKind, Symbol, SymbolId, SymbolKind, Timing, Type, TypeKind, With,
+    StmtKind, Symbol, SymbolId, SymbolKind, Timescale, Timing, Type, TypeKind, With,
 };
 pub use lower::{InForce, lower, lower_after};
 pub use resolve::{Names, Resolution, Searched};

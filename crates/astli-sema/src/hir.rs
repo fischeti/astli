@@ -171,7 +171,7 @@ impl Hir {
 
     /// The size `expr` makes a dynamic array with, `new[n]`, and what it
     /// fills the array from, `new[n](source)`, if it is given one.
-    pub(crate) fn new_array(&self, expr: ExprId) -> Option<(ExprId, Option<ExprId>)> {
+    pub fn new_array(&self, expr: ExprId) -> Option<(ExprId, Option<ExprId>)> {
         let (sized, source) = match &self[expr].kind {
             ExprKind::Call { callee, args } => match args.as_slice() {
                 [Arg::Positional(Some(source))] => (*callee, Some(*source)),
@@ -298,6 +298,19 @@ pub struct Scope {
     /// anything: an opaque member, an opaque statement of a block's or a
     /// subroutine's own, or an `` `include `` not followed.
     pub opaque: bool,
+    /// Whether a variable of a block or a subroutine in it is `automatic`
+    /// where its declaration does not say.
+    pub automatic: bool,
+    /// What a delay and `$time` count in there.
+    pub timescale: Timescale,
+}
+
+/// A time unit and a precision, each a power of ten of a second: `1ns` is
+/// -9, `100ps` -10.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timescale {
+    pub unit: i32,
+    pub precision: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

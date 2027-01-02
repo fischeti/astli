@@ -544,6 +544,12 @@ pub enum ExprKind {
         slice: Option<ExprId>,
         parts: Vec<ExprId>,
     },
+    /// `std::randomize(x) with {…}`: the call, and what has to hold then. Each
+    /// stands by itself.
+    Constrained {
+        call: ExprId,
+        constraints: Vec<ExprId>,
+    },
     /// An implicit conversion of `operand` to this expression's type.
     Convert {
         operand: ExprId,
@@ -758,6 +764,7 @@ impl TypedBody {
             | ExprKind::Convert {
                 how: How::Unpacked, ..
             }
+            | ExprKind::Constrained { .. }
             | ExprKind::Other(_) => return false,
             // A call's callee is no operand to fold.
             ExprKind::Call { callee, args, .. } => {
@@ -859,6 +866,10 @@ impl TypedBody {
                 set.iter().copied().for_each(f);
             }
             ExprKind::Stream { slice, parts, .. } => slice.iter().chain(parts).copied().for_each(f),
+            ExprKind::Constrained { call, constraints } => {
+                f(*call);
+                constraints.iter().copied().for_each(f);
+            }
             ExprKind::Concat(items) | ExprKind::Pattern(items) | ExprKind::Other(items) => {
                 items.iter().copied().for_each(f)
             }
@@ -1799,6 +1810,27 @@ impl Builder<'_> {
                 }
             }
             hir::ExprKind::Cast { operand, .. } => ExprKind::Cast(find(*operand)?),
+            // One that is no expression, an `if` among them, has no operands.
+            hir::ExprKind::Constrained {
+                call,
+                only: None,
+                constraints,
+            } => {
+                let hir::StmtKind::Block { stmts, .. } = &hir[*constraints].kind else {
+                    return None;
+                };
+                let each = stmts.iter().map(|&stmt| match hir[stmt].kind {
+                    hir::StmtKind::Expr(expr) => Some(expr),
+                    _ => None,
+                });
+                let each: Vec<hir::ExprId> = each.collect::<Option<_>>()?;
+                self.beside(|builder| ExprKind::Constrained {
+                    call: builder.root(*call, Root::Own),
+                    constraints: (each.iter())
+                        .map(|&it| builder.root(it, Root::Own))
+                        .collect(),
+                })
+            }
             hir::ExprKind::Inside { expr: tested, set } => ExprKind::Inside {
                 expr: find(*tested)?,
                 set: list(set)?,

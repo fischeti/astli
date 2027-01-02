@@ -660,7 +660,8 @@ fn constructs() {
 
     let calls = source(&root.join("src/elab/call.rs"));
     let mut distributions = system_names(&calls, "is_distribution");
-    let evaluated = system_names(&calls, "system");
+    let mut evaluated = system_names(&calls, "system");
+    evaluated.append(&mut system_names(&calls, "computed"));
     let mut typed = system_names(&calls, "system_type");
     let mut runtime = system_names(&calls, "system_reason");
     typed.extend(distributions.iter().cloned());

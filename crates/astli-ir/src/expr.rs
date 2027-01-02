@@ -367,6 +367,7 @@ impl<'b, 'a> Run<'b, 'a> {
             | ExprKind::Postfix { .. }
             | ExprKind::Range { .. }
             | ExprKind::Assign { .. }
+            | ExprKind::Constrained { .. }
             | ExprKind::Other(_) => return None,
         })
     }
