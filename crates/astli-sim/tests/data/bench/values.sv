@@ -47,6 +47,8 @@ module top;
     bytes = {<<8{32'h01020304}};
     b = {<<{8'b0000_0111}};
     $display("%h %h", bytes, b);
+    bytes = {<<byte{32'h01020304}};
+    $display("%h", bytes);
     $display("%b", {2{2'b10, 1'b1}});
     b[2+:3] = 3'b010;
     b[7-:2] <<= 1;

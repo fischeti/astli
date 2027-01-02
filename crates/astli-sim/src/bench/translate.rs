@@ -19,7 +19,7 @@ use astli_text::Span;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::code::*;
-use super::eval::initial;
+use super::eval::{convert, initial};
 use crate::Refused;
 use crate::flat::{Tap, below, is_left_out};
 use classes::Classes;
@@ -206,6 +206,11 @@ fn running<'a>(all: &mut All<'a>, modules: &'a Modules<'a>, module: &Module) -> 
         })
         .map(|(_, node)| (node.source.frame, node.driver))
         .collect();
+    // The hardware gives a variable that nothing writes its initial value.
+    let given: FxHashSet<(usize, Driver)> = nodes()
+        .filter(|(_, node)| node.what == What::Initial && !is_run(node.kind))
+        .map(|(_, node)| (node.source.frame, node.driver))
+        .collect();
     if run.is_empty() || module.prototype {
         return Running::default();
     }
@@ -224,7 +229,7 @@ fn running<'a>(all: &mut All<'a>, modules: &'a Modules<'a>, module: &Module) -> 
         processes: Vec::new(),
     };
     for scope in names.scopes() {
-        home.scope(scope, &run);
+        home.scope(scope, &run, &given);
     }
     let Home {
         cells,
@@ -271,7 +276,12 @@ struct Home<'h, 'a> {
 }
 
 impl<'a> Home<'_, 'a> {
-    fn scope(&mut self, scope: usize, run: &FxHashSet<(usize, Driver)>) {
+    fn scope(
+        &mut self,
+        scope: usize,
+        run: &FxHashSet<(usize, Driver)>,
+        given: &FxHashSet<(usize, Driver)>,
+    ) {
         let names = self.names;
         let (walked, typed) = names.typed(scope);
         let frame = names.frame(scope);
@@ -280,7 +290,24 @@ impl<'a> Home<'_, 'a> {
             match member {
                 typed::Member::Data(data) => {
                     let Some(init) = data.init else { continue };
-                    if !run.contains(&(frame, Driver::Init(data.symbol))) {
+                    let driver = (frame, Driver::Init(data.symbol));
+                    let is_run = run.contains(&driver);
+                    if !is_run && !given.contains(&driver) {
+                        continue;
+                    }
+                    // There before anything runs, as others may start as it.
+                    let symbol = SymbolRef {
+                        file: typed.file(),
+                        symbol: data.symbol,
+                    };
+                    if !matches!(hir[data.symbol].kind, SymbolKind::Net(_))
+                        && let Some(value) = constant(walked, typed, init)
+                        && let Some(signal) = names.declared(scope, symbol)
+                    {
+                        let ty = &self.module[signal].ty;
+                        self.cells[signal.index()] = convert(value, ty);
+                    }
+                    if !is_run {
                         continue;
                     }
                     let span = hir[data.symbol].name.span;
@@ -333,7 +360,7 @@ impl<'a> Home<'_, 'a> {
             }
             writer.push(Step::End);
             let code = writer.finish(None);
-            self.processes.insert(0, (code, When::First));
+            self.processes.push((code, When::First));
         }
     }
 
