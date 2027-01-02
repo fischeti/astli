@@ -155,6 +155,9 @@ module by name. `std::randomize` has no solver behind it: what the constraints
 say of the range of a variable is kept to, and the rest is drawn until it
 holds, 10,000 times at most.
 
+It reads the images of memories, `$readmemh`, and the run's plusargs,
+`$value$plusargs`, but no other file.
+
 The design gets an output for each signal a process reads, and an input, or the
 register itself, for each it writes. An `x` is a 0 there. At one point in time:
 

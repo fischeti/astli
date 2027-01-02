@@ -721,6 +721,23 @@ where
                 // Between types without classes it always works.
                 return Ok(Expr::Then(Box::new([set, Expr::Const(number(1))])));
             }
+            "$value$plusargs" if args.len() == 2 => {
+                let format = self.expr(args[0])?;
+                let target = self.target(args[1])?;
+                let ty = self.typed[args[1]].ty.clone();
+                return Ok(Expr::Plusarg(Box::new((format, target, ty))));
+            }
+            "$readmemh" | "$readmemb" if args.len() >= 2 => {
+                let base = if name == "$readmemh" { 'h' } else { 'b' };
+                let file = self.expr(args[0])?;
+                let memory = self.changed(args[1])?;
+                match &memory.ty {
+                    Ty::Array(of) if !matches!(of.element, Ty::Array(_)) => {}
+                    _ => return self.stop(format!("`{name}` of this")),
+                }
+                let range = self.all(&args[2..])?;
+                return Ok(Expr::Load(base, Box::new((file, memory)), range));
+            }
             "$size" if args.len() == 1 => {
                 let of = self.expr(args[0])?;
                 return Ok(Expr::Method(Method::Size, Box::new(of), Vec::new()));

@@ -1208,6 +1208,13 @@ Nor has it `virtual` interfaces, semaphores, `force`, clocking blocks, or a
 call of a task in another module. **Revisit** next: they are the third part of
 testbench support. **Where** `astli-sim/src/bench/translate.rs`
 
+### A testbench reads memory images and plusargs, and no other file
+
+`$readmemh`, `$readmemb` and `$value$plusargs` work, `$fopen` and what takes
+its descriptor, `$sscanf` and `$writememh` do not. An image goes to an array of
+one dimension. **Revisit** with classes. **Where**
+`astli-sim/src/bench/input.rs`
+
 ### A name reaches down from a module, not up or to what is no signal
 
 `i_dut.state_q` is found, as is `gen_lane[1].i_lane.count`. A name that begins
