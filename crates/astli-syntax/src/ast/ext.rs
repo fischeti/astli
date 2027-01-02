@@ -166,9 +166,14 @@ impl PropertySpec {
     }
 
     /// The property, which is always the last child: one in parentheses may
-    /// follow `disable iff (…)`.
+    /// follow `disable iff (…)`. Where none does, the condition is not it.
     pub fn property(&self) -> Option<PropExpr> {
-        self.syntax().children().last().and_then(PropExpr::cast)
+        let last = self.syntax().children().last()?;
+        let disable = self.disable();
+        if disable.is_some_and(|it| *it.syntax() == last) {
+            return None;
+        }
+        PropExpr::cast(last)
     }
 }
 

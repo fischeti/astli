@@ -1,0 +1,120 @@
+SOURCE_FILE
+  MODULE_DECL
+    LINE_COMMENT "// An assertion takes a property. One that has only a clock and a reset, as a"
+    WHITESPACE "\n"
+    LINE_COMMENT "// macro that expands to nothing leaves it, is an error where the property"
+    WHITESPACE "\n"
+    LINE_COMMENT "// belongs, and the reset is not taken for it."
+    WHITESPACE "\n"
+    MODULE_KW "module"
+    WHITESPACE " "
+    IDENT "m"
+    SEMICOLON ";"
+    CONCURRENT_ASSERTION
+      WHITESPACE "\n  "
+      ASSERT_KW "assert"
+      WHITESPACE " "
+      PROPERTY_KW "property"
+      WHITESPACE " "
+      L_PAREN "("
+      PROPERTY_SPEC
+        EVENT_CONTROL
+          AT "@"
+          PAREN_EXPR
+            L_PAREN "("
+            POSEDGE_KW "posedge"
+            NAME_REF
+              WHITESPACE " "
+              IDENT "clk"
+            R_PAREN ")"
+        WHITESPACE " "
+        DISABLE_KW "disable"
+        WHITESPACE " "
+        IFF_KW "iff"
+        PAREN_EXPR
+          WHITESPACE " "
+          L_PAREN "("
+          UNARY_EXPR
+            BANG "!"
+            NAME_REF
+              IDENT "rst_n"
+          R_PAREN ")"
+      WHITESPACE " "
+      R_PAREN ")"
+      EXPR_STMT
+        SEMICOLON ";"
+    CONCURRENT_ASSERTION
+      WHITESPACE "\n  "
+      ASSERT_KW "assert"
+      WHITESPACE " "
+      PROPERTY_KW "property"
+      WHITESPACE " "
+      L_PAREN "("
+      PROPERTY_SPEC
+        EVENT_CONTROL
+          AT "@"
+          PAREN_EXPR
+            L_PAREN "("
+            POSEDGE_KW "posedge"
+            NAME_REF
+              WHITESPACE " "
+              IDENT "clk"
+            R_PAREN ")"
+        WHITESPACE " "
+        DISABLE_KW "disable"
+        WHITESPACE " "
+        IFF_KW "iff"
+        PAREN_EXPR
+          WHITESPACE " "
+          L_PAREN "("
+          UNARY_EXPR
+            BANG "!"
+            NAME_REF
+              IDENT "rst_n"
+          R_PAREN ")"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+      R_PAREN ")"
+      EXPR_STMT
+        SEMICOLON ";"
+    PROPERTY_DECL
+      WHITESPACE "\n  "
+      PROPERTY_KW "property"
+      WHITESPACE " "
+      IDENT "p"
+      SEMICOLON ";"
+      PROPERTY_SPEC
+        EVENT_CONTROL
+          WHITESPACE "\n    "
+          AT "@"
+          PAREN_EXPR
+            L_PAREN "("
+            POSEDGE_KW "posedge"
+            NAME_REF
+              WHITESPACE " "
+              IDENT "clk"
+            R_PAREN ")"
+        WHITESPACE " "
+        DISABLE_KW "disable"
+        WHITESPACE " "
+        IFF_KW "iff"
+        PAREN_EXPR
+          WHITESPACE " "
+          L_PAREN "("
+          UNARY_EXPR
+            BANG "!"
+            NAME_REF
+              IDENT "rst_n"
+          R_PAREN ")"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+      SEMICOLON ";"
+      WHITESPACE "\n  "
+      ENDPROPERTY_KW "endproperty"
+    WHITESPACE "\n"
+    ENDMODULE_KW "endmodule"
+  WHITESPACE "\n"
+---
+error[missing-property] 5:56 ")": an assertion takes a property (expected a property before this)

@@ -129,3 +129,17 @@ fn a_class_says_what_it_extends_and_what_it_implements() {
     let bare: ast::ClassDecl = first("class C implements I;\nendclass\n");
     assert!(bare.extends().is_none());
 }
+
+#[test]
+fn a_property_spec_with_only_a_reset_has_no_property() {
+    // The reset's condition is the last child, and is no property.
+    let spec: ast::PropertySpec =
+        first("module m; assert property (@(posedge clk) disable iff (!rst_n)); endmodule");
+    assert_eq!(text(&spec.disable().expect("disable")), "(!rst_n)");
+    assert!(spec.property().is_none());
+
+    let whole: ast::PropertySpec = first(
+        "module m; assert property (@(posedge clk) disable iff (!rst_n) (a |-> b)); endmodule",
+    );
+    assert_eq!(text(&whole.property().expect("property")), "(a |-> b)");
+}

@@ -44,7 +44,13 @@ pub(super) fn assertion<T: Tokens>(
         return parser.decline(marker, before);
     }
     parser.bump();
-    spec(parser);
+    if !spec(parser)
+        && let Some(at) = parser.span()
+    {
+        parser
+            .events
+            .report(super::diagnostics::missing_property(at));
+    }
     if !parser.at(R_PAREN) {
         return parser.decline(marker, before);
     }
@@ -183,8 +189,8 @@ pub(super) fn clocking_item<T: Tokens>(parser: &mut Parser<T>) {
 }
 
 /// Parses a clock, `disable iff (…)`, and a property, any of the first two
-/// left out.
-fn spec<T: Tokens>(parser: &mut Parser<T>) {
+/// left out. Whether it found the property.
+fn spec<T: Tokens>(parser: &mut Parser<T>) -> bool {
     let marker = parser.start();
     if parser.at(AT) {
         timing_control(parser);
@@ -194,8 +200,9 @@ fn spec<T: Tokens>(parser: &mut Parser<T>) {
         parser.bump();
         condition(parser);
     }
-    property(parser, 0);
+    let found = property(parser, 0).is_some();
     parser.complete(marker, PROPERTY_SPEC);
+    found
 }
 
 /// Returns the binding powers of a binary sequence or property operator,
