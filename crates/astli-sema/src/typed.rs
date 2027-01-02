@@ -31,7 +31,7 @@ use rayon::prelude::*;
 use crate::bind::{Bound, bind};
 use crate::built::Built;
 use crate::design::{FileId, SymbolRef};
-use crate::elab::{BodyId, ChildKind, Context, Elaboration, Operator, Root, Step, Walked};
+use crate::elab::{BodyId, ChildKind, Context, Cx, Elaboration, Operator, Root, Step, Walked};
 use crate::hir::{self, Hir, OpaqueId, ScopeId, SymbolId, SymbolKind};
 use crate::resolve::Resolution;
 use crate::types::Ty;
@@ -145,15 +145,15 @@ pub enum Member {
         overrides: Vec<ExprId>,
         connections: Vec<ExprId>,
     },
-    /// An instance a `bind` adds at the end of a definition's body. Its
-    /// overrides and connections are written in the `bind`'s file, and are
-    /// not typed here.
-    Added {
-        instance: SymbolRef,
-        definition: SymbolRef,
-        body: BodyId,
-        frame: Option<usize>,
-    },
+    /// An instance a `bind` adds at the end of a definition's body, typed
+    /// as a body of its own: its overrides and connections are written in
+    /// the `bind`'s file, so the HIR ids of its expressions are that
+    /// file's, [`TypedBody::file`], while what they name is looked up in the
+    /// definition it binds into and evaluated in this frame's body. Its one
+    /// member is the [`Instance`], or a [`Leaf`](Member::Leaf) where no file
+    /// declares its definition. [`Elaboration::walk_in`] gives the walk it
+    /// is read with.
+    Added(TypedBody),
     /// A continuous assignment, each of its [`ExprKind::Assign`]s.
     Assign(Vec<ExprId>),
     Process(Process),
@@ -630,32 +630,10 @@ impl TypedBody {
     /// [`Built::frames`], typed by `walked`, a walk of the frame's body.
     pub fn new(walked: &Walked, built: &Built, frame: usize) -> TypedBody {
         let at = &built.frames()[frame];
-        let elaboration = walked.elaboration();
-        let hir = &elaboration.design()[at.file];
-        let mut builder = Builder {
-            elaboration,
-            built,
-            frame,
-            body: at.body,
-            file: at.file,
-            hir,
-            walked,
-            function: None,
-            stmts: Vec::new(),
-            exprs: Vec::with_capacity(64),
-            around: Vec::new(),
-            done: Vec::new(),
-        };
+        let mut builder = Builder::new(walked, built, frame, at.file);
         let mut members = builder.frame_members(at.scope);
-        builder.added(at.scope, &mut members);
-        TypedBody {
-            frame,
-            body: at.body,
-            file: at.file,
-            members,
-            stmts: builder.stmts,
-            exprs: builder.exprs,
-        }
+        members.extend(builder.added());
+        builder.finish(members)
     }
 
     /// `f` of each frame's typed body and the walk that typed it, which
@@ -808,7 +786,7 @@ impl TypedBody {
         let elaboration = walked.elaboration();
         let hir = &elaboration.design()[self.file];
         if let hir::ExprKind::Member { base, .. } = hir[self[expr].hir].kind
-            && let Some(body) = elaboration.hierarchy(elaboration.cx(self.body), base)
+            && let Some(body) = elaboration.hierarchy(Cx::new(self.body, self.file), base)
         {
             let frame = built.frame_of(body)?;
             return Some(Place::Frame { frame, symbol });
@@ -908,6 +886,39 @@ fn transparent(hir: &Hir, expr: hir::ExprId, ty: &Ty) -> bool {
     }
 }
 
+impl<'a> Builder<'a> {
+    /// A builder of the frame `frame` of `built`, for expressions written
+    /// in `file`, which `walked` is a walk for.
+    fn new(walked: &'a Walked<'a>, built: &'a Built, frame: usize, file: FileId) -> Builder<'a> {
+        let elaboration = walked.elaboration();
+        Builder {
+            elaboration,
+            built,
+            frame,
+            body: built.frames()[frame].body,
+            file,
+            hir: &elaboration.design()[file],
+            walked,
+            function: None,
+            stmts: Vec::new(),
+            exprs: Vec::with_capacity(64),
+            around: Vec::new(),
+            done: Vec::new(),
+        }
+    }
+
+    fn finish(self, members: Vec<Member>) -> TypedBody {
+        TypedBody {
+            frame: self.frame,
+            body: self.body,
+            file: self.file,
+            members,
+            stmts: self.stmts,
+            exprs: self.exprs,
+        }
+    }
+}
+
 struct Builder<'a> {
     elaboration: &'a Elaboration,
     built: &'a Built,
@@ -926,6 +937,12 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
+    /// Where the expressions it types are evaluated: in the frame's body,
+    /// written in its file.
+    fn cx(&self) -> Cx<'static> {
+        Cx::new(self.body, self.file)
+    }
+
     fn symbol_type(&self, symbol: SymbolId) -> Ty {
         let at = SymbolRef {
             file: self.file,
@@ -1344,29 +1361,29 @@ impl Builder<'_> {
         })
     }
 
-    /// The instances a `bind` adds to the frame's body, at its end.
-    fn added(&mut self, scope: ScopeId, members: &mut Vec<Member>) {
-        for child in self.elaboration.children(self.body).iter() {
-            let ChildKind::Instance {
-                symbol,
-                definition,
-                body,
-                ..
-            } = child.kind
+    /// The instances a `bind` adds to the frame's body, at its end, each
+    /// typed in the file of its `bind`.
+    fn added(&self) -> Vec<Member> {
+        let elaboration = self.elaboration;
+        let design = elaboration.design();
+        let mut added = Vec::new();
+        for child in elaboration.children(self.body).iter() {
+            let (ChildKind::Instance { symbol, .. } | ChildKind::Missing { symbol }) = child.kind
             else {
                 continue;
             };
-            let design = self.elaboration.design();
-            if symbol.file == self.file && design.symbol(symbol).scope == scope {
+            if !design.is_bound(symbol) {
                 continue;
             }
-            members.push(Member::Added {
-                instance: symbol,
-                definition,
-                body,
-                frame: self.built.frame_of(body),
-            });
+            let hir::SymbolKind::Instance(instance) = &design.symbol(symbol).kind else {
+                continue;
+            };
+            let walked = elaboration.walk_in(self.body, symbol.file);
+            let mut builder = Builder::new(&walked, self.built, self.frame, symbol.file);
+            let member = builder.instance(symbol.symbol, instance);
+            added.push(Member::Added(builder.finish(vec![member])));
         }
+        added
     }
 
     // ---------------------------------------------------------- statements
@@ -1652,9 +1669,7 @@ impl Builder<'_> {
         while let hir::ExprKind::Select { base, .. } = self.hir[at].kind {
             at = base;
         }
-        !self
-            .elaboration
-            .is_value(self.elaboration.cx(self.body), at)
+        !self.elaboration.is_value(self.cx(), at)
     }
 
     fn operator(
@@ -1721,8 +1736,7 @@ impl Builder<'_> {
                 ExprKind::Select { base, index, range }
             }
             hir::ExprKind::Member { base, name } => {
-                let cx = self.elaboration.cx(self.body);
-                match self.elaboration.hierarchy(cx, *base) {
+                match self.elaboration.hierarchy(self.cx(), *base) {
                     // A name through an instance, a generate block or an
                     // interface: what the body it names declares.
                     Some(body) => {

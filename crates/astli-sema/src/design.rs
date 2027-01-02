@@ -709,6 +709,11 @@ impl Design {
         self.twice.contains(name)
     }
 
+    /// Whether a `bind` adds the instance `at`.
+    pub(crate) fn is_bound(&self, at: SymbolRef) -> bool {
+        self.bound.contains_key(&at)
+    }
+
     /// Whether a `bind` adds an instance called `name`, to whatever it
     /// binds into.
     pub(crate) fn is_bound_name(&self, name: &str) -> bool {

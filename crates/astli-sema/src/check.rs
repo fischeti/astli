@@ -98,6 +98,17 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
             _ => {}
         }
     }
+    // What a `bind` writes that its target does not declare, unless the
+    // target declares it implicitly, by a use.
+    for &(id, target) in names.bound() {
+        let ExprKind::Name(name) = &hir[id].kind else {
+            continue;
+        };
+        let implicit = design.names(target).implicit();
+        if !implicit.into_iter().any(|(_, it)| it.name.text == *name) {
+            found.push(diagnostics::undeclared_name(name, hir[id].span));
+        }
+    }
     // A compiler judges a member only in what it builds, so one in a
     // generate block that may not be built is a warning, and one in a block
     // never built is not told.
