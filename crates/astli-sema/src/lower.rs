@@ -985,6 +985,11 @@ impl Lower<'_> {
         self.hir.scopes[body.index()].owner = Some(symbol);
         let mut qualifiers = Vec::new();
         for item in decl.items() {
+            // A class's own keywords are not its member's.
+            if let ast::Item::ClassDecl(_) = item {
+                self.member(body, item);
+                continue;
+            }
             let written: Vec<SyntaxKind> = (item.syntax().children_with_tokens())
                 .filter(|it| !it.kind().is_trivia())
                 .map_while(|it| it.as_token().map(|it| it.kind()))
@@ -1009,32 +1014,37 @@ impl Lower<'_> {
 
     /// Where a method or a constraint named in `node` is declared, and its
     /// name: `scope`, or, for one defined outside its class, `C::name`,
-    /// the scope of the class `C` that `scope` or one around it declares.
+    /// the scope of the class `C` that `scope` or one around it declares,
+    /// `C::D::name` that of the class `D` inside it.
     /// `None` if that class is not found, or the name is not written.
     fn member_of_class(&self, scope: ScopeId, node: &SyntaxNode) -> Option<(ScopeId, SyntaxToken)> {
         let tokens: Vec<SyntaxToken> = (node.children_with_tokens())
             .filter_map(|element| element.into_token())
             .filter(|token| matches!(token.kind(), IDENT | ESCAPED_IDENT | NEW_KW | COLON_COLON))
             .collect();
-        let Some(qualified) = tokens.iter().position(|token| token.kind() == COLON_COLON) else {
+        let Some(qualified) = tokens.iter().rposition(|token| token.kind() == COLON_COLON) else {
             return Some((scope, tokens.first()?.clone()));
         };
-        let class = tokens.get(qualified.checked_sub(1)?)?;
         let name = tokens.get(qualified + 1)?;
-        let class = self.name(class);
-        let mut at = Some(scope);
-        while let Some(scope) = at {
-            for member in &self.hir[scope].members {
-                if let Member::Declare(symbol) = member
-                    && let SymbolKind::Class(found) = &self.hir[*symbol].kind
-                    && self.hir[*symbol].name.text == class.text
-                {
-                    return Some((found.scope, name.clone()));
+        let class = |scope: ScopeId, name: &str| {
+            (self.hir[scope].members.iter()).find_map(|member| match member {
+                Member::Declare(symbol) if self.hir[*symbol].name.text.as_ref() == name => {
+                    match &self.hir[*symbol].kind {
+                        SymbolKind::Class(found) => Some(found.scope),
+                        _ => None,
+                    }
                 }
-            }
-            at = self.hir[scope].parent;
-        }
-        None
+                _ => None,
+            })
+        };
+        let mut path = (tokens[..qualified].iter())
+            .filter(|token| token.kind() != COLON_COLON)
+            .map(|token| self.name(token).text);
+        let outer = path.next()?;
+        let outer = std::iter::successors(Some(scope), |&it| self.hir[it].parent)
+            .find_map(|scope| class(scope, &outer))?;
+        let scope = path.try_fold(outer, |scope, name| class(scope, &name))?;
+        Some((scope, name.clone()))
     }
 
     /// A constraint, declared in its class.
