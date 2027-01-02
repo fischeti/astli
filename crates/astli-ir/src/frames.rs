@@ -107,10 +107,36 @@ pub(crate) struct Body<'b, 'a> {
     pub frames: &'b Frames<'a>,
     /// The instances written in it, by their names.
     instances: FxHashMap<SymbolId, &'b typed::Instance>,
+    /// What `bind`s add to it, each with the walk for the file of its
+    /// `bind`, where its expressions are written.
+    added: Vec<(Walked<'a>, &'b TypedBody)>,
+    /// The place in `added` of the body that holds each instance a `bind`
+    /// adds, by its symbol.
+    bound_at: FxHashMap<SymbolRef, usize>,
+    /// Whether it is what a `bind` adds.
+    pub bound: bool,
 }
 
 impl<'b, 'a> Body<'b, 'a> {
     pub fn new(at: At, (walked, typed): &'b Typed<'a>, frames: &'b Frames<'a>) -> Body<'b, 'a> {
+        let elaboration = frames.modules.elaboration;
+        let added = typed.members().iter().filter_map(|member| match member {
+            typed::Member::Added(added) => {
+                Some((elaboration.walk_in(added.body(), added.file()), added))
+            }
+            _ => None,
+        });
+        Body::of(at, walked, typed, frames, added.collect(), false)
+    }
+
+    fn of(
+        at: At,
+        walked: &'b Walked<'a>,
+        typed: &'b TypedBody,
+        frames: &'b Frames<'a>,
+        added: Vec<(Walked<'a>, &'b TypedBody)>,
+        bound: bool,
+    ) -> Body<'b, 'a> {
         let instances = typed.members().iter().filter_map(|member| match member {
             typed::Member::Instance(instance) => Some((instance.symbol, instance)),
             _ => None,
@@ -121,11 +147,44 @@ impl<'b, 'a> Body<'b, 'a> {
             walked,
             frames,
             instances: instances.collect(),
+            bound_at: (added.iter().enumerate())
+                .flat_map(|(place, (_, added))| {
+                    let file = added.file();
+                    (added.members().iter()).filter_map(move |member| match member {
+                        typed::Member::Instance(it) => Some((
+                            SymbolRef {
+                                file,
+                                symbol: it.symbol,
+                            },
+                            place,
+                        )),
+                        _ => None,
+                    })
+                })
+                .collect(),
+            added,
+            bound,
         }
     }
 
+    /// What `bind` adds the instance `symbol` with, as a body of its own,
+    /// whose expressions are written in the `bind`'s file: `None` for an
+    /// instance written in this one, and for one of a definition no file
+    /// declares.
+    pub fn added(&self, symbol: SymbolRef) -> Option<Body<'_, 'a>> {
+        let (walked, typed) = self.added.get(*self.bound_at.get(&symbol)?)?;
+        Some(Body::of(
+            self.at,
+            walked,
+            typed,
+            self.frames,
+            Vec::new(),
+            true,
+        ))
+    }
+
     /// What `symbol` connects to `port` of its definition, where it is an
-    /// instance written in the body: one a `bind` adds is not.
+    /// instance this body holds, written in it or added by a `bind`.
     pub fn connected(&self, symbol: SymbolRef, port: SymbolId) -> Option<&'b typed::Connection> {
         let instance = (symbol.file == self.typed.file())
             .then(|| self.instances.get(&symbol.symbol))

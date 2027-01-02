@@ -473,11 +473,14 @@ impl<'a> Scopes<'a> {
                     Named::Many(_) => None,
                 }
             }
-            ExprKind::Select { base, index, range } if self.place(at).0 == file => {
+            ExprKind::Select { base, index, range } => {
                 let Named::Many(elements) = self.name(at, file, *base)? else {
                     return None;
                 };
-                let constant = |expr| match self.elaboration.eval(self.body(at), expr) {
+                // Written in `file`, which is not the module's where a `bind`
+                // is, and evaluated in the module.
+                let walked = self.elaboration.walk_in(self.body(at), file);
+                let constant = |expr| match walked.eval(expr) {
                     Value::Bits(bits) => bits.to_i64(),
                     _ => None,
                 };

@@ -1,0 +1,2 @@
+12:30: error[unsupported-construct] astli does not lower a name that the target of a bind does not declare to hardware
+13:32: error[unsupported-construct] astli does not lower a name that the target of a bind does not declare to hardware

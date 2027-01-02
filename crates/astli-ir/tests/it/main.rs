@@ -14,6 +14,7 @@
 //! ```
 
 mod benchmarks;
+mod bind;
 mod by_hand;
 mod clocks;
 mod random;

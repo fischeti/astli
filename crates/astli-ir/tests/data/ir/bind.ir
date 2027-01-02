@@ -1,0 +1,163 @@
+module top at top
+  input d: logic [3:0]
+  input v: logic
+  output q: logic [3:0]
+  output q6: logic [5:0]
+  var held: logic [3:0]
+  var ok: logic
+  %0: 4 = d
+  %1: 1 = v
+  %2: 2 = 2'd0
+  %3: 4 = d
+  %4: 6 = concat %2 %3
+  %5: 1 = v
+  instance u_a: stage at top.u_a
+    input d = %0
+      reads d
+    input v = %1
+      reads v
+    output q to q
+      writes q
+  instance u_b: stage at top.u_b
+    input d = %4
+      reads d
+    input v = %5
+      reads v
+    output q to q6
+      writes q6
+module stage at top.u_a
+  input d: logic [3:0]
+  input v: logic
+  output q: logic [3:0]
+  var held: logic [3:0]
+  var tap: logic [3:0]
+  var more: logic [3:0]
+  var ok: logic
+  net u_tap.data: logic [3:0]
+  net u_tap.valid: logic
+  var u_tap.seen: logic
+  %0: 4 = d
+  %1: 1 = v
+  %2: 4 = held
+  %3: 4 = held
+  %4: 1 = ok
+  %5: 1 = v
+  %6: 1 = and %4 %5
+  %7: 4 = held
+  %8: 1 = ok
+  %9: 4 = held
+  %10: 1 = ok
+  %11: 1 = u_tap.valid
+  %12: 1 = u_tap.data[0]
+  %13: 1 = and %11 %12
+  assign %0: assign at 28:10
+    reads d
+    writes held
+  assign %1: assign at 29:10
+    reads v
+    writes ok
+  assign %2: assign at 30:10
+    reads held
+    writes q
+  assign %7: connection at 50:32
+    reads held
+    writes u_tap.data
+  assign %8: connection at 50:46
+    reads ok
+    writes u_tap.valid
+  assign %13: assign at 10:10
+    reads u_tap.data[0], u_tap.valid
+    writes u_tap.seen
+  instance u_all: monitor at top.u_a.u_all
+    input data = %3
+      reads held
+    input valid = %6
+      reads v, ok
+    output seen to tap
+      writes tap
+  instance u_generate: monitor at top.u_a.u_all
+    input data = %9
+      reads held
+    input valid = %10
+      reads ok
+    output seen to more
+      writes more
+module monitor at top.u_a.u_all
+  input data: logic [3:0]
+  input valid: logic
+  output seen: logic [3:0]
+  %0: 1 = valid
+  %1: 4 = data
+  %2: 4 = 4'd0
+  %3: 4 = mux %0 %1 %2
+  assign %3: assign at 18:10
+    reads data, valid
+    writes seen
+module stage at top.u_b
+  input d: logic [5:0]
+  input v: logic
+  output q: logic [5:0]
+  var held: logic [5:0]
+  var tap: logic [5:0]
+  var more: logic [5:0]
+  var ok: logic
+  net u_tap.data: logic [3:0]
+  net u_tap.valid: logic
+  var u_tap.seen: logic
+  %0: 6 = d
+  %1: 1 = v
+  %2: 6 = held
+  %3: 6 = held
+  %4: 1 = ok
+  %5: 1 = v
+  %6: 1 = and %4 %5
+  %7: 4 = held[3:0]
+  %8: 1 = ok
+  %9: 6 = held
+  %10: 1 = ok
+  %11: 1 = u_tap.valid
+  %12: 1 = u_tap.data[0]
+  %13: 1 = and %11 %12
+  assign %0: assign at 28:10
+    reads d
+    writes held
+  assign %1: assign at 29:10
+    reads v
+    writes ok
+  assign %2: assign at 30:10
+    reads held
+    writes q
+  assign %7: connection at 50:32
+    reads held[3:0]
+    writes u_tap.data
+  assign %8: connection at 50:46
+    reads ok
+    writes u_tap.valid
+  assign %13: assign at 10:10
+    reads u_tap.data[0], u_tap.valid
+    writes u_tap.seen
+  instance u_all: monitor at top.u_b.u_all
+    input data = %3
+      reads held
+    input valid = %6
+      reads v, ok
+    output seen to tap
+      writes tap
+  instance u_generate: monitor at top.u_b.u_all
+    input data = %9
+      reads held
+    input valid = %10
+      reads ok
+    output seen to more
+      writes more
+module monitor at top.u_b.u_all
+  input data: logic [5:0]
+  input valid: logic
+  output seen: logic [5:0]
+  %0: 1 = valid
+  %1: 6 = data
+  %2: 6 = 6'd0
+  %3: 6 = mux %0 %1 %2
+  assign %3: assign at 18:10
+    reads data, valid
+    writes seen
