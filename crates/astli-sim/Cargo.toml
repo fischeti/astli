@@ -23,6 +23,8 @@ rayon.workspace = true
 rustc-hash.workspace = true
 astli-ir.workspace = true
 astli-sema.workspace = true
+astli-syntax.workspace = true
+astli-text.workspace = true
 
 [dev-dependencies]
 astli-parse.workspace = true

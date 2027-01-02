@@ -12,6 +12,7 @@
 
 mod activity;
 mod arms;
+mod bench;
 mod c;
 mod code;
 mod cut;
@@ -21,6 +22,8 @@ mod jit;
 mod machine;
 mod plan;
 mod wide;
+
+pub use bench::{End, LeftOut, Testbench, Verdict};
 
 use std::path::Path;
 use std::sync::Arc;
@@ -33,6 +36,7 @@ use astli_sema::{Bit, Bits};
 
 use activity::{Activity, ENOUGH};
 use flat::Design;
+use flat::Tap;
 use graph::{Id, Op, StateId};
 use machine::{How, Machine};
 use wide::low;
@@ -118,7 +122,7 @@ pub struct Simulator {
     cycles: u32,
     activity: Option<Vec<Activity>>,
     /// Whether the values are those of the inputs and the registers.
-    computed: bool,
+    is_computed: bool,
     /// And no clock has an edge that was not looked at.
     settled: bool,
     /// Whether the clocks have been looked at.
@@ -152,7 +156,17 @@ impl Simulator {
         clock: Option<&str>,
         least: u64,
     ) -> Result<Simulator, Vec<Refused>> {
-        let design = Arc::new(flat::flatten(modules, top, clock, least)?);
+        Simulator::tapped(modules, top, clock, least, &[])
+    }
+
+    fn tapped(
+        modules: &[Module],
+        top: ModuleId,
+        clock: Option<&str>,
+        least: u64,
+        taps: &[Tap],
+    ) -> Result<Simulator, Vec<Refused>> {
+        let design = Arc::new(flat::flatten(modules, top, clock, least, taps)?);
         let begun = Instant::now();
         let machine = made(&design, How::default());
         let mut simulator = Simulator {
@@ -162,7 +176,7 @@ impl Simulator {
             took: begun.elapsed(),
             cycles: 0,
             activity: None,
-            computed: false,
+            is_computed: false,
             settled: false,
             begun: false,
             stale: false,
@@ -221,7 +235,7 @@ impl Simulator {
         machine.take_over(&self.machine);
         self.machine = machine;
         self.settled = false;
-        self.computed = false;
+        self.is_computed = false;
     }
 
     /// Makes the design faster if it is time to.
@@ -280,15 +294,27 @@ impl Simulator {
             let mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
             mixed ^ (mixed >> 31)
         };
-        for &(at, width) in &self.machine.drawn {
+        self.begin(&mut next);
+    }
+
+    /// As [`start`](Self::start), but each of them is 0.
+    pub(crate) fn start_at_zero(&mut self) {
+        self.begin(&mut || 0);
+    }
+
+    fn begin(&mut self, next: &mut dyn FnMut() -> u64) {
+        for &(at, width, is_zero) in &self.machine.drawn {
             for low_bit in (0..width).step_by(64) {
-                let word = next() & low(width - low_bit);
+                let word = match is_zero {
+                    true => 0,
+                    false => next() & low(width - low_bit),
+                };
                 self.machine.memory[at + low_bit as usize / 64] = word;
             }
         }
         self.machine.forget();
         self.settled = false;
-        self.computed = false;
+        self.is_computed = false;
         self.begun = false;
         self.stale = self.design.units.len() > 1;
     }
@@ -302,7 +328,7 @@ impl Simulator {
         }
         self.machine.forget();
         self.settled = false;
-        self.computed = false;
+        self.is_computed = false;
         self.begun = false;
         self.stale = self.design.units.len() > 1;
     }
@@ -354,9 +380,7 @@ impl Simulator {
     /// As [`get`](Self::get) does.
     pub fn words(&mut self, port: usize) -> &[u64] {
         self.settle();
-        let port = &self.design.ports[port];
-        let at = self.machine.output(port.value);
-        &self.machine.memory[at..][..wide::words(port.width)]
+        self.computed(port)
     }
 
     /// One cycle: the clock rises, each register loads, and it falls. Without
@@ -387,11 +411,20 @@ impl Simulator {
         }
     }
 
+    /// What a state holds, and how wide it is.
+    fn held(&self, state: StateId) -> &[u64] {
+        self.machine.held(state, wide::words(self.width(state)))
+    }
+
+    fn width(&self, state: StateId) -> u32 {
+        self.design.units[0].states[state.index()].width
+    }
+
     /// Gives an input a value.
     fn change(&mut self, input: StateId, words: &[u64]) {
         if self.machine.set(input, words) {
             self.settled = false;
-            self.computed &= !self.machine.is_read(input);
+            self.is_computed &= !self.machine.is_read(input);
         }
     }
 
@@ -399,36 +432,56 @@ impl Simulator {
         if self.settled {
             return;
         }
-        self.compute();
-        if !self.design.by_cycles {
-            // What a clock is at first is no edge.
-            if !std::mem::replace(&mut self.begun, true) {
-                self.machine.look();
-            }
-            let mut rounds = 0;
-            // The registers of one clock may be another.
-            while self.machine.look() {
-                self.load();
-                self.compute();
-                rounds += 1;
-                assert!(rounds < ROUNDS, "the clocks of the design do not settle");
-            }
-            // A latch goes on giving out what it now holds, so there is nothing
-            // to compute.
-            self.machine.step();
+        if self.design.by_cycles {
+            self.compute();
+            self.settled = true;
+            return;
         }
+        let mut rounds = 0;
+        // The registers of one clock may be another.
+        while self.edges() {
+            self.load();
+            rounds += 1;
+            assert!(rounds < ROUNDS, "the clocks of the design do not settle");
+        }
+    }
+
+    /// Computes what follows of what has changed, and says whether a clock has
+    /// an edge by that, at which its registers are to [`load`](Self::load).
+    fn edges(&mut self) -> bool {
+        if self.settled {
+            return false;
+        }
+        self.compute();
+        // What a clock is at first is no edge.
+        if !std::mem::replace(&mut self.begun, true) {
+            self.machine.look();
+        }
+        if self.machine.look() {
+            return true;
+        }
+        // A latch goes on giving out what it now holds, so there is nothing to
+        // compute.
+        self.machine.step();
         self.settled = true;
+        false
+    }
+
+    /// The words of a port as they were last computed.
+    fn computed(&self, port: usize) -> &[u64] {
+        let port = &self.design.ports[port];
+        &self.machine.memory[self.machine.output(port.value)..][..wide::words(port.width)]
     }
 
     /// Each register loads whose clock has an edge.
     fn load(&mut self) {
         self.machine.clock();
         self.settled = false;
-        self.computed = false;
+        self.is_computed = false;
     }
 
     fn compute(&mut self) {
-        if self.computed {
+        if self.is_computed {
             return;
         }
         for _ in 0..ROUNDS {
@@ -440,7 +493,7 @@ impl Simulator {
                 || self.machine.feed()
                 || self.design.units.len() > 1 && self.machine.reset();
             if !is_open {
-                self.computed = true;
+                self.is_computed = true;
                 self.machine.record();
                 return;
             }

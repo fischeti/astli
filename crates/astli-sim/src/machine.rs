@@ -38,7 +38,7 @@ pub struct Machine {
     flags: Vec<(usize, usize)>,
     /// Where what is drawn from a seed is, and how many bits: what each
     /// register holds at first, and each value that is not defined.
-    pub drawn: Vec<(usize, u32)>,
+    pub drawn: Vec<(usize, u32, bool)>,
     /// Those that are registers.
     pub registers: Vec<(usize, u32)>,
     /// What another machine of the design has to hold to go on from here:
@@ -271,7 +271,10 @@ impl Machine {
             begins[unit].push(begin);
             flags.push((begin, plan.flags));
             carried.extend(plan.carried().map(|(at, words)| (begin + at, words)));
-            drawn.extend(plan.drawn().map(|(at, width)| (begin + at, width)));
+            drawn.extend(
+                plan.drawn()
+                    .map(|(at, width, is_zero)| (begin + at, width, is_zero)),
+            );
             registers.extend(plan.unit.registers().map(|it| {
                 let width = plan.unit.states[it.index()].width;
                 (begin + plan.states[it.index()] as usize / 8, width)
@@ -322,6 +325,11 @@ impl Machine {
     /// Whether a value is computed with `state`.
     pub fn is_read(&self, state: StateId) -> bool {
         self.is_read[state.index()]
+    }
+
+    /// The words of a state.
+    pub fn held(&self, state: StateId, count: usize) -> &[u64] {
+        &self.memory[self.states[state.index()]..][..count]
     }
 
     /// Gives a state other words, and says whether they differ.

@@ -175,7 +175,9 @@ impl<'d> Plan<'d> {
         let mut read_by_edge: Vec<(Id, Option<StateId>)> = Vec::new();
         for (place, state) in unit.states.iter().enumerate() {
             match state.kind {
-                Kind::Register { next, clock, reset } => {
+                Kind::Register {
+                    next, clock, reset, ..
+                } => {
                     let id = StateId(place as u32);
                     let read = plan.read_by_edge(id, next).into_iter();
                     read_by_edge.extend(read.map(|it| (it, Some(id))));
@@ -636,15 +638,27 @@ impl<'d> Plan<'d> {
         }
     }
 
-    /// Where what is drawn from a seed is, and its width.
-    pub fn drawn(&self) -> impl Iterator<Item = (usize, u32)> {
+    /// Where what the source does not define at first is, its width, and
+    /// whether it is then 0, as what has no `x` is, or drawn from a seed.
+    pub fn drawn(&self) -> impl Iterator<Item = (usize, u32, bool)> {
         let mut undefined: Vec<_> = self.undefined.iter().collect();
         undefined.sort_unstable();
-        let undefined = (undefined.into_iter()).map(|(&id, &at)| (at, self.unit.graph.width(id)));
+        let undefined =
+            (undefined.into_iter()).map(|(&id, &at)| (at, self.unit.graph.width(id), false));
         (self.unit.registers())
-            .map(|it| (self.states[it.index()], self.unit.states[it.index()].width))
+            .map(|it| {
+                let state = &self.unit.states[it.index()];
+                let is_zero = matches!(
+                    state.kind,
+                    Kind::Register {
+                        is_two_state: true,
+                        ..
+                    }
+                );
+                (self.states[it.index()], state.width, is_zero)
+            })
             .chain(undefined)
-            .map(|(at, width)| (at as usize / 8, width))
+            .map(|(at, width, is_zero)| (at as usize / 8, width, is_zero))
     }
 
     /// Where everything is that is not computed from anything else, and how
@@ -659,7 +673,7 @@ impl<'d> Plan<'d> {
             .clocks
             .iter()
             .map(|it| (self.looked[it] as usize / 8, 2));
-        let drawn = self.drawn().map(|(at, width)| (at, words(width)));
+        let drawn = self.drawn().map(|(at, width, _)| (at, words(width)));
         states.chain(looked).chain(drawn)
     }
 

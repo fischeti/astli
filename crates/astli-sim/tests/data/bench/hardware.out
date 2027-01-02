@@ -1,0 +1,13 @@
+2000 reset 0
+11000 count 0 wraps 0
+15000 count 0 wraps 0 half 0
+25000 count 100 wraps 0 half 1
+25000 top.i_counter wraps at 201
+35000 count 201 wraps 1 half 2
+45000 count 47 wraps 0 half 3
+55000 count 150 wraps 0 half 4
+55000 top.i_counter wraps at 254
+62000 by 7
+76000 count 254 half 5
+steps 5 changes 105
+Finished, 0 errors

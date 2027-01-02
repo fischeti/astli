@@ -1,0 +1,16 @@
+15000 two edges
+40000 n 2
+75000 n 6
+75000 go
+76000 i 1
+77000 i 3
+78000 i 4
+i -1
+a 0 b 3
+a 1 b 2
+95000 iff
+100000 either
+100000 100.250
+103250
+the end
+Finished, 0 errors

@@ -12,6 +12,13 @@
 //! `--c` it then does it once more as C, compiled in that directory. A long run
 //! is recorded for a while and compiled again by that, and so is the C, but
 //! not with `--no-pgo`.
+//!
+//! Without a clock `top` is a testbench, which runs until it ends:
+//!
+//! ```text
+//! cargo run --release -p astli-sim --example simulate -- \
+//!     <filelist> <testbench> [--seed N] [--until SECONDS]
+//! ```
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -21,8 +28,9 @@ use std::time::Instant;
 use astli_ir::Modules;
 use astli_parse::parse_expanded;
 use astli_preproc::{Build, Session};
-use astli_sema::{Bits, Built, Design, Elaboration, lower};
-use astli_sim::Simulator;
+use astli_sema::{Bits, Built, Design, Elaboration, FileId, lower};
+use astli_sim::{End, LeftOut, Simulator, Testbench};
+use astli_text::{Origins, Span};
 use rayon::prelude::*;
 
 /// How many cycles are recorded for the C. CVA6 and CV32E40P run `CoreMark` as
@@ -48,16 +56,23 @@ fn main() -> ExitCode {
     let runs = number("--runs", 1);
     let program = option("--program").map(|it| std::fs::read(it).expect("the program is there"));
     let through_c = option("--c").map(PathBuf::from);
-    let [filelist, top, clock] = &args[..] else {
-        eprintln!(
-            "usage: simulate <filelist> <top> <clock> \
-             [--cycles N | --program FILE] [--runs N] [--c DIR] [--no-pgo]"
-        );
-        return ExitCode::FAILURE;
+    let seed = option("--seed").map_or(0, |it| it.parse().expect("a number"));
+    let until = option("--until").map(|it| it.parse().expect("a number"));
+    let (filelist, top, clock) = match &args[..] {
+        [filelist, top] => (filelist, top, None),
+        [filelist, top, clock] => (filelist, top, Some(clock)),
+        _ => {
+            eprintln!(
+                "usage: simulate <filelist> <top> <clock> \
+             [--cycles N | --program FILE] [--runs N] [--c DIR] [--no-pgo]\n\
+             or:    simulate <filelist> <testbench> [--seed N] [--until SECONDS]"
+            );
+            return ExitCode::FAILURE;
+        }
     };
 
     let begun = Instant::now();
-    let elaboration = read(Path::new(filelist));
+    let (elaboration, origins) = read(Path::new(filelist));
     let Some(body) = elaboration.top(top) else {
         eprintln!("no file declares `{top}`");
         return ExitCode::FAILURE;
@@ -66,6 +81,46 @@ fn main() -> ExitCode {
     let modules = Modules::new(&elaboration, &built);
     let id = modules.of_body(body).expect("a top is a module");
     let lowered = modules.each(|module| module);
+    let place = |file: FileId, span: Span| {
+        let origins = &origins[file.index()];
+        let span = origins.reported_at(span);
+        let line = origins.line_col(span.src_id, span.start).line;
+        let path = origins.path(span.src_id).unwrap_or(Path::new("?"));
+        format!("{}:{line}", path.display())
+    };
+    let Some(clock) = clock else {
+        let bench = match Testbench::new(&elaboration, &modules, &lowered, id, seed) {
+            Ok(bench) => bench,
+            Err(refused) => {
+                for refused in refused {
+                    let at = refused.source.map(|it| place(it.file, it.span));
+                    eprintln!("{}: {refused}", at.unwrap_or_default());
+                }
+                return ExitCode::FAILURE;
+            }
+        };
+        println!("ready after {:.2} s", begun.elapsed().as_secs_f64());
+        let LeftOut { assertions, bound } = bench.left_out();
+        if assertions + bound > 0 {
+            println!("left out: {assertions} clocked assertions, {bound} bound instances");
+        }
+        let begun = Instant::now();
+        let verdict = (bench.run(until, &mut std::io::stdout())).expect("stdout is there");
+        if let End::Failed { why, file, span } = &verdict.end {
+            eprintln!("{}: {why}", place(*file, *span));
+        }
+        println!(
+            "{:?} at {:e} s with {} errors, ran for {:.2} s",
+            verdict.end,
+            verdict.time,
+            verdict.errors,
+            begun.elapsed().as_secs_f64()
+        );
+        return match verdict.is_good() {
+            true => ExitCode::SUCCESS,
+            false => ExitCode::FAILURE,
+        };
+    };
     let mut simulator = match Simulator::new(&lowered, id, Some(clock)) {
         Ok(simulator) => simulator,
         Err(refused) => {
@@ -163,8 +218,9 @@ fn run_program(simulator: &mut Simulator, program: &[u8], most: u32) {
     println!("{cycles} cycles, sum {sum:08x}, {speed:.1} kHz");
 }
 
-/// The design of a filelist: files, `+incdir+` and `+define+`, a line each.
-fn read(filelist: &Path) -> Elaboration {
+/// The design of a filelist: files, `+incdir+` and `+define+`, a line each,
+/// and where the text of each file comes from.
+fn read(filelist: &Path) -> (Elaboration, Vec<Origins>) {
     let dir = filelist.parent().expect("a file is in a directory");
     let text = std::fs::read_to_string(filelist).expect("the filelist is there");
     let (mut build, mut files) = (Build::new(), Vec::new());
@@ -182,7 +238,9 @@ fn read(filelist: &Path) -> Elaboration {
         let mut session = Session::new().building(build.clone());
         let file = session.open(path).expect("a file of the filelist is there");
         let expanded = session.expand(file);
-        Arc::new(lower(&parse_expanded(&session, &expanded.tokens)))
+        let hir = Arc::new(lower(&parse_expanded(&session, &expanded.tokens)));
+        (hir, session.into_origins())
     });
-    Elaboration::new(Arc::new(Design::new(hirs.collect())))
+    let (hirs, origins) = hirs.unzip::<_, _, Vec<_>, Vec<_>>();
+    (Elaboration::new(Arc::new(Design::new(hirs))), origins)
 }

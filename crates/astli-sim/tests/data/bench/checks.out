@@ -1,0 +1,10 @@
+starts at 0
+[0] warning: top: a warning is no error
+[12] error: top: two does not hold
+[12] info: top: an info neither
+default
+[25] error: top: n is 3
+[35] error: top: n is 4
+[112] fatal: top: gave up at 112
+left out: 1 assertions, 1 bound
+Fatal, 4 errors
