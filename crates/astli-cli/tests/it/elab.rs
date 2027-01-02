@@ -161,13 +161,7 @@ fn elab_writes_the_design_as_json() {
     );
     expect_test::expect![[r#"
         {
-          "tops": [
-            {
-              "name": "top",
-              "definition": "top",
-              "body": 0
-            }
-          ],
+          "tops": [{"name": "top", "definition": "top", "body": 0}],
           "bodies": [
             {
               "id": 0,
@@ -178,13 +172,7 @@ fn elab_writes_the_design_as_json() {
               "extern": false,
               "parameters": [],
               "ports": [
-                {
-                  "name": "clk",
-                  "interface": false,
-                  "direction": "input",
-                  "type": "logic",
-                  "width": 1
-                }
+                {"name": "clk", "interface": false, "direction": "input", "type": "logic", "width": 1}
               ],
               "children": [
                 {
@@ -195,36 +183,20 @@ fn elab_writes_the_design_as_json() {
                   "dims": [],
                   "path": "d.sv",
                   "line": 13,
-                  "connections": [
-                    {
-                      "port": "clk",
-                      "text": "clk"
-                    }
-                  ]
+                  "connections": [{"port": "clk", "text": "clk"}]
                 },
                 {
                   "kind": "instance",
                   "name": "u_arr",
                   "definition": "leaf",
                   "body": 2,
-                  "dims": [
-                    [1, 0]
-                  ],
+                  "dims": [[1, 0]],
                   "path": "d.sv",
                   "line": 14,
                   "connections": [
-                    {
-                      "port": "a",
-                      "text": "a"
-                    },
-                    {
-                      "port": "y",
-                      "text": "y"
-                    },
-                    {
-                      "port": "bus",
-                      "text": null
-                    }
+                    {"port": "a", "text": "a"},
+                    {"port": "y", "text": "y"},
+                    {"port": "bus", "text": null}
                   ]
                 },
                 {
@@ -240,40 +212,16 @@ fn elab_writes_the_design_as_json() {
                       "path": "d.sv",
                       "line": 16,
                       "connections": [
-                        {
-                          "port": "a",
-                          "text": "a[i]"
-                        },
-                        {
-                          "port": "y",
-                          "text": "y"
-                        },
-                        {
-                          "port": "bus",
-                          "text": "u_bus"
-                        }
+                        {"port": "a", "text": "a[i]"},
+                        {"port": "y", "text": "y"},
+                        {"port": "bus", "text": "u_bus"}
                       ]
                     }
                   ]
                 },
-                {
-                  "kind": "undecided",
-                  "name": "g_maybe"
-                },
-                {
-                  "kind": "gate",
-                  "name": "u_and",
-                  "gate": "and",
-                  "path": "d.sv",
-                  "line": 20
-                },
-                {
-                  "kind": "missing",
-                  "name": "u_absent",
-                  "definition": "absent",
-                  "path": "d.sv",
-                  "line": 21
-                }
+                {"kind": "undecided", "name": "g_maybe"},
+                {"kind": "gate", "name": "u_and", "gate": "and", "path": "d.sv", "line": 20},
+                {"kind": "missing", "name": "u_absent", "definition": "absent", "path": "d.sv", "line": 21}
               ]
             },
             {
@@ -295,13 +243,7 @@ fn elab_writes_the_design_as_json() {
                 }
               ],
               "ports": [
-                {
-                  "name": "clk",
-                  "interface": false,
-                  "direction": "input",
-                  "type": "logic",
-                  "width": 1
-                }
+                {"name": "clk", "interface": false, "direction": "input", "type": "logic", "width": 1}
               ],
               "children": []
             },
@@ -351,27 +293,9 @@ fn elab_writes_the_design_as_json() {
                 }
               ],
               "ports": [
-                {
-                  "name": "a",
-                  "interface": false,
-                  "direction": "input",
-                  "type": "logic [3:0]",
-                  "width": 4
-                },
-                {
-                  "name": "y",
-                  "interface": false,
-                  "direction": "output",
-                  "type": "logic",
-                  "width": 1
-                },
-                {
-                  "name": "bus",
-                  "interface": true,
-                  "direction": null,
-                  "type": "bus_if",
-                  "width": null
-                }
+                {"name": "a", "interface": false, "direction": "input", "type": "logic [3:0]", "width": 4},
+                {"name": "y", "interface": false, "direction": "output", "type": "logic", "width": 1},
+                {"name": "bus", "interface": true, "direction": null, "type": "bus_if", "width": null}
               ],
               "children": []
             },
@@ -421,27 +345,9 @@ fn elab_writes_the_design_as_json() {
                 }
               ],
               "ports": [
-                {
-                  "name": "a",
-                  "interface": false,
-                  "direction": "input",
-                  "type": "logic [0:0]",
-                  "width": 1
-                },
-                {
-                  "name": "y",
-                  "interface": false,
-                  "direction": "output",
-                  "type": "logic",
-                  "width": 1
-                },
-                {
-                  "name": "bus",
-                  "interface": true,
-                  "direction": null,
-                  "type": "bus_if",
-                  "width": null
-                }
+                {"name": "a", "interface": false, "direction": "input", "type": "logic [0:0]", "width": 1},
+                {"name": "y", "interface": false, "direction": "output", "type": "logic", "width": 1},
+                {"name": "bus", "interface": true, "direction": null, "type": "bus_if", "width": null}
               ],
               "children": []
             }
