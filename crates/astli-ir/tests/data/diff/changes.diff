@@ -1,0 +1,18 @@
+top:
+  Added input new_i at ("none", "none")
+  Changed input wide_i at ("none", "none")
+    5 bits wide, was 4
+  Removed input old_i at ("none", "none")
+  Changed output reads_o at ("14:10", "14:10")
+    another value
+  Changed output latched_o at ("20:3", "22:3")
+    now a latch, was a register
+  Changed logic value at ("13:10", "13:10")
+    another value
+  Changed register reset_q at ("16:3", "16:3")
+    now has an asynchronous reset: negedge `rst_ni` to 4'd3
+  Changed register edge_q at ("17:3", "19:3")
+    clocked by negedge `clk_i`, was posedge `clk_i`
+  Removed register gone_q at ("18:3", "none")
+    4 bits
+  Added register added_q at ("none", "20:3")

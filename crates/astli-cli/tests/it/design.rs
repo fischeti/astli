@@ -1088,3 +1088,83 @@ fn a_filelist_can_be_one_compilation_unit() {
         assert!(said.contains("so it needs `-f` or `-F`"), "{said}");
     }
 }
+
+#[test]
+fn diff_tells_what_differs_in_the_hardware_of_two_versions() {
+    let fixture = Fixture::new("diff");
+    fixture.file("gitconfig", "");
+    let fifo = |text: &str| {
+        fixture.file(
+            "ip/rtl/fifo.sv",
+            &format!(
+                "module fifo #(parameter int W = 1) (input logic clk, rst_n, input logic [W-1:0] d, output logic [W-1:0] q);\n{text}endmodule\n"
+            ),
+        )
+    };
+    let commit = |message: &str| {
+        git(fixture.path(), &["add", "ip"]);
+        git(fixture.path(), &["commit", "--quiet", "--message", message]);
+    };
+    git(
+        fixture.path(),
+        &["init", "--quiet", "--initial-branch=main"],
+    );
+    fixture.file("ip/astli.toml", "[package]\nname = \"ip\"\n");
+    fixture.file(
+        "ip/rtl/top.sv",
+        "module top (input logic clk, rst_n, input logic [5:0] d, output logic [5:0] q);\n\
+         \x20 for (genvar i = 0; i < 2; i++) begin : gen_lane\n\
+         \x20   fifo u_fifo (.clk, .rst_n, .d(d[i]), .q(q[i]));\n\
+         \x20 end\n\
+         \x20 fifo #(4) u_wide (.clk, .rst_n, .d(d[5:2]), .q(q[5:2]));\n\
+         endmodule\n",
+    );
+    fifo("  always_ff @(posedge clk) q <= d;\n");
+    commit("one");
+    fifo(
+        "  logic [W-1:0] data_q;\n  assign q = data_q;\n  always_ff @(posedge clk) data_q <= d;\n",
+    );
+    commit("two");
+
+    let ip = fixture.path().join("ip");
+    let run = |args: &[&str]| {
+        driver(&fixture)
+            .dir(&ip)
+            .args(["diff", "--top", "top"].iter().chain(args))
+    };
+    let output = run(&["HEAD~1"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stdout(&output), "the same hardware in 3 modules\n");
+    assert_eq!(
+        stderr(&output),
+        "note: `astli diff` is a preview: what it writes may change in any release\n"
+    );
+
+    // What is not committed is in the current directory alone.
+    fifo(
+        "  always_ff @(posedge clk or negedge rst_n)\n    if (!rst_n) q <= '0;\n    else q <= d;\n",
+    );
+    let output = run(&["-q", "HEAD~1"]);
+    assert_eq!(output.status.code(), Some(1));
+    expect_test::expect![[r#"
+        fifo at top.u_wide
+          ~ output q: now has an asynchronous reset: negedge `rst_n` to 4'd0  [rtl/fifo.sv:2]
+
+        fifo at top.gen_lane[0].u_fifo
+          ~ output q: now has an asynchronous reset: negedge `rst_n` to 1'd0  [rtl/fifo.sv:2]
+
+        2 of 3 modules changed
+    "#]]
+    .assert_eq(&stdout(&output).replace('\\', "/"));
+    let output = run(&["-q", "HEAD~1", "HEAD"]);
+    assert!(output.status.success(), "{}", stdout(&output));
+
+    let output = run(&["-q", "gone"]);
+    expect_test::expect![[r#"
+        error: `gone` is no directory, and no revision of a git repository here
+    "#]]
+    .assert_eq(&stderr(&output));
+    fifo("  assign q = ;\n");
+    let output = run(&["-q", "HEAD"]);
+    assert_eq!(stdout(&output).lines().last(), None, "no comparison");
+}

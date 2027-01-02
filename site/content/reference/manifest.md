@@ -92,7 +92,7 @@ Defines basic package identity and file discovery boundaries.
 | `include-dirs` | `["include"]` | Header search directories exported to downstream packages depending on this one. |
 | `exclude` | `[]` | Glob patterns of files to ignore (applied in addition to `.gitignore`). |
 | `dev` | `[]` | Glob patterns of internal files (such as testbenches) compiled only when working directly in this package, never by downstream dependents. They name files anywhere below the root, under `sources` or not; a pattern that matches no file is an error. |
-| `default-top` | *(optional)* | Default top module or `[top.NAME]` table that `files`, `build`, `run` and `elab` elaborate from when `--top` is omitted. `check` and `lint` check every table instead. |
+| `default-top` | *(optional)* | Default top module or `[top.NAME]` table that `files`, `build`, `run`, `elab` and `diff` elaborate from when `--top` is omitted. `check` and `lint` check every table instead. |
 
 See [Packages](../packages.md) for details.
 

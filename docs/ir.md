@@ -309,9 +309,46 @@ same on the benchmarks.
   reach an output, an instance or an opaque node. Without that, CVA6 would have
   173,370 flip-flops rather than 34,719, most of them copies of its caches'
   tags that only assertions read.
+- `diff`, from `astli_ir::diff`: see [below](#two-versions).
 - `reset-in-logic`, `reset-kind` and `forbid-derived-clock`, from
   `Clocks`' nets. Of what an opaque node does with a clock or a reset they say
   nothing.
+
+## Two versions
+
+`diff` compares two modules that stand in the same place of two designs, signal
+by signal:
+
+- **A signal that both have by name** is compared itself, and stands for itself
+  where it is read. So a change is told where it is made, and not at each
+  signal that it feeds. If two values still differ, they are compared once more
+  with such signals looked through, since one version may read a signal where
+  the other has what drives it.
+- **A signal that only one has** is looked through, to what drives it. How logic
+  is cut into signals is then no difference.
+- **A register that only one has** is paired with one of the other version: the
+  one that the same output copies, the only one of its name in another block or
+  instance, or the only one that does the same. Left over, it is added or
+  removed. A register with an enable is compared by its next value, as one that
+  keeps its value through a mux.
+- **An instance that only one has** is replaced by its hardware if that is logic
+  alone, or if registers or instances that the other version has and this one
+  lacks are in it by name: the module became a wrapper. Otherwise it is added or
+  removed.
+
+Two values over the same signals are the same if they are the same operations,
+the operands of those that commute in one order. If they are not, they are
+computed for random inputs, and all of them where there are at most 12 bits. An
+input with two results is a change. Without one, the two are the same if all
+were tried, and otherwise `Rewritten`, which is no proof. A bit that is not
+defined in one of them is no change, but proves nothing either.
+
+What no hardware reads is left out. What the graph leaves opaque is compared by
+its text, so a parameter that changed in it goes unnoticed.
+
+**Why not** compare the text of the two graphs: in an update of Ibex it
+calls 24 of 33 modules different and cannot say where, as each new wire and
+each new wrapper is a difference.
 
 ## How it is held
 
@@ -326,6 +363,9 @@ and signs than what they are used with. They leave out what simulators may
 disagree on, an index out of range or a division by zero, and what Verilator
 is known to take wrong. `tests/data/clocks`
 holds where the clock and the reset of each register of a case begin, and the
-lint cases of the rules above hold their nets and crossings. The `corpus_benchmarks` tests
+lint cases of the rules above hold their nets and crossings. `tests/data/diff`
+holds what differs between two versions. Random modules are the same as the
+Verilog that they print as, and what `diff` calls the same after a random fault
+was put into it, Verilator finds the same. The `corpus_benchmarks` tests
 count the opaque nodes of each benchmark variant in the `ir.txt` beside its
 `check.txt`, a count that only falls: a change that raises one says why.

@@ -307,3 +307,22 @@ pub fn plural(count: usize, noun: &str) -> String {
 pub fn have(count: usize) -> &'static str {
     if count == 1 { "has" } else { "have" }
 }
+
+/// `name` with a `*` for each index in it.
+pub fn any_index(name: &str) -> String {
+    let mut parts = name.split('[');
+    let mut text = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        match part.split_once(']') {
+            Some((index, rest)) if index.parse::<i64>().is_ok() => {
+                text += "[*]";
+                text += rest;
+            }
+            _ => {
+                text.push('[');
+                text += part;
+            }
+        }
+    }
+    text
+}

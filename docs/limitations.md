@@ -1133,6 +1133,22 @@ on one of 32,768 bits, as Vortex and BlackParrot have. **Revisit when** a
 design with such a memory is to be synthesized from the Verilog. **Where**
 `astli-ir/src/verilog.rs`
 
+### `diff` proves little
+
+Two values that are written differently are compared with at most 500 random
+inputs, and with all only where they have 12 bits, so a difference that few
+inputs show is told as `?`, as one that is none is. What is opaque is compared
+by its text, where a parameter may have another value than before. **Revisit
+when** `?` is common in the changes of a real project: a SAT solver could decide
+most of them. **Where** `astli-ir/src/diff/joint.rs`
+
+### `diff` reads a revision from its repository alone
+
+A revision is checked out into a temporary directory, where a dependency whose
+`path` leaves the repository, or a file that git doesn't track, is not found.
+Two directories compare such versions. **Revisit when** a project needs it for
+a revision. **Where** `astli-cli/src/cmd/diff.rs` (`Checkout`)
+
 ### A name into another module is not followed
 
 `u_core.state_q`, read or written from the module holding `u_core`, makes the

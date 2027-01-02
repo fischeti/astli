@@ -32,7 +32,7 @@ pub struct Value {
 
 /// How a value is computed. A bit of a word is counted from 0, its least
 /// significant.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Op {
     /// A constant without an `x` or a `z`.
     Constant(Bits),

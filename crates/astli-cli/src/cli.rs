@@ -19,6 +19,7 @@ use crate::cmd::cache::Cache;
 use crate::cmd::check::Check;
 use crate::cmd::clean::Clean;
 use crate::cmd::completion::Completion;
+use crate::cmd::diff::Diff;
 use crate::cmd::elab::Elab;
 use crate::cmd::fetch::Fetch;
 use crate::cmd::files::Files;
@@ -75,42 +76,44 @@ pub enum Commands {
     #[usage(help_heading = "Design", display_order = 4)]
     Elab(Elab),
     #[usage(help_heading = "Design", display_order = 5)]
-    Files(Files),
+    Diff(Diff),
     #[usage(help_heading = "Design", display_order = 6)]
+    Files(Files),
+    #[usage(help_heading = "Design", display_order = 7)]
     Pickle(Pickle),
-    #[usage(help_heading = "Simulation", display_order = 7)]
-    Build(Build),
     #[usage(help_heading = "Simulation", display_order = 8)]
-    Run(Run),
+    Build(Build),
     #[usage(help_heading = "Simulation", display_order = 9)]
-    Test(Test),
+    Run(Run),
     #[usage(help_heading = "Simulation", display_order = 10)]
+    Test(Test),
+    #[usage(help_heading = "Simulation", display_order = 11)]
     Clean(Clean),
-    #[usage(help_heading = "Package", display_order = 11)]
-    Init(Init),
     #[usage(help_heading = "Package", display_order = 12)]
-    Add(Add),
+    Init(Init),
     #[usage(help_heading = "Package", display_order = 13)]
-    Remove(Remove),
+    Add(Add),
     #[usage(help_heading = "Package", display_order = 14)]
-    Update(Update),
+    Remove(Remove),
     #[usage(help_heading = "Package", display_order = 15)]
-    Tree(Tree),
+    Update(Update),
     #[usage(help_heading = "Package", display_order = 16)]
+    Tree(Tree),
+    #[usage(help_heading = "Package", display_order = 17)]
     Bender(Bender),
-    #[usage(alias = "checkout", help_heading = "Dependencies", display_order = 17)]
+    #[usage(alias = "checkout", help_heading = "Dependencies", display_order = 18)]
     Fetch(Fetch),
-    #[usage(help_heading = "Dependencies", display_order = 18)]
+    #[usage(help_heading = "Dependencies", display_order = 19)]
     Path(Path),
-    #[usage(alias = "clone", help_heading = "Dependencies", display_order = 19)]
+    #[usage(alias = "clone", help_heading = "Dependencies", display_order = 20)]
     Patch(Patch),
-    #[usage(help_heading = "Dependencies", display_order = 20)]
-    Snapshot(Snapshot),
     #[usage(help_heading = "Dependencies", display_order = 21)]
+    Snapshot(Snapshot),
+    #[usage(help_heading = "Dependencies", display_order = 22)]
     Cache(Cache),
-    #[usage(display_order = 22)]
-    Lsp(Lsp),
     #[usage(display_order = 23)]
+    Lsp(Lsp),
+    #[usage(display_order = 24)]
     Completion(Completion),
     #[usage(hide)]
     Lex(Lex),

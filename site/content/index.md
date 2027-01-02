@@ -30,6 +30,7 @@ Run `astli` in a repository and it finds the package's files itself. An optional
 
 - [`astli check`](checking.md) resolves names across files, holds each instance to its definition, and reports variables driven from more than one place.
 - [`astli elab`](checking.md#the-instance-tree-astli-elab) prints the instance tree a top builds.
+- [`astli diff`](checking.md#what-a-change-does-to-the-hardware-astli-diff) tells what differs in the hardware of two versions, such as a commit and your edits.
 - [`astli files` and `astli pickle`](filelists.md) write the files a top needs, in compile order, as a filelist or as one source file.
 
 **Simulation**, with Verilator:

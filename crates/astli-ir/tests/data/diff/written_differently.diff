@@ -1,0 +1,5 @@
+top:
+  Rewritten output many_o at ("13:10", "10:10")
+  Changed output rare_o at ("14:10", "11:10")
+    1'd0, was logic
+  Rewritten output defined_o at ("15:3", "12:10")

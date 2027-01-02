@@ -577,6 +577,12 @@ a module's own, `ModuleId` alone being the design's. What the graph means is
 in [`ir.md`](ir.md).
 
 ```rust
+let text = |source: &Source| …;                     // what an opaque node was lowered from
+let (old, new) = (Version::new(&a, &text_a), Version::new(&b, &text_b));
+for Compared { new, changes, .. } in diff(&old, &new, tops) { /* each pair of modules once */ }
+```
+
+```rust
 let printer = Printer::new(&modules);  // names each module once, for all it prints
 let verilog = printer.print(&module)?;  // Verilog, or every error with its file
 verilog.text; verilog.left_out;  // a warning for each write only simulation does
