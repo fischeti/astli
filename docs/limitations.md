@@ -1270,6 +1270,27 @@ what a simulator can't run. **Revisit when** the word IR lists the assertions
 of a module. **Where** `astli-sim/src/bench/translate.rs`,
 `astli-sim/src/flat.rs`
 
+### `test --mutate` can't tell a missed fault that does no harm
+
+`if (full && push)` may as well be `if (full)` where nothing pushes into a full
+FIFO, and the fault is listed as missed. So is one that only a clocked assertion
+would notice, which a run leaves out. **Revisit when** reading such a list takes
+longer than it helps: a solver could prove some harmless. **Where**
+`astli-sim/src/bench/faults.rs`
+
+### `test --mutate` has no faults where the word IR has no value of its own
+
+An asynchronous reset, a shift by a constant, an operator on constants, and a
+process that also prints or asserts have none, nor do `*`, `/` and the
+reductions. **Revisit when** a bug of that kind gets past a tested design.
+**Where** `astli-sim/src/bench/faults.rs`
+
+### `test --mutate` does not read `[test] timeout`
+
+A run with a fault ends after three times the steps of the one without, which
+has no limit: a test that never ends is waited for. **Revisit when** somebody
+waits for one. **Where** `astli-cli/src/cmd/test/mutate.rs`
+
 ### The hardware gets a 0 for each `x` and `z`
 
 Nor does it give one back: a register is 0 until its reset, or random if a seed

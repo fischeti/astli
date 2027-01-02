@@ -148,6 +148,39 @@ Where the design reports the mistake itself, on an error output or as an error r
 
 `astli test --seeds N`, or `seeds = N` in `[test]`, runs each point under N random seeds in place of the one its name gives, all from one build, each in its own `run/<seed>/` in the point's build directory. Each run is shown with its seed, as `tb_fifo[Depth=16] seed 1234`, and a failure's repeat command carries it as `--seed`, which takes the place of `seeds` in the manifest. `--seeds` with `--seed` is refused.
 
+## Testing the tests
+
+A test that passes found no mistake, but would it have found one? `astli test --mutate` puts one small fault at a time into your design, runs the tests, and lists the faults that none of them notices:
+
+```sh
+astli test --mutate                          # every test of the package
+astli test --mutate tb_decode                # what this test alone notices
+astli test --mutate -G NumChecks=300         # with fewer rounds than usual
+```
+
+```text
+[missed-fault] Warning: no test notices that this condition always holds
+     ,-[ src/decode.sv:124:28 ]
+     |
+ 124 |         idx_o            = busy_i ? default_idx_i : idx_t'(addr_map_i[i].idx);
+     |                            ^^^|^^
+     |                               `---- no test notices that this condition always holds
+     |
+     | Note: it makes a difference in `tb_decode`, which passes all the same
+-----'
+    Finished 17 faults in 0.2s: 3 noticed, 13 missed, 1 in logic that no test exercises
+```
+
+A fault is an operator swapped for a near one, such as `<` for `<=`, a `!` or `~` left out, a condition that never or always holds, or a `case` label that never matches. There are three outcomes:
+
+- **Noticed:** a test fails with it, or no longer ends.
+- **Missed** (`missed-fault`): it changes what the design computes in at least one test, and all pass. Look for a check that is missing, or for one that prints a mismatch but does not call `$error`.
+- **Not exercised** (`unexercised-logic`): it changes nothing in any test, such as a FIFO that is never full. Look for stimulus that is missing.
+
+Not each missed fault is a gap: some do no harm, as the design would work with the fault too. So both are warnings, and the command succeeds.
+
+Faults go into the package's own files, without those under [`dev`](packages.md#dev-sources) and without dependencies. It always runs in [`astli`'s own simulator](building.md#without-verilator), and is a preview as that is. A test that does not run there, or that fails without a fault, is left out with a warning, and clocked assertions notice nothing, since the simulator leaves them out. Each missed fault costs a whole run of the tests it matters in, so give a long random test fewer rounds with `-G`.
+
 ## Reports for CI
 
 `--junit PATH` writes a JUnit report as well as the summary, for the test views of GitHub, GitLab and Jenkins: a test suite for each package, and a test case for each run, named by its point, as `tb_fifo[Depth=16]`, and with several seeds by its seed too. A failure holds why it failed and the run's output. A point that did not build is a failure too, and one whose package failed its check an error; under `--no-run` every point built is skipped, so the report names every point selected however it ended.

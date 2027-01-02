@@ -79,6 +79,109 @@ fn astli_simulates_tests() {
 }
 
 #[test]
+fn mutate_lists_the_faults_that_no_test_notices() {
+    let fixture = Fixture::new("mutate-tests");
+    fixture.file(
+        "astli.toml",
+        "[package]\nname = \"bench\"\ndev = [\"tb/**\"]\n",
+    );
+    fixture.file(
+        "src/count.sv",
+        "`define MORE(a, b) ((a) + (b))\n\
+         module count #(parameter int Width = 1) (\n  input logic clk, up, clear, full,\n\
+         \x20 output logic [Width-1:0] now\n);\n  always_ff @(posedge clk) begin\n\
+         \x20   if (up) now <= `MORE(now, 1);\n\
+         \x20   if (clear) now <= 0;\n  end\n\
+         \x20 logic over;\n  assign over = up && full;\n\
+         \x20 always_ff @(posedge clk) if (over) $fatal(1, \"[OVF] full\");\nendmodule\n\
+         module peek(input logic a, output logic b);\n  assign b = a ? 1'b1 : 1'b0;\nendmodule\n",
+    );
+    let count = |name: &str, attrs: &str, body: &str| {
+        format!(
+            "(* {attrs} *)\nmodule {name};\n  (* astli_sweep = \"2, 4\" *) parameter int Width = 2;\n\
+             \x20 logic clk = 0, up = 1, clear = 1, full = 0, b;\n  logic [Width-1:0] now;\n\
+             \x20 count #(Width) i_count (.*);\n  peek i_peek (.a(clk), .b);\n\
+             \x20 always #1 clk = !clk;\n  initial begin\n{body}\n  end\nendmodule\n"
+        )
+    };
+    let tests = [
+        count(
+            "tb_up",
+            "astli_test",
+            "    @(negedge clk) clear = 0;\n    repeat (3) @(negedge clk);\n    if (now != 3 && b == b) $error(\"no\");\n    $finish;",
+        ),
+        count(
+            "tb_full",
+            "astli_test, astli_should_fail = \"[OVF]\"",
+            "    full = 1;\n    #10 $finish;",
+        ),
+        count(
+            "tb_wrong",
+            "astli_test",
+            "    $error(\"ever\");\n    $finish;",
+        ),
+        count("tb_force", "astli_test", "    force up = 1;\n    $finish;"),
+    ];
+    fixture.file("tb/tb.sv", &tests.concat());
+    let mutate = |args: &[&str]| {
+        let args = [&["test", "--mutate", "--diag", "short"], args].concat();
+        driver(&fixture).args(&args)
+    };
+
+    let (all, one) = (mutate(&[]), mutate(&["tb_full"]));
+    let none = mutate(&["tb_wrong"]);
+    let other = mutate(&["--sim", "verilator"]);
+
+    let lines = |output: &Output| -> Vec<String> {
+        assert!(output.status.success(), "{}", stderr(output));
+        let said = stderr(output);
+        let lines = (said.lines()).filter(|it| it.contains("warning"));
+        // Without the directory, which each platform writes in its own way.
+        lines
+            .map(|it| it.find("count.sv").map_or(it, |at| &it[at..]).to_string())
+            .collect()
+    };
+    let whether = "count.sv:15:14: warning[missed-fault]: no test notices whether this \
+                   condition holds";
+    let left_out =
+        |test: &str, why: &str| [2, 4].map(|it| format!("warning: `{test}[Width={it}]` is {why}"));
+    let mut expected = Vec::new();
+    expected.extend(left_out("tb_force", "left out: it does not build"));
+    expected.extend(left_out("tb_wrong", "left out: it fails without a fault"));
+    expected.push(
+        "count.sv:7:9: warning[unexercised-logic]: this condition holds in every test, at \
+         all times"
+            .to_string(),
+    );
+    expected.push(whether.to_string());
+    assert_eq!(lines(&all), expected);
+    assert!(
+        stderr(&all).contains(": 5 noticed, 2 missed, 1 in logic that no test exercises"),
+        "{}",
+        stderr(&all)
+    );
+    // It notices only what keeps it from failing as it should.
+    let one = lines(&one);
+    for missed in [
+        "count.sv:7:20: warning[missed-fault]: no test notices `-` in place of `+`",
+        "count.sv:11:17: warning[missed-fault]: no test notices `||` in place of `&&`",
+        whether,
+    ] {
+        assert!(one.iter().any(|it| it == missed), "{one:#?}");
+    }
+    for (output, why) in [
+        (&none, "no test is left to run with a fault"),
+        (
+            &other,
+            "`--mutate` runs with astli's own simulator, not with `verilator`",
+        ),
+    ] {
+        assert!(!output.status.success());
+        assert!(stderr(output).contains(why), "{}", stderr(output));
+    }
+}
+
+#[test]
 fn check_tests_covers_every_point_of_each_test_and_a_point_is_a_top() {
     let fixture = Fixture::new("check-points");
     fixture.file("astli.toml", "[package]\nname = 'fifo'\n");
