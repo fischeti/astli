@@ -1,0 +1,23 @@
+assertions of top at top
+  %0: 1 = a
+  %1: 1 = clk
+  %2: 1 = a
+  %3: 1 = clk
+  %4: 1 = a
+  %5: 1 = bus.clk
+  %6: 1 = bus.valid
+  %7: 1 = bus.ready
+  assert  at 12:3
+    no clock, a default clocking
+      %0
+  assert  in g_on.g_lane[0] at 15:7
+    clock posedge %1
+      %2
+  assert  in g_on.g_lane[1] at 15:7
+    clock posedge %3
+      %4
+  assert  in bus at 6:3
+    clock posedge %5
+      |=>
+        %6
+        %7

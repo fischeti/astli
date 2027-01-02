@@ -29,7 +29,7 @@ impl Accesses {
         Accesses { by_driver }
     }
 
-    fn of(&self, driver: Driver) -> &[Access] {
+    pub(crate) fn of(&self, driver: Driver) -> &[Access] {
         self.by_driver.get(&driver).map_or(&[], Vec::as_slice)
     }
 }

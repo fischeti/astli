@@ -60,6 +60,12 @@
 //! module, [`Uses::beyond`] says. [`check`] reports each such node, and each
 //! such connection, below a top that is synthesized.
 //!
+//! # Assertions
+//!
+//! [`Modules::assertions`] lists the concurrent assertions of a module, lowered
+//! when it is asked, in values of an arena of their own. Nothing above reads
+//! them, and [`Module::values`] never holds a sampled value.
+//!
 //! # Clocks and resets
 //!
 //! [`Clocks`] follows the clock and the asynchronous reset of each register
@@ -71,6 +77,7 @@
 //! A [`Printer`] writes a module that holds nothing opaque as plain
 //! Verilog, for tools that read no more, and refuses any other.
 
+mod assertions;
 mod build;
 mod check;
 mod clocks;
@@ -98,6 +105,10 @@ use astli_sema::{Construct, Design, Driver, FileId, SymbolKind, SymbolRef, Ty};
 use astli_syntax::SyntaxKind;
 use astli_text::Span;
 
+pub use assertions::{
+    AssertValue, Assertion, Assertions, Clock, Clocking, Declared, Directive, Disable, NoClock,
+    Property, PropertyKind, Sample, SampleId, Unread,
+};
 pub use check::{INITIAL_VALUE_ONLY, NOT_SYNTHESIZABLE, check};
 pub use clocks::{Clocks, InstanceId, Made, Nets, Origin, Reach, Register};
 pub use crossings::{Crossing, Hazard, Known, RegisterId};

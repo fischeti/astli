@@ -9,7 +9,7 @@
 
 use std::ops::Range;
 
-use astli_sema::typed::{ExprId, ExprKind, How, TypedBody};
+use astli_sema::typed::{self, ExprId, ExprKind, How, SampledUnread, TypedBody};
 use astli_sema::{
     self as sema, Bit, Bits, Construct, Driver, Hir, Holds, Packed, Reason, Shape, StructTy,
     SymbolRef, Ty, Walked,
@@ -18,6 +18,7 @@ use astli_syntax::SyntaxKind::{self, *};
 use astli_text::Span;
 use rustc_hash::FxHashSet;
 
+use crate::assertions::Sampling;
 use crate::build::Values;
 use crate::frames::{Body, Frames};
 use crate::held::{Held, Seen, Track, Variable};
@@ -60,6 +61,9 @@ pub(crate) struct Run<'b, 'a> {
     pub steps: u32,
     /// Whether a call was given up halfway, and so the whole run.
     pub stuck: bool,
+    /// Where the sampled value functions of an assertion are kept, if what
+    /// runs is one's expression; elsewhere they are calls like any other.
+    pub sampling: Option<&'b mut Sampling>,
 }
 
 /// What an expression that names or selects something reads.
@@ -123,6 +127,7 @@ impl<'b, 'a> Run<'b, 'a> {
             within: false,
             steps: 0,
             stuck: false,
+            sampling: None,
         }
     }
 
@@ -252,6 +257,11 @@ impl<'b, 'a> Run<'b, 'a> {
         let at = &typed[expr];
         let source = self.source(expr);
         let width = self.width(expr)?;
+        if self.sampling.is_some()
+            && let Some(sampled) = typed.sampled(self.walked, expr)
+        {
+            return self.sample(sampled, width, source);
+        }
         Some(match &at.kind {
             ExprKind::Name(_) | ExprKind::Select { .. } | ExprKind::Member { .. } => {
                 match self.read(expr, Seen::Now)? {
@@ -371,6 +381,49 @@ impl<'b, 'a> Run<'b, 'a> {
             | ExprKind::Constrained { .. }
             | ExprKind::Other(_) => return None,
         })
+    }
+
+    /// The call `expr` of a sampled value function, of which `sampled` says
+    /// what it samples: a value of its own, that the assertion's list keeps
+    /// the sample of.
+    fn sample(
+        &mut self,
+        sampled: Result<typed::Sampled, SampledUnread>,
+        width: u64,
+        source: Source,
+    ) -> Option<ValueId> {
+        let sampled = match sampled {
+            Ok(sampled) => sampled,
+            Err(SampledUnread::ClockingEvent) => {
+                return self.unlowered("a sampled value function with a clocking event", source);
+            }
+            Err(SampledUnread::Cycles) => {
+                return self.unlowered(
+                    "a sampled value function whose number of cycles is no constant of at least 1",
+                    source,
+                );
+            }
+            Err(SampledUnread::Arguments) => {
+                return self.unlowered("a sampled value function with other arguments", source);
+            }
+        };
+        let operand = self.value(sampled.operand)?;
+        let gate = match sampled.gate {
+            Some(gate) => Some(self.truth(gate)?),
+            None => None,
+        };
+        let sampling = self.sampling.as_deref_mut()?;
+        let place = sampling.samples.len();
+        sampling.samples.push(crate::assertions::Sample {
+            function: sampled.function,
+            cycles: sampled.cycles,
+            operand,
+            gate,
+            clock: sampling.clock(),
+            declared: Vec::new(),
+            source,
+        });
+        Some(self.values.sampled(place, width, source))
     }
 
     /// `parts` side by side, if there are any.
@@ -961,6 +1014,15 @@ impl<'b, 'a> Run<'b, 'a> {
     }
 
     fn system(&mut self, name: &str, arg: ExprId, width: u64, source: Source) -> Option<ValueId> {
+        // An assertion checks for an `x`, which no signal of a two-state graph
+        // holds, and the test would be 0 for any signal: a reader could not
+        // tell that it stood there.
+        if name == "$isunknown" && self.sampling.is_some() {
+            return self.unlowered(
+                "`$isunknown`, which a graph without an `x` cannot test",
+                source,
+            );
+        }
         let of = self.value(arg)?;
         let values = &mut *self.values;
         Some(match name {

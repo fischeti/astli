@@ -1,0 +1,62 @@
+assertions of top at top
+  %0: 1 = rst
+  %1: 1 = clk
+  %2: 32 = 32'd0
+  %3: 4 = arr[3:0]
+  %4 = sample 0
+  %5: 4 = 4'd1
+  %6: 1 = eq %4 %5
+  %7: 1 = clk
+  %8: 1 = copy
+  %9 = sample 1
+  %10: 1 = a
+  %11: 1 = eq %9 %10
+  %12: 1 = clk
+  %13: 4 = word
+  %14 = sample 2
+  %15: 4 = 4'd6
+  %16: 1 = eq %14 %15
+  %17: 1 = clk
+  %18: 1 = rst
+  %19 = sample 3
+  %20: 1 = a
+  %21: 1 = clk
+  %22: 1 = rst
+  %23: 1 = 1'd0
+  %24: 1 = ne %22 %23
+  %25: 1 = a
+  %26: 1 = clk
+  sample 0: $past %3 by 1, clock posedge %1, declared arr = unread: a declared value that is an array or a structure at 17:35
+  sample 1: $past %8 by 1, clock posedge %7, declared copy = unread: a declared value that is no constant at 18:35
+  sample 2: $past %13 by 1, clock posedge %12, declared word = 4'd6 at 19:35
+  assert  at 17:3
+    clock posedge %1
+    disable %0, by default
+      %6
+  assert  at 18:3
+    clock posedge %7
+    disable %0, by default
+      %11
+  assert  at 19:3
+    clock posedge %12
+    disable %0, by default
+      %16
+  assert  at 20:3
+    clock posedge %17
+    disable, unread: a sampled value function in a `disable iff`, which has no clock
+      %20
+  assert  at 21:3
+    clock posedge %21
+    disable %24
+      %25
+  assert  at 22:3
+    clock posedge %26
+    disable %0, by default
+      unsupported: `$isunknown`, which a graph without an `x` cannot test
+assertions of inner at top.i_inner
+  %0: 1 = clk
+  %1: 1 = c
+  assert a_inner at 13:14
+    clock posedge %0
+    disable, unread: a default disable iff of an enclosing module declaration
+      %1

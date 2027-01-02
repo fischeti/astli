@@ -1,0 +1,203 @@
+assertions of top at top
+  %0: 1 = rst
+  %1: 1 = clk
+  %2: 1 = incr_valid
+  %3: 4 = value_next
+  %4 = sample 0
+  %5: 4 = value
+  %6: 1 = eq %4 %5
+  %7: 1 = clk
+  %8: 1 = 1'd0
+  %9: 1 = en
+  %10 = sample 1
+  %11: 4 = value
+  %12 = sample 2
+  %13: 1 = clk
+  %14: 1 = en
+  %15 = sample 3
+  %16: 4 = value
+  %17 = sample 4
+  %18: 1 = clk
+  %19: 4 = count
+  %20: 1 = en
+  %21 = sample 5
+  %22: 4 = value
+  %23: 1 = eq %21 %22
+  %24: 1 = clk
+  %25: 1 = seen
+  %26 = sample 6
+  %27 = sample 7
+  %28: 1 = plain
+  %29: 1 = clk
+  %30: 1 = en
+  %31: 1 = clk
+  %32: 1 = incr_valid
+  %33: 1 = clk
+  %34: 1 = en
+  %35: 1 = incr_valid
+  %36: 1 = clk
+  %37: 8 = wide
+  %38 = sample 8
+  %39: 4 = extract %38[3:0]
+  %40: 4 = value
+  %41: 1 = eq %39 %40
+  %42: 1 = clk
+  %43: 4 = value
+  %44: 4 = undef
+  %45: 4 = undef
+  %46: 1 = 1'd1
+  %47: 28 = 28'd0
+  %48: 32 = concat %47 %43
+  %49: 32 = 32'd1
+  %50: 1 = eq %48 %49
+  %51: 1 = clk
+  %52: 1 = clk
+  %53: 1 = clk
+  %54: 1 = clk
+  %55: 1 = clk
+  %56: 1 = en
+  %57: 1 = incr_valid
+  %58: 1 = en
+  %59: 1 = clk
+  %60: 1 = en
+  %61: 1 = incr_valid
+  %62: 1 = rst
+  %63: 1 = clk
+  %64: 1 = en
+  %65 = sample 9
+  %66: 1 = clk
+  %67: 32 = 32'd0
+  %68: 1 = value[0]
+  %69 = sample 10
+  %70: 32 = 32'd0
+  %71: 32 = 32'd1
+  %72: 32 = 32'd1
+  %73: 1 = value[1]
+  %74: 1 = eq %69 %73
+  %75: 1 = clk
+  %76: 32 = 32'd1
+  %77: 1 = value[1]
+  %78 = sample 11
+  %79: 32 = 32'd1
+  %80: 32 = 32'd1
+  %81: 32 = 32'd2
+  %82: 1 = value[2]
+  %83: 1 = eq %78 %82
+  sample 0: $past %3 by 1, clock posedge %1 at 20:57
+  sample 1: $rose %9 by 1, clock posedge %7 at 22:54
+  sample 2: $stable %11 by 1, clock posedge %7 at 22:76
+  sample 3: $fell %14 by 1, clock negedge %13 at 23:35
+  sample 4: $changed %16 by 1, clock negedge %13 at 23:49
+  sample 5: $past %19 by 2 if %20, clock posedge %18, declared count = 4'd5 at 24:42
+  sample 6: $past %25 by 1, clock posedge %24, declared seen = 1'd1 at 25:41
+  sample 7: $past %26 by 1, clock posedge %24 at 25:35
+  sample 8: $past %37 by 1, clock posedge %36 at 28:38
+  sample 9: $stable %64 by 1, clock posedge %63, inferred at 44:22
+  sample 10: $past %68 by 1, clock posedge %66 at 40:44
+  sample 11: $past %77 by 1, clock posedge %75 at 40:44
+  assert a_inc at 20:10
+    clock posedge %1
+    disable %0, by default
+      |=>
+        %2
+        %6
+    fail statement
+  assert  at 22:3
+    clock posedge %7
+    disable %8
+      |->
+        %10
+        ##[1:3]
+          %12
+  assume  at 23:3
+    clock negedge %13
+    disable %0, by default
+      ##[2:2]
+        %15
+        %17
+  cover c_gate at 24:11
+    clock posedge %18
+    disable %0, by default
+      %23
+  assert  at 25:3
+    clock posedge %24
+    disable %0, by default
+      |->
+        %27
+        %28
+  assert  at 26:3
+    clock posedge %29
+    disable %0, by default
+      |->
+        %30
+        clocked, clock negedge %31
+          %32
+  assert  at 27:3
+    clock posedge %33
+    disable %0, by default
+      |->
+        %34
+        ##[1:$]
+          %35
+  assert  at 28:3
+    clock posedge %36
+    disable %0, by default
+      %41
+  assert  at 29:3
+    clock posedge %42
+    disable %0, by default
+      %50
+  assert  at 30:3
+    clock posedge %51
+    disable %0, by default
+      unsupported: a property or a sequence the design declares, or a method of one
+  assert  at 31:3
+    clock posedge %52
+    disable %0, by default
+      unsupported: `until`
+  assert  at 32:3
+    clock posedge %53
+    disable %0, by default
+      unsupported: a sampled value function with a clocking event
+  assert  at 33:3
+    clock posedge %54
+    disable %0, by default
+      unsupported: a sampled value function whose number of cycles is no constant of at least 1
+  assert  at 34:3
+    clock posedge %55
+    disable %0, by default
+      unsupported: a `##` whose bounds are no constants in order, or whose operand is a property
+  assert  at 35:3
+    no clock
+    disable %0, by default
+      |->
+        %56
+        %57
+  assert  at 36:3
+    no clock, unread: a clock of several events
+    disable %0, by default
+      %58
+  assert  at 37:3
+    clock posedge %59
+    disable %0, by default
+      |->
+        ##[1:1]
+          %60
+          %61
+        not
+          %62
+  assert  at 44:5
+    clock posedge %63, inferred
+    disable %0, by default
+      %65
+  assert  at 45:13
+    no clock, unread: an assertion under a condition or a loop
+      unsupported: an assertion under a condition or a loop
+  assert a_bit in g[0] at 40:12
+    clock posedge %66
+    disable %0, by default
+      %74
+  assert a_bit in g[1] at 40:12
+    clock posedge %75
+    disable %0, by default
+      %83

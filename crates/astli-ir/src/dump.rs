@@ -3,8 +3,9 @@
 use std::fmt::Write;
 
 use crate::{
-    Bits, Direction, Edge, Link, Module, Modules, NodeKind, Of, Op, Part, Source, Uses, ValueId,
-    What, Why,
+    AssertValue, Assertions, Bits, Clocking, Direction, Disable, Edge, Link, Module, Modules,
+    NoClock, NodeKind, Of, Op, Part, Property, PropertyKind, Source, Unread, Uses, ValueId, What,
+    Why,
 };
 
 impl Module {
@@ -130,11 +131,19 @@ impl Module {
     }
 
     fn op(&self, op: &Op, width: u64) -> String {
+        op_text(&self.signals, op, width)
+    }
+}
+
+/// `op`, `width` bits wide, as a line of a dump says it, over the signals
+/// `signals`.
+fn op_text(signals: &[crate::Signal], op: &Op, width: u64) -> String {
+    {
         match op {
             Op::Constant(value) => value.to_string(),
             Op::Undef => "undef".to_string(),
             Op::Read { signal, low } => {
-                let signal = &self[*signal];
+                let signal = &signals[signal.index()];
                 let part = match *low == 0 && signal.width() == Some(width) {
                     true => String::new(),
                     false => bits(*low, width),
@@ -178,6 +187,169 @@ impl Module {
                 format!("put {} at {at} {}", id(*of), id(*with))
             }
         }
+    }
+}
+
+impl Assertions {
+    /// The assertions as text: each value and sample, then each assertion
+    /// with its property as a tree. `place` says where a source is.
+    pub fn dump(&self, modules: &Modules, place: &dyn Fn(&Source) -> String) -> String {
+        let scopes = modules.scopes(self.module);
+        let mut out = String::new();
+        let name = &modules
+            .elaboration
+            .design()
+            .symbol(modules.definition(self.module));
+        writeln!(
+            out,
+            "assertions of {} at {}",
+            name.name.text,
+            modules.path(self.module)
+        )
+        .unwrap();
+        for (at, value) in self.values.iter().enumerate() {
+            match value {
+                AssertValue::Plain(value) => {
+                    let op = op_text(&scopes.signals, &value.op, value.width);
+                    writeln!(out, "  %{at}: {} = {op}", value.width).unwrap();
+                }
+                AssertValue::Sampled(sample) => {
+                    writeln!(out, "  %{at} = sample {}", sample.index()).unwrap();
+                }
+            }
+        }
+        for (at, sample) in self.samples.iter().enumerate() {
+            let gate = sample
+                .gate
+                .map_or(String::new(), |it| format!(" if {}", id(it)));
+            let function = format!("{:?}", sample.function).to_lowercase();
+            write!(
+                out,
+                "  sample {at}: ${function} {} by {}{gate}",
+                id(sample.operand),
+                sample.cycles
+            )
+            .unwrap();
+            write!(out, ", {}", clocking(&sample.clock)).unwrap();
+            for declared in &sample.declared {
+                let signal = &scopes.signals[declared.signal.index()];
+                let value = match &declared.value {
+                    Ok(value) => value.to_string(),
+                    Err(unread) => format!("unread: {}", unread_text(unread)),
+                };
+                write!(out, ", declared {} = {value}", signal.name).unwrap();
+            }
+            writeln!(out, " at {}", place(&sample.source)).unwrap();
+        }
+        for assertion in &self.assertions {
+            let label = assertion.label.as_deref().unwrap_or("");
+            let within = match &*assertion.place {
+                "" => String::new(),
+                place => format!(" in {place}"),
+            };
+            let directive = format!("{:?}", assertion.directive).to_lowercase();
+            writeln!(
+                out,
+                "  {directive} {label}{within} at {}",
+                place(&assertion.source)
+            )
+            .unwrap();
+            writeln!(out, "    {}", clocking(&assertion.clock)).unwrap();
+            match &assertion.disable {
+                None => {}
+                Some(Disable::Written(value)) => {
+                    writeln!(out, "    disable {}", id(*value)).unwrap()
+                }
+                Some(Disable::Default(value)) => {
+                    writeln!(out, "    disable {}, by default", id(*value)).unwrap()
+                }
+                Some(Disable::Unread(unread)) => {
+                    writeln!(out, "    disable, unread: {}", unread_text(unread)).unwrap()
+                }
+            }
+            property(&assertion.property, 2, &mut out);
+            for (what, stmt) in [("pass", assertion.pass), ("fail", assertion.fail)] {
+                if stmt.is_some() {
+                    writeln!(out, "    {what} statement").unwrap();
+                }
+            }
+        }
+        out
+    }
+}
+
+fn clocking(clocking: &Clocking) -> String {
+    match clocking {
+        Clocking::Clock(clock) => {
+            let edge = clock.edge.map_or("any change", Edge::name);
+            let inferred = if clock.inferred { ", inferred" } else { "" };
+            format!("clock {edge} {}{inferred}", id(clock.signal))
+        }
+        Clocking::Missing(NoClock::Nothing) => "no clock".to_string(),
+        Clocking::Missing(NoClock::DefaultClocking) => "no clock, a default clocking".to_string(),
+        Clocking::Missing(NoClock::Unread(unread)) => {
+            format!("no clock, unread: {}", unread_text(unread))
+        }
+    }
+}
+
+fn unread_text(unread: &Unread) -> String {
+    match unread {
+        Unread::Form(form) => form.to_string(),
+        Unread::Expression(why) => match why {
+            Why::NotHardware(what) | Why::Unlowered(what) => what.to_string(),
+            Why::Unknown => "a type sema does not know".to_string(),
+            Why::Undecided => "undecided".to_string(),
+            Why::Unread(construct) => format!("unread {construct}"),
+        },
+    }
+}
+
+fn property(property: &Property, depth: usize, out: &mut String) {
+    let pad = "  ".repeat(depth + 1);
+    let mut line = |text: String| writeln!(out, "{pad}{text}").unwrap();
+    match &property.kind {
+        PropertyKind::Value(value) => line(id(*value)),
+        PropertyKind::Unsupported(unread) => line(format!("unsupported: {}", unread_text(unread))),
+        PropertyKind::Implication {
+            overlapped,
+            antecedent,
+            consequent,
+        } => {
+            line(if *overlapped { "|->" } else { "|=>" }.to_string());
+            property_pair(&[antecedent, consequent], depth + 1, out);
+        }
+        PropertyKind::Delay { lhs, cycles, rhs } => {
+            let high = cycles.high.map_or("$".to_string(), |it| it.to_string());
+            line(format!("##[{}:{high}]", cycles.low));
+            let lhs: Vec<&Property> = lhs.iter().map(|it| &**it).collect();
+            property_pair(&[lhs.as_slice(), &[rhs]].concat(), depth + 1, out);
+        }
+        PropertyKind::And(a, b) => {
+            line("and".to_string());
+            property_pair(&[a, b], depth + 1, out);
+        }
+        PropertyKind::Or(a, b) => {
+            line("or".to_string());
+            property_pair(&[a, b], depth + 1, out);
+        }
+        PropertyKind::Not(a) => {
+            line("not".to_string());
+            property_pair(&[a], depth + 1, out);
+        }
+        PropertyKind::Clocked {
+            clock,
+            property: inner,
+        } => {
+            line(format!("clocked, {}", clocking(clock)));
+            property_pair(&[inner], depth + 1, out);
+        }
+    }
+}
+
+fn property_pair(parts: &[&Property], depth: usize, out: &mut String) {
+    for part in parts {
+        property(part, depth, out);
     }
 }
 

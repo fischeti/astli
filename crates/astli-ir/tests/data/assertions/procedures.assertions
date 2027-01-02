@@ -1,0 +1,70 @@
+assertions of top at top
+  %0: 1 = clk
+  %1: 1 = a
+  %2: 1 = clk
+  %3: 1 = clk
+  %4: 1 = a
+  %5: 1 = clk
+  %6: 1 = b
+  %7: 1 = clk
+  %8: 1 = b
+  %9: 1 = clk
+  %10: 1 = clk2
+  %11: 1 = clk
+  %12: 1 = clk
+  %13: 1 = clk
+  %14: 1 = b
+  %15: 1 = clk
+  %16: 1 = clk
+  %17: 1 = b
+  assert  at 13:10
+    clock posedge %0
+      %1
+  assert  at 14:25
+    clock posedge %3
+      %4
+  assert  at 15:39
+    clock posedge %5, inferred
+      %6
+  assert  at 16:28
+    clock posedge %7, inferred
+      %8
+  assert  at 18:25
+    no clock, unread: an assertion clocked by another event than its `always`
+      unsupported: an assertion clocked by another event than its `always`
+  assert  at 19:25
+    no clock, unread: an assertion clocked by another event than its `always`
+      unsupported: an assertion clocked by another event than its `always`
+  assert  at 20:11
+    no clock, unread: an assertion in an `initial` procedure, which runs once
+      unsupported: an assertion in an `initial` procedure, which runs once
+  assert  at 21:15
+    no clock, unread: an assertion in a procedure that is no `always` or `always_ff`
+      unsupported: an assertion in a procedure that is no `always` or `always_ff`
+  assert  at 23:42
+    no clock, unread: an assertion in a procedure whose event is not one edge without `iff`
+      unsupported: an assertion in a procedure whose event is not one edge without `iff`
+  assert  at 24:32
+    no clock, unread: an assertion in a procedure whose event is not one edge without `iff`
+      unsupported: an assertion in a procedure whose event is not one edge without `iff`
+  assert  at 25:17
+    no clock, unread: an assertion in a procedure whose event is not one edge without `iff`
+      unsupported: an assertion in a procedure whose event is not one edge without `iff`
+  assert  at 27:48
+    no clock, unread: an assertion in a procedure with other timing than one event control
+      unsupported: an assertion in a procedure with other timing than one event control
+  assert  at 28:35
+    no clock, unread: an assertion in a procedure with other timing than one event control
+      unsupported: an assertion in a procedure with other timing than one event control
+  assert  at 30:41
+    no clock, unread: a clock the procedure uses besides its event
+      %14
+  assert  at 31:41
+    clock posedge %16
+      %17
+  assert  at 33:33
+    no clock, unread: an assertion under a condition or a loop
+      unsupported: an assertion under a condition or a loop
+  assert  at 34:41
+    no clock, unread: an assertion under a condition or a loop
+      unsupported: an assertion under a condition or a loop
