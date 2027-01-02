@@ -1,0 +1,231 @@
+//! Testbenches: the processes of a design that are no hardware, run beside the
+//! [`Simulator`] of what is.
+//!
+//! The word IR says which those are: an `initial`, what has a delay in it or
+//! prints, and what it is opaque for. They are translated from the typed body
+//! to steps and interpreted, with all four states; the rest is compiled as
+//! that of a design without a testbench, and has two.
+
+mod code;
+mod eval;
+mod randomize;
+mod run;
+mod translate;
+mod word;
+
+use std::io::{self, Write};
+
+use astli_ir::{Module, ModuleId, Modules};
+use astli_sema::{Bits, Elaboration, FileId, Value};
+use astli_text::Span;
+use rustc_hash::FxHashMap;
+
+use crate::flat::Written;
+use crate::{Refused, SHARED, Simulator};
+use code::{Code, CodeId};
+use run::{Link, World};
+pub use translate::LeftOut;
+use translate::{Program, When, translate};
+
+/// A testbench and the design in it.
+pub struct Testbench {
+    simulator: Simulator,
+    codes: Vec<Code>,
+    world: World,
+    /// Each process with the first variable of its instance: those before all
+    /// others, those that are then begun, and those at the end.
+    processes: [Vec<(CodeId, usize)>; 3],
+    left_out: LeftOut,
+}
+
+/// How a run came to its end.
+#[derive(Debug, Clone, PartialEq)]
+pub enum End {
+    /// By `$finish`.
+    Finished,
+    /// By `$stop`.
+    Stopped,
+    /// By `$fatal`.
+    Fatal,
+    /// Nothing was left to happen.
+    Idle,
+    /// The time that it was given is over.
+    Late,
+    /// astli can't go on.
+    Failed {
+        why: String,
+        file: FileId,
+        span: Span,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Verdict {
+    pub end: End,
+    /// How many errors were reported, by `$error`, `$fatal` or an assertion.
+    pub errors: usize,
+    /// When it ended, in seconds.
+    pub time: f64,
+}
+
+impl Verdict {
+    /// Whether it ended as a testbench should, without an error.
+    pub fn is_good(&self) -> bool {
+        self.errors == 0 && matches!(self.end, End::Finished | End::Idle | End::Stopped)
+    }
+}
+
+impl Testbench {
+    /// The testbench `top`, one of `lowered`, which are all there are of
+    /// `modules` by their ids. Its random numbers are drawn from
+    /// `seed`.
+    pub fn new(
+        elaboration: &Elaboration,
+        modules: &Modules,
+        lowered: &[Module],
+        top: ModuleId,
+        seed: u64,
+    ) -> Result<Testbench, Vec<Refused>> {
+        let Program {
+            codes,
+            modules,
+            globals,
+            far,
+            left_out,
+        } = translate(elaboration, modules, lowered, top)?;
+        if codes.is_empty() {
+            return Err(vec![Refused {
+                path: String::new(),
+                why: "nothing in it is run: it has no `initial`".to_string(),
+                source: None,
+            }]);
+        }
+        let (taps, running): (Vec<_>, Vec<_>) = (modules.into_iter())
+            .map(|it| (it.tap, (it.cells, it.processes)))
+            .unzip();
+        let mut simulator = Simulator::tapped(lowered, top, None, SHARED, &taps)?;
+        simulator.start_at_zero();
+        let design = &simulator.design;
+        let name = |module: ModuleId| {
+            &elaboration
+                .design()
+                .symbol(lowered[module.index()].definition)
+                .name
+                .text
+        };
+        let mut cells = Vec::new();
+        let mut bases = FxHashMap::default();
+        let mut links = Vec::new();
+        let mut paths = Vec::new();
+        let mut processes: [Vec<(CodeId, usize)>; 3] = Default::default();
+        for tapped in &design.tapped {
+            let base = cells.len();
+            let (values, codes) = &running[tapped.module.index()];
+            cells.extend(values.iter().cloned());
+            if values.is_empty() {
+                // Each instance begins with a variable of its own.
+                cells.push(Value::Bits(Bits::from_i64(1, false, 0)));
+            }
+            bases.insert(&*tapped.path, base);
+            paths.push((
+                base,
+                match &*tapped.path {
+                    "" => name(top).to_string(),
+                    path => format!("{}.{path}", name(top)),
+                },
+            ));
+            let module = &lowered[tapped.module.index()];
+            let tap = &taps[tapped.module.index()];
+            for (&signal, &port) in tap.reads.iter().zip(&tapped.reads) {
+                let written = tap.writes.iter().position(|&it| it == signal);
+                let (given, registers) = written.map_or((None, Vec::new()), |at| {
+                    let Written { given, registers } = &tapped.writes[at];
+                    let registers = registers
+                        .iter()
+                        .map(|&(low, state)| (low, state, simulator.width(state)));
+                    (*given, registers.collect())
+                });
+                if port.is_none() && given.is_none() && registers.is_empty() {
+                    continue;
+                }
+                let ty = module[signal].ty.clone();
+                let width = module[signal].width().expect("it has a size");
+                links.push(Link {
+                    cell: base + signal.index(),
+                    ty,
+                    port,
+                    given,
+                    registers,
+                    words: vec![0; width.div_ceil(64) as usize],
+                    is_given: false,
+                });
+            }
+            for &(code, when) in codes {
+                let of = match when {
+                    When::First => 0,
+                    When::Start => 1,
+                    When::End => 2,
+                };
+                processes[of].push((code, base));
+            }
+        }
+        let base = cells.len();
+        cells.extend(globals);
+        let mut world = World::new(cells, base, links, &codes, seed);
+        world.paths.extend(paths);
+        for tapped in &design.tapped {
+            let base = bases[&*tapped.path];
+            for (at, far) in far.iter().enumerate() {
+                if far.from != tapped.module {
+                    continue;
+                }
+                let path = match &*tapped.path {
+                    "" => far.path.to_string(),
+                    path => format!("{path}.{}", far.path),
+                };
+                if let Some(of) = bases.get(&*path) {
+                    let cell = of + far.signal.index();
+                    world.far.insert((base, at as u32), cell);
+                }
+            }
+        }
+        Ok(Testbench {
+            simulator,
+            codes,
+            world,
+            processes,
+            left_out,
+        })
+    }
+
+    /// What of it is not run.
+    pub fn left_out(&self) -> LeftOut {
+        self.left_out
+    }
+
+    /// Draws from `seed` what the source does not define: what a register holds
+    /// before its reset, and what the hardware sees of an `x`. Otherwise each
+    /// such bit is 0, as testbenches may need that were only ever run with
+    /// four states, where an `if` on an `x` is not taken.
+    pub fn undefined(&mut self, seed: u64) {
+        self.simulator.start(seed);
+        self.world.undefined = Some(seed);
+    }
+
+    /// What `$test$plusargs` looks for, each without its `+`.
+    pub fn plusargs(&mut self, plusargs: Vec<String>) {
+        self.world.plusargs = plusargs;
+    }
+
+    /// Runs it from the beginning until it ends, or for the time `until` in
+    /// seconds, and writes what it prints to `out`.
+    ///
+    /// # Errors
+    ///
+    /// If `out` can't be written to.
+    pub fn run(mut self, until: Option<f64>, out: &mut dyn Write) -> io::Result<Verdict> {
+        let [first, start, end] = &self.processes;
+        let processes = [&first[..], &start[..], &end[..]];
+        (self.world).go(&self.codes, &mut self.simulator, processes, until, out)
+    }
+}

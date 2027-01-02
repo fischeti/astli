@@ -31,6 +31,37 @@ use crate::{Port, Refused};
 /// back is a call within the one before it.
 const STACK: usize = 1 << 30;
 
+/// What a testbench does to a module: which of its nodes it runs, and so drive
+/// nothing here, and the signals these read and write.
+#[derive(Debug, Clone, Default)]
+pub struct Tap {
+    pub nodes: FxHashSet<usize>,
+    pub reads: Vec<SignalId>,
+    pub writes: Vec<SignalId>,
+}
+
+/// How a testbench reaches the signals of an instance, in the order of its
+/// module's [`Tap`].
+#[derive(Debug, Clone)]
+pub struct Tapped {
+    /// The instance, by its names from below the top down, and its module.
+    pub path: String,
+    pub module: ModuleId,
+    /// Of each it reads, where among [`Design::ports`] it is, if anything but
+    /// the testbench drives some of it.
+    pub reads: Vec<Option<usize>>,
+    pub writes: Vec<Written>,
+}
+
+/// Where a signal is that a testbench writes.
+#[derive(Debug, Clone)]
+pub struct Written {
+    /// What its value is given to, if something but hardware drives some of it.
+    pub given: Option<StateId>,
+    /// The registers that hold bits of it, each with the first of those.
+    pub registers: Vec<(u64, StateId)>,
+}
+
 #[derive(Debug)]
 pub struct Design {
     /// The first has the ports. Each other is that of a large module that is
@@ -45,6 +76,9 @@ pub struct Design {
     pub by_cycles: bool,
     /// Whether what resets a register of a unit is computed outside of it.
     pub resets_across: bool,
+    /// Each instance that a testbench taps, the outer ones first and in the
+    /// order written.
+    pub tapped: Vec<Tapped>,
 }
 
 /// A module as one graph, with all that is below it but other units.
@@ -96,6 +130,8 @@ pub enum Kind {
         /// what a latch holds while it is closed does.
         clock: Option<Id>,
         reset: Option<Held>,
+        /// Whether it is no `x` at first but 0.
+        is_two_state: bool,
     },
     /// Where logic feeds itself, what it feeds itself with. It has settled
     /// once `next` is what it holds.
@@ -209,11 +245,18 @@ fn units(modules: &[Module], top: ModuleId, least: u64, not: &FxHashSet<ModuleId
 }
 
 /// The modules in one, and how many of each there are in an array.
-fn below(module: &Module) -> impl Iterator<Item = (ModuleId, u64)> {
+pub fn below(module: &Module) -> impl Iterator<Item = (ModuleId, u64)> {
     module.instances.iter().filter_map(|it| match it.of {
-        Of::Module(id) => Some((id, it.count().unwrap_or(1))),
-        Of::Unknown(_) => None,
+        Of::Module(id) if !is_left_out(it) => Some((id, it.count().unwrap_or(1))),
+        _ => None,
     })
+}
+
+/// Whether an instance that a `bind` adds only looks at the design: most of
+/// those are checkers, whose clocked assertions are not run either.
+pub fn is_left_out(instance: &astli_ir::Instance) -> bool {
+    instance.is_bound
+        && (instance.connections.iter()).all(|it| it.direction == Some(Direction::Input))
 }
 
 /// What drives a signal.
@@ -241,6 +284,11 @@ enum By {
         connection: usize,
         low: u64,
     },
+    /// A testbench, from the signal's bit `low` up.
+    Bench {
+        signal: SignalId,
+        low: u64,
+    },
 }
 
 /// What is made of a value: `None` while it is being made.
@@ -248,6 +296,8 @@ type Made = FxHashMap<(At, ValueId, Range<u64>), Option<Id>>;
 
 struct Flat<'m> {
     modules: &'m [Module],
+    /// Of each module, if there is a testbench.
+    taps: &'m [Tap],
     /// The values asked for by some of their bits, though they compute.
     by_bits: &'m FxHashSet<(ModuleId, ValueId)>,
     /// Those that would have to be for what feeds itself not to.
@@ -271,6 +321,8 @@ struct Flat<'m> {
     here: Making,
     at: usize,
     made: Made,
+    /// What a testbench gives each signal of an instance that it writes.
+    given: FxHashMap<(usize, SignalId), StateId>,
     /// The register that each node of an instance is.
     registers: FxHashMap<(usize, usize), StateId>,
     /// Those whose next value is not made yet.
@@ -282,12 +334,14 @@ struct Flat<'m> {
 }
 
 /// The design below `top`, whose input `clock` is not one of its ports, with
-/// a unit for each module that saves `least` values.
+/// a unit for each module that saves `least` values. What a testbench does to
+/// each module is in `taps`, which is empty if there is none.
 pub fn flatten(
     modules: &[Module],
     top: ModuleId,
     clock: Option<&str>,
     least: u64,
+    taps: &[Tap],
 ) -> Result<Design, Vec<Refused>> {
     let module = &modules[top.index()];
     let named = |clock: &str| {
@@ -311,13 +365,14 @@ pub fn flatten(
             // that others make, so that one flattened for it costs nothing.
             let mut by_bits = FxHashSet::default();
             let mut by_cycles = clock.is_some();
-            let mut no_units = FxHashSet::default();
+            let mut no_units = above_tapped(modules, taps);
             loop {
                 let (mut looped, mut no) = (Vec::new(), Vec::new());
                 let only = clock.filter(|_| by_cycles);
                 let are_units = units(modules, top, least, &no_units);
                 let flat = Flat::new(
                     modules,
+                    taps,
                     top,
                     only,
                     &by_bits,
@@ -350,8 +405,10 @@ fn width(module: &Module, signal: SignalId) -> u64 {
 }
 
 impl<'m> Flat<'m> {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         modules: &'m [Module],
+        taps: &'m [Tap],
         top: ModuleId,
         clock: Option<SignalId>,
         by_bits: &'m FxHashSet<(ModuleId, ValueId)>,
@@ -361,6 +418,7 @@ impl<'m> Flat<'m> {
     ) -> Flat<'m> {
         let mut flat = Flat {
             modules,
+            taps,
             by_bits,
             looped,
             are_units,
@@ -375,6 +433,7 @@ impl<'m> Flat<'m> {
             here: Making::new(0),
             at: 0,
             made: Made::default(),
+            given: FxHashMap::default(),
             registers: FxHashMap::default(),
             open: Vec::new(),
             open_outputs: Vec::new(),
@@ -413,12 +472,15 @@ impl<'m> Flat<'m> {
             unit,
         });
         if self.drivers[module.id.index()].is_none() {
-            self.drivers[module.id.index()] = Some(drivers(module));
+            let tap = self.taps.get(module.id.index());
+            self.drivers[module.id.index()] = Some(drivers(module, tap));
             self.judge(module, at);
         }
         for (place, instance) in module.instances.iter().enumerate() {
             let mut children = Vec::new();
-            if let Of::Module(of) = instance.of {
+            if let Of::Module(of) = instance.of
+                && !is_left_out(instance)
+            {
                 let each = 0..instance.count().unwrap_or(1);
                 children.extend(each.map(|element| self.below(of, (at, place, element), unit)));
             }
@@ -491,7 +553,11 @@ impl<'m> Flat<'m> {
         if (module.values.iter()).any(|it| it.width > u64::from(u32::MAX)) {
             self.refuse(at, None, "a value of more than 2^32 bits");
         }
-        for node in &module.nodes {
+        let run = self.taps.get(module.id.index()).map(|it| &it.nodes);
+        for (place, node) in module.nodes.iter().enumerate() {
+            if run.is_some_and(|it| it.contains(&place)) {
+                continue;
+            }
             // Whatever else is not lowered matters where something reads it.
             if let NodeKind::Opaque(it) = node.kind
                 && node.uses.writes_beyond
@@ -499,7 +565,7 @@ impl<'m> Flat<'m> {
                 self.refuse(at, Some(it.source), opaque(it.why));
             }
         }
-        for instance in &module.instances {
+        for instance in module.instances.iter().filter(|it| !is_left_out(it)) {
             let source = Some(instance.source);
             match &instance.of {
                 Of::Unknown(name) => {
@@ -546,6 +612,7 @@ impl<'m> Flat<'m> {
                 value,
             });
         }
+        let reads = self.tap_reads(&mut ports);
         loop {
             if self.is_unfit {
                 return None;
@@ -574,6 +641,14 @@ impl<'m> Flat<'m> {
         if !self.refused.is_empty() {
             return Some(Err(self.refused));
         }
+        let tapped = (reads.into_iter())
+            .map(|(instance, reads)| Tapped {
+                path: self.path(instance),
+                module: self.instances[instance].module.id,
+                reads,
+                writes: self.tap_writes(instance),
+            })
+            .collect();
         let clock = pulsed.and_then(|it| self.here.inputs.get(&(Phase::Low, it, 0..1)).copied());
         self.units[0] = self.here;
         let units: Vec<Unit> = self.units.into_iter().map(Making::made).collect();
@@ -583,7 +658,63 @@ impl<'m> Flat<'m> {
             ports,
             clock,
             by_cycles: self.clock.is_some(),
+            tapped,
         }))
+    }
+
+    /// Each instance that is tapped, and where among `ports`, to which they
+    /// are added, the signals are that the testbench reads of it.
+    fn tap_reads(&mut self, ports: &mut Vec<Port>) -> Vec<(usize, Vec<Option<usize>>)> {
+        let mut tapped = Vec::new();
+        for instance in 0..self.instances.len() {
+            let module = self.instances[instance].module;
+            let Some(tap) = self.taps.get(module.id.index()).filter(|it| it.is_any()) else {
+                continue;
+            };
+            let at = At {
+                phase: Phase::Low,
+                instance,
+            };
+            let reads = tap.reads.iter().map(|&signal| {
+                let drivers = self.drivers[module.id.index()].as_ref();
+                let of = &drivers.expect("it has an instance")[signal.index()];
+                let port = module.ports.get(signal.index());
+                let is_given = port.is_some_and(|it| it.direction == Direction::Input)
+                    && self.instances[instance].parent.is_some();
+                let is_driven = (of.each.iter()).any(|it| !matches!(it.by, By::Bench { .. }));
+                if !is_given && !is_driven {
+                    return None;
+                }
+                let width = width(module, signal);
+                let value = self.signal(at, signal, 0..width);
+                ports.push(Port {
+                    name: module[signal].name.to_string(),
+                    width: width as u32,
+                    input: false,
+                    value,
+                });
+                Some(ports.len() - 1)
+            });
+            tapped.push((instance, reads.collect()));
+        }
+        tapped
+    }
+
+    /// What holds each signal of `instance` that the testbench writes.
+    fn tap_writes(&self, instance: usize) -> Vec<Written> {
+        let module = self.instances[instance].module.id.index();
+        let drivers = self.drivers[module].as_ref().expect("it has an instance");
+        let writes = self.taps[module].writes.iter().map(|&signal| {
+            let registers = drivers[signal.index()].each.iter().filter_map(|it| {
+                let By::Node(node) = it.by else { return None };
+                let register = self.registers.get(&(instance, node))?;
+                Some((it.bits.start, *register))
+            });
+            let given = self.given.get(&(instance, signal)).copied();
+            let registers = registers.collect();
+            Written { given, registers }
+        });
+        writes.collect()
     }
 
     fn add_state(&mut self, state: Option<State>) -> StateId {
@@ -596,6 +727,8 @@ impl<'m> Flat<'m> {
         let module = self.instances[instance].module;
         let node = &module.nodes[node];
         let at = |phase| At { phase, instance };
+        let mut written = node.uses.writes.iter();
+        let is_two_state = written.all(|it| !module[it.signal].ty.four_state());
         let (clock, edge, enable, data, reset) = match node.kind {
             NodeKind::Reg {
                 clock,
@@ -610,6 +743,7 @@ impl<'m> Flat<'m> {
                     next: self.open_latch(at(Phase::Low), state, enable, data, bits),
                     clock: None,
                     reset: None,
+                    is_two_state,
                 };
             }
             _ => unreachable!("only a register or a latch is open"),
@@ -664,6 +798,7 @@ impl<'m> Flat<'m> {
             next,
             clock: is_looked_at.then_some(before),
             reset,
+            is_two_state,
         }
     }
 
@@ -831,6 +966,20 @@ impl<'m> Flat<'m> {
                 connection,
                 low,
             } => return self.output(at, instance, connection, low + bits.start..low + bits.end),
+            By::Bench { signal, low } => {
+                let width = width(module, signal) as u32;
+                let state = match self.given.get(&(at.instance, signal)) {
+                    Some(&state) => state,
+                    None => {
+                        let kind = Kind::Input;
+                        let state = self.add_state(Some(State { width, kind }));
+                        self.given.insert((at.instance, signal), state);
+                        state
+                    }
+                };
+                let whole = self.here.graph.state(state, width);
+                return self.cut(whole, low + bits.start..low + bits.end);
+            }
             By::Node(node) => match module.nodes[node].kind {
                 NodeKind::Assign(value) => return self.value(at, value, bits),
                 NodeKind::Latch { enable, data } => {
@@ -1260,8 +1409,34 @@ fn resets_across(units: &[Unit]) -> bool {
     })
 }
 
-/// What drives each signal of `module`.
-fn drivers(module: &Module) -> Vec<Drivers> {
+impl Tap {
+    /// Whether the testbench has anything to do with the module.
+    pub fn is_any(&self) -> bool {
+        !(self.nodes.is_empty() && self.reads.is_empty() && self.writes.is_empty())
+    }
+}
+
+/// The modules that are tapped or have one that is below them. What is in a
+/// unit can't be reached from outside.
+fn above_tapped(modules: &[Module], taps: &[Tap]) -> FxHashSet<ModuleId> {
+    let tapped = modules.iter().zip(taps).filter(|(_, tap)| tap.is_any());
+    let mut above: FxHashSet<ModuleId> = tapped.map(|(module, _)| module.id).collect();
+    loop {
+        let before = above.len();
+        for module in modules {
+            if before > 0 && below(module).any(|(of, _)| above.contains(&of)) {
+                above.insert(module.id);
+            }
+        }
+        if above.len() == before {
+            return above;
+        }
+    }
+}
+
+/// What drives each signal of `module`: of those a testbench writes it drives
+/// the bits that nothing else does.
+fn drivers(module: &Module, tap: Option<&Tap>) -> Vec<Drivers> {
     let mut drivers = vec![Drivers::default(); module.signals.len()];
     let mut add = |part: &astli_ir::Part, by: By| {
         let bits = match &part.bits {
@@ -1273,7 +1448,7 @@ fn drivers(module: &Module) -> Vec<Drivers> {
         has
     };
     for (place, node) in module.nodes.iter().enumerate() {
-        if node.kind == NodeKind::Simulation {
+        if node.kind == NodeKind::Simulation || tap.is_some_and(|it| it.nodes.contains(&place)) {
             continue;
         }
         for part in &node.uses.writes {
@@ -1300,6 +1475,26 @@ fn drivers(module: &Module) -> Vec<Drivers> {
         of.each.sort_by_key(|it| it.bits.start);
         let mut next_to = of.each.windows(2);
         of.clash = next_to.any(|it| it[0].bits.end > it[1].bits.start);
+    }
+    for &signal in tap.iter().flat_map(|it| &it.writes) {
+        let each = &mut drivers[signal.index()].each;
+        let mut left = Vec::new();
+        let mut low = 0;
+        let end = width(module, signal);
+        for bits in each
+            .iter()
+            .map(|it| it.bits.clone())
+            .chain(std::iter::once(end..end))
+        {
+            if low < bits.start {
+                let by = By::Bench { signal, low };
+                let bits = low..bits.start;
+                left.push(Driver { bits, by });
+            }
+            low = low.max(bits.end);
+        }
+        each.extend(left);
+        each.sort_by_key(|it| it.bits.start);
     }
     drivers
 }

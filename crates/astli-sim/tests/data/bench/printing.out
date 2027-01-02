@@ -1,0 +1,23 @@
+[  5] [5] [    5] [5    ]
+[        -42] [-42] [ffffffd6] [5]
+[03a] [000000111010] [005] [05]
+[text] [      text] [text      ] [A]
+[1.500000] [2.2] [    3.14] [1.234568e+04]
+[%] [                   0] [0]
+no format   5 then         -42
+  5         -42
+
+one line
+05
+1001
+5-x
+5-x
+display 0
+strobe 1
+123                  123 1
+1.23 ns|     1.23 ns
+top.i_sub
+2230 ps
+top.gen_sub[0].i_inner
+top.gen_sub[1].i_inner
+Idle, 0 errors

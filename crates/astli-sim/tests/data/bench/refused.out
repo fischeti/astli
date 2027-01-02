@@ -1,0 +1,3 @@
+line 9: the testbench can't be run: this expression, in `top`
+line 12: the testbench can't be run: an associative array, in `top`
+line 13: the testbench can't be run: an `always` that never waits, in `top`

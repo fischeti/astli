@@ -1,7 +1,8 @@
 # The simulator
 
 > **Status:** a design runs through Cranelift or C, whatever its clocks are,
-> with its inputs set by a program that calls it; the rest is designed (M23 in
+> with its inputs set by a program that calls it or, through Cranelift, by a
+> testbench without classes; the rest is designed (M23 in
 > [`plan.md`](plan.md#5-milestones)). It is an experiment: no command and no
 > published crate depends on it, and no release waits for it (V1).
 
@@ -34,10 +35,13 @@ typed body ─▶ testbench processes
 | V10 | A recording holds the inputs, and each register and memory row that changes. Every other signal is computed from it when somebody asks. The questions, a signal's value over a range or the first cycle a condition holds, are a command's output before they are a waveform file | What changed is known at the clock edge already, so recording cost 5% where Verilator's waveforms cost a factor of four. A test's reader, a person or an agent, mostly has one question. |
 | V11 | Held to Verilator: the outputs of a module agree in every cycle of random input, on the designs that hold the word IR. The aim for speed is Verilator's, on long runs too | A simulator that is quick and wrong is worse than none. |
 | V12 | One clock is a special case, found, and any other design looks at its clocks for edges, as often as one changes another | It costs the special case nothing: which registers an edge loads is computed with the rest, once a cycle. The general one gives what a simulator with an event queue does, without the queue. A clock that nothing else reads has nothing computed again where it changes, which is worth a quarter of the speed on serial_link. |
+| V13 | A testbench is what the word IR has no hardware for, and it is interpreted: its typed body is translated once to a list of steps, which has all four states | In a block's test the building is what takes long, and the list is there in a few milliseconds. It is also what a compiler would start from, which follows if a testbench takes more than a tenth of a long run. The values and operators are those sema evaluates constants with, so that an operator means the same in a parameter and in a test. |
+| V14 | What can't be run is an error before the run starts, at its place in the source. Assertions of more than one point in time, and checkers that a `bind` adds, are the exception: they are left out and counted | A test that quietly does less than it says is worth nothing. But many modules hold such assertions, and a test without them still checks its own results. |
+| V15 | In a testbench's run what the source does not define is 0, unless a seed is asked for (V2) | Testbenches are mostly written for four states, where an `if` on an `x` is not taken and a reset that falls from an `x` is an edge. From 0 such a test does what it does there, and with a random start some never begin. |
 
-Testbench support grows as tests need it: processes that wait, delays, tasks,
-`fork`, queues, simple classes and `$display` first; UVM and a constraint
-solver are not planned.
+Testbench support grows as tests need it. Classes, `virtual` interfaces,
+mailboxes and `randomize` of an object come next; UVM and a constraint solver
+are not planned.
 
 ## What is built
 
@@ -129,10 +133,42 @@ module. One that only looks into other modules, as those that print a trace do,
 is left out.
 
 Its tests hold every operation to the constant the word IR folds it to, whole
-modules to Verilator, which reads them as `elab --verilog` prints them, and the
-C to what Cranelift's code gives from the same start.
+modules to Verilator, which reads them as `elab --verilog` prints them, the C
+to what Cranelift's code gives from the same start, and what small testbenches
+print to what they print in Verilator.
 `cargo run --release -p astli-sim --example simulate` runs a filelist, and
 `scripts/sim-bench.py` measures it beside Verilator.
+
+### Testbenches
+
+A testbench's processes are the nodes that the word IR is opaque for or that
+only simulation runs: each `initial`, what has a delay or prints, and a
+continuous assignment that does not lower. Nobody marks them, and what lowers
+beside them in the same module is compiled like the rest.
+
+A process is its variables and its place in the list of steps. To wait is to
+stop there, a `fork` starts another, and a task is a list that is called, so
+none needs a thread. It may print, draw random numbers, use queues, strings
+and unpacked structs, and read or write a signal of an instance below its
+module by name. `std::randomize` has no solver behind it: what the constraints
+say of the range of a variable is kept to, and the rest is drawn until it
+holds, 10,000 times at most.
+
+The design gets an output for each signal a process reads, and an input, or the
+register itself, for each it writes. An `x` is a 0 there. At one point in time:
+
+1. The processes that are ready run until each waits. What they write with `=`
+   the others see at once.
+2. The design is computed, as far as something changed, up to where it knows
+   which clocks have an edge.
+3. The processes that wait for an edge or a change run. They still read what
+   the registers held before.
+4. The registers load, and what was written with `<=` is taken on.
+5. Again from 1, until nothing changes. Then `$strobe` prints, and time goes on
+   to where the next process waits.
+
+Which of two processes that wait for one signal runs first is open in the
+standard, and here it is the one that began to wait first.
 
 ## Measured
 
@@ -180,11 +216,19 @@ the four CVA6 at 50 kHz, and Verilator at 53. Code grows with the different
 modules, not with their instances: the 48 Snitch clusters of Occamy are ready
 after 1.7 s, and run at 0.2 kHz on one thread.
 
+Of the 27 testbenches of `common_cells` 17 run to their end, and eight of the
+others need classes or a mailbox. Each is ready after 0.03 s at most, where
+Verilator takes 5 to 6 s to build one on four cores. Verilator runs 10 of them
+to their end too, and nine have the same result in both. In the tenth, for
+`cc_clk_mux_glitch_free`, a reset that begins at 0 is no edge in Verilator and
+falls from an `x` here, after which the testbench reports one error. Most run
+for less than 0.2 s, and the longest two for 7 and 9 s.
+
 ## Steps
 
 What is built is above. What follows, in this order:
 
-1. Testbench processes, and with them `--sim astli` as a preview (V1).
+1. `--sim astli` as a preview (V1), then classes and what comes with them.
 2. The recording and its questions.
 3. Threads for clusters, then vector lanes.
 4. Four-state values.

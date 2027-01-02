@@ -2,6 +2,7 @@
 //! the word IR folds it to, and for whole modules, by the tests whose names
 //! begin with `verilator_`, to Verilator.
 
+mod bench;
 mod operations;
 mod verilator;
 

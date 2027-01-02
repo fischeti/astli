@@ -1,0 +1,15 @@
+1 fast
+3 slow
+3 join
+4 fast
+4 join_any
+6 slow
+6 wait fork
+8 beside
+9 beside
+9 join_none
+10 beside
+12 first
+32 disabled
+32 nothing to join
+Idle, 0 errors

@@ -1196,6 +1196,53 @@ a second driver that only may be one. An `extern` declaration says the
 directions of a module's ports. **Where** `astli-ir/src/clocks.rs`
 (`Walk::step`)
 
+## The simulator
+
+It is an experiment ([`sim.md`](sim.md)), so these are where it stands rather
+than where it stays. What is not there is refused before a run starts, at its
+place in the source.
+
+### A testbench has no classes, mailboxes or associative arrays
+
+Nor has it `virtual` interfaces, semaphores, `force`, clocking blocks, or a
+call of a task in another module. **Revisit** next: they are the third part of
+testbench support. **Where** `astli-sim/src/bench/translate.rs`
+
+### A name reaches down from a module, not up or to what is no signal
+
+`i_dut.state_q` is found, as is `gen_lane[1].i_lane.count`. A name that begins
+above its module, and a variable that a task or a block of another module
+declares, are not. **Revisit when** a testbench reads one.
+**Where** `astli-sim/src/bench/translate.rs`
+
+### `std::randomize` gives up on constraints that draws rarely meet
+
+It knows the range that a comparison gives a variable, and tries 10,000 draws
+for the rest. Then the run ends and says so. An `if`, a `dist` or a `solve` in
+a constraint is refused. **Revisit when** a testbench needs them: a solver is a
+large dependency. **Where** `astli-sim/src/bench/randomize.rs`
+
+### Clocked assertions and bound checkers are left out
+
+A run says how many. A bound instance is taken for a checker if it has only
+inputs. Most hold clocked assertions, or are written for a formal tool and use
+what a simulator can't run. **Revisit when** the word IR lists the assertions
+of a module. **Where** `astli-sim/src/bench/translate.rs`,
+`astli-sim/src/flat.rs`
+
+### The hardware gets a 0 for each `x` and `z`
+
+Nor does it give one back: a register is 0 until its reset, or random if a seed
+is asked for. A testbench that checks that an output is `x` fails.
+**Revisit when** the simulator has four states (V2 in `sim.md`).
+**Where** `astli-sim/src/bench/run.rs`
+
+### An initial value written with an `x` in hardware is not kept
+
+`logic [3:0] q = 4'bxx01` that no process writes reads as a constant whose `x`
+bits are 0, also in a testbench's own module. **Revisit** with four states.
+**Where** `astli-sim/src/flat.rs`
+
 ## Packages
 
 ### HTTPS needs a CPU from about 2013, unless built with `aws-lc-rs`
