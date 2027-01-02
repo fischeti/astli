@@ -3,7 +3,7 @@ class base
   parameter N: int = 2
   var items: T [N]
   function new: implicit
-class shape
+interface class shape
   pure virtual function area: int
 class square extends base(byte, 4) implements shape
   local var side: int

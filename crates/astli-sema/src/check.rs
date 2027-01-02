@@ -15,7 +15,7 @@ use crate::hir::*;
 use crate::resolve::{Resolution, Searched};
 use crate::types::{Packed, Shape, StructTy, Ty};
 use crate::value::Literal;
-use crate::{bind, diagnostics, drivers, typing, unread};
+use crate::{bind, classes, diagnostics, drivers, typing, unread};
 
 /// The errors `file` of the design holds, in the order of the file: a name
 /// declared nowhere, or only below its use, or twice in one scope, a
@@ -26,7 +26,8 @@ use crate::{bind, diagnostics, drivers, typing, unread};
 /// wait where it may not stand, a variable driven
 /// twice, a value whose type does not convert to where it is given, an
 /// operand its operator does not take, a hierarchical name, a net or a
-/// variable where a constant is needed.
+/// variable where a constant is needed, a class that does not define what
+/// it has to.
 ///
 /// It reports only what it is sure of. Whatever sema cannot see into, it
 /// concludes nothing from, and says so once, where it stands: a region it
@@ -466,6 +467,7 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
         reached,
         built.is_some(),
     ));
+    found.extend(classes::classes(design, file, built));
     found.extend(unread::regions(design, file, built));
 
     found.sort_by_key(|diagnostic| (diagnostic.at.src_id, diagnostic.at.start, diagnostic.code));

@@ -209,6 +209,19 @@ impl<'a> Walk<'a> {
         // Each before its operands, the order two found at one place are
         // told in.
         for (_, expr) in body.exprs().rev().filter(|(_, it)| !it.stands.beside) {
+            if let Ty::Class(ty) = &expr.ty
+                && self.hir().constructs(expr.hir).is_some()
+            {
+                let class = self.elaboration.design().symbol(ty.class);
+                if let SymbolKind::Class(Class {
+                    qualifier: Some(qualifier),
+                    ..
+                }) = class.kind
+                {
+                    let at = self.hir()[expr.hir].span;
+                    self.report(diagnostics::abstract_object(&ty.name, qualifier, at));
+                }
+            }
             match expr.kind {
                 typed::ExprKind::Binary { op, lhs, rhs } => self.binary(op, &body[lhs], &body[rhs]),
                 typed::ExprKind::Unary { op, operand } => {

@@ -232,7 +232,9 @@ impl Printer<'_> {
                         format!(" implements {}", list(types))
                     }
                 };
-                self.line(format_args!("class {name}{extends}{implements}"));
+                let qualifier =
+                    (class.qualifier).map_or_else(String::new, |it| format!("{} ", spelling(it)));
+                self.line(format_args!("{qualifier}class {name}{extends}{implements}"));
                 self.nested(|printer| printer.members(class.scope));
             }
             SymbolKind::Constraint(body) => {

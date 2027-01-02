@@ -1,7 +1,7 @@
 //! What `check` reports: errors the standard defines, and only where sema
 //! is sure of them.
 
-use astli_syntax::SyntaxKind::{self, OUTPUT_KW};
+use astli_syntax::SyntaxKind::{self, INTERFACE_KW, OUTPUT_KW};
 use astli_text::{Code, Diagnostic, Span};
 
 use crate::elab::Elaboration;
@@ -85,6 +85,25 @@ pub const MIXED_ARGUMENTS: Code = Code("mixed-arguments");
 
 /// A name declared twice in one scope.
 pub const DECLARED_TWICE: Code = Code("declared-twice");
+
+/// An object of a class that is `virtual` or an interface class; or a class
+/// that is neither, and declares or inherits what it gives no body.
+pub const ABSTRACT_CLASS: Code = Code("abstract-class");
+
+/// A method or a constraint declared `extern`, whose body stands nowhere.
+pub const MISSING_BODY: Code = Code("missing-body");
+
+/// A method of a name every class has one of, which none may replace.
+pub const BUILT_IN_METHOD: Code = Code("built-in-method");
+
+/// A `randc` variable in a constraint that only takes `rand` ones.
+pub const INVALID_RANDC: Code = Code("invalid-randc");
+
+/// `C::name`, where `C` has parameters, outside `C`.
+pub const UNSPECIALIZED_CLASS: Code = Code("unspecialized-class");
+
+/// A forward typedef of a type its scope does not declare.
+pub const UNDEFINED_TYPE: Code = Code("undefined-type");
 
 /// A net written by a procedure, which only a variable may be.
 pub const PROCEDURAL_NET_ASSIGNMENT: Code = Code("procedural-net-assignment");
@@ -465,6 +484,92 @@ pub(crate) fn declared_twice(name: &str, at: Span, first: Span) -> Diagnostic {
         format!("`{name}` is declared twice in one scope"),
     )
     .label(first, "first declared here")
+}
+
+pub(crate) fn abstract_object(class: &str, qualifier: SyntaxKind, at: Span) -> Diagnostic {
+    let what = match qualifier {
+        INTERFACE_KW => "an interface class",
+        _ => "a `virtual` class",
+    };
+    Diagnostic::error(
+        ABSTRACT_CLASS,
+        at,
+        format!("`{class}` is {what}, which has no objects"),
+    )
+    .note("construct an object of a class that extends or implements it")
+}
+
+pub(crate) fn pure_in_concrete(class: &str, member: &Name) -> Diagnostic {
+    let name = &member.text;
+    Diagnostic::error(
+        ABSTRACT_CLASS,
+        member.span,
+        format!("`{name}` is `pure`, which only a `virtual` class declares"),
+    )
+    .note(format!("`{class}` is not `virtual`"))
+}
+
+/// `class` inherits `member` from `from`, where it is declared `pure`.
+pub(crate) fn left_pure(class: &Name, member: &str, from: &str) -> Diagnostic {
+    let name = &class.text;
+    Diagnostic::error(
+        ABSTRACT_CLASS,
+        class.span,
+        format!("`{name}` does not define `{member}`, which `{from}` declares `pure`"),
+    )
+    .note(format!(
+        "define `{member}` in `{name}`, or declare the class `virtual`"
+    ))
+}
+
+pub(crate) fn missing_body(class: &str, member: &Name) -> Diagnostic {
+    let name = &member.text;
+    Diagnostic::error(
+        MISSING_BODY,
+        member.span,
+        format!("`{name}` is `extern` and has no body"),
+    )
+    .note(format!(
+        "its body is written `{class}::{name}`, after the class and in the same scope"
+    ))
+}
+
+pub(crate) fn built_in_method(method: &Name) -> Diagnostic {
+    let name = &method.text;
+    Diagnostic::error(
+        BUILT_IN_METHOD,
+        method.span,
+        format!("`{name}` is a method of every class, which none can replace"),
+    )
+}
+
+pub(crate) fn invalid_randc(name: &str, at: Span) -> Diagnostic {
+    Diagnostic::error(
+        INVALID_RANDC,
+        at,
+        format!("`{name}` is `randc`, where only a `rand` variable may stand"),
+    )
+    .note("a `randc` variable takes no `dist`, `soft` or `solve … before`")
+}
+
+pub(crate) fn unspecialized_class(class: &str, name: &str, at: Span) -> Diagnostic {
+    Diagnostic::error(
+        UNSPECIALIZED_CLASS,
+        at,
+        format!("`{class}` has parameters, which `{class}::{name}` does not give"),
+    )
+    .note(format!(
+        "`{class}#()::{name}` names it with the parameters' defaults"
+    ))
+}
+
+pub(crate) fn undefined_type(name: &Name) -> Diagnostic {
+    Diagnostic::error(
+        UNDEFINED_TYPE,
+        name.span,
+        format!("`{}` is announced and never defined", name.text),
+    )
+    .note("the scope of a forward `typedef` has to define the type")
 }
 
 /// `direction` is a port's, or `None` for a net declared as one.
