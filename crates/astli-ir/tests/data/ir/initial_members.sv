@@ -1,7 +1,8 @@
 // A member of an unpacked struct may be declared with a value. A variable that
 // has none of its own starts with it, but not a net, nor a variable that is
-// given a value. Verilator 5.032 does not read these, so an output left
-// floating keeps the module from being compared.
+// given a value. An unpacked union's value is the bits its members share.
+// Verilator 5.032 does not read these, so an output left floating keeps the
+// module from being compared.
 package pkg;
   parameter int Id = 9;
   typedef struct {
@@ -19,6 +20,14 @@ package pkg;
     changed.free = free;
     changed.pairs[1].a = 8'h11;
   endfunction
+  typedef union {
+    logic [3:0] low;
+    logic [7:0] all;
+  } shared_t;
+  function automatic shared_t written(logic [7:0] all);
+    written.all = all;
+  endfunction
+  parameter shared_t Written = written(8'h8c);
 endpackage
 
 module top
@@ -44,6 +53,9 @@ module top
   nested_t result;
   assign result = changed(d[3:0]);
   assign called = {result.id, result.pairs[0].a ^ result.pairs[1].a};
+  shared_t whole;
+  assign whole = Written;
+  wire [3:0] low = Written.low;
   always_comb begin
     automatic nested_t first;
     if (d[0]) first.id = d[7:4];

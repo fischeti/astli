@@ -732,10 +732,11 @@ attribute's value is no site, so an editor neither finds nor renames it.
 **Revisit when** a reader of the HIR honours one of them. **Where**
 `astli-sema/src/lower.rs` (`Lower::attributes`)
 
-### Associative arrays and unpacked unions have no value
+### Associative arrays and some unpacked unions have no value
 
-A constant computed from one is unknown, and so is what a constant function
-that declares an associative array returns ([S21](sema.md#decisions),
+An associative array has none, nor has an unpacked union with a member that is
+not packed. A constant computed from one is unknown, and so is what a constant
+function that declares an associative array returns ([S21](sema.md#decisions),
 [S85](sema.md#decisions)); a dynamic array or a queue is known, but a
 constant function does not write one of its elements, nor change a queue
 held in another, and of its methods only `size()` and those that add and

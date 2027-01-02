@@ -13,6 +13,8 @@ module top at top
   var u: pair_t
   var nested: nested_t
   var result: nested_t
+  var whole: shared_t
+  net low: logic [3:0]
   net ignored: net_t
   var given: pair_t
   var registered: pair_t
@@ -44,109 +46,115 @@ module top at top
   %23: 8 = result[31:24]
   %24: 8 = xor %22 %23
   %25: 12 = concat %21 %24
-  %26: 4 = 4'd9
-  %27: 1 = d[0]
-  %28: 4 = d[7:4]
-  %29: 4 = mux %27 %28 %26
-  %30: 8 = 8'd90
-  %31: 12 = concat %29 %30
-  %32: 1 = d[0]
-  %33: 16 = 16'd513
-  %34: 8 = given[7:0]
-  %35: 8 = given[15:8]
-  %36: 8 = xor %34 %35
-  %37: 1 = clk
-  %38: 8 = d
-  %39: 8 = registered[7:0]
-  %40: 8 = memory[7:0]
-  %41: 8 = memory[15:8]
-  %42: 8 = xor %40 %41
-  %43: 8 = half[7:0]
-  %44: 8 = half[15:8]
-  %45: 8 = xor %43 %44
-  %46: 8 = d
-  %47: 8 = 8'd90
-  %48: 8 = 8'd90
+  %26: 8 = 8'd140
+  %27: 4 = 4'd12
+  %28: 4 = 4'd9
+  %29: 1 = d[0]
+  %30: 4 = d[7:4]
+  %31: 4 = mux %29 %30 %28
+  %32: 8 = 8'd90
+  %33: 12 = concat %31 %32
+  %34: 1 = d[0]
+  %35: 16 = 16'd513
+  %36: 8 = given[7:0]
+  %37: 8 = given[15:8]
+  %38: 8 = xor %36 %37
+  %39: 1 = clk
+  %40: 8 = d
+  %41: 8 = registered[7:0]
+  %42: 8 = memory[7:0]
+  %43: 8 = memory[15:8]
+  %44: 8 = xor %42 %43
+  %45: 8 = half[7:0]
+  %46: 8 = half[15:8]
+  %47: 8 = xor %45 %46
+  %48: 8 = d
   %49: 8 = 8'd90
   %50: 8 = 8'd90
-  %51: 8 = d
-  %52: 1 = clk
-  %53: 1 = d[0]
-  %54: 8 = d
-  %55: 8 = not %54
-  %56: 8 = mux %53 %55 %51
-  opaque: assign at 34:10
+  %51: 8 = 8'd90
+  %52: 8 = 8'd90
+  %53: 8 = d
+  %54: 1 = clk
+  %55: 1 = d[0]
+  %56: 8 = d
+  %57: 8 = not %56
+  %58: 8 = mux %55 %57 %53
+  opaque: assign at 43:10
     writes floating
-  assign %47: initial value at 35:10
+  assign %49: initial value at 44:10
     writes u[7:0]
-  assign %0: assign at 36:10
+  assign %0: assign at 45:10
     reads d
     writes u[15:8]
-  assign %1: assign at 37:10
+  assign %1: assign at 46:10
     reads u[7:0]
     writes kept_o
-  simulation: initial value at 39:12
+  simulation: initial value at 48:12
     writes nested[3:0], nested[15:8], nested[31:24], nested[43:40]
-  assign %4: assign at 40:10
+  assign %4: assign at 49:10
     reads d[3:0]
     writes nested[7:4]
-  assign %7: assign at 41:10
+  assign %7: assign at 50:10
     reads d
     writes nested[23:8]
-  assign %14: assign at 42:10
+  assign %14: assign at 51:10
     reads nested[3:0], nested[31:24], nested[43:40]
     writes nested_o
-  simulation: initial value at 44:12
+  simulation: initial value at 53:12
     writes result[3:0], result[15:8], result[31:24], result[43:40]
-  assign %20: assign at 45:10
+  assign %20: assign at 54:10
     reads d[3:0]
     writes result
-  assign %25: assign at 46:10
+  assign %25: assign at 55:10
     reads result[3:0], result[15:8], result[31:24]
     writes called
-  assign %31: always_comb at 47:3
+  assign %26: assign at 57:10
+    writes whole
+  assign %27: assign at 58:14
+    writes low
+  assign %33: always_comb at 59:3
     reads d[0], d[7:4]
     writes block_o
-  assign %32: assign at 54:10
+  assign %34: assign at 66:10
     reads d[0]
     writes ignored[1]
-  assign %33: initial value at 56:10
+  assign %35: initial value at 68:10
     writes given
-  assign %36: assign at 57:10
+  assign %38: assign at 69:10
     reads given
     writes given_o
-  simulation: initial value at 59:10
+  simulation: initial value at 71:10
     writes registered[7:0]
-  reg posedge %37 %38: always_ff at 60:3
+  reg posedge %39 %40: always_ff at 72:3
     reads clk, d
     writes registered[7:0]
-  assign %39: assign at 61:10
+  assign %41: assign at 73:10
     reads registered[7:0]
     writes registered_o
-  assign %50: initial value at 63:10
+  assign %52: initial value at 75:10
     writes memory[23:16]
-  simulation: always at 64:3
-  reg posedge %52 %56: always at 65:3
+  simulation: always at 76:3
+  reg posedge %54 %58: always at 77:3
     reads clk, d
     writes memory[15:8]
-  assign %42: assign at 66:10
+  assign %44: assign at 78:10
     reads memory[15:0]
     writes shared_o
-  simulation: initial value at 67:10
+  simulation: initial value at 79:10
     writes half[7:0]
-  assign %45: assign at 69:10
+  assign %47: assign at 81:10
     reads half
     writes half_o
-  assign %3: initial value at 39:12
+  assign %3: initial value at 48:12
     writes nested[3:0]
-  assign %48: initial value at 39:12
+  assign %50: initial value at 48:12
     writes nested[31:24]
-  assign %2: initial value at 39:12
+  assign %2: initial value at 48:12
     writes nested[43:40]
-  assign %49: initial value at 63:10
+  assign %51: initial value at 75:10
     writes memory[7:0]
   instance u_halved: halved at top.u_halved
-    input d = %46
+    input d = %48
       reads d
     output half to half
       writes half
@@ -155,8 +163,8 @@ module halved at top.u_halved
   output half: pair_t
   %0: 8 = d
   %1: 8 = 8'd90
-  assign %0: assign at 76:10
+  assign %0: assign at 88:10
     reads d
     writes half[15:8]
-  assign %1: initial value at 74:22
+  assign %1: initial value at 86:22
     writes half[7:0]

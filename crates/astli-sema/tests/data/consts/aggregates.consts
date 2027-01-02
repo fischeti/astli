@@ -34,3 +34,7 @@ p
   79:23: AC: preset_t = '{32'sd42, 4'd3, '{32'sd1, 32'sd2}}
   80:23: AD: array [0:1] of preset_t = '{'{32'sd0, 4'd0, '{32'sd0, 32'sd0}}, '{32'sd0, 4'd0, '{32'sd0, 32'sd0}}}
   81:14: AE: logic signed [31:0] = 32'sd42
+  90:14: AF: shared_t = 8'd140
+  91:14: AG: logic [3:0] = 4'd12
+  98:14: AH: logic [7:0] = 8'd243
+  108:14: AI: logic [7:0] = unknown

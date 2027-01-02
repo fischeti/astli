@@ -1186,7 +1186,7 @@ pub fn initial(ty: &Ty) -> Value {
             }
             other => other,
         },
-        Ty::Struct(of) => {
+        Ty::Struct(of) if !of.union => {
             let members = of.members.iter();
             let first = members.map(|it| (it.initial.clone()).unwrap_or_else(|| initial(&it.ty)));
             Value::Struct(first.collect())
@@ -1252,6 +1252,11 @@ pub fn shaped(bits: &Bits, ty: &Ty) -> Value {
                         .collect(),
                 )
             }
+            Ty::Struct(of) if let Some(width) = of.shared() => {
+                let part = bits.slice(*low, width);
+                *low += i64::from(width);
+                Value::Bits(part)
+            }
             Ty::Struct(of) => {
                 let members = of.members.iter();
                 Value::Struct(members.map(|it| from(bits, low, &it.ty)).collect())
@@ -1278,12 +1283,12 @@ fn streamed(bits: &Bits, ty: &Ty) -> Value {
                         .collect(),
                 )
             }
-            Ty::Struct(of) => {
+            Ty::Struct(of) if !of.union => {
                 let members = of.members.iter();
                 Value::Struct(members.map(|it| from(bits, high, &it.ty)).collect())
             }
             ty => {
-                let width = ty.width().unwrap_or(0);
+                let width = ty.bits().unwrap_or(0) as u32;
                 *high -= i64::from(width);
                 convert(Value::Bits(bits.slice(*high, width.max(1))), ty)
             }

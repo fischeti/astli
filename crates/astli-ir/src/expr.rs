@@ -1632,6 +1632,9 @@ fn leaves_of(value: &sema::Value, ty: &Ty, found: &mut Vec<Bits>) -> Option<()> 
         (sema::Value::Bits(bits), Ty::Packed(ty)) if bits.width() == ty.width => {
             found.push(bits.clone());
         }
+        (sema::Value::Bits(bits), Ty::Struct(of)) if of.shared() == Some(bits.width()) => {
+            found.push(bits.clone());
+        }
         (sema::Value::Array(elements), Ty::Array(array)) => {
             for element in elements.iter().rev() {
                 leaves_of(element, &array.element, found)?;

@@ -1013,6 +1013,9 @@ pub fn convert(value: Value, target: &Ty) -> Value {
                     .collect(),
             )
         }
+        (Value::Bits(bits), Ty::Struct(ty)) if ty.shared() == Some(bits.width()) => {
+            Value::Bits(bits)
+        }
         (value, target) => convert_unknown(&value, target),
     }
 }
@@ -1081,6 +1084,9 @@ pub fn operand(value: Value, ty: &Ty) -> Value {
         (Value::Bits(bits), Ty::String) => Value::String(bits_string(&bits)),
         (value @ Value::Array(_), Ty::Array(_) | Ty::Dynamic(_))
         | (value @ Value::Struct(_), Ty::Struct(_)) => value,
+        (Value::Bits(bits), Ty::Struct(ty)) if ty.shared() == Some(bits.width()) => {
+            Value::Bits(bits)
+        }
         (value, ty) => convert_unknown(&value, ty),
     }
 }
@@ -1100,7 +1106,8 @@ pub(crate) const ELEMENTS: u64 = 1 << 20;
 
 /// What a variable of type `ty` holds before it is written: `x` if it has
 /// four states, 0 if two, and an aggregate of such, but for a struct's
-/// member declared with a value, which holds that.
+/// member declared with a value, which holds that. An unpacked union holds
+/// what its first member does, and 0 in the bits that one has none of.
 pub fn initial(ty: &Ty) -> Value {
     match ty {
         Ty::Packed(ty) => {
@@ -1118,6 +1125,15 @@ pub fn initial(ty: &Ty) -> Value {
         }
         Ty::Dynamic(_) => Value::Array(Arc::new([])),
         Ty::Associative(_) => Value::unknown(Reason::Unmodelled(Construct::AssociativeArray)),
+        Ty::Struct(ty) if ty.union => {
+            let first = ty.members.first().map(|member| initial(&member.ty));
+            match (ty.shared(), first) {
+                (Some(width), Some(Value::Bits(bits))) => {
+                    Value::Bits(bits.with_signed(false).resize(width))
+                }
+                _ => Value::unknown(Reason::Unmodelled(Construct::Union)),
+            }
+        }
         Ty::Struct(ty) => Value::Struct(
             ty.members
                 .iter()
@@ -1135,8 +1151,9 @@ pub struct Member {
     /// Its place among the members.
     pub index: usize,
     pub ty: Ty,
-    /// For a packed struct, the bit it starts at; a union's members all
-    /// start at 0.
+    /// The bit it starts at, if the value is made of bits: a packed struct's,
+    /// or that of a union whose members are all packed, where each starts at
+    /// 0.
     pub offset: Option<u32>,
 }
 
@@ -1152,7 +1169,7 @@ pub fn member(base: &Ty, name: &str) -> Option<Member> {
     };
     let index = ty.members.iter().position(|it| &*it.name == name)?;
     let offset = match (packed, ty.union) {
-        (false, _) => None,
+        (false, _) => ty.shared().map(|_| 0),
         (true, true) => Some(0),
         // The first member is the most significant.
         (true, false) => Some(
