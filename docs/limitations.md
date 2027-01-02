@@ -1104,6 +1104,42 @@ prune a filelist read as one unit.
 
 ## The word IR
 
+### The list of assertions is of concurrent assertions and reads no default clocking
+
+An immediate assertion is not listed, but a concurrent one in its `else`
+or `pass` statement is, as `Unsupported`. An assertion of a `program` is
+listed. A label of an assertion in a named block of a procedure is not
+told: the assertion is listed without it.
+
+A concurrent assertion in a procedure is queued where the procedure
+reaches it (16.14.6). It is read only where that is the same as a static
+assertion: in an `always` that holds nothing but assertions, or in an
+`always` or `always_ff` with one event control and no other timing
+control, whose event is one `posedge` or `negedge` with no `iff`, for an
+assertion that is written with that clock or with none. A clock is
+inferred from the event only if the procedure uses none of its terms
+besides the event and its assertions; if it does, the assertion has no
+clock. `posedge clk or negedge rst_n` and `iff` are refused, though the
+standard infers a clock from them. `initial`, `final`, `always_comb`,
+`expect`, another written clock, a condition or a loop before the
+assertion, and the `else` of an immediate assertion: each is `Unsupported`
+with its reason.
+
+A `default clocking` is not applied: an assertion that relies on one says
+`no clock, a default clocking`, as the event of a clocking block is not
+typed. A `default disable iff` is applied in the module that declares it
+and its generate blocks; one of a module that declares the module of the
+assertion is not, and the disable condition says so. The `disable iff`
+condition is not sampled, where the values of the property are
+(16.12), so a sampled value function in it is not read: it says it has no
+clock. A `$isunknown` inside an assertion is not folded: the graph holds
+no `x`, and a consumer must see that the test stood there, so the
+property is `Unsupported`. The declared value of a variable is marked
+unread where it is an array, a structure or reads another variable. A
+sampled value function with a clocking event, or a number of cycles that
+is no constant of at least 1, is `Unsupported` too. **Revisit when** a
+tool needs one of them. **Where** `astli-ir/src/assertions.rs`
+
 ### Some processes are opaque
 
 One that
@@ -1276,8 +1312,8 @@ a testbench needs them: a solver is a large dependency. **Where**
 
 A run says how many. A bound instance is taken for a checker if it has only
 inputs. Most hold clocked assertions, or are written for a formal tool and use
-what a simulator can't run. **Revisit when** the word IR lists the assertions
-of a module. **Where** `astli-sim/src/bench/translate.rs`,
+what a simulator can't run. **Revisit when** the simulator reads the list of
+assertions that `Modules::assertions` gives. **Where** `astli-sim/src/bench/translate.rs`,
 `astli-sim/src/flat.rs`
 
 ### The hardware gets a 0 for each `x` and `z`

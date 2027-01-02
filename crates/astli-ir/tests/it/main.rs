@@ -13,6 +13,7 @@
 //! UPDATE_EXPECT=1 cargo nextest run -p astli-ir
 //! ```
 
+mod assertions;
 mod benchmarks;
 mod bind;
 mod by_hand;

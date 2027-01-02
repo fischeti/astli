@@ -9,6 +9,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{Arm, Binary, Op, SignalId, Source, Value, ValueId};
 
+/// What stands for a sampled value in the values of an assertion, which reads
+/// this signal from the place of its sample on: the assertions see it as one.
+pub(crate) const SAMPLED: SignalId = SignalId(u32::MAX);
+
 /// The values made so far, each after those it is made of.
 #[derive(Default)]
 pub(crate) struct Values(
@@ -95,6 +99,18 @@ impl Values {
 
     pub fn undef(&mut self, width: u64, source: Source) -> ValueId {
         self.push(Op::Undef, width, source)
+    }
+
+    /// The value of the sample `sample`, `width` bits.
+    pub fn sampled(&mut self, sample: usize, width: u64, source: Source) -> ValueId {
+        self.push(
+            Op::Read {
+                signal: SAMPLED,
+                low: sample as u64,
+            },
+            width,
+            source,
+        )
     }
 
     pub fn read(&mut self, signal: SignalId, bits: Range<u64>, source: Source) -> ValueId {
@@ -269,7 +285,7 @@ impl Values {
                 self.constant(bits, source)
             }
             Op::Undef => self.undef(width, source),
-            &Op::Read { signal, low: from } => {
+            &Op::Read { signal, low: from } if signal != SAMPLED => {
                 self.read(signal, from + low..from + low + width, source)
             }
             &Op::Extract { of, low: from } => {

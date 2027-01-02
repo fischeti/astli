@@ -582,6 +582,9 @@ modules.settle_resets(&mut module);                 // to the constants every in
 module.state().flops;                               // the bits it holds in registers that hardware reads
 module[port.signal].name;                           // `gen_lane[0].valid`, `bus.valid`
 for node in &module.nodes { /* node.kind, node.uses.writes, node.source */ }
+let list = modules.assertions(id);                  // the concurrent assertions, lowered when asked
+list.assertions[0].property;                        // a tree: `Value`, `Implication`, `Delay`, `Unsupported(why)`
+list.samples[0];                                    // `$past(x, 2, en)`: operand, cycles, gate, clock, declared values
 ```
 
 `astli_ir` borrows an `Elaboration` and a `Built` and holds neither, and no
@@ -589,6 +592,19 @@ module but the one it hands out, which borrows nothing: a design's modules
 together are larger than its source, and most readers want each once. Ids are
 a module's own, `ModuleId` alone being the design's. What the graph means is
 in [`ir.md`](ir.md).
+
+`assertions` lowers on its own: a module, its nodes and the readers of them
+neither change nor pay for it. What an assertion computes is in
+`Assertions::values`, an arena of its own whose operands are ids of it and
+whose reads are signals of the module, as `modules.lower(id)` numbers them. A
+value is `Plain`, or `Sampled` for what a sampled value function gives, whose
+`Sample` says of what. A `Sample` keeps what the variables its operand reads
+are declared with, as `Declared`: the default sampled value, which is no reset.
+An assertion has its `directive`, `label` and `place` (`gen_lane[0]`), its
+`clock` and `disable` with the defaults of its scope applied or the reason
+they are not, and the typed statements it runs where it passes and fails:
+`Names::typed(assertion.scope)` finds them. What is not read is `Unsupported`
+at its place, with why, and never left out.
 
 ```rust
 let text = |source: &Source| …;                     // what an opaque node was lowered from

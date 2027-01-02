@@ -1,0 +1,12 @@
+assertions of top at top
+  %0: 1 = clk
+  %1: 1 = a
+  assert  at 10:15
+    clock posedge %0, inferred
+      %1
+assertions of prog at top.i_prog
+  %0: 1 = clk
+  %1: 1 = a
+  assert in_prog at 4:12
+    clock posedge %0
+      %1
