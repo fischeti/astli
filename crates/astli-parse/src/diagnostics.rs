@@ -35,6 +35,10 @@ pub const PARAMETER_PORT_ATTRIBUTE: Code = Code("attribute-on-parameter-port");
 /// Diagnostic code emitted for a case item's values with no `:` after them.
 pub const CASE_ITEM_WITHOUT_COLON: Code = Code("case-item-without-colon");
 
+/// Diagnostic code emitted for an assertion, a property or a sequence that
+/// has no property.
+pub const MISSING_PROPERTY: Code = Code("missing-property");
+
 /// Diagnostic code emitted for a label at the end of a construct that is not
 /// its name.
 pub const END_LABEL_MISMATCH: Code = Code("end-label-mismatch");
@@ -155,6 +159,14 @@ pub(crate) fn case_item_without_colon(at: Span) -> Diagnostic {
     .note("only `default` may go without one")
 }
 
+/// Creates a diagnostic for a clock and a `disable iff` that no property
+/// follows, at the token that stands where it belongs.
+pub(crate) fn missing_property(at: Span) -> Diagnostic {
+    Diagnostic::error(MISSING_PROPERTY, at, "an assertion takes a property")
+        .pointing("expected a property before this")
+        .note("a macro that expands to nothing leaves none")
+}
+
 /// Creates a diagnostic for the label `label` after the end of a construct
 /// named `name` at `of`.
 pub(crate) fn end_label_mismatch(at: Span, label: &str, name: &str, of: Span) -> Diagnostic {
@@ -191,6 +203,7 @@ mod tests {
             super::BASE_WITHOUT_DIGITS,
             super::PARAMETER_PORT_ATTRIBUTE,
             super::CASE_ITEM_WITHOUT_COLON,
+            super::MISSING_PROPERTY,
         ] {
             let text = code.as_str();
             assert!(
