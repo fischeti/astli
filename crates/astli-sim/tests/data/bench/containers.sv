@@ -14,6 +14,11 @@ module top;
   item_t item, other;
   string text = "hello";
   color_e color = Green;
+  union {
+    logic [3:0] low;
+    struct packed {logic [3:0] high, low;} halves;
+    logic signed [11:0] all;
+  } shared;
 
   initial begin
     queue.push_back(10);
@@ -59,5 +64,9 @@ module top;
     $display("%s %0d", color.name(), color);
     color = color.next();
     $display("%s %0d %s", color.name(), color, color.next().name());
+
+    shared.all = -12'sd3;
+    shared.halves = 8'h5d;
+    $display("%h %h %h %0d", shared.low, shared.halves, shared.all, shared.all);
   end
 endmodule

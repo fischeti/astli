@@ -1,5 +1,5 @@
 // no top
-// 34:21: astli does not lower a `z` to hardware
+// 43:21: astli does not lower a `z` to hardware
 
 module halved (
   input wire [7:0] d,

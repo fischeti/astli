@@ -181,6 +181,18 @@ pub struct StructTy {
     pub members: Vec<MemberTy>,
 }
 
+impl StructTy {
+    /// How many bits the members of an unpacked union share, each from the
+    /// lowest on: what its value is made of. `None` unless all are packed.
+    pub fn shared(&self) -> Option<u32> {
+        let mut widths = self.members.iter().map(|member| member.ty.width());
+        match self.union {
+            true => widths.try_fold(0, |most, width| Some(most.max(width?))),
+            false => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemberTy {
     pub name: Box<str>,

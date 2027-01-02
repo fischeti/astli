@@ -12,4 +12,6 @@ module top;
   always $display("for ever");
   event one, two;
   initial one = two;
+  union {int whole; real number;} either;
+  initial either.whole = 1;
 endmodule

@@ -79,4 +79,31 @@ package p;
   localparam preset_t AC = started(4'h3);
   localparam preset_t AD [2] = '{default: 0};
   localparam AE = AD[5].first + AD[1].first;
+  // An unpacked union's members share their bits, if all are packed.
+  typedef union {
+    bit [3:0] low;
+    bit [7:0] all;
+  } shared_t;
+  function automatic shared_t written(bit [7:0] all);
+    written.all = all;
+  endfunction
+  localparam AF = written(8'h8c);
+  localparam AG = AF.low;
+  function automatic bit [7:0] kept(bit [3:0] low);
+    shared_t value [2];
+    value[1] = written(8'hff);
+    value[1].low = low;
+    return value[1].all;
+  endfunction
+  localparam AH = kept(4'h3);
+  typedef union {
+    bit [7:0] bits;
+    real number;
+  } mixed_t;
+  function automatic bit [7:0] lost(bit [7:0] bits);
+    mixed_t value;
+    value.bits = bits;
+    return value.bits;
+  endfunction
+  localparam AI = lost(1);
 endpackage

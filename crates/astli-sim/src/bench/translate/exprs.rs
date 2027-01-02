@@ -390,7 +390,7 @@ where
                 let Some(mut place) = self.place(*base, writes)? else {
                     return Ok(None);
                 };
-                place.walk.push(into(&field));
+                place.walk.push(self.to_member(&typed[*base].ty, &field)?);
                 place.ty = ty;
                 Ok(Some(place))
             }
@@ -411,7 +411,7 @@ where
             }
             ExprKind::Member { base, name } => {
                 let walk = match member(&typed[*base].ty, name) {
-                    Some(field) => into(&field),
+                    Some(field) => self.to_member(&typed[*base].ty, &field)?,
                     None => match self.member_of(id, *base)? {
                         Some(walk) => walk,
                         None => return self.stop("this member"),
@@ -802,6 +802,22 @@ where
         })
     }
 
+    /// To a member of `base`, a struct or a union.
+    fn to_member(&self, base: &Ty, field: &ops::Member) -> Made<Walk> {
+        Ok(match (field.offset, &field.ty, base) {
+            (Some(offset), Ty::Packed(packed), _) => Walk::Bits {
+                index: Expr::Const(number(0)),
+                base: i64::from(offset),
+                slope: 0,
+                width: packed.width,
+            },
+            (_, _, Ty::Struct(of)) if of.union => {
+                return self.stop("a union with a member that is not packed");
+            }
+            _ => Walk::Member(field.index),
+        })
+    }
+
     /// A method of a built-in type.
     fn method(&mut self, base: ExprId, name: &str, args: &[ExprId], ty: &Ty) -> Made<Expr> {
         let of = self.typed[base].ty.clone();
@@ -862,18 +878,5 @@ fn element(ty: &Ty) -> Option<&Ty> {
         Ty::Array(array) => Some(&array.element),
         Ty::Dynamic(dynamic) => Some(&dynamic.element),
         _ => None,
-    }
-}
-
-/// To a struct's member.
-fn into(field: &ops::Member) -> Walk {
-    match (field.offset, &field.ty) {
-        (Some(offset), Ty::Packed(packed)) => Walk::Bits {
-            index: Expr::Const(number(0)),
-            base: i64::from(offset),
-            slope: 0,
-            width: packed.width,
-        },
-        _ => Walk::Member(field.index),
     }
 }
