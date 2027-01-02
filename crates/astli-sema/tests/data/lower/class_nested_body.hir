@@ -1,0 +1,6 @@
+package p
+  class outer
+    class inner
+      extern function f: int
+      function f: int
+        return 1
