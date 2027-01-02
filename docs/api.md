@@ -377,6 +377,7 @@ let elaboration = Elaboration::new(Arc::new(design));  // queries over the desig
 let elaboration = Elaboration::with_tops(Arc::new(design), &["soc_top"]);  // the same, applying only the `bind`s the tops reach
 let body = elaboration.body(definition);      // Option<BodyId>: a package, a definition at its defaults
 elaboration.value(body, parameter);           // Value: Bits, Real, String or Unknown
+value.parts(&ty);                             // Option<Parts>: a struct's members or an array's elements, each a Value
 elaboration.type_of(body, parameter);         // Ty
 elaboration.expr_type(body, expr);            // Ty, by itself before its context sizes it
 elaboration.eval(body, expr);                 // Value, at the type it has by itself

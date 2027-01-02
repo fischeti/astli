@@ -112,4 +112,4 @@ pub use types::{
     StructTy, Ty,
 };
 pub use unknown::{Reason, Unknown};
-pub use value::{Bit, Bits, Literal, Value, literal};
+pub use value::{Bit, Bits, Literal, Parts, Value, literal};
