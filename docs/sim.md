@@ -27,8 +27,8 @@ typed body ─▶ testbench processes
 | V3 | The design comes from the word IR, and a testbench's processes from the typed body. A design that reads what an opaque node drives is refused, with why | Registers, latches, memories, widths and signs are settled there, and held to the source by simulation; a second lowering would be a second place for the same faults. Delays, events, `fork` and classes never lower, and a simulator reads them as statements. |
 | V4 | Cycle-based: the operations of a clock are sorted once, cut into groups, and a group runs only when a value it reads has changed | In a cycle of CVA6 13.5% of the operations have a changed input, in CV32E40P 23.7%. An order found once needs no event queue. Where most of a design is busy, as in a small core, everything is computed instead. |
 | V5 | The simulator has a graph of its own, of the whole design, and its passes work on that | The word IR is one fixed form, with nothing optimised (D23), since `check`, `lint` and synthesis read it. A code generator can do little of this: it does not know that nothing reads an output, that two modules are copies, or that a group is idle. |
-| V6 | One plan, two outputs with the same layout of the state: Cranelift by default, and C for `--release` | CVA6 starts after 0.5 s through Cranelift and runs at 130 kHz, at 197 once it has recorded itself (V7), and through C at 305, where Verilator runs at 226. C rather than Rust, which compiles as fast, because more machines have a C compiler, and a C++ testbench links with it. |
-| V7 | A stretch of a run may record which values change, and the groups are cut by it (profile-guided optimization). It decides what is grouped, never what is computed, and one setting turns it off for both outputs. A run through Cranelift does it on its own once it turns out to be long, and goes on from the same cycle | It takes CVA6 from 130 to 197 kHz through Cranelift and from 193 to 305 through C, and CV32E40P from 660 to 936 and from 1,100 to 2,962, the largest gain of any pass. What is recorded has to be like what follows, and nothing is more so than the run itself. |
+| V6 | One plan, two outputs with the same layout of the state: Cranelift by default, and C for `--release` | CVA6 starts after 0.6 s through Cranelift and runs at 135 kHz, at 200 once it has recorded itself (V7), and through C at 305, where Verilator runs at 226. C rather than Rust, which compiles as fast, because more machines have a C compiler, and a C++ testbench links with it. |
+| V7 | A stretch of a run may record which values change, and the groups are cut by it (profile-guided optimization). It decides what is grouped, never what is computed, and one setting turns it off for both outputs. A run through Cranelift does it on its own once it turns out to be long, and goes on from the same cycle | It takes CVA6 from 135 to 200 kHz through Cranelift and from 193 to 305 through C, and CV32E40P from 660 to 959 and from 1,100 to 2,962, the largest gain of any pass. What is recorded has to be like what follows, and nothing is more so than the run itself. |
 | V8 | Instances of one module share its code, with a pointer to their state, where that saves much of it | With four busy CVA6 a copy each no longer fits the second-level cache: 12 kHz through Cranelift, against 35 shared, and 58 against 81 through C. Large designs are mostly copies: Occamy's 27.5 million values are 410,000 different ones. Where little is saved, sharing costs up to a tenth of the speed, as nothing can be folded or cut across it. |
 | V9 | Parallel in this order: runs beside each other, a thread for each large part that meets the others once a cycle, and vector lanes for many small busy copies. No GPU | A cycle of CVA6 is about 3 µs, too little to split between threads. 16 CV32E40P in vector lanes run 2.9 times as fast in total as one alone, and CVA6 slower than when it skips. The one published comparison on an Apple GPU, of gate netlists, has Verilator ahead on every design. |
 | V10 | A recording holds the inputs, and each register and memory row that changes. Every other signal is computed from it when somebody asks. The questions, a signal's value over a range or the first cycle a condition holds, are a command's output before they are a waveform file | What changed is known at the clock edge already, so recording cost 5% where Verilator's waveforms cost a factor of four. A test's reader, a person or an agent, mostly has one question. |
@@ -92,9 +92,13 @@ a module whose clock is gated by what changes with the clock itself is no unit.
 
 Code that **records** looks in 512 cycles, spread over the run, which values
 change. The parts are cut anew by that, up to 800 values each, where a cycle
-takes the least: a flag that is hard to guess costs more than a little work, so
-a part that is mostly busy always runs. If the whole design is busy enough all
-of it does, as one function. CV32E40P is, and CVA6 is not.
+takes the least. In the C of a design without units (V8) a part that is mostly
+busy always runs: a flag that is hard to guess costs more than a little work, and
+what always runs the compiler makes much faster. If the whole design is busy
+enough all of it does, as one function. CV32E40P is, and CVA6 is not. Anywhere
+else every part has its flag, since a function with a part that always runs is
+never left out: with such parts a busy Snitch cluster runs at 8 kHz instead of
+19 through Cranelift, and at 13 instead of 30 through C.
 
 A run through Cranelift does that by itself. Once it has gone on for five times
 as long as its code took to compile, it goes on with code that records, for a
@@ -185,21 +189,26 @@ standard, and here it is the one that began to wait first.
 ## Measured
 
 One thread of a four-core cloud machine, the best of three runs of
-`scripts/sim-bench.py`: CoreMark on the two cores, and writes that serial_link
-sends to itself over its pins. Verilator is 5.054. All take the same number of
-cycles and end with the same checksum.
+`scripts/sim-bench.py`: CoreMark on the two cores, writes that serial_link
+sends to itself over its pins, and a loop of loads, stores, integer and
+floating-point operations on the nine cores of a Snitch cluster. Verilator is
+5.054. All take the same number of cycles and end with the same checksum.
 
-| | Compiled by | CVA6 | CV32E40P | serial_link |
-| --- | --- | --- | --- | --- |
-| Cranelift, no PGO | | 130 kHz | 660 kHz | 4,410 kHz |
-| Cranelift | | 197 kHz | 936 kHz | 5,859 kHz |
-| C | clang 18 | 305 kHz | 2,561 kHz | 9,149 kHz |
-| C | GCC 13 | 247 kHz | 2,962 kHz | 7,745 kHz |
-| Verilator | clang 18 | 226 kHz | 2,981 kHz | 8,140 kHz |
-| Verilator | GCC 13 | 191 kHz | 2,658 kHz | 7,550 kHz |
+| | Compiled by | CVA6 | CV32E40P | serial_link | Snitch cluster |
+| --- | --- | --- | --- | --- | --- |
+| Cranelift, no PGO | | 135 kHz | 661 kHz | 4,410 kHz | 14 kHz |
+| Cranelift | | 200 kHz | 959 kHz | 5,859 kHz | 19 kHz |
+| C | clang 18 | 305 kHz | 2,561 kHz | 9,149 kHz | 30 kHz |
+| C | GCC 13 | 247 kHz | 2,962 kHz | 7,745 kHz | |
+| Verilator | clang 18 | 226 kHz | 2,981 kHz | 8,140 kHz | 2.6 kHz |
+| Verilator | GCC 13 | 191 kHz | 2,658 kHz | 7,550 kHz | |
 
 So through C CVA6 is a third faster than with Verilator, serial_link a tenth,
-and CV32E40P level with it, if each is given the compiler that suits it.
+and CV32E40P level with it, if each is given the compiler that suits it. The
+cluster is where shared code and leaving out what is idle count: it is ten times
+as fast, and ready after 1.6 s through Cranelift and 33 s through C, where
+Verilator takes 168 s.
+
 Cranelift's speed is that of the third run in a row, when it has recorded and
 compiled again. From source, each is ready after:
 
@@ -229,7 +238,7 @@ as fast for it. Were each function called, if only to find that it has nothing
 to do, Ara would run at 100 kHz and the Snitch cluster at 64.
 
 Here Cranelift's code is as it is before it has recorded: after that, it runs
-the four CVA6 at 50 kHz, and Verilator at 53. Code grows with the different
+the four CVA6 at 55 kHz, and Verilator at 53. Code grows with the different
 modules, not with their instances: the 48 Snitch clusters of Occamy are ready
 after 1.7 s, and run at 0.2 kHz on one thread.
 

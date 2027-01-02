@@ -11,9 +11,9 @@ use crate::wide::words;
 /// compile one grows faster than the function.
 pub const CHUNK: usize = 1024;
 
-/// As that, for a compiler that takes its time: the longer a function, the
-/// fewer values it passes on through the memory.
-const CHUNK_RECORDED: usize = 10_000;
+/// As that where parts may always run: the longer a function, the fewer values
+/// it passes on through the memory.
+const CHUNK_ALWAYS: usize = 10_000;
 
 /// The most values of a part. A larger one runs more often, and a smaller one
 /// passes more of what it makes to others.
@@ -26,10 +26,14 @@ const PART_RECORDED: usize = 800;
 /// test a flag, to guess wrong whether it is set, to run an instruction, and
 /// to pass on a word with a flag to set where it changed and without one.
 const TEST: f64 = 4.0;
-const GUESS: f64 = 60.0;
+const GUESS: f64 = 10.0;
 const INSTRUCTION: f64 = 0.4;
 const COMPARE: f64 = 4.0;
 const STORE: f64 = 2.0;
+
+/// To guess wrong where parts may always run. It stands for more than that: what
+/// always runs a compiler of C makes much faster.
+const GUESS_ALWAYS: f64 = 60.0;
 
 /// How much of the whole design still runs if no part is ever skipped. The
 /// sides of its choices are longest then, and only one of each runs.
@@ -56,15 +60,20 @@ pub fn cost(graph: &Graph, id: Id) -> f64 {
 
 /// The functions that make `order`, each by its parts. Without `activity` it
 /// is cut where the fewest words pass from one part to another, and with it
-/// where a cycle takes the least.
-pub fn functions(graph: &Graph, order: &[Id], activity: Option<&Activity>) -> Vec<Vec<Part>> {
+/// where a cycle takes the least, by parts that always run too if `may_always`.
+pub fn functions(
+    graph: &Graph,
+    order: &[Id],
+    activity: Option<&Activity>,
+    may_always: bool,
+) -> Vec<Vec<Part>> {
     let chunk = match activity {
-        Some(_) => CHUNK_RECORDED,
-        None => CHUNK,
+        Some(_) if may_always => CHUNK_ALWAYS,
+        _ => CHUNK,
     };
     let mut functions: Vec<Vec<Part>> = Vec::new();
     let mut room = 0;
-    for mut part in parts(graph, order, activity) {
+    for mut part in parts(graph, order, activity, may_always) {
         let has = part.values.len();
         match functions.last_mut() {
             Some(function) if has <= room && function.len() < 63 => {
@@ -85,7 +94,7 @@ pub fn functions(graph: &Graph, order: &[Id], activity: Option<&Activity>) -> Ve
     functions
 }
 
-fn parts(graph: &Graph, order: &[Id], activity: Option<&Activity>) -> Vec<Part> {
+fn parts(graph: &Graph, order: &[Id], activity: Option<&Activity>, may_always: bool) -> Vec<Part> {
     let places: FxHashMap<Id, usize> = (order.iter().enumerate())
         .map(|(place, &id)| (id, place))
         .collect();
@@ -123,7 +132,7 @@ fn parts(graph: &Graph, order: &[Id], activity: Option<&Activity>) -> Vec<Part> 
                     work += recorded.work[begin];
                     let more = read.iter_mut().zip(&recorded.read[begin]);
                     more.for_each(|(read, it)| *read |= it);
-                    takes(passed, work, recorded.activity.often(&read))
+                    takes(passed, work, recorded.activity.often(&read), may_always)
                 }
             };
             let takes = best[begin].0 + takes;
@@ -134,7 +143,7 @@ fn parts(graph: &Graph, order: &[Id], activity: Option<&Activity>) -> Vec<Part> 
         best.push(least);
     }
     let mut end = order.len();
-    if let Some(recorded) = &recorded {
+    if let Some(recorded) = recorded.filter(|_| may_always) {
         let all: f64 = recorded.work.iter().sum();
         if WHOLE * INSTRUCTION * all < best[end].0 {
             let part = |values: &[Id]| Part {
@@ -164,9 +173,13 @@ struct Recorded<'a> {
 
 /// How long a part takes in a cycle that does so much work, passes on so many
 /// words, and has to run so `often`, and whether it always runs then.
-fn takes(passed: f64, work: f64, often: f64) -> (f64, bool) {
+fn takes(passed: f64, work: f64, often: f64, may_always: bool) -> (f64, bool) {
+    let guess = if may_always { GUESS_ALWAYS } else { GUESS };
     let skipped =
-        TEST + GUESS * often.min(1.0 - often) + often * (INSTRUCTION * work + COMPARE * passed);
+        TEST + guess * often.min(1.0 - often) + often * (INSTRUCTION * work + COMPARE * passed);
+    if !may_always {
+        return (skipped, false);
+    }
     let always = INSTRUCTION * work + STORE * passed;
     (skipped.min(always), always < skipped)
 }

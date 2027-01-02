@@ -141,6 +141,7 @@ impl<'d> Plan<'d> {
         unit: &'d Unit,
         children: &[&Plan],
         activity: Option<&Activity>,
+        may_always: bool,
         keep_all: bool,
         read: &[Id],
         is_top: bool,
@@ -207,7 +208,7 @@ impl<'d> Plan<'d> {
                     continue;
                 }
                 let values: Vec<Id> = values(run).collect();
-                for function in cut::functions(graph, &values, activity) {
+                for function in cut::functions(graph, &values, activity, may_always) {
                     let step = Step::Compute(plan.functions.len());
                     plan.classes[class].steps.push(step);
                     plan.functions.push(function);

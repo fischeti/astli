@@ -101,7 +101,7 @@ struct Functions {
 }
 
 /// The plan of each unit, after those of the units in it.
-fn plans<'d>(design: &'d Design, activity: Option<&[Activity]>, keep_all: bool) -> Vec<Plan<'d>> {
+fn plans<'d>(design: &'d Design, how: &How) -> Vec<Plan<'d>> {
     let ports: Vec<Id> = design.ports.iter().map(|it| it.value).collect();
     let mut plans: Vec<Option<Plan>> = design.units.iter().map(|_| None).collect();
     let mut open = vec![0];
@@ -118,8 +118,19 @@ fn plans<'d>(design: &'d Design, activity: Option<&[Activity]>, keep_all: bool) 
                 .map(|&it| plans[it].as_ref().expect("it is made before"))
                 .collect();
             let read = if at == 0 { &ports } else { &unit.outputs };
-            let activity = activity.map(|it| &it[at]);
-            let plan = Plan::new(unit, &children, activity, keep_all, read, at == 0);
+            let activity = how.activity.map(|it| &it[at]);
+            // A function with a part that always runs is never left out, which
+            // is worth more in a large design than what C gains by it.
+            let may_always = how.through_c.is_some() && design.units.len() == 1;
+            let plan = Plan::new(
+                unit,
+                &children,
+                activity,
+                may_always,
+                how.records,
+                read,
+                at == 0,
+            );
             plans[at] = Some(plan);
         }
     }
@@ -211,7 +222,7 @@ impl Schedule<'_> {
 
 impl Machine {
     pub fn new(design: &Design, how: How) -> io::Result<Machine> {
-        let plans = plans(design, how.activity, how.records);
+        let plans = plans(design, &how);
 
         let mut tasks = Vec::new();
         let mut functions = Vec::new();
