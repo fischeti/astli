@@ -232,12 +232,17 @@ where
                 }
                 Expr::Assign(Box::new((target, ty)), by, value)
             }
-            ExprKind::Stream { op, slice, parts } => {
+            ExprKind::Stream { op, parts, .. } => {
+                // A type there is no expression of the typed body.
+                let slice = match self.hir[expr.hir].kind {
+                    sema::ExprKind::Stream { slice, .. } => slice,
+                    _ => None,
+                };
                 let size = match (op, slice) {
-                    (GT_GT, _) => None,
+                    (&GT_GT, _) => None,
                     (_, None) => Some(1),
                     (_, Some(slice)) => {
-                        let size = typed.value(self.walked, *slice).as_ref().and_then(whole);
+                        let size = self.walked.slice_size(slice);
                         match size
                             .and_then(|it| u32::try_from(it).ok())
                             .filter(|&it| it > 0)
