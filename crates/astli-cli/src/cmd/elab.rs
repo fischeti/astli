@@ -6,14 +6,17 @@
 //! and what sema cannot decide or find. With `--json` it writes the design
 //! instead: each body the tops build once, with its parameters and ports,
 //! and the tree as instances pointing at bodies. With `--ir` it writes the
-//! word IR of each module the tops build, and with `--verilog` that as plain
-//! Verilog, for a tool that reads less SystemVerilog.
+//! word IR of each module the tops build, as text or with `--json` too as
+//! JSON, and with `--verilog` that as plain Verilog, for a tool that reads
+//! less SystemVerilog.
 //!
 //! With no file named, the design is the package the current directory is
 //! in and its dependencies, as `check` reads it, and the tops are those
 //! `--top` names or the manifest's `[top]` tables give.
 //!
 //! What it writes is a preview, and may change in any release.
+
+mod ir;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
@@ -60,11 +63,11 @@ pub struct Elab {
     /// Set a parameter as NAME=VALUE in each top that declares it, over what its [top.NAME] table sets (can be repeated)
     #[usage(short = 'G', long = "param")]
     pub param: Vec<String>,
-    /// Write the elaborated design as JSON: each body built, with its parameters and ports, and the instance tree
+    /// Write the elaborated design as JSON: each body built, with its parameters and ports, and the instance tree; with --ir, the hardware
     #[usage(long)]
     pub json: bool,
     /// Write the hardware each module built describes: its signals, what drives them, and its instances
-    #[usage(long, conflicts("--json"))]
+    #[usage(long)]
     pub ir: bool,
     /// Write the hardware each module built describes as plain Verilog, for tools that read less SystemVerilog
     #[usage(long, conflicts("--json", "--ir"))]
@@ -101,10 +104,12 @@ impl RunWith<Ctx<'_>> for Elab {
         let rendered = render::reports(reported, |(origins, found)| Report::of(origins, &found))?;
         let reported = analysis::write(out, rendered)?;
         let mut refused = None;
-        let written = if self.json {
-            design(&analysis).to_string()
+        let written = if self.ir && self.json {
+            ir::json(&analysis).to_string()
         } else if self.ir {
             ir(&analysis)
+        } else if self.json {
+            design(&analysis).to_string()
         } else if self.verilog {
             let (text, tally) = verilog(out, &analysis)?;
             refused = tally;
@@ -214,11 +219,7 @@ fn ir(analysis: &Analysis) -> String {
 fn design(analysis: &Analysis) -> Json {
     let bodies: Vec<_> = analysis.tops.iter().map(|top| top.body).collect();
     let hierarchy = Hierarchy::new(&analysis.elaboration, &bodies);
-    let written = Written {
-        origins: (analysis.files.iter().copied())
-            .zip(analysis.origins.iter().cloned())
-            .collect(),
-    };
+    let written = Written::new(analysis);
     let tops = (analysis.tops.iter().zip(&hierarchy.tops))
         .map(|(Elaborated { top, .. }, &body)| {
             Json::object([
@@ -234,12 +235,20 @@ fn design(analysis: &Analysis) -> Json {
     Json::object([("tops", Json::Array(tops)), ("bodies", Json::Array(bodies))])
 }
 
-/// The hierarchy as JSON, its places resolved against the files' origins.
+/// The design as JSON, its places resolved against the files' origins.
 struct Written {
     origins: HashMap<FileId, Arc<Origins>>,
 }
 
 impl Written {
+    fn new(analysis: &Analysis) -> Written {
+        Written {
+            origins: (analysis.files.iter().copied())
+                .zip(analysis.origins.iter().cloned())
+                .collect(),
+        }
+    }
+
     /// The body numbered `id`: its definition, where that is declared, its
     /// parameters and ports, and what it holds.
     fn body(&self, id: usize, body: &BodyEntry) -> Json {
@@ -306,21 +315,12 @@ impl Written {
                     connections,
                 } => {
                     let (path, line) = self.place(*at);
-                    let dims = Json::or_null(dims.as_ref(), |dims| {
-                        Json::Array(
-                            (dims.iter())
-                                .map(|&(left, right)| {
-                                    Json::Array(vec![Json::int(left), Json::int(right)])
-                                })
-                                .collect(),
-                        )
-                    });
                     vec![
                         ("kind", Json::str("instance")),
                         name,
                         ("definition", Json::str(&**definition)),
                         ("body", Json::or_null(*body, |it| Json::int(it as u64))),
-                        ("dims", dims),
+                        ("dims", dimensions(dims.as_deref())),
                         ("path", path),
                         ("line", line),
                         ("connections", self.connections(connections)),
@@ -392,6 +392,12 @@ impl Written {
         let text = self.origins.get(&file).map(|origins| origins.slice(span));
         Json::or_null(text, Json::str)
     }
+}
+
+/// An instance array's dimensions, null if one is not known.
+fn dimensions(dims: Option<&[(i64, i64)]>) -> Json {
+    let bounds = |&(left, right): &(i64, i64)| Json::Array(vec![Json::int(left), Json::int(right)]);
+    Json::or_null(dims, |dims| Json::Array(dims.iter().map(bounds).collect()))
 }
 
 /// A parameter with its value, and whether that is the value its

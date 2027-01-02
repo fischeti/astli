@@ -644,11 +644,11 @@ impl<'p> Print<'p> {
                 data,
                 reset,
             } => {
-                let mut events = format!("{} {}", event(*edge), self.of_width(*clock, 1));
+                let mut events = format!("{} {}", edge.name(), self.of_width(*clock, 1));
                 let mut body = String::new();
                 if let Some(reset) = reset {
                     let signal = self.of_width(reset.signal, 1);
-                    write!(events, " or {} {signal}", event(reset.edge)).unwrap();
+                    write!(events, " or {} {signal}", reset.edge.name()).unwrap();
                     let not = match reset.edge {
                         Edge::Pos => "",
                         Edge::Neg => "!",
@@ -824,12 +824,5 @@ fn binary(op: Binary) -> (&'static str, bool, bool) {
         Binary::LtS => ("<", true, true),
         Binary::LeU => ("<=", false, true),
         Binary::LeS => ("<=", true, true),
-    }
-}
-
-fn event(edge: Edge) -> &'static str {
-    match edge {
-        Edge::Pos => "posedge",
-        Edge::Neg => "negedge",
     }
 }

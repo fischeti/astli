@@ -21,6 +21,8 @@ pub enum Json {
     Array(Vec<Json>),
     /// Its keys in the order written.
     Object(Vec<(Cow<'static, str>, Json)>),
+    /// One written before, by [`Json::written`].
+    Written(String),
 }
 
 impl Json {
@@ -45,10 +47,24 @@ impl Json {
         value.map_or(Json::Null, json)
     }
 
+    /// It written already, to stand at `depth` levels of indentation: the
+    /// text of a large part takes less room than its values.
+    pub fn written(self, depth: usize) -> Json {
+        let mut text = "  ".repeat(depth);
+        let start = text.len();
+        self.write(&mut text, depth);
+        text.drain(..start);
+        Json::Written(text)
+    }
+
     /// Writes it at `depth` levels of indentation, two spaces each: a list
     /// or an object on one line if it fits there, or if it is a list of
     /// numbers, else with each item on a line of its own.
     fn write(&self, out: &mut String, depth: usize) {
+        if let Json::Written(text) = self {
+            out.push_str(text);
+            return;
+        }
         let start = out.len();
         let line = out.rfind('\n').map_or(0, |at| at + 1);
         if self.write_line(out, line + WIDTH) {
@@ -125,6 +141,8 @@ impl Json {
                 out.push('}');
                 return out.len() <= limit;
             }
+            // Whether it is one line is not known, and it is rarely one.
+            Json::Written(_) => return false,
         }
         true
     }

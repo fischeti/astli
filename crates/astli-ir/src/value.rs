@@ -191,7 +191,7 @@ impl Binary {
     }
 
     /// Its name in a dump.
-    pub(crate) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Binary::And => "and",
             Binary::Or => "or",

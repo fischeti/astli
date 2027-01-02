@@ -185,6 +185,23 @@ module counter at counter
     writes last_o
 ```
 
+With `--json` too, `astli elab --ir --json` writes the same graph for a program to read: each module with its `signals`, the ports first, its `values`, its `nodes` and its `instances`. A value and a module are named by their `id`, which is also their place in the list, and a signal by its name. The clock of a register is a value, so a script looks up what that reads:
+
+```python
+import json, subprocess
+
+command = ["astli", "elab", "-q", "--ir", "--json", "--top", "soc_top"]
+design = json.loads(subprocess.run(command, stdout=subprocess.PIPE, check=True).stdout)
+for module in design["modules"]:
+    for node in module["nodes"]:
+        if node["kind"] == "reg":
+            clock = module["values"][node["clock"]]
+            for part in node["writes"]:
+                print(module["definition"], part["signal"], node["edge"], clock.get("signal"))
+```
+
+A node's `reads` and `writes` name the bits of each signal from `low` up. Both `low` and `width` are `null` where only running the design decides which bits an index picks, and `certain` is `false` where `astli` assumes the use rather than knows it. An opaque node or connection gives its `cause`.
+
 ### The design as plain Verilog
 
 `astli elab --verilog` writes that hardware as Verilog-2005, for a tool that reads less SystemVerilog than `astli` does, such as Yosys or Icarus Verilog:
