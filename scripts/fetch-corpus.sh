@@ -20,7 +20,7 @@ set -euo pipefail
 # Each a URL, the commit it is pinned to, and the directory it goes in if
 # not the URL's last part.
 repos=(
-    "https://github.com/pulp-platform/common_cells e73baaec2ca665cd80c3c384e9258e35242b829c"
+    "https://github.com/pulp-platform/common_cells 1adcbe9310df0486372aece00843cb9bb19e2278"
     "https://github.com/openhwgroup/cva6 742dc82a0c706e0a3bfb98b709fd3ee06d50d12a"
     "https://github.com/lowRISC/ibex 35c95d7a1324bcb6cd0a89c4276949301e8b4823"
     "https://github.com/lowRISC/opentitan 478afb033bb2d3e62cb4c5dd097f578de461b2b5"
