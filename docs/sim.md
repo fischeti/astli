@@ -61,7 +61,8 @@ planned.
    stores what others read, and only where that changes sets the flag of each
    part that reads it; one whose flag is not set is not run. A register too
    loads only if what an edge reads for it has changed. In a cycle of CVA6 a
-   third of its parts run.
+   third of its parts run. A function with no part to run is not even called,
+   which in a large design that is mostly idle are nine of ten.
 3. **Steps**, for the values of a part. What only one side of a choice needs is
    computed only where that side is taken, if it is worth a branch.
 4. **Code**, written once for both outputs as operations on words of 64 bits. A
@@ -212,15 +213,20 @@ C's includes the run that is recorded, here the first 50,000 cycles. The
 program measured is the one recorded, so another may gain less.
 
 What sharing code is worth shows where a module is there often. Four CVA6 run
-CoreMark beside each other, the others random inputs:
+CoreMark beside each other. The others have random inputs after a reset, and
+most of each is idle then:
 
 | | Ready, a copy each | Ready, shared | Speed, a copy each | Speed, shared |
 | --- | --- | --- | --- | --- |
-| Four CVA6, Cranelift | 1.7 s | 0.5 s | 12 kHz | 35 kHz |
+| Four CVA6, Cranelift | 1.7 s | 0.5 s | 12 kHz | 37 kHz |
 | Four CVA6, C (clang 18) | 18 s to compile | 5 s to compile | 58 kHz | 81 kHz |
-| Ara, Cranelift | 2.7 s | 1.6 s | 16 kHz | 54 kHz |
-| RedMulE, Cranelift | 7.5 s | 1.3 s | 0.7 kHz | 5.2 kHz |
-| Snitch cluster, Cranelift | 6.3 s | 1.3 s | 1.5 kHz | 11.6 kHz |
+| Ara, Cranelift | 2.2 s | 1.1 s | 308 kHz | 315 kHz |
+| RedMulE, Cranelift | 7.3 s | 1.1 s | 28 kHz | 32 kHz |
+| Snitch cluster, Cranelift | 5.5 s | 1.2 s | 87 kHz | 133 kHz |
+
+With a random reset as well, which keeps them busy, these three run 3 to 8 times
+as fast for it. Were each function called, if only to find that it has nothing
+to do, Ara would run at 100 kHz and the Snitch cluster at 64.
 
 Here Cranelift's code is as it is before it has recorded: after that, it runs
 the four CVA6 at 50 kHz, and Verilator at 53. Code grows with the different

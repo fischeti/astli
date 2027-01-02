@@ -23,8 +23,15 @@ use crate::{c, jit};
 /// changed a state that others are computed from.
 pub type Function = unsafe extern "C" fn(*mut u64) -> u64;
 
-/// A function, and where the memory of the instance it is for begins.
-type Call = (Function, usize);
+/// A function of an instance.
+#[derive(Clone, Copy)]
+struct Call {
+    function: Function,
+    /// Where the memory of the instance begins.
+    begin: usize,
+    /// The word that is 0 where it has nothing to do.
+    flags: usize,
+}
 
 pub struct Machine {
     /// Never resized: some of its words point to others.
@@ -125,6 +132,8 @@ struct Schedule<'p> {
     plans: &'p [Plan<'p>],
     functions: Vec<Functions>,
     made: Vec<Function>,
+    /// The word of an instance that is 0 where each has nothing to do.
+    flags: Vec<Option<usize>>,
     /// When the flags of each word are read.
     read: FxHashMap<usize, usize>,
     /// When some of a word are set.
@@ -170,7 +179,17 @@ impl Schedule<'_> {
                     self.functions[unit].take[child]
                 }
             };
-            to.push((self.made[function], begin));
+            to.push(self.call(function, begin));
+        }
+    }
+
+    fn call(&self, function: usize, begin: usize) -> Call {
+        // The memory ends with a word that is never 0.
+        let never = self.plans[0].size as usize / 8;
+        Call {
+            function: self.made[function],
+            begin,
+            flags: self.flags[function].map_or(never, |at| begin + at),
         }
     }
 
@@ -236,6 +255,7 @@ impl Machine {
             plans: &plans,
             functions,
             made,
+            flags: tasks.iter().map(|(plan, it)| plan.flags_of(it)).collect(),
             read: FxHashMap::default(),
             set: Vec::new(),
         };
@@ -246,9 +266,7 @@ impl Machine {
                 let functions = of(&schedule.functions[unit]).iter();
                 functions.map(move |&it| (it, begin))
             });
-            calls
-                .map(|(it, begin)| (schedule.made[it], begin))
-                .collect()
+            calls.map(|(it, begin)| schedule.call(it, begin)).collect()
         };
         // An edge may have changed what a child gives out.
         let mut compute = all(|it| &it.take);
@@ -262,6 +280,7 @@ impl Machine {
         }
 
         let mut memory = vec![0; plans[0].size as usize / 8];
+        memory.push(1);
         let mut begins = vec![Vec::new(); plans.len()];
         let (mut flags, mut drawn, mut registers) = (Vec::new(), Vec::new(), Vec::new());
         let mut carried = Vec::new();
@@ -309,7 +328,17 @@ impl Machine {
     /// Whether one of `calls` says so.
     fn run(memory: &mut [u64], calls: &[Call]) -> bool {
         let mut any = 0;
-        for &(function, begin) in calls {
+        for &Call {
+            function,
+            begin,
+            flags,
+        } in calls
+        {
+            // Most of a large design has nothing to do in a cycle, and this
+            // is sooner seen here than by a call of each function.
+            if memory[flags] == 0 {
+                continue;
+            }
             // SAFETY: the code reads and writes the words that the plan of
             // its unit laid out, which are all in `memory` from there on.
             any |= unsafe { function(memory.as_mut_ptr().add(begin)) };
