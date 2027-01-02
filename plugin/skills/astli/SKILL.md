@@ -202,6 +202,7 @@ astli test --no-run              # build, run nothing
 astli test tb_fifo --seed 1234 --trace   # rerun with a seed, with waveforms
 astli test --seeds 4             # each test under 4 random seeds, one build
 astli test --junit report.xml    # also a JUnit report
+astli test --mutate tb_fifo      # faults in the design this test misses
 ```
 
 `(* astli_sweep = "1, 2, 16" *)` on a `parameter` declared in a test's body
@@ -239,6 +240,15 @@ the repeat command carries it. Under several
 seeds a run is shown as `<test> seed <N>`, and its repeat command carries
 that `--seed`. `-p NAME` runs one package's tests, `--workspace` (or a
 virtual root) every package's, each shown as `<package> <test>`.
+
+After writing a testbench, run `astli test --mutate <test>` to see whether it
+can fail. It puts one small fault at a time into the package's design files and
+runs the test in astli's own simulator. `missed-fault` is a fault that changed
+what the design computed while the test passed: add a check, or make one that
+only prints call `$error`. `unexercised-logic` is one that never changed
+anything: add stimulus. Some missed faults do no harm, so don't aim for none.
+Give a long random test fewer rounds with `-G`. It is a preview, and leaves out
+tests that don't run in that simulator.
 
 ## Dependencies
 

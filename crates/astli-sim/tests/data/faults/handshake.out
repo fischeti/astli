@@ -1,0 +1,10 @@
+line 25, `state == Done`, == is !=: is missed
+line 28, `Idle`, Unmatched: Late
+line 28, `valid`, Never: Late
+line 28, `valid`, Always: is missed
+line 29, `Wait`, Unmatched: Late
+line 38, `mode`, Never: is missed
+line 38, `mode`, Always: the logic of the design does not settle
+line 38, `~b`, no ~: is missed
+line 39, `mode`, Never: the logic of the design does not settle
+line 39, `mode`, Always: is missed

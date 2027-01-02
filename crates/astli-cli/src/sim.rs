@@ -289,12 +289,12 @@ impl Backend {
 const LEFT_OUT: &str = "left-out";
 
 /// The parameters that the top `listed` lists is built with, as `NAME=VALUE`.
-fn settings(listed: &Listed) -> impl Iterator<Item = String> {
+pub(crate) fn settings(listed: &Listed) -> impl Iterator<Item = String> {
     (listed.elaborated.settings().into_iter()).map(|(name, value)| format!("{name}={value}"))
 }
 
 /// Where a build into `dir` keeps the file list it reads.
-fn list(dir: &Path) -> PathBuf {
+pub(crate) fn list(dir: &Path) -> PathBuf {
     dir.join("files.f")
 }
 

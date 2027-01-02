@@ -8,6 +8,7 @@
 
 mod code;
 mod eval;
+mod faults;
 mod input;
 mod objects;
 mod randomize;
@@ -15,7 +16,9 @@ mod run;
 mod translate;
 mod word;
 
+use std::borrow::Cow;
 use std::io::{self, Write};
+use std::path::PathBuf;
 
 use astli_ir::{Module, ModuleId, Modules};
 use astli_sema::{Bits, Elaboration, FileId, Value};
@@ -25,7 +28,8 @@ use rustc_hash::FxHashMap;
 use crate::flat::{Written, flatten};
 use crate::{Refused, SHARED, Simulator};
 use code::{Code, CodeId};
-use run::{Link, World};
+pub use faults::{Change, Fault};
+use run::{Link, Watch, World};
 pub use translate::LeftOut;
 use translate::{Program, When, translate};
 
@@ -38,6 +42,9 @@ pub struct Testbench {
     /// others, those that are then begun, and those at the end.
     processes: [Vec<(CodeId, usize)>; 3],
     left_out: LeftOut,
+    /// Which fault each bit of each of the world's watches is for, and how many
+    /// faults there are.
+    watched: (Vec<Vec<usize>>, usize),
 }
 
 /// How a run came to its end.
@@ -51,7 +58,7 @@ pub enum End {
     Fatal,
     /// Nothing was left to happen.
     Idle,
-    /// The time that it was given is over.
+    /// The time or the steps that it was given are over.
     Late,
     /// astli can't go on.
     Failed {
@@ -68,6 +75,11 @@ pub struct Verdict {
     pub errors: usize,
     /// When it ended, in seconds.
     pub time: f64,
+    /// How many steps its processes took.
+    pub steps: u64,
+    /// Of each fault that was [watched for](Testbench::watching), whether it
+    /// would have made a difference to what the design computes.
+    pub met: Vec<bool>,
 }
 
 impl Verdict {
@@ -120,6 +132,35 @@ impl Testbench {
         top: ModuleId,
         seed: u64,
     ) -> Result<Testbench, Vec<Refused>> {
+        Testbench::watching(elaboration, modules, lowered, top, seed, &[])
+    }
+
+    /// The faults that can be put into the files of the design that `wanted`
+    /// says yes to, in the order written. What the testbench runs itself, as a
+    /// process that prints, has none.
+    pub fn faults(
+        elaboration: &Elaboration,
+        modules: &Modules,
+        lowered: &[Module],
+        top: ModuleId,
+        wanted: impl Fn(FileId) -> bool,
+    ) -> Result<Vec<Fault>, Vec<Refused>> {
+        let program = translated(elaboration, modules, lowered, top)?;
+        let taps: Vec<_> = program.modules.into_iter().map(|it| it.tap).collect();
+        Ok(faults::faults(elaboration.design(), lowered, &taps, wanted))
+    }
+
+    /// As [`new`](Self::new), but its run finds out which of `faults` would make
+    /// a difference in it, [`Verdict::met`]: a run with any other is the same as
+    /// without.
+    pub fn watching(
+        elaboration: &Elaboration,
+        modules: &Modules,
+        lowered: &[Module],
+        top: ModuleId,
+        seed: u64,
+        faults: &[Fault],
+    ) -> Result<Testbench, Vec<Refused>> {
         let Program {
             codes,
             modules,
@@ -129,9 +170,15 @@ impl Testbench {
             views,
             left_out,
         } = translated(elaboration, modules, lowered, top)?;
-        let (taps, running): (Vec<_>, Vec<_>) = (modules.into_iter())
+        let (mut taps, running): (Vec<_>, Vec<_>) = (modules.into_iter())
             .map(|it| (it.tap, (it.cells, it.processes)))
             .unzip();
+        let mut lowered = Cow::Borrowed(lowered);
+        let watched = match faults {
+            [] => vec![Vec::new(); lowered.len()],
+            _ => faults::watch(lowered.to_mut(), &mut taps, faults),
+        };
+        let lowered = &*lowered;
         let mut simulator = Simulator::tapped(lowered, top, None, SHARED, &taps)?;
         simulator.start_at_zero();
         let design = &simulator.design;
@@ -145,6 +192,7 @@ impl Testbench {
         let mut cells = Vec::new();
         let mut bases = FxHashMap::default();
         let mut links = Vec::new();
+        let (mut watches, mut watched_by) = (Vec::new(), Vec::new());
         let mut paths = Vec::new();
         let mut processes: [Vec<(CodeId, usize)>; 3] = Default::default();
         for tapped in &design.tapped {
@@ -165,7 +213,15 @@ impl Testbench {
             ));
             let module = &lowered[tapped.module.index()];
             let tap = &taps[tapped.module.index()];
-            for (&signal, &port) in tap.reads.iter().zip(&tapped.reads) {
+            let mut reads = &tapped.reads[..];
+            let bits = &watched[tapped.module.index()];
+            if let Some((&port, rest)) = reads.split_last().filter(|_| !bits.is_empty()) {
+                reads = rest;
+                let seen = vec![0; bits.len().div_ceil(64)];
+                watches.extend(port.map(|port| Watch { port, seen }));
+                watched_by.push(bits.clone());
+            }
+            for (&signal, &port) in tap.reads.iter().zip(reads) {
                 let written = tap.writes.iter().position(|&it| it == signal);
                 let (given, registers) = written.map_or((None, Vec::new()), |at| {
                     let Written { given, registers } = &tapped.writes[at];
@@ -202,6 +258,7 @@ impl Testbench {
         cells.extend(globals);
         let mut world = World::new(cells, base, links, &codes, seed);
         world.paths.extend(paths);
+        world.watches = watches;
         world.objects.classes = classes;
         world.objects.views = views;
         for tapped in &design.tapped {
@@ -226,6 +283,7 @@ impl Testbench {
             world,
             processes,
             left_out,
+            watched: (watched_by, faults.len()),
         })
     }
 
@@ -259,6 +317,24 @@ impl Testbench {
         self.world.plusargs = plusargs;
     }
 
+    /// Where it finds a file that it names by a relative path, if not where the
+    /// program runs.
+    pub fn within(&mut self, dir: PathBuf) {
+        self.world.dir = dir;
+    }
+
+    /// Ends the run as [`End::Late`] after so many steps of its processes, which
+    /// one that waits for what never happens takes at some point.
+    pub fn at_most(&mut self, steps: u64) {
+        self.world.most_steps = steps;
+    }
+
+    /// Ends the run as [`End::Fatal`] at the first error, if only whether there
+    /// is one matters.
+    pub fn until_error(&mut self) {
+        self.world.is_over_at_error = true;
+    }
+
     /// Runs it from the beginning until it ends, or for the time `until` in
     /// seconds, and writes what it prints to `out`.
     ///
@@ -268,6 +344,15 @@ impl Testbench {
     pub fn run(mut self, until: Option<f64>, out: &mut dyn Write) -> io::Result<Verdict> {
         let [first, start, end] = &self.processes;
         let processes = [&first[..], &start[..], &end[..]];
-        (self.world).go(&self.codes, &mut self.simulator, processes, until, out)
+        let mut verdict =
+            (self.world).go(&self.codes, &mut self.simulator, processes, until, out)?;
+        let (watched, count) = self.watched;
+        verdict.met = vec![false; count];
+        for (watch, faults) in self.world.watches.iter().zip(watched) {
+            for (bit, fault) in faults.into_iter().enumerate() {
+                verdict.met[fault] |= watch.seen[bit / 64] >> (bit % 64) & 1 == 1;
+            }
+        }
+        Ok(verdict)
     }
 }

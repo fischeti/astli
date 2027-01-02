@@ -205,6 +205,11 @@ impl Builder {
         (self.profile.run_args_for(self.backend.simulator()).iter()).map(OsString::from)
     }
 
+    /// Whether the immediate assertions are run.
+    pub(crate) fn asserts(&self) -> bool {
+        self.profile.assert
+    }
+
     /// Where the top `listed` lists is built.
     fn dir(&self, listed: &Listed) -> PathBuf {
         builds_dir(&self.root)

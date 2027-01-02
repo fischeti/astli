@@ -48,7 +48,7 @@ impl World {
         let Some(path) = self.text_of(cx, file) else {
             return self.fail("the name of a file astli does not know".to_string());
         };
-        let text = match std::fs::read(&path) {
+        let text = match std::fs::read(self.dir.join(&path)) {
             Ok(text) => text,
             Err(err) => return self.fail(format!("cannot read `{path}`: {err}")),
         };

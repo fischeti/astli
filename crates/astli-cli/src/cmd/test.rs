@@ -42,7 +42,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use astli_package::{Root, mark};
+use astli_package::{Root, Simulator, mark};
 use usage_rs::{Args, RunWith};
 
 use crate::analysis::{Analysis, Designs, Elaborated};
@@ -61,6 +61,7 @@ use crate::term::{self, status};
 use crate::tops::{Chosen, Flags, point_of};
 
 mod junit;
+mod mutate;
 
 use junit::{Suite, Verdict, junit};
 
@@ -88,6 +89,15 @@ pub struct Test {
     /// Run each test under this many random seeds, in place of the one its name gives
     #[usage(long, value_name = "N")]
     pub seeds: Option<u32>,
+    /// Put one small fault into the design at a time, and report those that no test notices: a preview, with astli's own simulator
+    #[usage(
+        long,
+        conflicts("--list"),
+        conflicts("--no-run"),
+        conflicts("--nocapture"),
+        conflicts("--junit")
+    )]
+    pub mutate: bool,
     /// Also write a JUnit report of the runs to this file
     #[usage(long, value_name = "PATH")]
     pub junit: Option<PathBuf>,
@@ -170,6 +180,8 @@ struct Selected {
     /// How many random seeds the package's `[test]` table runs each point
     /// under.
     seeds: Option<NonZeroU32>,
+    /// The package's files but for its testbenches: what faults are put into.
+    design: HashSet<PathBuf>,
     /// The text each test `astli_should_fail` marks passes only by failing
     /// with in its output, by the test's name.
     should_fail: BTreeMap<String, String>,
@@ -237,8 +249,18 @@ struct Ran {
 impl RunWith<Ctx<'_>> for Test {
     type Output = Result;
 
-    fn run_with(self, ctx: Ctx<'_>) -> Result {
+    fn run_with(mut self, ctx: Ctx<'_>) -> Result {
         let Ctx { out, run } = ctx;
+        if self.mutate
+            && let Some(other) = self.sim.sim.replace(Simulator::Astli)
+            && other != Simulator::Astli
+        {
+            return Err(Error::failed(format!(
+                "{} runs with astli's own simulator, not with {}",
+                mark::code("--mutate"),
+                mark::code(other.name())
+            )));
+        }
         if self.exact && self.filter.is_none() {
             return Err(Error::failed(format!(
                 "{} takes the name of a test",
@@ -343,6 +365,10 @@ impl RunWith<Ctx<'_>> for Test {
             return checked;
         }
         out.flush()?;
+        if self.mutate {
+            checked?;
+            return mutate::mutated(&self, &cases, run);
+        }
         let tested = self.tested(&cases, run)?;
         self.reported(&selected, &cases, &tested)?;
 
@@ -414,10 +440,17 @@ impl Test {
             points: Vec::new(),
             timeout: tables.tests.timeout,
             seeds: tables.tests.seeds,
+            design: HashSet::new(),
             should_fail: BTreeMap::new(),
             built: None,
             flags: Flags::tests(&self.param)?,
         };
+        if self.mutate {
+            let naming = package.naming()?;
+            let own = plan.units.iter().filter(|unit| unit.reported);
+            let design = own.filter(|unit| !naming.dev(&unit.path));
+            selected.design = design.map(|unit| unit.path.clone()).collect();
+        }
         let marked = points::marked(out, &plan, run)?;
         selected.should_fail = (marked.iter())
             .filter_map(|it| Some((it.name.clone(), it.should_fail.clone()?)))
@@ -510,28 +543,7 @@ impl Test {
         let started = Instant::now();
         let pool = Jobs::new(run.args.jobs)?;
         let jobs = pool.count();
-        // The last build to finish would otherwise be a long one that
-        // started late, on a machine the rest left idle.
-        let mut order: Vec<usize> = (0..cases.len()).collect();
-        let estimates: Vec<_> = (cases.iter())
-            .map(|case| case.builder.estimate(case.listed))
-            .collect();
-        order.sort_by(|a, b| estimates[*b].cmp(&estimates[*a]));
-        let built = parallel(&order, jobs.min(cases.len()), |at| {
-            let case = &cases[*at];
-            case.builder
-                .build(case.listed, case.named, &pool, run)
-                .map_err(|err| {
-                    let mut problem = err.problem();
-                    let why = mark::plain(&problem.message);
-                    problem.message = format!("{}: {}", case.shown, problem.message);
-                    problem.report(run);
-                    why
-                })
-        });
-        let mut built: Vec<_> = order.into_iter().zip(built).collect();
-        built.sort_by_key(|(at, _)| *at);
-        let built: Vec<_> = built.into_iter().map(|(_, built)| built).collect();
+        let built = built(cases, &pool, run);
         let unbuilt = built.iter().any(|it| it.is_err());
         if self.no_run {
             if !unbuilt {
@@ -551,20 +563,11 @@ impl Test {
         }
 
         let mut runs: Vec<(&Case, &Simulation, u32)> = Vec::new();
-        let mut warned = HashSet::new();
+        warn(cases, &built, run);
         for (case, built) in cases.iter().zip(&built) {
             let Ok(simulation) = built else {
                 continue;
             };
-            // The points of a test lack the same.
-            let test = match case.named {
-                Some(package) => format!("{package} {}", case.point.test),
-                None => case.point.test.clone(),
-            };
-            if !warned.contains(&test) {
-                simulation.warn(&test, run);
-                warned.insert(test);
-            }
             for seed in &case.seeds {
                 runs.push((case, simulation, *seed));
             }
@@ -825,6 +828,51 @@ fn quoted(text: &str) -> String {
     match !text.is_empty() && !text.starts_with('=') && text.chars().all(plain) {
         true => text.to_string(),
         false => format!("'{}'", text.replace('\'', r"'\''")),
+    }
+}
+
+/// Builds each of `cases`, and reports why one does not, which is then also
+/// what it gives for it.
+fn built(cases: &[Case], pool: &Jobs, run: &Run) -> Vec<std::result::Result<Simulation, String>> {
+    // The last build to finish would otherwise be a long one that
+    // started late, on a machine the rest left idle.
+    let mut order: Vec<usize> = (0..cases.len()).collect();
+    let estimates: Vec<_> = (cases.iter())
+        .map(|case| case.builder.estimate(case.listed))
+        .collect();
+    order.sort_by(|a, b| estimates[*b].cmp(&estimates[*a]));
+    let built = parallel(&order, pool.count().min(cases.len()), |at| {
+        let case = &cases[*at];
+        case.builder
+            .build(case.listed, case.named, pool, run)
+            .map_err(|err| {
+                let mut problem = err.problem();
+                let why = mark::plain(&problem.message);
+                problem.message = format!("{}: {}", case.shown, problem.message);
+                problem.report(run);
+                why
+            })
+    });
+    let mut built: Vec<_> = order.into_iter().zip(built).collect();
+    built.sort_by_key(|(at, _)| *at);
+    built.into_iter().map(|(_, built)| built).collect()
+}
+
+/// Warns of what the simulator does not run of each test.
+fn warn(cases: &[Case], built: &[std::result::Result<Simulation, String>], run: &Run) {
+    let mut warned = HashSet::new();
+    for (case, built) in cases.iter().zip(built) {
+        // The points of a test lack the same.
+        let test = match case.named {
+            Some(package) => format!("{package} {}", case.point.test),
+            None => case.point.test.clone(),
+        };
+        if let Ok(simulation) = built
+            && !warned.contains(&test)
+        {
+            simulation.warn(&test, run);
+            warned.insert(test);
+        }
     }
 }
 

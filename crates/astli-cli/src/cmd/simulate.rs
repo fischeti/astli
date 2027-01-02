@@ -57,18 +57,7 @@ impl RunWith<Ctx<'_>> for Simulate {
 
     fn run_with(self, ctx: Ctx<'_>) -> Result {
         let run = ctx.run;
-        let mut seed: u32 = 0;
-        let mut plusargs = Vec::new();
-        for arg in &self.args {
-            let arg = arg.to_string_lossy();
-            if let Some(number) = arg.strip_prefix(SEED) {
-                seed = number.parse().map_err(|_| {
-                    Error::failed(format!("{} is no seed", mark::code(arg.as_ref())))
-                })?;
-            } else if let Some(plusarg) = arg.strip_prefix('+') {
-                plusargs.push(plusarg.to_string());
-            }
-        }
+        let (seed, plusargs) = given(&self.args)?;
         let analysis = elaborated(&self.filelist, &self.top, &self.param, run)?;
         let mut bench = lowered(&analysis, |modules, lowered, top| {
             Testbench::new(&analysis.elaboration, modules, lowered, top, seed.into())
@@ -109,6 +98,23 @@ impl RunWith<Ctx<'_>> for Simulate {
     }
 }
 
+/// The seed and the plusargs that a run is given by `args`, the latter without
+/// their `+`.
+pub(crate) fn given(args: &[OsString]) -> Result<(u32, Vec<String>)> {
+    let mut seed = 0;
+    let mut plusargs = Vec::new();
+    for arg in args {
+        let arg = arg.to_string_lossy();
+        if let Some(number) = arg.strip_prefix(SEED) {
+            seed = (number.parse())
+                .map_err(|_| Error::failed(format!("{} is no seed", mark::code(arg.as_ref()))))?;
+        } else if let Some(plusarg) = arg.strip_prefix('+') {
+            plusargs.push(plusarg.to_string());
+        }
+    }
+    Ok((seed, plusargs))
+}
+
 /// Whether the top `name` of the file list can be simulated, and what of it a
 /// run leaves out. An error is reported where the source has what it is for.
 pub(crate) fn check(filelist: &Path, name: &str, params: &[String], run: &Run) -> Result<LeftOut> {
@@ -127,7 +133,12 @@ pub(crate) fn std(filelist: &Path) -> PathBuf {
 
 /// The design below `top`. What its files report is not told: the check
 /// before the build has.
-fn elaborated(filelist: &Path, top: &str, params: &[String], run: &Run) -> Result<Analysis> {
+pub(crate) fn elaborated(
+    filelist: &Path,
+    top: &str,
+    params: &[String],
+    run: &Run,
+) -> Result<Analysis> {
     let target = cmd::choose(None, true)?;
     let sources = Sources {
         files: vec![std(filelist)],

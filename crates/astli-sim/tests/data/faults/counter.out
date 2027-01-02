@@ -1,0 +1,11 @@
+line 37, `up && !clear`, && is ||: Fatal
+line 37, `up && !clear`, Never: Fatal
+line 37, `up && !clear`, Always: Fatal
+line 37, `!clear`, no !: Fatal
+line 37, `next += 1;`, += is -=: Fatal
+line 38, `clear`, Never: makes no difference
+line 38, `clear`, Always: Fatal
+line 54, `sum ^ a[1]`, ^ is |: makes no difference
+line 2, `(a) > (b)`, > is >=: is missed
+line 2, `(a) > (b)`, Never: Fatal
+line 2, `(a) > (b)`, Always: is missed

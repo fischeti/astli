@@ -40,6 +40,7 @@ typed body ─▶ testbench processes
 | V16 | The long-term release of Cranelift, which gets fixes for two years, rather than the newest | It runs the designs as fast, and asks for a Rust three releases older, which building astli from its source then asks for too. |
 | V17 | `mailbox` and `semaphore` are classes written in SystemVerilog, in a package `std` of 75 lines that is read beside the design. An object's place is taken by another once no handle refers to it, which is looked for every 1,000 new objects; objects that refer to each other stay until the run ends | They need nothing that other classes lack, and sema finds them as it finds any class. A count of each object's handles is all that is kept for it. A ring of handles is rare in a block's test, and a run is short. |
 | V18 | `randomize` has no solver. A variable is drawn from the ranges and the list of choices that its constraints leave it, as `inside`, `dist` and comparisons with known values do, and all are drawn again until every constraint holds, 10,000 times at most; then the run ends and says so | The testbenches looked at need no more, and a solver is a large dependency. Verilator needs one installed even for a range. A `randomize` that returned 0 there would say that the constraints contradict each other, which is not known. |
+| V19 | A fault for a testbench to notice (B23) is put into the word IR, at every value that comes from one place of the source, and the changed design is compiled again. One run of the testbench with the design as it is tells which faults make a difference in it: beside each value the design computes what each fault would make of it, and one bit says whether the two ever differed | A fault is one in the source, where one may be told of it, and there it is once for all instances and turns of a loop. The design is read once and compiled again in milliseconds. A fault that never makes a difference needs no run, as it would be the same one, and it says more: no stimulus reaches that logic. Tried on 18 testbenches of `common_cells`, a run of each such fault took the same steps. |
 
 Testbench support grows as tests need it. UVM and a constraint solver are not
 planned.
@@ -180,6 +181,20 @@ register itself, for each it writes. An `x` is a 0 there. At one point in time:
 
 Which of two processes that wait for one signal runs first is open in the
 standard, and here it is the one that began to wait first.
+
+### Faults
+
+`Testbench::faults` lists the faults that the source has places for: an operator
+swapped for a near one, a `!` or `~` left out, a condition of an `if` or `?:`
+that never or always holds, a label of a `case` that never matches. One that
+would turn a condition around is left out, as it is noticed wherever one of the
+two is that fix the condition. So is a `-` for a `+` where the design uses one
+bit of it, as that bit is the same.
+
+`Testbench::watching` finds which of them make a difference in a run (V19), and
+`Fault::put_in` gives the design with one of them. What the testbench
+interprets has no faults: an `always_ff` that also prints is one of its
+processes.
 
 ## Measured
 

@@ -12,6 +12,7 @@
 use std::cell::Cell as Shared;
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, Write};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use astli_sema::{Bit, Bits, FileId, Ty, Value};
@@ -70,6 +71,13 @@ pub struct Link {
     pub words: Vec<u64>,
     /// Whether it gave anything yet.
     pub is_given: bool,
+}
+
+/// A port with a bit for each fault that is watched for in an instance.
+pub struct Watch {
+    pub port: usize,
+    /// Those that were 1 so far.
+    pub seen: Vec<u64>,
 }
 
 /// A piece of code as it runs.
@@ -142,6 +150,7 @@ pub struct World {
     /// further down.
     pub far: FxHashMap<(usize, u32), usize>,
     pub links: Vec<Link>,
+    pub watches: Vec<Watch>,
     pub objects: Objects,
     /// The links that the hardware has to be given.
     queued: Vec<u32>,
@@ -169,6 +178,12 @@ pub struct World {
     /// What the `randomize` of an object that is called has to meet too.
     pub extra: Vec<Extra>,
     pub plusargs: Vec<String>,
+    /// How many steps were run, and how many may be.
+    pub steps: u64,
+    pub most_steps: u64,
+    pub is_over_at_error: bool,
+    /// Where a file is whose name is no whole path, if not where astli runs.
+    pub dir: PathBuf,
     pub is_asserted: bool,
     pub place: Option<Named>,
     out: Vec<u8>,
@@ -198,6 +213,7 @@ impl World {
             queued: Vec::new(),
             far: FxHashMap::default(),
             links,
+            watches: Vec::new(),
             objects: Objects::default(),
             paths: BTreeMap::new(),
             threads: FxHashMap::default(),
@@ -220,6 +236,10 @@ impl World {
             depth: 0,
             extra: Vec::new(),
             plusargs: Vec::new(),
+            steps: 0,
+            most_steps: u64::MAX,
+            is_over_at_error: false,
+            dir: PathBuf::new(),
             is_asserted: true,
             place: None,
             out: Vec::new(),
@@ -512,6 +532,11 @@ impl World {
             let Some(at) = thread.calls.last_mut() else {
                 return Runs::Ended;
             };
+            self.steps += 1;
+            if self.steps > self.most_steps {
+                self.end = Some(End::Late);
+                return Runs::Ended;
+            }
             let code = &codes[at.code];
             let step = &code.steps[at.pc];
             self.at = code.at[at.pc];
@@ -714,8 +739,9 @@ impl World {
                     text => format!("[{time}] {name}: {path}: {text}\n"),
                 };
                 self.out.extend_from_slice(line.as_bytes());
-                self.errors += usize::from(matches!(severity, Severity::Error | Severity::Fatal));
-                if severity == Severity::Fatal {
+                let is_error = matches!(severity, Severity::Error | Severity::Fatal);
+                self.errors += usize::from(is_error);
+                if severity == Severity::Fatal || is_error && self.is_over_at_error {
                     self.end = Some(End::Fatal);
                 }
             }
@@ -786,6 +812,14 @@ impl World {
 
     /// Takes what the hardware has made of its variables.
     fn refresh(&mut self, codes: &[Code], simulator: &Simulator) {
+        if let Some(what) = simulator.unsettled {
+            return self.fail(format!("the {what} of the design does not settle"));
+        }
+        for watch in &mut self.watches {
+            for (seen, now) in watch.seen.iter_mut().zip(simulator.computed(watch.port)) {
+                *seen |= now;
+            }
+        }
         for at in 0..self.links.len() {
             let link = &mut self.links[at];
             let Some(port) = link.port else { continue };
@@ -919,6 +953,8 @@ impl World {
             },
             errors: self.errors,
             time: scaled(self.now as f64, self.finest),
+            steps: self.steps,
+            met: Vec::new(),
         })
     }
 }
