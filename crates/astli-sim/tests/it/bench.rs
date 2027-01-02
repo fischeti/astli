@@ -18,9 +18,11 @@ const ALONE: [(&str, &str); 5] = [
     ("unknown.sv", "it has no `x`"),
 ];
 
-/// Those with a `<=` in an `initial`, which Verilator before 5.054 may run as a
-/// `=`, and says so in a warning.
-const NEWER: [&str; 6] = [
+/// Those that Verilator before 5.054 does not run as the standard says. Most
+/// have a `<=` in an `initial`, which it may run as a `=`, and says so in a
+/// warning; an image read from the last address down is an error to it.
+const NEWER: [&str; 7] = [
+    "descending.sv",
     "hardware.sv",
     "interfaces.sv",
     "names.sv",
@@ -33,6 +35,14 @@ fn cases() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/bench")
 }
 
+/// What each case is given, which only `files.sv` asks for.
+const PLUSARGS: [&str; 4] = [
+    "+number=-42",
+    "+hex=dead_beef_cafe",
+    "+ratio=2.5",
+    "+name=some text",
+];
+
 /// What the testbench `text` prints, and how it ends.
 fn run(name: &str, text: &str) -> String {
     let case = Case::of_text(text);
@@ -40,7 +50,7 @@ fn run(name: &str, text: &str) -> String {
     let lowered = modules.each(|it| it);
     let top = lowered[0].id;
     let line = |at: usize| text[..at].lines().count().max(1);
-    let bench = match Testbench::new(&case.elaboration, &modules, &lowered, top, 1) {
+    let mut bench = match Testbench::new(&case.elaboration, &modules, &lowered, top, 1) {
         Ok(bench) => bench,
         Err(refused) => {
             let lines = refused.iter().map(|it| {
@@ -51,6 +61,7 @@ fn run(name: &str, text: &str) -> String {
         }
     };
     let LeftOut { assertions, bound } = bench.left_out();
+    bench.plusargs(PLUSARGS.map(|it| it[1..].to_string()).to_vec());
     let mut out = Vec::new();
     // No case takes longer but by a fault.
     let verdict = bench.run(Some(1e-5), &mut out).expect("it is memory");
@@ -104,11 +115,15 @@ fn verilator_testbenches_agree() {
         let log = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{log}");
         let output = Command::new(dir.path().join("obj_dir/bench"))
+            .args(PLUSARGS)
             .output()
             .expect("the model runs");
         let theirs = String::from_utf8(output.stdout).expect("text");
         // What Verilator says of itself.
-        let theirs: Vec<&str> = theirs.lines().filter(|it| !it.starts_with("- ")).collect();
+        let theirs: Vec<&str> = theirs
+            .lines()
+            .filter(|it| !it.starts_with("- ") && !it.starts_with("%Warning"))
+            .collect();
         let ours = run(&case.name, &case.text());
         let mut ours: Vec<&str> = ours.lines().collect();
         ours.pop();

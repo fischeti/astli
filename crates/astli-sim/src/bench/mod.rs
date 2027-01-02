@@ -8,6 +8,7 @@
 
 mod code;
 mod eval;
+mod input;
 mod randomize;
 mod run;
 mod translate;

@@ -120,6 +120,11 @@ pub enum Expr {
     /// `std::randomize`: 1 if it found values that meet the constraints.
     Randomize(Vec<Drawn>, Vec<Constraint>),
     Asks(Asks, Vec<Expr>),
+    /// `$value$plusargs`: its format, and what it gives the value.
+    Plusarg(Box<(Expr, Target, Ty)>),
+    /// `$readmemh` or `$readmemb`, by the base as a literal writes it: the
+    /// file's name, the memory, and the first and the last address.
+    Load(char, Box<(Expr, Place)>, Vec<Expr>),
     /// A new dynamic array: its size, what it is filled from, and what an
     /// element starts as.
     New(Box<Expr>, Option<Box<Expr>>, Value),

@@ -542,6 +542,14 @@ impl World {
                 int(self.randomize(cx, drawn, constraints).into())
             }
             Expr::Asks(asks, args) => self.asked(cx, *asks, args),
+            Expr::Plusarg(of) => {
+                let (format, target, ty) = &**of;
+                self.plusarg(cx, format, target, ty)
+            }
+            Expr::Load(base, of, range) => {
+                self.load(cx, *base, &of.0, &of.1, range);
+                int(0)
+            }
             Expr::New(size, from, first) => {
                 let size = self.index(cx, size).and_then(|it| usize::try_from(it).ok());
                 let mut items = match from.as_ref().map(|from| self.eval(cx, from)) {
@@ -605,7 +613,7 @@ impl World {
     }
 
     /// Notes that astli can't tell what something gives.
-    fn lost(&mut self) -> Value {
+    pub fn lost(&mut self) -> Value {
         self.fail("a value astli does not compute".to_string());
         int(0)
     }
