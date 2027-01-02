@@ -58,6 +58,10 @@ struct PortEntry {
 }
 
 impl<'a> Modules<'a> {
+    pub fn elaboration(&self) -> &'a Elaboration {
+        self.elaboration
+    }
+
     pub fn new(elaboration: &'a Elaboration, built: &'a Built) -> Modules<'a> {
         let design = elaboration.design();
         let mut frames = Vec::new();

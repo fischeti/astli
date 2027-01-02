@@ -1,0 +1,11 @@
+top:
+  Changed output second_o at ("28:3", "35:3")
+    `i_delay.q_o`, was `i_second.q_o`
+  Changed connection i_first.en_i at ("27:3", "33:3")
+    `b_i`, was `a_i`
+  Added connection i_macro.new_ at ("none", "37:3")
+  Removed connection i_macro.old at ("30:3", "none")
+  Added instance i_delay at ("none", "35:3")
+    of `delay`
+top.i_first:
+top.i_wrapped:

@@ -7,7 +7,7 @@ use astli_ir::{ModuleId, Modules, NodeKind, Of, State};
 use astli_sema::Built;
 
 use crate::analysis::Analysis;
-use crate::render::plural;
+use crate::render::{any_index, plural};
 use crate::run::Run;
 use crate::term;
 
@@ -183,25 +183,6 @@ fn add(to: &mut State, state: State, times: u64) {
     to.flops += state.flops * times;
     to.arrays += state.arrays * times;
     to.latches += state.latches * times;
-}
-
-/// `name` with a `*` for each index in it.
-fn any_index(name: &str) -> String {
-    let mut parts = name.split('[');
-    let mut text = parts.next().unwrap_or_default().to_string();
-    for part in parts {
-        match part.split_once(']') {
-            Some((index, rest)) if index.parse::<i64>().is_ok() => {
-                text += "[*]";
-                text += rest;
-            }
-            _ => {
-                text.push('[');
-                text += part;
-            }
-        }
-    }
-    text
 }
 
 fn table(lines: &[(String, State)]) -> String {

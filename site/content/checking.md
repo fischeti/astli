@@ -246,3 +246,42 @@ A module that holds something `astli` can't turn into hardware is not written, n
 
 !!! warning "A preview"
     `astli elab` is a preview: what it writes, the tree, the JSON, the graph, the counts and the Verilog alike, may change in any release. Each run says so in a note, which `-q` leaves out.
+
+## What a change does to the hardware: `astli diff`
+
+`astli diff` compares the hardware that two versions of a design describe, rather than their text. Here an update of a library turned a module into a wrapper, and also gave its data registers a reset:
+
+```console
+$ astli diff old new -f src.f --top isochronous_spill_register
+isochronous_spill_register at isochronous_spill_register
+  ~ register i_cc_isochronous_spill_register.gen_isochronous_spill_register.mem_q: was `gen_isochronous_spill_register.mem_q`; now has an asynchronous reset: negedge `src_rst_ni` to 2'd0  [src/isochronous_spill_register.sv:86 -> src/cc_isochronous_spill_register.sv:87]
+1 of 1 module changed
+```
+
+A version is a git revision or a directory. Without a second one, the first is compared with the current directory, so this shows what your edits since the last commit do:
+
+```sh
+astli diff HEAD --top soc_top
+```
+
+Each version is read as [`astli elab`](#the-instance-tree-astli-elab) reads it in that directory, with the same flags. A revision is checked out into a temporary directory, so a dependency with a `path` outside the repository isn't found there.
+
+Each module that differs is followed by the ports, registers, latches, signals, instances and connections that do:
+
+| | |
+|---|---|
+| `+` | Only the new version has it. |
+| `-` | Only the old version has it. |
+| `~` | It does something else, or has another clock or reset. |
+| `?` | It is written differently, and random inputs showed no difference. That doesn't prove that there is none. |
+
+- A change is shown where it is made, and not at the signals that it feeds.
+- A new name for a register, a wire or a module alone is no difference, and neither is logic that moved to other signals or into a wrapper.
+- What no hardware reads is left out, such as a register that only an assertion reads.
+- A module built with several sets of parameters is compared for each. Places that change in the same way are shown once, and so are lines that differ only in an index.
+- Code that `astli` can't turn into hardware is compared by its text.
+
+The command exits with 1 if anything is shown, also if all of it is `?`, and with 0 if the hardware is the same.
+
+!!! warning "A preview"
+    `astli diff` is a preview: what it writes may change in any release. Each run says so in a note, which `-q` leaves out.

@@ -17,6 +17,7 @@ mod benchmarks;
 mod bind;
 mod by_hand;
 mod clocks;
+mod diff;
 mod random;
 mod simulate;
 mod state;

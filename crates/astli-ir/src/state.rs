@@ -23,16 +23,10 @@ impl Module {
     /// How many bits it holds. What an [`Opaque`](NodeKind::Opaque) node
     /// holds is not known, so not in it.
     pub fn state(&self) -> State {
-        let mut writers = vec![Vec::new(); self.signals.len()];
-        for (at, node) in self.nodes.iter().enumerate() {
-            if node.kind != NodeKind::Simulation {
-                for part in &node.uses.writes {
-                    writers[part.signal.index()].push(at);
-                }
-            }
-        }
+        let writers = self.writers();
+        let (_, nodes) = self.read(&writers);
         let mut state = State::default();
-        for node in self.read(&writers) {
+        for node in (0..nodes.len()).filter(|&at| nodes[at]) {
             match self.nodes[node].kind {
                 NodeKind::Reg { data, .. } => {
                     let bits = self[data].width;
@@ -48,9 +42,22 @@ impl Module {
         state
     }
 
-    /// The nodes whose signals reach an output, an instance, or something
-    /// that may do anything with them.
-    fn read(&self, writers: &[Vec<usize>]) -> Vec<usize> {
+    /// The nodes that write each signal, but for simulation alone.
+    pub(crate) fn writers(&self) -> Vec<Vec<usize>> {
+        let mut writers = vec![Vec::new(); self.signals.len()];
+        for (at, node) in self.nodes.iter().enumerate() {
+            if node.kind != NodeKind::Simulation {
+                for part in &node.uses.writes {
+                    writers[part.signal.index()].push(at);
+                }
+            }
+        }
+        writers
+    }
+
+    /// Which signals reach an output, an instance, or something that may do
+    /// anything with them, and which nodes write those.
+    pub(crate) fn read(&self, writers: &[Vec<usize>]) -> (Vec<bool>, Vec<bool>) {
         let leaves = |node: &&Node| {
             matches!(node.kind, NodeKind::Opaque(_))
                 || node.kind != NodeKind::Simulation && node.uses.writes_beyond
@@ -78,7 +85,7 @@ impl Module {
                 }
             }
         }
-        (0..self.nodes.len()).filter(|&at| reached[at]).collect()
+        (seen, reached)
     }
 
     /// Whether `data` is an array with a row of it replaced, here or in the

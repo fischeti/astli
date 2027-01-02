@@ -42,6 +42,7 @@ astli fmt          # Format every file in the package (lowRISC style)
 astli lint         # Catch common bugs and style issues (using Verible-compatible rule names)
 astli check        # Verify undeclared names, port mismatches, and multi-driver conflicts
 astli elab         # Inspect the elaborated instance hierarchy for a top-level module
+astli diff HEAD~1  # Show what a change does to the hardware, rather than to the text
 astli files        # Generate a trimmed, topologically ordered filelist for a top module
 astli pickle       # Flatten an entire design into a single self-contained source file
 astli run          # Build a testbench with Verilator and run it

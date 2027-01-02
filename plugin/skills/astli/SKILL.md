@@ -95,6 +95,7 @@ astli elab --top soc_top     # print the instance tree, with parameters (a previ
 astli elab --top soc_top --json   # the design as JSON: bodies, parameters, ports, connections
 astli elab --top soc_top --ir --json   # the hardware as JSON: registers with clock and reset, drivers, instances
 astli elab --top soc_top --stats --depth 2   # flip-flops and latches of each instance, from the source
+astli diff HEAD --top soc_top   # what your edits change in the hardware, against the last commit; exits with 1 if anything
 astli elab --top soc_top --verilog   # the design as plain Verilog-2005, for a tool such as Yosys
 astli check --top tb_fifo -G Depth=8   # with a top's parameter set
 ```
@@ -113,7 +114,7 @@ checked leniently, so pass `--top` for a complete check, or set
 check from every table, each under its own defines; `--tests` adds every
 point of each test (CI, not after every edit), and with `--top` the tops named
 and every point. `default-top` is only
-for `files`, `elab`, `build` and `run`. A `[top.NAME]` table holds what its top needs:
+for `files`, `elab`, `diff`, `build` and `run`. A `[top.NAME]` table holds what its top needs:
 `defines = { SIM = true, W = 8 }` and `params = { Depth = 8, Mode = "fast" }`.
 `-G NAME=VALUE` sets a parameter of every top that declares it, over the
 table, as Verilator's `-G` does, and fails if no top does; a string needs its quotes, `-G 'Mode="fast"'`. To check that
@@ -280,7 +281,7 @@ astli snapshot common_cells  # pin the pushed patch commit, drop the patch
   A command inside a member resolves the whole workspace and builds that
   member's design. `-p NAME` acts on the workspace package of that name
   from anywhere in it, as if run there (`fmt`, `lint`, `check`, `tree`,
-  `files`, `elab`, `build`, `run`, `test`, `path`, `add`, `remove`,
+  `files`, `elab`, `diff`, `build`, `run`, `test`, `path`, `add`, `remove`,
   `bender export`). `--workspace` runs `fmt`, `lint`, `check`, `tree` or
   `bender export` once per package, root included, and `test` over every
   package's tests at once, and fails if
@@ -288,7 +289,8 @@ astli snapshot common_cells  # pin the pushed patch commit, drop the patch
   outside a workspace it runs on the one package.
   A root with `[workspace]` and no `[package]` is virtual: it holds no
   files and depends on nothing, `fmt`/`lint`/`check`/`test`/`tree`/`bender
-  export` there act on every member, and `files`/`elab`/`build`/`run`/`path`/`add`/`remove` there need `-p`.
+  export` there act on every member, and `files`/`elab`/`diff`/`build`/`run`/`path`/`add`/`remove` there need
+  `-p`.
   Only its `[workspace]`, `[resolve]`, `[described]`, `[build]`,
   `[profile]`, `[fmt]` and `[lint]` are read; dependencies, tops and
   `[test]` go in a member.
