@@ -190,6 +190,7 @@ impl Backend {
                 args.extend([list(dir).into(), "--top".into(), (&top.top.module).into()]);
                 args.extend(settings(listed).map(|it| format!("-G{it}").into()));
                 args.extend((!profile.assert).then(|| "--no-assert".into()));
+                args.extend([format!("--threads={}", profile.threads).into()]);
                 args.push("--".into());
                 args
             }

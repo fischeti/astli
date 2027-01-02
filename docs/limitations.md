@@ -1232,6 +1232,15 @@ A handle counts for the object it refers to, so a ring of them outlives its last
 use. **Revisit when** a run's memory grows for it. **Where**
 `astli-sim/src/bench/objects.rs`
 
+### What the threads of a run wait for is planned by one processor's numbers
+
+How long a value takes from one processor's cache to another's was measured on a
+four-core cloud machine, and a machine with two sockets, or with slow and fast
+cores, has more than one such time. A bad plan costs little, as it is compared
+with one thread before it is used, but a better one may be missed. **Revisit
+when** a large design gains less on more threads elsewhere. **Where**
+`astli-sim/src/threads.rs`
+
 ### A testbench reads memory images and plusargs, and no other file
 
 `$readmemh`, `$readmemb` and `$value$plusargs` work, `$fopen` and what takes
@@ -1239,10 +1248,10 @@ its descriptor, `$sscanf` and `$writememh` do not. An image goes to an array of
 one dimension. **Revisit when** a testbench reads one. **Where**
 `astli-sim/src/bench/input.rs`
 
-### `--release` simulates as `dev` does
+### `--release` simulates through Cranelift, as `dev` does
 
-Its build through C, which pays off after some million cycles, takes no
-testbench. **Revisit when** a run through `astli run` takes minutes.
+It only may run on more threads. A build through C, which pays off after some
+million cycles, takes no testbench. **Revisit when** a run through `astli run` takes minutes.
 **Where** `astli-sim/src/bench/mod.rs`
 
 ### A name reaches down from a module, not up or to what is no signal

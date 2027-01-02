@@ -129,4 +129,4 @@ It compiles the design to machine code in memory, so a run starts a fraction of 
 - **What is left out:** clocked assertions and checkers that a `bind` adds. A warning says how many.
 - **Two states in the design:** a register is 0 until its reset, never `x`, and the design reads an `x` of the testbench as 0.
 - **How a run ends:** `$finish` with no `$error` or `$fatal` passes, as with Verilator, and `$stop` fails. The run goes on after an `$error`.
-- **Profiles:** there are no waveforms, and `threads` has no effect. `[profile.NAME.astli]` takes `run-args`. The seed is `+astli+seed+N`.
+- **Profiles:** there are no waveforms. `threads` is the most threads a run may use: it measures itself and stays on one where that is faster, as for most small designs. `[profile.NAME.astli]` takes `run-args`. The seed is `+astli+seed+N`.

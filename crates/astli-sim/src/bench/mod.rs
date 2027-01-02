@@ -243,6 +243,12 @@ impl Testbench {
         self.world.undefined = Some(seed);
     }
 
+    /// On how many threads the design may run, as
+    /// [`Simulator::threads`]. The testbench itself stays on one.
+    pub fn threads(&mut self, most: usize) {
+        self.simulator.threads(most);
+    }
+
     /// Has an immediate assertion, `assert (..)`, do nothing.
     pub fn no_assertions(&mut self) {
         self.world.is_asserted = false;

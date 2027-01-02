@@ -30,7 +30,7 @@ typed body ─▶ testbench processes
 | V6 | One plan, two outputs with the same layout of the state: Cranelift by default, and C for `--release` | CVA6 starts after 0.6 s through Cranelift and runs at 135 kHz, at 200 once it has recorded itself (V7), and through C at 305, where Verilator runs at 226. C rather than Rust, which compiles as fast, because more machines have a C compiler, and a C++ testbench links with it. |
 | V7 | A stretch of a run may record which values change, and the groups are cut by it (profile-guided optimization). It decides what is grouped, never what is computed, and one setting turns it off for both outputs. A run through Cranelift does it on its own once it turns out to be long, and goes on from the same cycle | It takes CVA6 from 135 to 200 kHz through Cranelift and from 193 to 305 through C, and CV32E40P from 660 to 959 and from 1,100 to 2,962, the largest gain of any pass. What is recorded has to be like what follows, and nothing is more so than the run itself. |
 | V8 | Instances of one module share its code, with a pointer to their state, where that saves much of it | With four busy CVA6 a copy each no longer fits the second-level cache: 12 kHz through Cranelift, against 35 shared, and 58 against 81 through C. Large designs are mostly copies: Occamy's 27.5 million values are 410,000 different ones. Where little is saved, sharing costs up to a tenth of the speed, as nothing can be folded or cut across it. |
-| V9 | Parallel in this order: runs beside each other, a thread for each large part that meets the others once a cycle, and vector lanes for many small busy copies. No GPU | A cycle of CVA6 is about 3 µs, too little to split between threads. 16 CV32E40P in vector lanes run 2.9 times as fast in total as one alone, and CVA6 slower than when it skips. The one published comparison on an Apple GPU, of gate netlists, has Verilator ahead on every design. |
+| V9 | One run may use several threads: a whole instance stays on one, and what is too large for that is cut further, at any function. Each thread waits only for the functions whose values it reads. The plan is made from what a few cycles took, and is used only where it beats one thread in the run itself, so a small design stays on one. Vector lanes for many small busy copies may follow, and no GPU | Whole instances alone are as good where a few large ones fill the threads, as with four CVA6, but not where one part takes too long. Cut anywhere, as Verilator does, the plan moves more: a value from another processor's cache takes about as long as a function runs. Four CVA6 run 2.6 times as fast on four threads, and the same way loses on a Snitch cluster, whose parts exchange too much ([below](#measured)). 16 CV32E40P in vector lanes run 2.9 times as fast in total as one alone, and CVA6 slower than when it skips. The one published comparison on an Apple GPU, of gate netlists, has Verilator ahead on every design. |
 | V10 | A recording holds the inputs, and each register and memory row that changes. Every other signal is computed from it when somebody asks. The questions, a signal's value over a range or the first cycle a condition holds, are a command's output before they are a waveform file | What changed is known at the clock edge already, so recording cost 5% where Verilator's waveforms cost a factor of four. A test's reader, a person or an agent, mostly has one question. |
 | V11 | Held to Verilator: the outputs of a module agree in every cycle of random input, on the designs that hold the word IR. The aim for speed is Verilator's, on long runs too | A simulator that is quick and wrong is worse than none. |
 | V12 | One clock is a special case, found, and any other design looks at its clocks for edges, as often as one changes another | It costs the special case nothing: which registers an edge loads is computed with the rest, once a cycle. The general one gives what a simulator with an event queue does, without the queue. A clock that nothing else reads has nothing computed again where it changes, which is worth a quarter of the speed on serial_link. |
@@ -126,6 +126,32 @@ registers of each that rose load, all at once, and as one of them may be a
 clock too, this is done again until none rises. A latch is a register that
 takes on what the latch gives out each time, and is what it gives out while it
 is closed. Which of the two a design needs is found, not asked for.
+
+### On several threads
+
+The code is the same as on one thread. Each function is written once more to
+find which words it reads and writes, and of two that touch a word one of which
+writes it, the one that runs first on one thread always does. So a run gives
+the same on any number of threads, whichever runs what. Only flags are set in
+any order, by one thread at a time: an atomic operation for each took about a
+third of a busy Snitch cluster's speed.
+
+The functions of a cycle are given to threads one by one, those first that the
+most others wait for, each to the thread where it ends soonest. That counts how
+long it took in the cycles measured, 0.15 µs to hear from another thread, and
+0.04 µs for each line of the cache that another thread has written. Plans that
+keep larger or smaller instances whole are compared, and the fastest is taken.
+Where registers load by the clock everything waits once.
+
+A plan is only tried. For 128 cycles the run takes turns between one thread
+and several, and goes on with the faster. Every 8,192 cycles it does so again,
+and it plans again at longer and longer intervals, as a program has phases. What
+is computed after the first time in a cycle, as where a clock falls, is judged
+apart, since it is often too little to share. A thread without work looks for
+more for 0.2 ms, then sleeps.
+
+The tests run each design in random orders on three threads and compare every
+output with one thread's.
 
 Two things are not as in the source. The word IR does not keep that a register
 is written by a blocking assignment, as some clock dividers are so that their
@@ -242,6 +268,24 @@ the four CVA6 at 55 kHz, and Verilator at 53. Code grows with the different
 modules, not with their instances: the 48 Snitch clusters of Occamy are ready
 after 1.7 s, and run at 0.2 kHz on one thread.
 
+On several threads, once recorded. MemPool and the Occamy quadrant have random
+inputs, which leave them mostly idle:
+
+| | 1 thread | 2 threads | 4 threads |
+| --- | --- | --- | --- |
+| Four CVA6, Cranelift | 54 kHz | 81 kHz | 139 kHz |
+| Four CVA6, C (clang 18) | 82 kHz | | 187 kHz |
+| Four CVA6, Verilator (clang 18) | 53 kHz | | 76 kHz |
+| Occamy quadrant, Cranelift | 6 kHz | | 14 kHz |
+| MemPool, Cranelift | 8.5 kHz | 9.6 kHz | 10.2 kHz |
+
+One CVA6, CV32E40P, serial_link and the Snitch cluster stay on one thread of
+four, and run as fast as if they had no other. The cluster has some 900
+functions of 0.05 µs each in a cycle. Shared evenly by four threads they took
+112 µs of work in total instead of 47, for the values that moved, and the
+best plan found gains less than a sixth. Verilator loses speed on one CVA6: 226
+kHz on one thread, and 194 to 207 on four.
+
 Of the 27 testbenches of `common_cells` 24 run to their end, two of which
 `check` stops in `astli run`, for a mistake in their source that Verilator
 rejects too. Of the other three one needs a clocking block, one a `let`, and
@@ -259,5 +303,5 @@ minutes, for its 10 million cycles.
 What is built is above. What follows, in this order:
 
 1. The recording and its questions.
-2. Threads for clusters, then vector lanes.
+2. Vector lanes for many small copies.
 3. Four-state values.

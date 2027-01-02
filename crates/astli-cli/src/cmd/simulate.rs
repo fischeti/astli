@@ -7,6 +7,7 @@
 
 use std::cmp::Reverse;
 use std::ffi::OsString;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
 use astli_ir::{Module, ModuleId, Modules};
@@ -47,6 +48,9 @@ pub struct Simulate {
     /// Leave out the immediate assertions
     #[usage(long)]
     pub no_assert: bool,
+    /// Threads the design may run on
+    #[usage(long, default = "1")]
+    pub threads: NonZeroU32,
     /// Arguments of the simulation, such as plusargs, after `--`
     #[usage(arg, value_name = "ARGS")]
     pub args: Vec<OsString>,
@@ -74,6 +78,7 @@ impl RunWith<Ctx<'_>> for Simulate {
             Testbench::new(&analysis.elaboration, modules, lowered, top, seed.into())
         })?;
         bench.plusargs(plusargs);
+        bench.threads(self.threads.get() as usize);
         if self.no_assert {
             bench.no_assertions();
         }

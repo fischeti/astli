@@ -260,6 +260,9 @@ fn agrees(name: &str, case: &Case) -> (u64, u64) {
             let mut simulator = shared.expect("it is simulated");
             let seeds = [0, OWN_RUNS - 1];
             let [shared, drawn] = seeds.map(|seed| run(&mut simulator, seed));
+            simulator.shuffle(3, random.next() | 1);
+            let threaded = run(&mut simulator, OWN_RUNS - 1);
+            assert!(threaded == drawn, "{name}: {path} differs on threads");
             // It goes on with other code from where it is, in any cycle.
             let dir = fixture.dir(&format!("c_{at}"));
             let changed = run_with(

@@ -698,6 +698,28 @@ impl<'d> Plan<'d> {
         }
     }
 
+    /// Where everything is that code may name but flags, here and of the
+    /// children, in words, how many each has, and that it is no flag.
+    pub fn places(&self) -> Vec<(i32, i32, bool)> {
+        let graph = &self.unit.graph;
+        let place = |at: i32, width: u32| {
+            // The address and the width of a wide one may be beside it.
+            let more = if width > 64 { 2 } else { 0 };
+            (at / 8, words(width) as i32 + more, false)
+        };
+        let states = self.states.iter().zip(&self.unit.states);
+        let states = states.map(|(&at, it)| place(at, it.width));
+        let values = [&self.wide, &self.undefined, &self.kept];
+        let values = values.into_iter().flatten().map(|(&id, &at)| (id, at));
+        let given = self.gives.iter().map(|(&id, it)| (id, it.0));
+        let values = values
+            .chain(given)
+            .map(|(id, at)| place(at, graph.width(id)));
+        let looked = self.looked.values();
+        let looked = looked.flat_map(|&at| [place(at, 1), place(at + 8, 1)]);
+        states.chain(values).chain(looked).collect()
+    }
+
     /// Where a value is that holds what it did when nothing it reads changes.
     pub fn held(&self, id: Id) -> Option<i32> {
         match self.unit.graph[id].op {
