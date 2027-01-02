@@ -223,6 +223,10 @@ fn binding(kind: SyntaxKind) -> Option<(u8, u8)> {
 /// tighter than `and`, the level they sit at.
 const ABOVE_AND: u8 = 13;
 
+/// What a clock in a sequence takes: the operators a sequence has, from `or`
+/// up.
+const SEQUENCE: u8 = 8;
+
 /// What a prefix `##` takes: an operand, and none of the `##` after it.
 const ABOVE_DELAY: u8 = 21;
 
@@ -269,9 +273,10 @@ fn property<T: Tokens>(parser: &mut Parser<T>, min: u8) -> Option<Completed> {
 
 /// Parses an operand, with the prefix operators before it and the
 /// repetitions after it. `min` is the binding power of what the operand is
-/// in: a clock takes the operators that bind as tightly, so `a ##1 @(c) b |-> d`
-/// is `(a ##1 @(c) b) |-> d`, and one that starts a property, with `min` 0,
-/// takes all of it.
+/// in: a clock that is the operand of a sequence, as of `##`, takes the rest
+/// of the sequence, so `a ##1 @(c) b ##1 d |-> e` is
+/// `(a ##1 @(c) (b ##1 d)) |-> e`, and one in a property, as after `not`,
+/// `and` or `|->`, takes all that follows.
 fn unary<T: Tokens>(parser: &mut Parser<T>, min: u8) -> Option<Completed> {
     if parser.too_deep() {
         return super::verbatim::too_deep_operand(parser);
@@ -312,6 +317,7 @@ fn unary<T: Tokens>(parser: &mut Parser<T>, min: u8) -> Option<Completed> {
         CASE_KW => case_arms(parser).then_some(PROPERTY_CASE),
         AT => {
             timing_control(parser);
+            let min = if min > ABOVE_AND { SEQUENCE } else { 0 };
             property(parser, min).map(|_| CLOCKED_PROPERTY)
         }
         HASH_HASH => {
