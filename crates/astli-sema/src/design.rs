@@ -8,8 +8,8 @@ use astli_syntax::SyntaxKind::{INTERFACE_KW, PACKAGE_KW};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::hir::{
-    Bind, BindId, Class, Data, ExprId, ExprKind, Hir, Member, OpaqueId, Port, ScopeId, ScopeKind,
-    Symbol, SymbolId, SymbolKind, Type, TypeKind,
+    Bind, BindId, Class, Data, ExprId, ExprKind, Hir, Member, OpaqueId, Parameter, Port, ScopeId,
+    ScopeKind, Symbol, SymbolId, SymbolKind, Type, TypeKind,
 };
 use crate::resolve::{CLASS_METHODS, Names, Object, Resolution, Resolver, STD, Searched};
 use crate::unknown::Reason;
@@ -133,6 +133,12 @@ pub(crate) struct Filter<'a> {
     /// arguments and constraints name before what the call's scope
     /// declares.
     pub object: Option<Object<'a>>,
+    /// A `bind`'s, looked up in its target, which sees what the target
+    /// declares and imports but not what a file does outside its
+    /// definitions (23.11). A type is in sight still: to override a type
+    /// parameter it must be declared for both the `bind` and the target, as
+    /// a header that both files include does.
+    pub bound: bool,
 }
 
 impl Design {
@@ -487,10 +493,15 @@ impl Design {
         depth: usize,
     ) -> Resolution {
         let hir = &self[file];
-        let admits = |at: SymbolRef| !filter.definition || is_definition(&self.symbol(at).kind);
         let mut unknown = None;
         let mut at = Some(scope);
         while let Some(scope) = at {
+            let top_level = scope == hir.root();
+            let admits = |at: SymbolRef| {
+                let kind = &self.symbol(at).kind;
+                (!filter.definition || is_definition(kind))
+                    && (!(filter.bound && top_level) || is_definition(kind) || is_type(kind))
+            };
             if let Some(object) = filter.object
                 && object.call == scope
                 && (object.only).is_none_or(|only| only.iter().any(|it| &*it.text == name))
@@ -508,7 +519,6 @@ impl Design {
             {
                 return Resolution::Declared(self.announced(SymbolRef { file, symbol }));
             }
-            let top_level = scope == hir.root();
             if top_level
                 && let Some(at) = self.unit_declares(file, name, filter.declared.is_none())
                 && admits(at)
@@ -1047,6 +1057,17 @@ impl Index<FileId> for Design {
     fn index(&self, file: FileId) -> &Hir {
         &self.files[file.index()]
     }
+}
+
+/// Whether a declaration of `kind` is a type.
+fn is_type(kind: &SymbolKind) -> bool {
+    matches!(
+        kind,
+        SymbolKind::Typedef(_)
+            | SymbolKind::Forward
+            | SymbolKind::Class(_)
+            | SymbolKind::Parameter(Parameter { is_type: true, .. })
+    )
 }
 
 /// Notes one more reason a name is unknown: the first that names a cause is
