@@ -478,7 +478,7 @@ pub struct Cycles {
 
 /// A sampled value function, read from a call by [`TypedBody::sampled`]. Its
 /// clock is the assertion's, or the one of a [`PropertyKind::Clocked`]
-/// around it.
+/// around it or, where no parentheses end its scope, to its left (16.13.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sampled {
     pub function: SampledFunction,

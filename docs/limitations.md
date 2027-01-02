@@ -486,12 +486,16 @@ event; nor is one with a number of cycles that is no constant of at least 1.
 `$sampled` is a plain call. An assertion with no clock or no `disable iff`
 written has `None`, and the typed body does not apply the `default clocking`
 or the `default disable iff` of its scope, nor the event of an `always`
-around it. No width lint compares inside a property, an instance's
-arguments are not matched to its formals, and a formal typed `sequence` or
-`property` has no type sema models. **Revisit when** a rule needs what a
-property means, a design relies on a clocking event of a sampled value
-function, or `check` is to report what a compiler rejects in one. **Where**
-`astli-sema/src/typed.rs`, `astli-sema/src/lower/body.rs`
+around it. A clock within a property also holds for what follows it, up to the
+end of the parentheses it stands in (16.13.3), which the tree does not keep:
+`a ##1 @(c) b |-> d` and `(a ##1 @(c) b) |-> d` are the same there, though `d`
+has the clock `c` only in the first. No width lint compares inside a property, an
+instance's arguments are not matched to its formals, and a formal typed
+`sequence` or `property` has no type sema models. **Revisit when** a rule needs
+what a property means, a design relies on a clocking event of a sampled value
+function or has an assertion of more than one clock, or `check` is to report
+what a compiler rejects in one. **Where** `astli-sema/src/typed.rs`,
+`astli-sema/src/lower/body.rs`
 
 ### Nothing in a covergroup is evaluated
 
