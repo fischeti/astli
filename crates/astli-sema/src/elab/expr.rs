@@ -961,7 +961,10 @@ fn single(real: f64, short: bool) -> f64 {
 pub fn convert(value: Value, target: &Ty) -> Value {
     match (value, target) {
         (Value::Bits(bits), Ty::Packed(ty)) => {
-            let bits = bits.resize(ty.width).with_signed(ty.signed);
+            let bits = match bits.width() == ty.width {
+                true => bits.with_signed(ty.signed),
+                false => bits.resize(ty.width).with_signed(ty.signed),
+            };
             Value::Bits(match ty.four_state || !bits.has_unknown() {
                 true => bits,
                 false => bits.to_two_state(),
@@ -1053,7 +1056,11 @@ fn convert_elements(values: &[Value], element: &Ty) -> Value {
 pub fn operand(value: Value, ty: &Ty) -> Value {
     match (value, ty) {
         (Value::Bits(bits), Ty::Packed(ty)) => {
-            Value::Bits(bits.with_signed(ty.signed).resize(ty.width))
+            let bits = bits.with_signed(ty.signed);
+            Value::Bits(match bits.width() == ty.width {
+                true => bits,
+                false => bits.resize(ty.width),
+            })
         }
         (Value::Bits(bits), Ty::Real { short }) => Value::Real(single(bits.to_f64(), *short)),
         (Value::Real(real), Ty::Packed(ty)) => {

@@ -52,12 +52,24 @@ impl From<bool> for Bit {
 }
 
 /// An integral value: `width` bits, each 0, 1, `x` or `z`, signed or not.
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(PartialEq, Eq, Hash)]
 pub struct Bits {
     width: u32,
     signed: bool,
     value: Limbs,
     unknown: Limbs,
+}
+
+impl Clone for Bits {
+    #[inline]
+    fn clone(&self) -> Bits {
+        // A vector's own clone goes limb by limb.
+        Bits {
+            value: Limbs::from_slice(&self.value),
+            unknown: Limbs::from_slice(&self.unknown),
+            ..*self
+        }
+    }
 }
 
 /// As many limbs as a `Vec` has room for in itself are kept in place.
@@ -157,6 +169,20 @@ impl Bits {
         }
     }
 
+    /// A value of one limb, as most are, of which the bits above the width are
+    /// cleared.
+    #[inline]
+    fn small(width: u32, signed: bool, value: u64, unknown: u64) -> Bits {
+        debug_assert!((1..=64).contains(&width));
+        let mask = low(width);
+        Bits {
+            width,
+            signed,
+            value: Limbs::from_buf_and_len([value & mask, 0], 1),
+            unknown: Limbs::from_buf_and_len([unknown & mask, 0], 1),
+        }
+    }
+
     /// Clears the bits above the width.
     fn masked(mut self) -> Bits {
         let rest = self.width % 64;
@@ -170,6 +196,11 @@ impl Bits {
 
     /// `width` bits, each `bit`.
     pub fn filled(width: u32, signed: bool, bit: Bit) -> Bits {
+        if width <= 64 {
+            let (value, unknown) = bit.pair();
+            let all = |bit: bool| if bit { u64::MAX } else { 0 };
+            return Bits::small(width, signed, all(value), all(unknown));
+        }
         let mut bits = Bits::blank(width, signed);
         bits.fill(0, width, bit);
         bits
@@ -177,6 +208,9 @@ impl Bits {
 
     /// `value`, its low `width` bits.
     pub fn from_u64(width: u32, signed: bool, value: u64) -> Bits {
+        if width <= 64 {
+            return Bits::small(width, signed, value, 0);
+        }
         let mut bits = Bits::blank(width, signed);
         bits.value[0] = value;
         bits.masked()
@@ -202,6 +236,9 @@ impl Bits {
 
     /// `value`, its low `width` bits, sign-extended past 64.
     pub fn from_i64(width: u32, signed: bool, value: i64) -> Bits {
+        if width <= 64 {
+            return Bits::small(width, signed, value as u64, 0);
+        }
         let mut bits = Bits::blank(width, signed);
         bits.value[0] = value as u64;
         if value < 0 {
@@ -226,6 +263,7 @@ impl Bits {
     }
 
     /// Whether any bit is `x` or `z`.
+    #[inline]
     pub fn has_unknown(&self) -> bool {
         self.unknown.iter().any(|&limb| limb != 0)
     }
@@ -274,6 +312,9 @@ impl Bits {
         if !self.is_negative() {
             return self.to_u64().and_then(|value| i64::try_from(value).ok());
         }
+        if self.width <= 64 {
+            return Some((self.value[0] | !low(self.width)) as i64);
+        }
         let magnitude = self.neg().with_signed(false).to_u64()?;
         (magnitude <= 1 << 63).then(|| (magnitude as i64).wrapping_neg())
     }
@@ -307,6 +348,18 @@ impl Bits {
     /// Truncated or extended to `width`: extended by its sign bit if it is
     /// signed, by zeros if not.
     pub fn resize(&self, width: u32) -> Bits {
+        if width == self.width {
+            return self.clone();
+        }
+        if width.max(self.width) <= 64 {
+            let (mut value, mut unknown) = (self.value[0], self.unknown[0]);
+            if self.signed {
+                let over = 64 - self.width;
+                let extended = |limb: u64| (((limb << over) as i64) >> over) as u64;
+                (value, unknown) = (extended(value), extended(unknown));
+            }
+            return Bits::small(width, self.signed, value, unknown);
+        }
         let mut bits = Bits::blank(width, self.signed);
         let kept = width.min(self.width);
         copy(&mut bits.value, 0, &self.value, 0, kept);
@@ -320,6 +373,10 @@ impl Bits {
     /// `width` bits from bit `lo` up, unsigned; a bit outside the value is
     /// `x`.
     pub fn slice(&self, lo: i64, width: u32) -> Bits {
+        if width <= 64 && lo >= 0 && lo + i64::from(width) <= i64::from(self.width) {
+            let [value, unknown] = [&self.value, &self.unknown].map(|it| chunk(it, lo as u32));
+            return Bits::small(width, false, value, unknown);
+        }
         let mut bits = Bits::all_x(width, false);
         let start = lo.max(0);
         let end = (lo + i64::from(width)).min(i64::from(self.width));
@@ -346,7 +403,13 @@ impl Bits {
 
     // ---------------------------------------------------------- bitwise
 
+    #[inline]
     fn bitwise(&self, other: &Bits, f: impl Fn(u64, u64, u64, u64) -> (u64, u64)) -> Bits {
+        if self.width <= 64 {
+            let (a, b) = (self, other);
+            let (value, unknown) = f(a.value[0], a.unknown[0], b.value[0], b.unknown[0]);
+            return Bits::small(self.width, self.signed, value, unknown);
+        }
         let mut bits = Bits::blank(self.width, self.signed);
         for i in 0..self.value.len() {
             let (value, unknown) = f(
@@ -405,6 +468,11 @@ impl Bits {
         f(self, other)
     }
 
+    /// `value`, of its width of at most 64 bits and its signing.
+    fn small_as(&self, value: u64) -> Bits {
+        Bits::small(self.width, self.signed, value, 0)
+    }
+
     fn with_limbs(&self, value: Limbs) -> Bits {
         let unknown = smallvec![0; value.len()];
         Bits {
@@ -418,12 +486,18 @@ impl Bits {
 
     pub fn add(&self, other: &Bits) -> Bits {
         self.arithmetic(other, |a, b| {
+            if a.width <= 64 {
+                return a.small_as(a.value[0].wrapping_add(b.value[0]));
+            }
             a.with_limbs(add_limbs(&a.value, &b.value, false))
         })
     }
 
     pub fn sub(&self, other: &Bits) -> Bits {
         self.arithmetic(other, |a, b| {
+            if a.width <= 64 {
+                return a.small_as(a.value[0].wrapping_sub(b.value[0]));
+            }
             let inverted: Limbs = b.value.iter().map(|limb| !limb).collect();
             a.with_limbs(add_limbs(&a.value, &inverted, true))
         })
@@ -435,6 +509,9 @@ impl Bits {
 
     pub fn mul(&self, other: &Bits) -> Bits {
         self.arithmetic(other, |a, b| {
+            if a.width <= 64 {
+                return a.small_as(a.value[0].wrapping_mul(b.value[0]));
+            }
             let mut product = smallvec![0u64; a.value.len()];
             let by = significant(&b.value);
             for (i, &limb) in significant(&a.value).iter().enumerate() {
@@ -732,6 +809,9 @@ impl Bits {
     /// The value with each `x` and `z` bit 0, as a two-state variable holds
     /// it.
     pub fn to_two_state(&self) -> Bits {
+        if !self.has_unknown() {
+            return self.clone();
+        }
         let value = (self.value.iter().zip(&self.unknown)).map(|(v, u)| v & !u);
         Bits {
             value: value.collect(),
