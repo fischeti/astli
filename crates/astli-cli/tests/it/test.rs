@@ -24,8 +24,7 @@ fn astli_simulates_tests() {
          \x20 initial $fatal(1, \"[OVF] full\");\nendmodule\n\
          (* astli_test *)\nmodule tb_hang;\n  logic clk = 0;\n  always #1 clk = !clk;\n\
          \x20 initial $display(\"begun\");\nendmodule\n\
-         (* astli_test *)\nmodule tb_class;\n  class c; int a; endclass\n\
-         \x20 c it;\n  initial begin it = new; $display(it.a); end\nendmodule\n",
+         (* astli_test *)\nmodule tb_force;\n  logic a;\n  initial force a = 1;\nendmodule\n",
     );
     let test = |args: &[&str]| {
         let args = [&["test", "--sim", "astli"], args].concat();
@@ -65,7 +64,7 @@ fn astli_simulates_tests() {
         said.contains("`tb_hang` failed: it ran past its timeout"),
         "{said}"
     );
-    assert!(said.contains("cannot run `tb_class`"), "{said}");
+    assert!(said.contains("cannot run `tb_force`"), "{said}");
     // What a run wrote before it was stopped.
     assert!(stdout(&all).contains("begun"), "{}", stdout(&all));
     // Once for the points of a test.

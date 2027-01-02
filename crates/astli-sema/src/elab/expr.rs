@@ -965,6 +965,7 @@ fn single(real: f64, short: bool) -> f64 {
 /// aggregate's elements each written to theirs.
 pub fn convert(value: Value, target: &Ty) -> Value {
     match (value, target) {
+        (Value::Handle(object), _) => Value::Handle(object),
         (Value::Bits(bits), Ty::Packed(ty)) => {
             let bits = match bits.width() == ty.width {
                 true => bits.with_signed(ty.signed),
@@ -1060,6 +1061,7 @@ fn convert_elements(values: &[Value], element: &Ty) -> Value {
 /// expression around it: extended by its sign only if that is signed.
 pub fn operand(value: Value, ty: &Ty) -> Value {
     match (value, ty) {
+        (Value::Handle(object), _) => Value::Handle(object),
         (Value::Bits(bits), Ty::Packed(ty)) => {
             let bits = bits.with_signed(ty.signed);
             Value::Bits(match bits.width() == ty.width {
@@ -1256,6 +1258,11 @@ pub fn compare(op: SyntaxKind, lhs: &Value, rhs: &Value) -> Option<Bit> {
             BANG_EQ | BANG_EQ_EQ => Bit::from(a != b),
             _ => ordering(Some(a.cmp(b))),
         },
+        (Value::Handle(a), Value::Handle(b)) => match op {
+            EQ_EQ | EQ_EQ_EQ => Bit::from(a == b),
+            BANG_EQ | BANG_EQ_EQ => Bit::from(a != b),
+            _ => return None,
+        },
         _ => return None,
     })
 }
@@ -1385,6 +1392,7 @@ pub fn truth(value: &Value) -> Option<Bit> {
         Value::Bits(bits) => Some(bits.truth()),
         Value::Real(real) => Some(Bit::from(*real != 0.0)),
         Value::String(bytes) => Some(Bit::from(!bytes.is_empty())),
+        Value::Handle(object) => Some(Bit::from(object.is_some())),
         Value::Array(_) | Value::Struct(_) | Value::Unknown(_) => None,
     }
 }

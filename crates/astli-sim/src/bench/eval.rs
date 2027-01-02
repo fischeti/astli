@@ -2,12 +2,14 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use astli_sema::ops::{self, Site, Step as Into};
 use astli_sema::{Bit, Bits, Ty, Value};
 use astli_syntax::SyntaxKind::{self, *};
 
 use super::code::*;
+use super::objects::find;
 use super::run::{Activation, Runs, World, mixed};
 use super::translate::whole;
 
@@ -46,6 +48,32 @@ pub struct At {
     /// Whether it is an element of a queue, which may be the one after its
     /// last.
     grows: bool,
+    /// The elements that an associative array is given if something is written
+    /// there: after how many of the steps, and the key and what it starts as.
+    adds: Vec<(usize, Value)>,
+    /// The object that it is in, which is there for as long.
+    object: Option<Arc<usize>>,
+}
+
+impl At {
+    fn new(slot: Slot) -> At {
+        At {
+            slot,
+            steps: Vec::new(),
+            outside: false,
+            grows: false,
+            adds: Vec::new(),
+            object: None,
+        }
+    }
+
+    /// All of a variable that is there from begin to end, or of an object.
+    fn cell(&self) -> Option<usize> {
+        match self.slot {
+            Slot::Cell(cell) => Some(cell),
+            Slot::Frame(..) => None,
+        }
+    }
 }
 
 /// Where a piece of code runs.
@@ -75,12 +103,7 @@ impl World {
                 return found.expect("a `ref` is given something").1.clone();
             }
         };
-        At {
-            slot,
-            steps: Vec::new(),
-            outside: false,
-            grows: false,
-        }
+        At::new(slot)
     }
 
     /// Shows `f` a variable, if that is no `ref`.
@@ -115,6 +138,12 @@ impl World {
     /// Where `place` is, up to the first of its steps that only gives a value:
     /// how many come before that.
     fn at(&mut self, cx: Cx, place: &Place) -> (At, usize) {
+        self.at_through(cx, place, &mut Vec::new())
+    }
+
+    /// As that, with the handles on the way, if they are variables that are
+    /// there from begin to end or of objects.
+    fn at_through(&mut self, cx: Cx, place: &Place, through: &mut Vec<usize>) -> (At, usize) {
         let mut at = self.slot(cx, place.var);
         for (done, walk) in place.walk.iter().enumerate() {
             let step = match walk {
@@ -138,6 +167,38 @@ impl World {
                     index.map(Into::Element)
                 }
                 Walk::Member(index) => Some(Into::Member(*index)),
+                Walk::Field(field) => {
+                    through.extend(at.cell());
+                    let handle = self.read(&at).unwrap_or(Value::Handle(None));
+                    match self.field(&handle, *field) {
+                        Some((object, cell)) => {
+                            at = At::new(Slot::Cell(cell));
+                            at.object = Some(object);
+                            continue;
+                        }
+                        None => None,
+                    }
+                }
+                Walk::Key(key, first) => match self.eval(cx, key) {
+                    Value::Bits(bits) if bits.has_unknown() => None,
+                    key => {
+                        let held = match at.adds.is_empty() {
+                            true => self.read(&at),
+                            false => None,
+                        };
+                        let found = match &held {
+                            Some(Value::Array(items)) => find(items, &key),
+                            _ => Err(0),
+                        };
+                        if found.is_err() {
+                            let new = Value::Struct([key, first.clone()].into());
+                            at.adds.push((at.steps.len(), new));
+                        }
+                        let (Ok(place) | Err(place)) = found;
+                        at.steps.push(Into::Element(place as i64));
+                        Some(Into::Member(1))
+                    }
+                },
                 Walk::Slice { .. } | Walk::Between(..) | Walk::Character(_) => return (at, done),
             };
             match step {
@@ -171,8 +232,15 @@ impl World {
         }
     }
 
+    /// The variables that decide what is at a place, each of which may be
+    /// waited for.
+    pub fn watched(&mut self, cx: Cx, place: &Place, cells: &mut Vec<usize>) {
+        let (at, _) = self.at_through(cx, place, cells);
+        cells.extend(at.cell());
+    }
+
     pub fn read(&self, at: &At) -> Option<Value> {
-        match at.outside {
+        match at.outside || !at.adds.is_empty() {
             true => None,
             false => self.held(&at.slot, |value| part(value, &at.steps)),
         }
@@ -181,7 +249,7 @@ impl World {
     /// Gives a place a value that nobody is told of.
     pub fn poke(&mut self, at: &At, value: Value) {
         match &at.slot {
-            _ if at.outside => {}
+            _ if at.outside || !at.adds.is_empty() => {}
             Slot::Cell(place) => ops::put(&mut self.cells[*place].value, &at.steps, value),
             Slot::Frame(frame, place) => {
                 let held = &mut frame.values.borrow_mut()[*place as usize];
@@ -201,6 +269,7 @@ impl World {
         match &at.slot {
             Slot::Frame(frame, place) => {
                 let mut values = frame.values.borrow_mut();
+                add(&mut values[*place as usize], at);
                 if at.grows {
                     append(&mut values[*place as usize], &at.steps, &value);
                 }
@@ -210,11 +279,13 @@ impl World {
                 let cell = &mut self.cells[place];
                 let is_same = match at.steps.is_empty() {
                     true => cell.value == value,
+                    false if !at.adds.is_empty() => false,
                     false => part(&cell.value, &at.steps).is_some_and(|it| same(&it, &value)),
                 };
                 if is_same {
                     return;
                 }
+                add(&mut cell.value, at);
                 if at.grows {
                     append(&mut cell.value, &at.steps, &value);
                 }
@@ -239,7 +310,7 @@ impl World {
                     let value = Value::Bits(bits.slice(low, *width));
                     low += i64::from(*width);
                     let value = match part {
-                        Target::Place(place) => ops::convert(value, &place.ty),
+                        Target::Place(place) => convert(value, &place.ty),
                         Target::Concat(_) => value,
                     };
                     self.assign(cx, part, value);
@@ -294,7 +365,7 @@ impl World {
                     && !matches!(place.var, Var::Ref { .. })
                 {
                     let Some(index) = self.index(cx, index) else {
-                        return ops::initial(&place.ty);
+                        return initial(&place.ty);
                     };
                     let bits = |value: &Value| match value {
                         Value::Bits(bits) => Some(bits.slice(base + slope * index, *width)),
@@ -311,12 +382,12 @@ impl World {
                 let Some(walk) = place.walk.get(done) else {
                     return match value {
                         Some(value) => signed(value, &place.ty),
-                        None => ops::initial(&place.ty),
+                        None => initial(&place.ty),
                     };
                 };
                 match value {
                     Some(value) => self.walked(cx, value, walk, &place.ty),
-                    None => ops::initial(&place.ty),
+                    None => initial(&place.ty),
                 }
             }
             Expr::Part(base, to) => {
@@ -353,7 +424,7 @@ impl World {
                     };
                 }
                 let at = self.place(cx, place);
-                let before = (self.read(&at)).unwrap_or_else(|| ops::initial(&place.ty));
+                let before = (self.read(&at)).unwrap_or_else(|| initial(&place.ty));
                 let before = signed(before, &place.ty);
                 let by = if *op == PLUS_PLUS { PLUS } else { MINUS };
                 let one = ops::operand(int(1), &place.ty);
@@ -409,7 +480,7 @@ impl World {
             Expr::Text(parts) => {
                 let mut text = Vec::new();
                 for part in self.all(cx, parts) {
-                    match ops::convert(part, &Ty::String) {
+                    match convert(part, &Ty::String) {
                         Value::String(part) => text.extend_from_slice(&part),
                         _ => return self.lost(),
                     }
@@ -445,7 +516,7 @@ impl World {
             }
             Expr::Members(members) => Value::Struct(self.all(cx, members).into()),
             Expr::Operand(value, ty) => ops::operand(self.eval(cx, value), ty),
-            Expr::Given(value, ty) => ops::convert(self.eval(cx, value), ty),
+            Expr::Given(value, ty) => convert(self.eval(cx, value), ty),
             Expr::Streamed(value, ty) => match (self.eval(cx, value), ty.bits()) {
                 (Value::Bits(bits), Some(width)) if u64::from(bits.width()) <= width => {
                     let over = width as u32 - bits.width();
@@ -525,9 +596,9 @@ impl World {
                         return self.lost();
                     };
                     let place = self.place(cx, place);
-                    let before = (self.read(&place)).unwrap_or_else(|| ops::initial(ty));
+                    let before = (self.read(&place)).unwrap_or_else(|| initial(ty));
                     let before = ops::operand(signed(before, ty), at);
-                    value = ops::convert(ops::apply(*op, before, value), ty);
+                    value = convert(ops::apply(*op, before, value), ty);
                     self.set(cx.codes, &place, value.clone());
                     return value;
                 }
@@ -538,8 +609,9 @@ impl World {
                 let args = self.all(cx, args);
                 ops::computed(name, &args).unwrap_or_else(|| self.lost())
             }
-            Expr::Randomize(drawn, constraints) => {
-                int(self.randomize(cx, drawn, constraints).into())
+            Expr::Randomize(of) => int(self.randomize(cx, of).into()),
+            Expr::Constrained(object, constraints, call) => {
+                self.constrained(cx, object, constraints, call)
             }
             Expr::Asks(asks, args) => self.asked(cx, *asks, args),
             Expr::Plusarg(of) => {
@@ -565,14 +637,18 @@ impl World {
                 };
                 let args: Vec<Value> = self.all(cx, args);
                 let at = self.place(cx, place);
-                let Some(Value::Array(items)) = self.read(&at) else {
+                let held = self.read(&at).unwrap_or_else(|| initial(&place.ty));
+                let Value::Array(items) = held else {
                     return self.lost();
                 };
                 let mut items = items.to_vec();
                 match ops::resize(&mut items, ty, name, &args) {
                     Ok(given) => {
                         self.set(cx.codes, &at, Value::Array(items.into()));
-                        given
+                        match given {
+                            Value::Unknown(_) => initial(&ty.element),
+                            given => given,
+                        }
                     }
                     Err(_) => self.lost(),
                 }
@@ -582,7 +658,61 @@ impl World {
                 let args = self.all(cx, args);
                 self.method(method, of, &args)
             }
-            Expr::Call(code, given) => self.call(cx, *code, given),
+            Expr::Goes(name, of, key) => {
+                let Value::Array(items) = self.eval(cx, of) else {
+                    return self.lost();
+                };
+                let found = match &**name {
+                    "first" => items.first(),
+                    "last" => items.last(),
+                    name => {
+                        let at = self.place(cx, key);
+                        let held = self.read(&at).unwrap_or_else(|| initial(&key.ty));
+                        let found = find(&items, &held);
+                        match name {
+                            "next" => {
+                                let (Ok(at) | Err(at)) = found.map(|at| at + 1);
+                                items.get(at)
+                            }
+                            _ => {
+                                let (Ok(at) | Err(at)) = found;
+                                at.checked_sub(1).map(|at| &items[at])
+                            }
+                        }
+                    }
+                };
+                let Some(Value::Struct(item)) = found else {
+                    return int(0);
+                };
+                let (at, found) = (self.place(cx, key), convert(item[0].clone(), &key.ty));
+                self.set(cx.codes, &at, found);
+                int(1)
+            }
+            Expr::Delete(place, key) => {
+                let key = key.as_ref().map(|key| self.eval(cx, key));
+                let at = self.place(cx, place);
+                let Some(Value::Array(items)) = self.read(&at) else {
+                    return int(0);
+                };
+                let left = match key.map(|key| find(&items, &key)) {
+                    None => Vec::new(),
+                    Some(Err(_)) => return int(0),
+                    Some(Ok(at)) => {
+                        let mut items = items.to_vec();
+                        items.remove(at);
+                        items
+                    }
+                };
+                self.set(cx.codes, &at, Value::Array(left.into()));
+                int(0)
+            }
+            Expr::Call(callee, given) => self.call(cx, callee, given),
+            Expr::Object(class) => self.object(*class, cx.at.base),
+            Expr::Interface(view) => self.interface(*view, cx.at.base),
+            Expr::Fits(handle, class) => {
+                let handle = self.eval(cx, handle);
+                bit(Bit::from(self.fits(&handle, *class)))
+            }
             Expr::Then(both) => {
                 self.eval(cx, &both[0]);
                 self.eval(cx, &both[1])
@@ -622,7 +752,7 @@ impl World {
     fn walked(&mut self, cx: Cx, value: Value, walk: &Walk, ty: &Ty) -> Value {
         let range = |items: &[Value], low: i64, count: i64| -> Value {
             let none = || match ty {
-                Ty::Array(array) => ops::initial(&array.element),
+                Ty::Array(array) => initial(&array.element),
                 _ => int(0),
             };
             let item = |at: i64| {
@@ -642,7 +772,7 @@ impl World {
                 Value::Bits(bits),
             ) => match self.index(cx, index) {
                 Some(index) => Value::Bits(bits.slice(base + slope * index, *width)),
-                None => return ops::initial(ty),
+                None => return initial(ty),
             },
             (
                 Walk::Element {
@@ -654,10 +784,21 @@ impl World {
                 let index = index.and_then(|index| usize::try_from(index).ok());
                 match index.and_then(|index| items.get(index)) {
                     Some(item) => item.clone(),
-                    None => return ops::initial(ty),
+                    None => return initial(ty),
                 }
             }
             (Walk::Member(at), Value::Struct(members)) => members[*at].clone(),
+            (Walk::Field(field), handle) => match self.field(handle, *field) {
+                Some((_, cell)) => self.cells[cell].value.clone(),
+                None => return initial(ty),
+            },
+            (Walk::Key(key, first), Value::Array(items)) => {
+                let key = self.eval(cx, key);
+                match find(items, &key).map(|at| &items[at]) {
+                    Ok(Value::Struct(item)) => item[1].clone(),
+                    _ => first.clone(),
+                }
+            }
             (
                 Walk::Slice {
                     index,
@@ -668,7 +809,7 @@ impl World {
                 Value::Array(items),
             ) => match self.index(cx, index) {
                 Some(index) => range(items, base + slope * index, *count as i64),
-                None => return ops::initial(ty),
+                None => return initial(ty),
             },
             (Walk::Between(low, high), Value::Array(items)) => {
                 match (self.index(cx, low), self.index(cx, high)) {
@@ -700,6 +841,10 @@ impl World {
             Method::Size => match &of {
                 Value::Array(items) => Some(int(items.len() as i64)),
                 Value::String(text) => Some(int(text.len() as i64)),
+                _ => None,
+            },
+            Method::Exists => match (&of, args) {
+                (Value::Array(items), [key]) => Some(int(find(items, key).is_ok().into())),
                 _ => None,
             },
             Method::Name(members) => {
@@ -785,7 +930,7 @@ impl World {
                 if let Some(place) = args[0].read() {
                     let at = self.place(cx, place);
                     let seed = Value::Bits(Bits::from_u64(32, true, drawn));
-                    self.set(cx.codes, &at, ops::convert(seed, &place.ty));
+                    self.set(cx.codes, &at, convert(seed, &place.ty));
                 }
                 Value::Bits(Bits::from_u64(32, true, drawn >> 32))
             }
@@ -817,7 +962,7 @@ impl World {
             Asks::Format => {
                 let values = self.all(cx, args);
                 let Some((Value::String(format), rest)) = (values.split_first())
-                    .map(|(first, rest)| (ops::convert(first.clone(), &Ty::String), rest))
+                    .map(|(first, rest)| (convert(first.clone(), &Ty::String), rest))
                 else {
                     return self.lost();
                 };
@@ -829,7 +974,7 @@ impl World {
             }
             Asks::TestPlusargs => {
                 let text = args.first().map(|it| self.eval(cx, it));
-                let text = text.map(|it| ops::convert(it, &Ty::String));
+                let text = text.map(|it| convert(it, &Ty::String));
                 let is_given = match &text {
                     Some(Value::String(text)) => {
                         let mut given = self.plusargs.iter();
@@ -860,7 +1005,7 @@ impl World {
     pub fn text(&mut self, cx: Cx, args: &[Argument], radix: u32) -> Vec<u8> {
         let values: Vec<Value> = (args.iter())
             .map(|arg| match (self.eval(cx, &arg.value), arg.is_text) {
-                (value, true) => ops::convert(value, &Ty::String),
+                (value, true) => convert(value, &Ty::String),
                 (value, false) => value,
             })
             .collect();
@@ -904,9 +1049,9 @@ impl World {
                 Passed::In(value) => self.eval(cx, value),
                 Passed::Out(Target::Place(from), ty, true) => {
                     let from = Expr::Read(Box::new(from.clone()));
-                    ops::convert(self.eval(cx, &from), ty)
+                    convert(self.eval(cx, &from), ty)
                 }
-                Passed::Out(_, ty, _) => ops::initial(ty),
+                Passed::Out(_, ty, _) => initial(ty),
                 Passed::Ref(place) => {
                     let to = self.place(cx, place);
                     frame.refs.borrow_mut().push((at, to));
@@ -923,7 +1068,7 @@ impl World {
             if let Passed::Out(target, _, _) = passed {
                 let value = frame.values.borrow()[place + 1].clone();
                 let value = match target {
-                    Target::Place(to) => ops::convert(value, &to.ty),
+                    Target::Place(to) => convert(value, &to.ty),
                     Target::Concat(_) => value,
                 };
                 self.assign(cx, target, value);
@@ -931,15 +1076,30 @@ impl World {
         }
     }
 
-    fn call(&mut self, cx: Cx, code: CodeId, given: &[Passed]) -> Value {
-        let frame = Frame::new(cx.codes[code].locals, None);
+    /// What runs as `callee` is called, with what it is given in its frame.
+    pub fn called(&mut self, cx: Cx, callee: &Callee, given: &[Passed]) -> Option<Activation> {
+        let (code, base, object) = self.callee(cx, callee)?;
+        // Code that only fails has no variables of its own.
+        let least = given.len() as u32 + 2;
+        let frame = Frame::new(cx.codes[code].locals.max(least), None);
         self.given(cx, &frame, given);
-        let called = Activation {
+        if let Some(object) = object {
+            frame.values.borrow_mut()[given.len() + 1] = object;
+        }
+        let pc = 0;
+        Some(Activation {
             code,
-            pc: 0,
-            frame: frame.clone(),
-            base: cx.at.base,
+            pc,
+            frame,
+            base,
+        })
+    }
+
+    fn call(&mut self, cx: Cx, callee: &Callee, given: &[Passed]) -> Value {
+        let Some(called) = self.called(cx, callee, given) else {
+            return int(0);
         };
+        let frame = called.frame.clone();
         self.depth += 1;
         if self.depth > DEPTH {
             self.fail("a function that calls itself without end".to_string());
@@ -992,6 +1152,54 @@ fn part(value: &Value, steps: &[Into]) -> Option<Value> {
             part(&Value::Bits(bits.slice(offset, width)), rest)
         }
         _ => None,
+    }
+}
+
+/// Gives the associative arrays in `value` the elements that `at` is in.
+fn add(value: &mut Value, at: &At) {
+    for (depth, new) in &at.adds {
+        let (to, place) = (&at.steps[..*depth], at.steps[*depth]);
+        let Some(Value::Array(items)) = part(value, to) else {
+            continue;
+        };
+        let Into::Element(place) = place else {
+            unreachable!("it is an element")
+        };
+        let mut items = items.to_vec();
+        items.insert(place as usize, new.clone());
+        ops::put(value, to, Value::Array(items.into()));
+    }
+}
+
+/// What a variable holds at first.
+pub fn initial(ty: &Ty) -> Value {
+    match ty {
+        Ty::Class(_) | Ty::Interface(_) | Ty::Null => Value::Handle(None),
+        Ty::Associative(_) => Value::Array([].into()),
+        Ty::Array(array) => match ops::initial(ty) {
+            Value::Array(items) if !items.is_empty() => {
+                let first = initial(&array.element);
+                match items[0] == first {
+                    true => Value::Array(items),
+                    false => Value::Array(vec![first; items.len()].into()),
+                }
+            }
+            other => other,
+        },
+        Ty::Struct(of) => {
+            let members = of.members.iter();
+            let first = members.map(|it| (it.initial.clone()).unwrap_or_else(|| initial(&it.ty)));
+            Value::Struct(first.collect())
+        }
+        ty => ops::initial(ty),
+    }
+}
+
+/// As [`ops::convert`], but what only a simulation has stays as it is.
+pub fn convert(value: Value, ty: &Ty) -> Value {
+    match ty {
+        Ty::Associative(_) | Ty::Class(_) | Ty::Interface(_) | Ty::Unknown(_) => value,
+        ty => ops::convert(value, ty),
     }
 }
 
@@ -1048,7 +1256,7 @@ pub fn shaped(bits: &Bits, ty: &Ty) -> Value {
                 let members = of.members.iter();
                 Value::Struct(members.map(|it| from(bits, low, &it.ty)).collect())
             }
-            ty => ops::initial(ty),
+            ty => initial(ty),
         }
     }
     match ty {
@@ -1077,7 +1285,7 @@ fn streamed(bits: &Bits, ty: &Ty) -> Value {
             ty => {
                 let width = ty.width().unwrap_or(0);
                 *high -= i64::from(width);
-                ops::convert(Value::Bits(bits.slice(*high, width.max(1))), ty)
+                convert(Value::Bits(bits.slice(*high, width.max(1))), ty)
             }
         }
     }

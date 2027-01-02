@@ -696,6 +696,15 @@ pub struct ModportItem {
     pub value: ExprId,
 }
 
+/// The weight of an item of a `dist`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Weight {
+    /// `:/ w`, which the values of a range share, where `:= w` is the
+    /// weight of each.
+    pub shared: bool,
+    pub value: ExprId,
+}
+
 /// A clocking block, which samples its inputs and drives its outputs on its
 /// event. A procedure reaches a signal through it as `cb.name`.
 #[derive(Debug, Clone)]
@@ -931,6 +940,12 @@ pub enum StmtKind {
     Empty,
     /// An assignment, a call, an increment; or a constraint.
     Expr(ExprId),
+    /// A constraint by its keyword: `soft x < 4`, `disable soft x`,
+    /// `unique {a, b}` or `solve a before b`.
+    Constraint {
+        keyword: SyntaxKind,
+        exprs: Vec<ExprId>,
+    },
     /// A `begin` or `fork` block, a `fork`'s with its closing keyword; or
     /// a block of constraints.
     Block {
@@ -1192,11 +1207,11 @@ pub enum ExprKind {
         only: Option<Vec<Name>>,
         constraints: StmtId,
     },
-    /// `x dist {…}`: each value, each `[lo:hi]`'s two bounds, and each
-    /// weight.
+    /// `x dist {…}`: each value and range, and the weight of each.
     Dist {
         expr: ExprId,
         set: Vec<ExprId>,
+        weights: Vec<Option<Weight>>,
     },
     /// `binsof(cp.b) intersect {…}`: in a cross, the bins of a cover point,
     /// or one bin of it, whose values meet each value and each `[lo:hi]`'s

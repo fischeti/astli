@@ -193,6 +193,12 @@ impl Dump<'_> {
                     self.member(member, depth + 1);
                 }
             }
+            Member::Constraint { symbol, body } => {
+                self.line(depth, format!("constraint {}", self.name(*symbol)));
+                if let Some(body) = body {
+                    self.stmt(*body, depth + 1);
+                }
+            }
             Member::Block(block) => {
                 let line = format!("block {} ({})", block.name, self.frame(block.frame));
                 self.line(depth, line);
@@ -243,6 +249,12 @@ impl Dump<'_> {
         match &self.typed[id].kind {
             StmtKind::Empty => self.line(depth, ";"),
             StmtKind::Expr(expr) => self.expr(*expr, depth),
+            StmtKind::Constraint { keyword, exprs } => {
+                self.line(depth, keyword.keyword_text().unwrap_or("constraint"));
+                for expr in exprs {
+                    self.expr(*expr, depth + 1);
+                }
+            }
             StmtKind::Block {
                 join,
                 locals,
@@ -521,6 +533,9 @@ impl Dump<'_> {
         }
         for operand in operands {
             self.expr(operand, depth + 1);
+        }
+        if let ExprKind::Constrained { constraints, .. } = expr.kind {
+            self.stmt(constraints, depth + 1);
         }
     }
 

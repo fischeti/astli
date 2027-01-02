@@ -24,12 +24,19 @@ struct Case {
 
 impl Case {
     fn of_text(text: &str) -> Case {
-        let mut session = Session::new();
-        let file = session.add("top.sv", text.into());
-        let expanded = session.expand(file);
-        let parsed = parse_expanded(&session, &expanded.tokens);
-        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
-        Case::new(vec![Arc::new(lower(&parsed))], "top")
+        Case::of_texts(&[text])
+    }
+
+    fn of_texts(texts: &[&str]) -> Case {
+        let hirs = texts.iter().map(|&text| {
+            let mut session = Session::new();
+            let file = session.add("top.sv", text.into());
+            let expanded = session.expand(file);
+            let parsed = parse_expanded(&session, &expanded.tokens);
+            assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+            Arc::new(lower(&parsed))
+        });
+        Case::new(hirs.collect(), "top")
     }
 
     fn of_files(files: &[PathBuf], build: &Build, top: &str) -> Case {

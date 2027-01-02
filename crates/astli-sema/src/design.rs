@@ -570,7 +570,10 @@ impl Design {
             unclear(&mut unknown, Reason::Opaque(file, opaque));
         }
         if STD.contains(&name) {
-            unclear(&mut unknown, Reason::Unresolved);
+            match self.member_of("std", name, 0) {
+                found @ Resolution::Declared(_) if !filter.definition => return found,
+                _ => unclear(&mut unknown, Reason::Unresolved),
+            }
         }
         match unknown {
             Some(why) => Resolution::unknown(why),
@@ -645,8 +648,8 @@ impl Design {
     }
 
     /// What `package::name` refers to: what the package declares, or
-    /// exports. The built-in `std`, which no file declares, has the members
-    /// the standard gives it, none of them modelled.
+    /// exports. The built-in `std` has the members the standard gives it,
+    /// none of them modelled but what a file that stands for it declares.
     pub(crate) fn member_of(&self, package: &str, name: &str, depth: usize) -> Resolution {
         let Some(at) = self.package(package) else {
             return match package {
@@ -694,6 +697,7 @@ impl Design {
         }
         match unknown {
             Some(why) => Resolution::unknown(why),
+            None if package == "std" && STD.contains(&name) => Resolution::UNRESOLVED,
             None => Resolution::Undeclared(Searched::Package),
         }
     }

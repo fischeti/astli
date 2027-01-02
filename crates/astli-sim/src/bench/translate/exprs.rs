@@ -1,17 +1,18 @@
 //! The expressions of a process.
 
 use astli_ir::Called;
-use astli_sema::ops::{self, Part, computed, initial, member, selected};
-use astli_sema::typed::{Argument, ExprId, ExprKind, How, TypedBody};
+use astli_sema::ops::{self, Part, computed, member, selected};
+use astli_sema::typed::{Argument, ExprId, ExprKind, Formal, How, TypedBody};
 use astli_sema::{
-    self as sema, Operator, Packed, Shape, SymbolKind, SymbolRef, Ty, Value, compound,
+    self as sema, AssociativeTy, BodyId, Construct, Operator, Packed, Reason, Shape, SymbolKind,
+    SymbolRef, Ty, Walked, compound,
 };
 use astli_syntax::SyntaxKind::{self, *};
 
 use super::super::code::*;
-use super::super::randomize::keeps_order;
+use super::super::eval::initial;
 use super::super::word::marked;
-use super::{Made, Writer, number, whole};
+use super::{Made, Writer, assign, constant, number, whole, whole_of};
 
 impl<'w, 'h, 'a> Writer<'w, 'h, 'a>
 where
@@ -21,8 +22,8 @@ where
     pub(super) fn expr(&mut self, id: ExprId) -> Made<Expr> {
         let span = self.span;
         let made = self.any(id)?;
-        if let Expr::Call(code, _) = &made
-            && self.home.all.tasks.contains(code)
+        if let Expr::Call(callee, _) = &made
+            && self.home.all.is_task(callee)
         {
             return self.stop("a task where a value stands");
         }
@@ -59,7 +60,13 @@ where
     /// As [`expr`](Self::expr), or the call of a task.
     pub(super) fn any(&mut self, id: ExprId) -> Made<Expr> {
         let typed = self.typed;
-        if let Some(value) = typed.value(self.walked, id).filter(is_known)
+        if let Ty::Unknown(why) = &typed[id].ty
+            && why.reason() == Reason::Unmodelled(Construct::Syntax(EVENT_KW))
+        {
+            self.span = self.hir[typed[id].hir].span;
+            return self.stop("an `event` that is assigned, compared or passed on");
+        }
+        if let Some(value) = constant(self.walked, typed, id)
             && !self.runs(id)
         {
             return Ok(Expr::Const(value));
@@ -80,6 +87,24 @@ where
             };
             return Ok(Expr::New(Box::new(size), source, initial(&array.element)));
         }
+        if let Ty::Class(class) = &expr.ty
+            && self.hir.constructs(expr.hir).is_some()
+            && !matches!(expr.kind, ExprKind::Convert { .. })
+        {
+            let args = match &expr.kind {
+                ExprKind::Call { args, .. } => &args[..],
+                _ => &[],
+            };
+            return match class.body {
+                Some(body) => self.construct(body, args),
+                None => self.stop("a class whose parameters have no value"),
+            };
+        }
+        if let Ty::Interface(of) = &expr.ty
+            && let Some(interface) = self.interface(id, of)?
+        {
+            return Ok(interface);
+        }
         Ok(match &expr.kind {
             ExprKind::Name(Some(symbol)) if self.subroutine(*symbol) => {
                 if symbol.symbol == self.function.unwrap_or(symbol.symbol)
@@ -87,7 +112,7 @@ where
                 {
                     return Ok(self.read(id)?.expect("a name is a place"));
                 }
-                self.call(*symbol, &[])?
+                self.call(id, *symbol, &[])?
             }
             ExprKind::Name(_) | ExprKind::Select { .. } => match self.read(id)? {
                 Some(read) => read,
@@ -96,6 +121,14 @@ where
             ExprKind::Member { base, name } => match self.read(id)? {
                 Some(read) => read,
                 None if member(&typed[*base].ty, name).is_some() => self.part(id)?,
+                None if let Some(symbol) = self.resolved(id)
+                    && self.is_member(symbol) =>
+                {
+                    match self.subroutine(symbol) {
+                        true => self.call(id, symbol, &[])?,
+                        false => self.part(id)?,
+                    }
+                }
                 None => self.method(*base, name, &[], &expr.ty)?,
             },
             ExprKind::System(name) => self.system(name, &[])?,
@@ -142,20 +175,22 @@ where
                     let args: Vec<ExprId> = args.iter().map(|arg| arg.value).collect();
                     self.system(name, &args)?
                 }
-                (_, Some(symbol)) => self.call(*symbol, args)?,
+                (_, Some(symbol)) => self.call(*callee, *symbol, args)?,
+                _ if let Some(of) = self.randomizes(*callee) => self.randomize(of, args, None)?,
                 (ExprKind::Member { base, name }, None) => {
                     let args: Vec<ExprId> = args.iter().map(|arg| arg.value).collect();
                     self.method(*base, name, &args, &expr.ty)?
                 }
-                _ if self.randomizes(*callee) => self.randomize(args, &[])?,
                 _ => return self.stop("this call"),
             },
             ExprKind::Constrained { call, constraints } => match &typed[*call].kind {
-                ExprKind::Call { callee, args, .. } if self.randomizes(*callee) => {
-                    self.randomize(args, constraints)?
-                }
+                ExprKind::Call { callee, args, .. } => match self.randomizes(*callee) {
+                    Some(of) => self.randomize(of, args, Some(*constraints))?,
+                    None => return self.stop("these constraints"),
+                },
                 _ => return self.stop("these constraints"),
             },
+            ExprKind::Dist { .. } => return self.stop("a `dist` here"),
             ExprKind::Concat(parts) => match &expr.ty {
                 Ty::String => Expr::Text(self.all(parts)?),
                 Ty::Array(_) | Ty::Dynamic(_) => {
@@ -223,6 +258,9 @@ where
                     How::Unpacked => return self.stop("a value unpacked into a stream"),
                 }
             }
+            _ if matches!(self.hir[expr.hir].kind, sema::ExprKind::Keyword(THIS_KW)) => {
+                Expr::Read(Box::new(self.this()?))
+            }
             ExprKind::Literal | ExprKind::Range { .. } | ExprKind::Other(_) => {
                 return self.stop("this expression");
             }
@@ -233,7 +271,7 @@ where
         exprs.iter().map(|&it| self.expr(it)).collect()
     }
 
-    fn named(&self, members: &[SymbolRef]) -> Named {
+    pub(super) fn named(&self, members: &[SymbolRef]) -> Named {
         let elaboration = self.home.all.elaboration;
         (members.iter())
             .map(|&member| {
@@ -260,7 +298,7 @@ where
     }
 
     /// What is read and written.
-    fn changed(&mut self, id: ExprId) -> Made<Place> {
+    pub(super) fn changed(&mut self, id: ExprId) -> Made<Place> {
         self.read(id)?;
         match self.place(id, true)? {
             Some(place) => Ok(place),
@@ -296,6 +334,19 @@ where
         self.span = self.hir[expr.hir].span;
         let ty = expr.ty.clone();
         match &expr.kind {
+            ExprKind::Name(Some(symbol)) if self.is_member(*symbol) => {
+                match self.design().symbol(*symbol).kind {
+                    SymbolKind::Variable(_) => self.property(id, *symbol, None, writes),
+                    SymbolKind::Subroutine { .. } if Some(symbol.symbol) == self.function => {
+                        let var = self.local((0, 0));
+                        Ok(Some(Place {
+                            ty,
+                            ..whole_of(var)
+                        }))
+                    }
+                    _ => Ok(None),
+                }
+            }
             ExprKind::Name(Some(symbol)) => {
                 let var = match self.design().symbol(*symbol).kind {
                     SymbolKind::Subroutine { .. } if Some(symbol.symbol) == self.function => {
@@ -319,6 +370,18 @@ where
                 place.walk.push(walk?);
                 place.ty = ty;
                 Ok(Some(place))
+            }
+            ExprKind::Member { base, .. }
+                if let Some(symbol) = self.resolved(id)
+                    && self.is_member(symbol) =>
+            {
+                match self.design().symbol(symbol).kind {
+                    SymbolKind::Variable(_) => self.property(id, symbol, Some(*base), writes),
+                    _ => Ok(None),
+                }
+            }
+            ExprKind::Member { base, .. } if let Ty::Interface(of) = &typed[*base].ty => {
+                self.signal_of(id, *base, of, writes)
             }
             ExprKind::Member { base, name } => {
                 let Some(field) = member(&typed[*base].ty, name) else {
@@ -347,8 +410,14 @@ where
                 (value, walk?)
             }
             ExprKind::Member { base, name } => {
-                let field = member(&typed[*base].ty, name).expect("it was asked for");
-                (self.expr(*base)?, into(&field))
+                let walk = match member(&typed[*base].ty, name) {
+                    Some(field) => into(&field),
+                    None => match self.member_of(id, *base)? {
+                        Some(walk) => walk,
+                        None => return self.stop("this member"),
+                    },
+                };
+                (self.expr(*base)?, walk)
             }
             _ => return self.stop("this name"),
         };
@@ -391,6 +460,10 @@ where
                 return Ok(Walk::Between(self.index(index)?, self.index(end)?));
             }
             (Ty::String, None) => return Ok(Walk::Character(self.index(index)?)),
+            (Ty::Associative(of), None) => {
+                let first = initial(&of.element);
+                return Ok(Walk::Key(self.key(of, index)?, first));
+            }
             _ => {}
         }
         let constant = |it: &Self, id| {
@@ -454,6 +527,21 @@ where
         })
     }
 
+    /// A key of an associative array. Any number may be one of `[*]`.
+    fn key(&mut self, of: &AssociativeTy, key: ExprId) -> Made<Expr> {
+        let made = self.expr(key)?;
+        let given = |made, ty| Expr::Given(Box::new(made), ty);
+        let bits = |width| Ty::Packed(Packed::vector(width, false, false));
+        match (&of.index, &self.typed[key].ty) {
+            (Some(ty), _) => Ok(given(made, ty.clone())),
+            // Its bits count, without a sign.
+            (None, Ty::Packed(ty)) if ty.width <= 64 => {
+                Ok(given(given(made, bits(ty.width)), bits(64)))
+            }
+            (None, _) => self.stop("this key of an associative array"),
+        }
+    }
+
     pub(super) fn among(&mut self, id: ExprId) -> Made<Among> {
         let typed = self.typed;
         let end = |it: &mut Self, id: ExprId| {
@@ -506,93 +594,11 @@ where
         }
     }
 
-    /// `std::randomize(..)`, or `randomize(..)` outside a class, which is that
-    /// too.
-    fn randomizes(&self, callee: ExprId) -> bool {
-        let hir = self.hir;
-        match &hir[self.typed[callee].hir].kind {
-            sema::ExprKind::Scoped { base, name } => {
-                let of = &hir[*base].kind;
-                &*name.text == "randomize"
-                    && matches!(of, sema::ExprKind::Name(of) if &**of == "std")
-            }
-            sema::ExprKind::Name(name) => &**name == "randomize",
-            _ => false,
+    /// A call of `symbol`, which `callee` names.
+    fn call(&mut self, callee: ExprId, symbol: SymbolRef, args: &[Argument]) -> Made<Expr> {
+        if self.is_member(symbol) {
+            return self.call_method(callee, symbol, args);
         }
-    }
-
-    fn randomize(&mut self, args: &[Argument], constraints: &[ExprId]) -> Made<Expr> {
-        let typed = self.typed;
-        let mut symbols = Vec::new();
-        let mut drawn = Vec::new();
-        for arg in args {
-            let place = self.changed(arg.value)?;
-            if place.ty.bits().is_none() {
-                return self.stop("random values of this type");
-            }
-            symbols.push(match typed[arg.value].kind {
-                ExprKind::Name(symbol) => symbol,
-                _ => None,
-            });
-            let among = match &place.ty {
-                Ty::Packed(Packed {
-                    shape: Shape::Enum(of),
-                    ..
-                }) => self.named(&of.members),
-                _ => [].into(),
-            };
-            drawn.push(Drawn { place, among });
-        }
-        // Which of them an operand is, and at which type it is compared.
-        let drawn_by = |mut id: ExprId| {
-            let at = &typed[id].ty;
-            while let ExprKind::Convert { operand, .. } = typed[id].kind {
-                id = operand;
-            }
-            let ExprKind::Name(Some(symbol)) = typed[id].kind else {
-                return None;
-            };
-            let found = symbols.iter().position(|&it| it == Some(symbol))?;
-            keeps_order(&typed[id].ty, at).then_some(found)
-        };
-        fn names_any(typed: &TypedBody, id: ExprId, symbols: &[Option<SymbolRef>]) -> bool {
-            let mut found =
-                matches!(typed[id].kind, ExprKind::Name(Some(it)) if symbols.contains(&Some(it)));
-            typed.operands(id, |operand| {
-                found = found || names_any(typed, operand, symbols);
-            });
-            found
-        }
-        let mut all = Vec::new();
-        for &constraint in constraints {
-            let holds = self.expr(constraint)?;
-            let mut bounds = Vec::new();
-            if let ExprKind::Binary { op, lhs, rhs } = typed[constraint].kind {
-                let turned = match op {
-                    LT => Some(GT),
-                    LT_EQ => Some(GT_EQ),
-                    GT => Some(LT),
-                    GT_EQ => Some(LT_EQ),
-                    EQ_EQ => Some(EQ_EQ),
-                    _ => None,
-                };
-                if let Some(turned) = turned {
-                    for (var, op, than) in [(lhs, op, rhs), (rhs, turned, lhs)] {
-                        let Some(at) = drawn_by(var) else { continue };
-                        if let Some(other) = drawn_by(than) {
-                            bounds.push((at, op, Than::Drawn(other)));
-                        } else if !names_any(typed, than, &symbols) {
-                            bounds.push((at, op, Than::Value(self.expr(than)?)));
-                        }
-                    }
-                }
-            }
-            all.push(Constraint { holds, bounds });
-        }
-        Ok(Expr::Randomize(drawn, all))
-    }
-
-    fn call(&mut self, symbol: SymbolRef, args: &[Argument]) -> Made<Expr> {
         let names = self.home.names;
         let declared = self.design().symbol(symbol);
         let Some(called) = names.subroutine(self.scope, symbol) else {
@@ -606,18 +612,31 @@ where
             let name = &declared.name.text;
             return self.stop(format!("a call of `{name}`, which is not written here"));
         }
+        let formals = &called.subroutine.formals;
+        let given = self.given(formals, called.walked, called.typed, args)?;
+        let code = self.code_of(symbol, called)?;
+        self.reads_code(code);
+        Ok(Expr::Call(Callee::Code(code), given))
+    }
+
+    /// What `args` give each of `formals`, which `theirs` declares.
+    pub(super) fn given(
+        &mut self,
+        formals: &[Formal],
+        walked: &Walked,
+        theirs: &TypedBody,
+        args: &[Argument],
+    ) -> Made<Vec<Passed>> {
         let mut given = Vec::new();
-        for formal in &called.subroutine.formals {
+        for formal in formals {
             let name = SymbolRef {
-                file: symbol.file,
+                file: theirs.file(),
                 symbol: formal.symbol,
             };
             let arg = args.iter().find(|arg| arg.formal == Some(name));
             let Some(arg) = arg else {
-                let default = formal
-                    .default
-                    .map(|it| called.typed.value(called.walked, it));
-                match default.flatten().filter(is_known) {
+                let default = formal.default.and_then(|it| constant(walked, theirs, it));
+                match default {
                     Some(value) => given.push(Passed::In(Expr::Const(value))),
                     None => return self.stop("an argument that is left out"),
                 }
@@ -642,11 +661,16 @@ where
                 }
             });
         }
-        let code = self.code_of(symbol, called)?;
+        Ok(given)
+    }
+
+    /// Calls what reads something too.
+    pub(super) fn reads_code(&mut self, code: CodeId) {
         if let Some(code) = &self.home.all.codes[code] {
-            self.touched.extend(code.reads.iter().copied());
+            self.touched
+                .extend(code.reads.iter().map(|&it| whole_of(it)));
+            self.reads_objects |= code.reads_objects;
         }
-        Ok(Expr::Call(code, given))
     }
 
     /// The code of a function or a task, translated when it is first called.
@@ -672,33 +696,9 @@ where
             subroutine,
         } = called;
         let span = self.design().symbol(symbol).name.span;
-        let mut writer = Writer::new(self.home, scope, walked, typed, span);
-        writer.function = Some(symbol.symbol);
-        // What it returns comes first, then what it is given.
-        writer.hidden();
-        if let Some(ty) = &subroutine.returns {
-            writer.push(Step::Begin(0, initial(ty)));
-        }
-        for formal in &subroutine.formals {
-            writer.span = writer.hir[formal.symbol].name.span;
-            writer.usable(&formal.ty)?;
-            let (_, at) = writer.hidden();
-            let name = SymbolRef {
-                file: symbol.file,
-                symbol: formal.symbol,
-            };
-            let is_ref = formal.direction == REF_KW;
-            writer.frames[0].locals.insert(name, (at, is_ref));
-        }
-        writer.locals(&subroutine.locals, false)?;
-        subroutine
-            .body
-            .iter()
-            .try_for_each(|&stmt| writer.stmt(stmt))?;
-        writer.push(Step::Return);
-        // Of its own variables nobody outside can wait.
-        (writer.touched).retain(|var| matches!(var, Var::Module(_) | Var::Global(_) | Var::Far(_)));
-        Ok(writer.finish(Some(id)))
+        let writer = Writer::new(self.home, scope, walked, typed, span);
+        let made = writer.body(subroutine, false, id);
+        self.or_fails(made, id)
     }
 
     /// The system function `name`.
@@ -715,6 +715,9 @@ where
             "$cast" if args.len() == 2 => {
                 let ty = self.typed[args[0]].ty.clone();
                 let value = self.expr(args[1])?;
+                if let Ty::Class(class) = &ty {
+                    return self.cast(class.body, args[0], ty.clone(), value);
+                }
                 let value = Box::new(Expr::Given(Box::new(value), ty.clone()));
                 let target = self.target(args[0])?;
                 let set = Expr::Assign(Box::new((target, ty)), None, value);
@@ -750,9 +753,61 @@ where
         Ok(Expr::Asks(asks, self.all(args)?))
     }
 
+    /// `$cast` to a class, which gives the handle only if its object is of it.
+    fn cast(&mut self, body: Option<BodyId>, target: ExprId, ty: Ty, value: Expr) -> Made<Expr> {
+        let Some(body) = body else {
+            return self.stop("a class whose parameters have no value");
+        };
+        let class = self.class(body)?;
+        let held = self.hidden();
+        let var = self.local(held);
+        let held = || Expr::Read(Box::new(whole_of(var)));
+        let target = self.target(target)?;
+        let set = Expr::Assign(Box::new((target, ty)), None, Box::new(held()));
+        let given = Expr::Then(Box::new([set, Expr::Const(number(1))]));
+        let fits = Expr::Fits(Box::new(held()), class);
+        let other = Expr::Const(number(0));
+        Ok(Expr::Then(Box::new([
+            assign(var, Ty::Null, value),
+            Expr::Conditional(Box::new([fits, given, other])),
+        ])))
+    }
+
+    /// A method of an associative array.
+    fn of_keys(
+        &mut self,
+        base: ExprId,
+        of: &AssociativeTy,
+        name: &str,
+        args: &[ExprId],
+    ) -> Made<Expr> {
+        Ok(match (name, args) {
+            ("num" | "size", []) => {
+                Expr::Method(Method::Size, Box::new(self.expr(base)?), Vec::new())
+            }
+            ("exists", &[key]) => {
+                let key = self.key(of, key)?;
+                Expr::Method(Method::Exists, Box::new(self.expr(base)?), vec![key])
+            }
+            ("delete", []) => Expr::Delete(Box::new(self.changed(base)?), None),
+            ("delete", &[key]) => {
+                let key = Box::new(self.key(of, key)?);
+                Expr::Delete(Box::new(self.changed(base)?), Some(key))
+            }
+            ("first" | "last" | "next" | "prev", &[key]) if of.index.is_some() => {
+                let key = Box::new(self.changed(key)?);
+                Expr::Goes(name.into(), Box::new(self.expr(base)?), key)
+            }
+            _ => return self.stop(format!("the method `{name}`")),
+        })
+    }
+
     /// A method of a built-in type.
     fn method(&mut self, base: ExprId, name: &str, args: &[ExprId], ty: &Ty) -> Made<Expr> {
         let of = self.typed[base].ty.clone();
+        if let Ty::Associative(of) = &of {
+            return self.of_keys(base, of, name, args);
+        }
         let method = match (&of, name) {
             (Ty::Dynamic(_), "size") | (Ty::String, "len") => Method::Size,
             (
@@ -800,10 +855,6 @@ where
         let base = self.expr(base)?;
         Ok(Expr::Method(method, Box::new(base), self.all(args)?))
     }
-}
-
-fn is_known(value: &Value) -> bool {
-    value.reason().is_none()
 }
 
 fn element(ty: &Ty) -> Option<&Ty> {

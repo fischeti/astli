@@ -234,9 +234,13 @@ fn read(filelist: &Path) -> (Elaboration, Vec<Origins>) {
             files.push(dir.join(line));
         }
     }
-    let hirs = files.par_iter().map(|path| {
+    let files = files.iter().map(|it| Some(&**it)).chain([None]);
+    let hirs = (files.collect::<Vec<Option<&Path>>>().into_par_iter()).map(|path| {
         let mut session = Session::new().building(build.clone());
-        let file = session.open(path).expect("a file of the filelist is there");
+        let file = match path {
+            Some(path) => session.open(path).expect("a file of the filelist is there"),
+            None => session.add("std.sv", astli_sim::STD.into()),
+        };
         let expanded = session.expand(file);
         let hir = Arc::new(lower(&parse_expanded(&session, &expanded.tokens)));
         (hir, session.into_origins())

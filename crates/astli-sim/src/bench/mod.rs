@@ -9,6 +9,7 @@
 mod code;
 mod eval;
 mod input;
+mod objects;
 mod randomize;
 mod run;
 mod translate;
@@ -124,6 +125,8 @@ impl Testbench {
             modules,
             globals,
             far,
+            classes,
+            views,
             left_out,
         } = translated(elaboration, modules, lowered, top)?;
         let (taps, running): (Vec<_>, Vec<_>) = (modules.into_iter())
@@ -199,6 +202,8 @@ impl Testbench {
         cells.extend(globals);
         let mut world = World::new(cells, base, links, &codes, seed);
         world.paths.extend(paths);
+        world.objects.classes = classes;
+        world.objects.views = views;
         for tapped in &design.tapped {
             let base = bases[&*tapped.path];
             for (at, far) in far.iter().enumerate() {

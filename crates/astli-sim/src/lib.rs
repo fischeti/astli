@@ -25,6 +25,10 @@ mod wide;
 
 pub use bench::{End, LeftOut, Testbench, Verdict};
 
+/// The source of the package `std`, with the semaphore and the mailbox, which
+/// a design with a testbench that uses them needs as one of its files.
+pub const STD: &str = include_str!("std.sv");
+
 use std::path::Path;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};

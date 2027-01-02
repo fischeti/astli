@@ -171,14 +171,14 @@ fn astli_says_where_it_cannot_simulate() {
     fixture.file("astli.toml", "[top.tb]\n");
     fixture.file(
         "tb.sv",
-        "module tb;\n  int seen[string];\n  initial seen[\"a\"] = 1;\nendmodule\n",
+        "module tb;\n  logic a;\n  initial force a = 1;\nendmodule\n",
     );
 
     let output = driver(&fixture).args(["build", "--sim", "astli"]);
 
     assert!(!output.status.success());
     let said = stderr(&output);
-    assert!(said.contains("an associative array"), "{said}");
+    assert!(said.contains("a `force`"), "{said}");
     assert!(said.contains("astli's simulator cannot run `tb`"), "{said}");
 }
 

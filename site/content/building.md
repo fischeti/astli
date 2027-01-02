@@ -124,7 +124,8 @@ astli test --sim astli
 
 It compiles the design to machine code in memory, so a run starts a fraction of a second after an edit, where Verilator and a C++ compiler take seconds or minutes. It is a preview: what it runs, and what it writes, may change in any release.
 
-- **What runs:** delays, events, `fork`, tasks, queues, strings, `$urandom`, `std::randomize` with simple constraints, `$readmemh` and plusargs. A testbench with classes, mailboxes, `virtual` interfaces, associative arrays or DPI does not run yet; `astli` shows each place that stops it.
+- **What runs:** delays, events, `fork`, tasks, queues, associative arrays, strings, classes, mailboxes, semaphores, `virtual` interfaces, `$urandom`, `randomize` with simple constraints, `$readmemh` and plusargs. A testbench with clocking blocks, `force`, covergroups, DPI or UVM does not run yet; `astli` shows each place that stops it.
+- **Constraints:** there is no solver. `inside`, `dist` and comparisons with known values work well; a run ends with an error if 10,000 draws do not meet the rest. `soft`, `unique`, `foreach` and `randc` are not supported.
 - **What is left out:** clocked assertions and checkers that a `bind` adds. A warning says how many.
 - **Two states in the design:** a register is 0 until its reset, never `x`, and the design reads an `x` of the testbench as 0.
 - **How a run ends:** `$finish` with no `$error` or `$fatal` passes, as with Verilator, and `$stop` fails. The run goes on after an `$error`.

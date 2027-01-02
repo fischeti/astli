@@ -2,8 +2,7 @@
 
 > **Status:** a design runs through Cranelift or C, whatever its clocks are,
 > with its inputs set by a program that calls it or, through Cranelift, by a
-> testbench without classes; the rest is designed (M23 in
-> [`plan.md`](plan.md#5-milestones)). `build`, `run` and `test` take it with
+> testbench; the rest is designed (M23 in [`plan.md`](plan.md#5-milestones)). `build`, `run` and `test` take it with
 > `--sim astli`, as a preview (V1), and no release waits for it.
 
 A simulator of astli's own, for the loop of editing, building and running a
@@ -39,10 +38,11 @@ typed body ─▶ testbench processes
 | V14 | What can't be run is an error before the run starts, at its place in the source. Assertions of more than one point in time, and checkers that a `bind` adds, are the exception: they are left out and counted | A test that quietly does less than it says is worth nothing. But many modules hold such assertions, and a test without them still checks its own results. |
 | V15 | In a testbench's run what the source does not define is 0, unless a seed is asked for (V2) | Testbenches are mostly written for four states, where an `if` on an `x` is not taken and a reset that falls from an `x` is an edge. From 0 such a test does what it does there, and with a random start some never begin. |
 | V16 | The long-term release of Cranelift, which gets fixes for two years, rather than the newest | It runs the designs as fast, and asks for a Rust three releases older, which building astli from its source then asks for too. |
+| V17 | `mailbox` and `semaphore` are classes written in SystemVerilog, in a package `std` of 75 lines that is read beside the design. An object's place is taken by another once no handle refers to it, which is looked for every 1,000 new objects; objects that refer to each other stay until the run ends | They need nothing that other classes lack, and sema finds them as it finds any class. A count of each object's handles is all that is kept for it. A ring of handles is rare in a block's test, and a run is short. |
+| V18 | `randomize` has no solver. A variable is drawn from the ranges and the list of choices that its constraints leave it, as `inside`, `dist` and comparisons with known values do, and all are drawn again until every constraint holds, 10,000 times at most; then the run ends and says so | The testbenches looked at need no more, and a solver is a large dependency. Verilator needs one installed even for a range. A `randomize` that returned 0 there would say that the constraints contradict each other, which is not known. |
 
-Testbench support grows as tests need it. Classes, `virtual` interfaces,
-mailboxes and `randomize` of an object come next; UVM and a constraint solver
-are not planned.
+Testbench support grows as tests need it. UVM and a constraint solver are not
+planned.
 
 ## What is built
 
@@ -149,11 +149,18 @@ beside them in the same module is compiled like the rest.
 
 A process is its variables and its place in the list of steps. To wait is to
 stop there, a `fork` starts another, and a task is a list that is called, so
-none needs a thread. It may print, draw random numbers, use queues, strings
-and unpacked structs, and read or write a signal of an instance below its
-module by name. `std::randomize` has no solver behind it: what the constraints
-say of the range of a variable is kept to, and the rest is drawn until it
-holds, 10,000 times at most.
+none needs a thread. It may print, draw random numbers, use queues,
+associative arrays, strings and unpacked structs, and read or write a signal of
+an instance below its module by name, or of an interface through a `virtual`
+one.
+
+An object is its variables and the class it was made as. Each specialization of
+a class has its own methods, translated when something makes an object of it or
+calls it, and a `virtual` method is looked up in the object's class when it is
+called. `randomize` is such a method, which each class gets from its `rand`
+variables and its constraints (V18). So what a constraint can't be run for is
+an error once an object is randomized, not before the run (V14): which classes
+are, only the run says.
 
 It reads the images of memories, `$readmemh`, and the run's plusargs,
 `$value$plusargs`, but no other file.
@@ -220,20 +227,22 @@ the four CVA6 at 50 kHz, and Verilator at 53. Code grows with the different
 modules, not with their instances: the 48 Snitch clusters of Occamy are ready
 after 1.7 s, and run at 0.2 kHz on one thread.
 
-Of the 27 testbenches of `common_cells` 17 run to their end, and eight of the
-others need classes or a mailbox. Each is ready after 0.03 s at most, where
-Verilator takes 5 to 6 s to build one on four cores. Verilator runs 10 of them
-to their end too, and nine have the same result in both. In the tenth, for
+Of the 27 testbenches of `common_cells` 24 run to their end, two of which
+`check` stops in `astli run`, for a mistake in their source that Verilator
+rejects too. Of the other three one needs a clocking block, one a `let`, and
+one has parameters by default that it can't run with. Each is ready after
+0.03 s at most, where Verilator takes 5 to 6 s to build one on four cores.
+Verilator runs 12 of them to their end too, and 11 have the same result in
+both. In the tenth, for
 `cc_clk_mux_glitch_free`, a reset that begins at 0 is no edge in Verilator and
 falls from an `x` here, after which the testbench reports one error. Most run
-for less than 0.2 s, and the longest two for 7 and 9 s.
+for less than 0.2 s, the longest for 13 s, and `cc_cb_filter`'s for three
+minutes, for its 10 million cycles.
 
 ## Steps
 
 What is built is above. What follows, in this order:
 
-1. Classes and what comes with them, and the other tasks that read or write
-   files.
-2. The recording and its questions.
-3. Threads for clusters, then vector lanes.
-4. Four-state values.
+1. The recording and its questions.
+2. Threads for clusters, then vector lanes.
+3. Four-state values.

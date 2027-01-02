@@ -451,9 +451,9 @@ A region sema does not read is told where it stands, and
 [`constructs.md`](constructs.md) lists every kind of one. A detail of a
 construct it does read has no such mark when the HIR has no field for it: a
 UDP's table, a drive or charge strength, a union's `tagged` and `soft`, a
-class's own qualifiers, a constraint's `soft`, a bin's `wildcard`. Nothing astli reports
-depends on one, but a tool built on sema cannot tell a design that writes one
-from a design that does not. **Revisit when** such a tool needs one, with a field on
+class's own qualifiers, a bin's `wildcard`. Nothing astli reports depends on
+one, but a tool built on sema cannot tell a design that writes one from a
+design that does not. **Revisit when** such a tool needs one, with a field on
 the kind that carries it. **Where** `astli-sema/src/lower.rs`
 
 ### No check evaluates what is in a class
@@ -462,11 +462,11 @@ A class's names resolve and its expressions are typed
 ([S9](sema.md#decisions), [S47](sema.md#decisions)), but no width lint
 compares inside it, and what `check` reads is the class itself, not its
 specializations, so there its parameters have no value, and what depends on
-them no type. A member of what a function returns, `f().m`, is unknown, and
-so is one of an array method's iterator, `item.m` over a queue of handles;
-nor is it known what `q.push_back(x)` does with its argument, which may
-then be an output. A method or a
-constraint defined outside its class, `C::f`, where `C` is not declared
+them no type. A member of what a function returns, `f().m`, has its type, but
+`check` does not say that the class lacks it, and one of an array method's
+iterator, `item.m` over a queue of handles, is unknown; nor is it known what
+`q.push_back(x)` does with its argument, which may then be an output. A method
+or a constraint defined outside its class, `C::f`, where `C` is not declared
 around it, is opaque, as when a package includes the class from one file
 and defines its methods in another's scope. **Revisit when** a rule needs
 a value inside a class. **Where** `Design::class_of`,
@@ -1201,17 +1201,30 @@ It is a preview ([`sim.md`](sim.md)), so these are where it stands rather
 than where it stays. What is not there is refused before a run starts, at its
 place in the source.
 
-### A testbench has no classes, mailboxes or associative arrays
+### A testbench has no clocking blocks, `force` or calls into a module
 
-Nor has it `virtual` interfaces, semaphores, `force`, clocking blocks, or a
-call of a task in another module. **Revisit** next: they are the third part of
-testbench support. **Where** `astli-sim/src/bench/translate.rs`
+Nor has it a `let`, a covergroup, an `event` that is assigned, or a `program`.
+A task of another module, or of an interface through a `virtual` one, can't be
+called. **Revisit when** a testbench needs one: in `common_cells` one has a
+clocking block and one a `let`. **Where** `astli-sim/src/bench/translate.rs`
+
+### A class can't pass arguments to the one it extends by `extends`
+
+`extends base(3)` is refused, and `super.new(3)` does the same. So is a shallow
+copy, `new h`, and `process`. **Revisit when** a testbench has one. **Where**
+`astli-sim/src/bench/translate/classes.rs`
+
+### Objects that refer to each other are never freed
+
+A handle counts for the object it refers to, so a ring of them outlives its last
+use. **Revisit when** a run's memory grows for it. **Where**
+`astli-sim/src/bench/objects.rs`
 
 ### A testbench reads memory images and plusargs, and no other file
 
 `$readmemh`, `$readmemb` and `$value$plusargs` work, `$fopen` and what takes
 its descriptor, `$sscanf` and `$writememh` do not. An image goes to an array of
-one dimension. **Revisit** with classes. **Where**
+one dimension. **Revisit when** a testbench reads one. **Where**
 `astli-sim/src/bench/input.rs`
 
 ### `--release` simulates as `dev` does
@@ -1227,12 +1240,15 @@ above its module, and a variable that a task or a block of another module
 declares, are not. **Revisit when** a testbench reads one.
 **Where** `astli-sim/src/bench/translate.rs`
 
-### `std::randomize` gives up on constraints that draws rarely meet
+### `randomize` gives up on constraints that draws rarely meet
 
-It knows the range that a comparison gives a variable, and tries 10,000 draws
-for the rest. Then the run ends and says so. An `if`, a `dist` or a `solve` in
-a constraint is refused. **Revisit when** a testbench needs them: a solver is a
-large dependency. **Where** `astli-sim/src/bench/randomize.rs`
+It knows the range or the choices that a comparison, an `inside` or a `dist`
+gives a variable, and tries 10,000 draws for the rest. Then the run ends and
+says so. A `solve … before` changes nothing. `soft`, `unique` and `foreach` in
+a constraint, `randc`, a `rand` handle or dynamic array, `rand_mode`,
+`constraint_mode` and `randomize(x)` of an object are refused. **Revisit when**
+a testbench needs them: a solver is a large dependency. **Where**
+`astli-sim/src/bench/randomize.rs`, `astli-sim/src/bench/translate/randomize.rs`
 
 ### Clocked assertions and bound checkers are left out
 

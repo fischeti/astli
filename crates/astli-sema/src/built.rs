@@ -304,6 +304,17 @@ impl Built {
         built
     }
 
+    /// What the class `body` is a specialization of declares, as a frame of
+    /// its own, which no frame of its surroundings holds.
+    pub fn class(elaboration: &Elaboration, body: BodyId) -> Built {
+        let (file, scope) = elaboration.scope(body);
+        let hir = &elaboration.design()[file];
+        let name = hir[scope].owner.map_or("", |owner| &hir[owner].name.text);
+        let mut built = Built::default();
+        built.alone(elaboration, body, name);
+        built
+    }
+
     fn outermost(&mut self, elaboration: &Elaboration, file: FileId) {
         let root = elaboration.design()[file].root();
         self.alone(elaboration, elaboration.default_body(file, root), "$unit");

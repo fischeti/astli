@@ -432,6 +432,9 @@ impl<'b> Run<'b, '_> {
             }
             StmtKind::Wait { .. } => return self.stop(Why::NotHardware("a `wait`"), source),
             StmtKind::Disable(_) => return self.unlowered("a `disable`", source),
+            StmtKind::Constraint { .. } => {
+                return self.stop(Why::NotHardware("a constraint"), source);
+            }
             StmtKind::Trigger(_) => {
                 return self.stop(Why::NotHardware("a named event"), source);
             }

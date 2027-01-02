@@ -2,7 +2,7 @@
 //! is not lowered from.
 
 use astli_sema::typed::{Subroutine, TypedBody};
-use astli_sema::{ExprId, ExprKind, FileId, Resolution, SymbolRef, Value, Walked};
+use astli_sema::{BodyId, ExprId, ExprKind, FileId, Resolution, SymbolRef, Value, Walked};
 use astli_syntax::spelled_name;
 
 use crate::frames::Frames;
@@ -45,6 +45,11 @@ impl<'a> Names<'a> {
         self.scopes.all[scope].frame
     }
 
+    /// The scope that is `body`.
+    pub fn scope_of(&self, body: BodyId) -> Option<usize> {
+        self.scopes().find(|&scope| self.scopes.body(scope) == body)
+    }
+
     /// What stands before a name of `scope`, `gen_lane[0].`.
     pub fn prefix(&self, scope: usize) -> &str {
         &self.scopes.all[scope].prefix
@@ -66,6 +71,15 @@ impl<'a> Names<'a> {
     pub fn declared(&self, scope: usize, symbol: SymbolRef) -> Option<SignalId> {
         let at = self.scopes.declaring(scope, symbol)?;
         self.scopes.signal_of(at, symbol)
+    }
+
+    /// The interface of the module that `expr`, written in `file`, names as
+    /// seen from `scope`, one of its [`scopes`](Self::scopes).
+    pub fn interface(&self, scope: usize, file: FileId, expr: ExprId) -> Option<usize> {
+        match self.scopes.name(scope, file, expr)? {
+            Named::One(at) => Some(at),
+            Named::Many(_) => None,
+        }
     }
 
     /// The path of what the hierarchical name `expr`, written in `file`, names

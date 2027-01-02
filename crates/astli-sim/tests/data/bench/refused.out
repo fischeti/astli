@@ -1,3 +1,5 @@
-line 9: the testbench can't be run: this expression, in `top`
-line 12: the testbench can't be run: an associative array, in `top`
-line 13: the testbench can't be run: an `always` that never waits, in `top`
+line 9: the testbench can't be run: this event, in `top`
+line 10: the testbench can't be run: this call, in `top`
+line 11: the testbench can't be run: a `force`, a `release` or an `assign` in a process, in `top`
+line 12: the testbench can't be run: an `always` that never waits, in `top`
+line 14: the testbench can't be run: an `event` that is assigned, compared or passed on, in `top`

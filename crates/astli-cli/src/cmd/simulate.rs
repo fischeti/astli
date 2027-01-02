@@ -120,11 +120,17 @@ pub(crate) fn check(filelist: &Path, name: &str, params: &[String], run: &Run) -
     left_out
 }
 
+/// Where the package `std` is, which a build writes beside its file list.
+pub(crate) fn std(filelist: &Path) -> PathBuf {
+    filelist.with_file_name("std.sv")
+}
+
 /// The design below `top`. What its files report is not told: the check
 /// before the build has.
 fn elaborated(filelist: &Path, top: &str, params: &[String], run: &Run) -> Result<Analysis> {
     let target = cmd::choose(None, true)?;
     let sources = Sources {
+        files: vec![std(filelist)],
         relative: vec![filelist.to_path_buf()],
         ..Sources::default()
     };
