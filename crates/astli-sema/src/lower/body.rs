@@ -216,26 +216,27 @@ impl Lower<'_> {
                 }
             }
             ast::Item::ConstraintBlock(block) => return Some(self.constraints(scope, block)),
-            // `soft` changes how hard a constraint holds, not what it reads;
-            // `unique {…}` takes a list, which is not lowered.
             ast::Item::ConstraintExpr(constraint) => {
-                match (constraint.expr(), constraint.range_list()) {
-                    (Some(expr), _) => StmtKind::Expr(self.expr_of(scope, expr)),
-                    (None, None) => StmtKind::Empty,
-                    // `unique {a, b[2:0]}` reads what it lists.
-                    (None, Some(list)) => {
-                        let reads = self.set(scope, list.syntax());
-                        self.reads(scope, reads)
-                    }
+                let exprs = match (constraint.expr(), constraint.range_list()) {
+                    (Some(expr), _) => vec![self.expr_of(scope, expr)],
+                    (None, Some(list)) => self.set(scope, list.syntax()),
+                    (None, None) => Vec::new(),
+                };
+                match (constraint.qualifier(), exprs.as_slice()) {
+                    (Some(keyword), _) => StmtKind::Constraint {
+                        keyword: keyword.kind(),
+                        exprs,
+                    },
+                    (None, &[expr]) => StmtKind::Expr(expr),
+                    (None, _) => StmtKind::Empty,
                 }
             }
-            // `solve a before b` orders what it names, and reads it.
-            ast::Item::SolveBefore(solve) => {
-                let reads = (solve.exprs())
+            ast::Item::SolveBefore(solve) => StmtKind::Constraint {
+                keyword: SOLVE_KW,
+                exprs: (solve.exprs())
                     .map(|expr| self.expr_of(scope, expr))
-                    .collect();
-                self.reads(scope, reads)
-            }
+                    .collect(),
+            },
             ast::Item::Implication(implication) => match implication.condition() {
                 Some(condition) => StmtKind::If {
                     qualifier: None,
@@ -313,18 +314,6 @@ impl Lower<'_> {
                 self.hir.symbols[symbol.index()].scope = scope;
             }
             self.push(scope, member);
-        }
-    }
-
-    /// A block of statements, each reading one of `exprs`.
-    fn reads(&mut self, scope: ScopeId, exprs: Vec<ExprId>) -> StmtKind {
-        let stmts = (exprs.into_iter())
-            .map(|expr| self.stmt(StmtKind::Expr(expr), self.hir[expr].span))
-            .collect();
-        StmtKind::Block {
-            scope: self.scope(ScopeKind::Block, Some(scope), None),
-            join: None,
-            stmts,
         }
     }
 
@@ -1174,14 +1163,21 @@ impl Lower<'_> {
             ast::Expr::DistExpr(dist) => match (dist.expr(), dist.range_list()) {
                 (Some(tested), Some(list)) if list.l_brace_token().is_some() => {
                     let expr = self.expr_of(scope, tested);
-                    let values: Vec<ast::Expr> = (list.exprs())
-                        .chain(list.dist_items().flat_map(|item| item.exprs()))
-                        .collect();
-                    let set = values
-                        .into_iter()
-                        .map(|value| self.expr_of(scope, value))
-                        .collect();
-                    ExprKind::Dist { expr, set }
+                    let (mut set, mut weights) = (Vec::new(), Vec::new());
+                    for item in list.dist_items() {
+                        // `:/` is two tokens, and a range has a `:` too.
+                        let has = |kind| {
+                            let mut each = item.syntax().children_with_tokens();
+                            each.any(|it| it.kind() == kind)
+                        };
+                        let (each, shared) = (has(COLON_EQ), has(SLASH));
+                        let mut items = self.set(scope, item.syntax());
+                        let weight = (each || shared).then(|| items.pop()).flatten();
+                        let weight = weight.map(|value| Weight { shared, value });
+                        weights.extend(items.iter().map(|_| weight));
+                        set.extend(items);
+                    }
+                    ExprKind::Dist { expr, set, weights }
                 }
                 _ => return self.opaque_expr(scope, dist.syntax()),
             },

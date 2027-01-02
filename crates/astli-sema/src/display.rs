@@ -491,6 +491,7 @@ impl Printer<'_> {
         self.attributes(Attributed::Stmt(id));
         match &hir[id].kind {
             StmtKind::Empty => self.line(";"),
+            StmtKind::Constraint { .. } => self.line(self.constraint(id)),
             StmtKind::Expr(expr) => self.line(self.expr(*expr)),
             StmtKind::Block { scope, join, stmts } => {
                 let open = if join.is_some() { "fork" } else { "begin" };
@@ -986,8 +987,19 @@ impl Printer<'_> {
                     self.constraint(*constraints)
                 )
             }
-            ExprKind::Dist { expr: tested, set } => {
-                format!("({} dist {{{}}})", expr(tested), list(set.iter().map(expr)))
+            ExprKind::Dist {
+                expr: tested,
+                set,
+                weights,
+            } => {
+                let items = set.iter().zip(weights).map(|(item, weight)| match weight {
+                    Some(weight) => {
+                        let op = if weight.shared { ":/" } else { ":=" };
+                        format!("{} {op} {}", expr(item), expr(&weight.value))
+                    }
+                    None => expr(item),
+                });
+                format!("({} dist {{{}}})", expr(tested), list(items))
             }
             ExprKind::Binsof { bins, intersect } => match intersect.as_slice() {
                 [] => format!("binsof({})", expr(bins)),
@@ -1037,6 +1049,13 @@ impl Printer<'_> {
                 format!("{{ {}}}", stmts.collect::<String>())
             }
             StmtKind::Expr(expr) => self.expr(*expr),
+            StmtKind::Constraint { keyword: kw, exprs } => {
+                let exprs = list(exprs.iter().map(|it| self.expr(*it)));
+                match kw {
+                    UNIQUE_KW => format!("unique {{{exprs}}}"),
+                    kw => format!("{} {exprs}", kw.keyword_text().unwrap_or("?")),
+                }
+            }
             StmtKind::If {
                 condition,
                 then_branch,

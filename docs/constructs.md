@@ -117,6 +117,7 @@ A statement, or a constraint in a constraint block.
 | for loop | `For` | 12.7.1 |
 | foreach loop | `Foreach` | 12.7.3, 18.5.7 |
 | while, do while, repeat or forever loop | `Loop` | 12.7.2, 12.7.4, 12.7.5, 12.7.6 |
+| soft, disable soft, unique or solve | `Constraint` | 18.5.5, 18.5.10, 18.5.14 |
 | statement under a timing control | `Timed` | 9.4 |
 | wait | `Wait` | 9.4.3, 9.6.1 |
 | disable | `Disable` | 9.6.2, 9.6.3 |

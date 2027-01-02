@@ -21,6 +21,7 @@ impl Hir {
             StmtKind::Expr(expr)
             | StmtKind::Trigger(expr)
             | StmtKind::ProceduralAssign { expr, .. } => f(Node::Expr(*expr)),
+            StmtKind::Constraint { exprs, .. } => each(exprs, f),
             StmtKind::Disable(expr) | StmtKind::Return(expr) => maybe(*expr, f),
             StmtKind::Block { stmts, .. } => {
                 for &stmt in stmts {
@@ -151,9 +152,16 @@ impl Hir {
                 }
             }
             ExprKind::Cast { ty, operand } => each(&[*ty, *operand], f),
-            ExprKind::Inside { expr, set } | ExprKind::Dist { expr, set } => {
+            ExprKind::Inside { expr, set } => {
                 f(Node::Expr(*expr));
                 each(set, f);
+            }
+            ExprKind::Dist { expr, set, weights } => {
+                f(Node::Expr(*expr));
+                each(set, f);
+                for weight in weights.iter().flatten() {
+                    f(Node::Expr(weight.value));
+                }
             }
             ExprKind::Binsof { bins, intersect } => {
                 f(Node::Expr(*bins));

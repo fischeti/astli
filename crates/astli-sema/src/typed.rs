@@ -164,6 +164,12 @@ pub enum Member {
         symbol: SymbolId,
         members: Vec<Member>,
     },
+    /// A class's constraint block, a block of statements as those of a
+    /// `randomize` with constraints are; `None` for one declared without.
+    Constraint {
+        symbol: SymbolId,
+        body: Option<StmtId>,
+    },
     /// A generate block built where its construct stands.
     Block(Block),
     /// A generate construct sema cannot decide: any of these scopes may be
@@ -318,6 +324,11 @@ pub struct Stmt {
 pub enum StmtKind {
     Empty,
     Expr(ExprId),
+    /// A constraint by its keyword, as the HIR has it.
+    Constraint {
+        keyword: SyntaxKind,
+        exprs: Vec<ExprId>,
+    },
     Block {
         join: Option<SyntaxKind>,
         locals: Vec<Data>,
@@ -545,11 +556,18 @@ pub enum ExprKind {
         slice: Option<ExprId>,
         parts: Vec<ExprId>,
     },
-    /// `std::randomize(x) with {…}`: the call, and what has to hold then. Each
-    /// stands by itself.
+    /// `x dist {…}`, its items as the set of an `inside`, and the weight of
+    /// each.
+    Dist {
+        expr: ExprId,
+        set: Vec<ExprId>,
+        weights: Vec<Option<Weight>>,
+    },
+    /// `std::randomize(x) with {…}`: the call, and a block of what has to hold
+    /// then, which stands by itself.
     Constrained {
         call: ExprId,
-        constraints: Vec<ExprId>,
+        constraints: StmtId,
     },
     /// An implicit conversion of `operand` to this expression's type.
     Convert {
@@ -562,6 +580,13 @@ pub enum ExprKind {
     /// or a constraint's operators build. Its operands, each by itself,
     /// where the walk gives them.
     Other(Vec<ExprId>),
+}
+
+/// The weight of an item of a `dist`, as the HIR has it.
+#[derive(Debug, Clone, Copy)]
+pub struct Weight {
+    pub shared: bool,
+    pub value: ExprId,
 }
 
 /// How a conversion takes its operand's bits to its type, which differs
@@ -867,10 +892,12 @@ impl TypedBody {
                 set.iter().copied().for_each(f);
             }
             ExprKind::Stream { slice, parts, .. } => slice.iter().chain(parts).copied().for_each(f),
-            ExprKind::Constrained { call, constraints } => {
-                f(*call);
-                constraints.iter().copied().for_each(f);
+            ExprKind::Dist { expr, set, weights } => {
+                f(*expr);
+                set.iter().copied().for_each(&mut f);
+                weights.iter().flatten().for_each(|it| f(it.value));
             }
+            ExprKind::Constrained { call, .. } => f(*call),
             ExprKind::Concat(items) | ExprKind::Pattern(items) | ExprKind::Other(items) => {
                 items.iter().copied().for_each(f)
             }
@@ -1180,6 +1207,10 @@ impl Builder<'_> {
                     |stands| stands.in_class = true,
                     |builder| builder.members(class.scope),
                 ),
+            },
+            SymbolKind::Constraint(body) => Member::Constraint {
+                symbol,
+                body: body.map(|body| self.beside(|builder| builder.stmt(body))),
             },
             // Reached through the statement or the construct holding it.
             SymbolKind::Block(_) | SymbolKind::Label(_) => return None,
@@ -1517,6 +1548,10 @@ impl Builder<'_> {
             hir::StmtKind::Break => StmtKind::Break,
             hir::StmtKind::Continue => StmtKind::Continue,
             hir::StmtKind::Trigger(event) => StmtKind::Trigger(own(self, *event)),
+            hir::StmtKind::Constraint { keyword, exprs } => StmtKind::Constraint {
+                keyword: *keyword,
+                exprs: (exprs.iter()).map(|&it| self.root(it, Root::Own)).collect(),
+            },
             hir::StmtKind::ProceduralAssign { keyword, expr } => StmtKind::ProceduralAssign {
                 keyword: *keyword,
                 expr: own(self, *expr),
@@ -1818,27 +1853,30 @@ impl Builder<'_> {
                 }
             }
             hir::ExprKind::Cast { operand, .. } => ExprKind::Cast(find(*operand)?),
-            // One that is no expression, an `if` among them, has no operands.
             hir::ExprKind::Constrained {
                 call,
                 only: None,
                 constraints,
-            } => {
-                let hir::StmtKind::Block { stmts, .. } = &hir[*constraints].kind else {
-                    return None;
-                };
-                let each = stmts.iter().map(|&stmt| match hir[stmt].kind {
-                    hir::StmtKind::Expr(expr) => Some(expr),
-                    _ => None,
-                });
-                let each: Vec<hir::ExprId> = each.collect::<Option<_>>()?;
-                self.beside(|builder| ExprKind::Constrained {
-                    call: builder.root(*call, Root::Own),
-                    constraints: (each.iter())
-                        .map(|&it| builder.root(it, Root::Own))
-                        .collect(),
-                })
-            }
+            } => self.beside(|builder| ExprKind::Constrained {
+                call: builder.root(*call, Root::Own),
+                constraints: builder.stmt(*constraints),
+            }),
+            hir::ExprKind::Dist {
+                expr: tested,
+                set,
+                weights,
+            } => ExprKind::Dist {
+                expr: find(*tested)?,
+                set: list(set)?,
+                weights: (weights.iter())
+                    .map(|it| {
+                        let Some(hir::Weight { shared, value }) = *it else {
+                            return Some(None);
+                        };
+                        find(value).map(|value| Some(Weight { shared, value }))
+                    })
+                    .collect::<Option<_>>()?,
+            },
             hir::ExprKind::Inside { expr: tested, set } => ExprKind::Inside {
                 expr: find(*tested)?,
                 set: list(set)?,
@@ -1918,7 +1956,7 @@ impl Builder<'_> {
     }
 
     fn resolved(&self, expr: hir::ExprId) -> Option<SymbolRef> {
-        match self.elaboration.names(self.file).expr(expr) {
+        match self.elaboration.resolution_in(self.body, self.file, expr) {
             Some(Resolution::Declared(at)) => Some(at),
             _ => None,
         }

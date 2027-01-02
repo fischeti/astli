@@ -221,6 +221,8 @@ impl Backend {
             // kept: a build only finds what cannot be run.
             Backend::Astli => {
                 std::fs::write(&list, &listed.text).map_err(|err| Error::io(&list, err))?;
+                let std = simulate::std(&list);
+                std::fs::write(&std, astli_sim::STD).map_err(|err| Error::io(&std, err))?;
                 let params: Vec<String> = settings(listed).collect();
                 let top = &listed.elaborated.top;
                 let LeftOut { assertions, bound } =

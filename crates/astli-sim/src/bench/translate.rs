@@ -1,24 +1,28 @@
 //! Turns the processes that the word IR has no hardware for into code.
 
+mod classes;
 mod exprs;
+mod randomize;
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use astli_ir::{Module, ModuleId, Modules, Names, NodeKind, Of, SignalId, Source, What};
-use astli_sema::ops::{self, initial};
+use astli_sema::ops;
 use astli_sema::typed::{self, ExprId, ExprKind, StmtId, StmtKind, Timing, TypedBody};
 use astli_sema::{
-    self as sema, Design, Driver, Elaboration, FileId, Hir, Packed, ScopeId, SymbolId, SymbolKind,
-    SymbolRef, Ty, TypeKind, Value, Walked, compound,
+    self as sema, BodyId, Design, Driver, Elaboration, FileId, Hir, Packed, ScopeId, SymbolId,
+    SymbolKind, SymbolRef, Ty, TypeKind, Value, Walked, compound,
 };
 use astli_syntax::SyntaxKind::{self, *};
 use astli_text::Span;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::code::*;
+use super::eval::initial;
 use crate::Refused;
 use crate::flat::{Tap, below, is_left_out};
+use classes::Classes;
 
 /// All that is run beside the hardware.
 #[derive(Debug, Default)]
@@ -29,6 +33,9 @@ pub struct Program {
     /// The packages' variables as they start.
     pub globals: Vec<Value>,
     pub far: Vec<Far>,
+    pub classes: Vec<Class>,
+    /// The interfaces that handles are given.
+    pub views: Vec<Viewed>,
     pub left_out: LeftOut,
 }
 
@@ -95,6 +102,7 @@ pub fn translate(
         left_out: LeftOut::default(),
         refused: Vec::new(),
         tasks: FxHashSet::default(),
+        classes: Classes::default(),
     };
     let mut is_reached = vec![false; lowered.len()];
     let mut reached = vec![top];
@@ -128,12 +136,32 @@ pub fn translate(
             }
         }
     }
+    for &(definition, field, is_written) in &all.classes.used {
+        for view in &all.classes.views {
+            let signal = view.signals.get(field as usize).copied().flatten();
+            let Some(signal) = signal.filter(|_| view.definition == definition) else {
+                continue;
+            };
+            let signal = SignalId::new(signal as usize);
+            if (lowered[view.module.index()])[signal].width().is_none() {
+                continue;
+            }
+            let Tap { reads, writes, .. } = &mut modules[view.module.index()].tap;
+            for (signals, is_any) in [(reads, true), (writes, is_written)] {
+                if is_any && !signals.contains(&signal) {
+                    signals.push(signal);
+                }
+            }
+        }
+    }
     Ok(Program {
         codes: (all.codes.into_iter())
             .map(|code| code.expect("all is translated"))
             .collect(),
         modules,
         globals: all.globals,
+        classes: all.classes.made,
+        views: all.classes.views,
         far: all.far,
         left_out: all.left_out,
     })
@@ -152,6 +180,7 @@ struct All<'a> {
     refused: Vec<Refused>,
     /// What may wait.
     tasks: FxHashSet<CodeId>,
+    classes: Classes<'a>,
 }
 
 /// Whether the word IR has no hardware for a node, or not for all of it.
@@ -189,6 +218,7 @@ fn running<'a>(all: &mut All<'a>, modules: &'a Modules<'a>, module: &Module) -> 
         statics: FxHashMap::default(),
         starts: Vec::new(),
         called: FxHashMap::default(),
+        shared: FxHashMap::default(),
         reads: BTreeSet::new(),
         writes: BTreeSet::new(),
         processes: Vec::new(),
@@ -233,6 +263,8 @@ struct Home<'h, 'a> {
     /// What gives the variables that are there once their first value.
     starts: Vec<(Expr, (FileId, Span))>,
     called: FxHashMap<(usize, SymbolRef), CodeId>,
+    /// The `static` properties of its classes.
+    shared: FxHashMap<(BodyId, SymbolId), Var>,
     reads: BTreeSet<u32>,
     writes: BTreeSet<u32>,
     processes: Vec<(CodeId, When)>,
@@ -361,11 +393,18 @@ struct Writer<'w, 'h, 'a> {
     frames: Vec<Frame>,
     leaves: Vec<Leaves>,
     /// What has been read since someone began to ask.
-    touched: Vec<Var>,
+    touched: Vec<Place>,
+    /// Whether that is not all, as a method reads its object.
+    reads_objects: bool,
     function: Option<SymbolId>,
+    /// Of a method, the local variable that `this` is.
+    this: Option<u32>,
     /// The queues whose index is written, the innermost last, if they are
     /// variables.
     queues: Vec<Option<Place>>,
+    /// In the constraints of a `randomize`, the object that it is called on and
+    /// its class.
+    randomized: Option<(Place, BodyId)>,
 }
 
 impl<'w, 'h, 'a> Writer<'w, 'h, 'a>
@@ -393,8 +432,11 @@ where
             frames: vec![Frame::default()],
             leaves: Vec::new(),
             touched: Vec::new(),
+            reads_objects: false,
             function: None,
+            this: None,
             queues: Vec::new(),
+            randomized: None,
         }
     }
 
@@ -433,7 +475,8 @@ where
                 precision: scale.precision,
             },
             locals: self.frames[0].size,
-            reads: watched(&self.touched).to_vec(),
+            reads: watched(&self.touched).iter().map(|it| it.var).collect(),
+            reads_objects: self.reads_objects,
         };
         let codes = &mut self.home.all.codes;
         let id = id.unwrap_or_else(|| {
@@ -466,7 +509,7 @@ where
                 self.push(Step::Jump(0));
             }
             ALWAYS_COMB_KW | ALWAYS_LATCH_KW | ASSERT_KW | ASSUME_KW | COVER_KW => {
-                self.always();
+                self.always()?;
             }
             _ => {
                 self.push(Step::End);
@@ -476,10 +519,19 @@ where
     }
 
     /// Goes on from the beginning whenever what has been read changes.
-    fn always(&mut self) {
-        let of = watched(&self.touched);
+    fn always(&mut self) -> Made<()> {
+        let of = self.all_of(&self.touched)?;
         self.push(Step::Changes(of));
         self.push(Step::Jump(0));
+        Ok(())
+    }
+
+    /// What of `touched` is waited for.
+    fn all_of(&self, touched: &[Place]) -> Made<Rc<[Place]>> {
+        match self.reads_objects {
+            true => self.stop("a wait for what a method reads of an object"),
+            false => Ok(watched(touched)),
+        }
     }
 
     /// A continuous assignment.
@@ -488,7 +540,7 @@ where
             return self.stop("a continuous assignment with a delay");
         };
         self.effect(assign)?;
-        self.always();
+        self.always()?;
         Ok(self.finish(None))
     }
 
@@ -497,7 +549,7 @@ where
         let (var, ty) = self.declared(symbol)?;
         let init = self.expr(init)?;
         self.push(Step::Do(assign(var, ty, init)));
-        self.always();
+        self.always()?;
         Ok(self.finish(None))
     }
 
@@ -585,9 +637,9 @@ where
 
     fn usable(&self, ty: &Ty) -> Made<()> {
         match ty {
-            Ty::Class(_) => self.stop("an object of a class"),
-            Ty::Interface(_) => self.stop("a virtual interface"),
-            Ty::Associative(_) => self.stop("an associative array"),
+            Ty::Class(class) if class.body.is_none() => {
+                self.stop("a class whose parameters have no value")
+            }
             _ => Ok(()),
         }
     }
@@ -645,7 +697,7 @@ where
                 false => Var::Local { up, at: place },
             };
             if !writes {
-                self.touched.push(var);
+                self.touched.push(whole_of(var));
             }
             return Ok(var);
         }
@@ -672,7 +724,7 @@ where
             return self.stop(format!("`{name}`, which is of another module"));
         };
         if !writes {
-            self.touched.push(var);
+            self.touched.push(whole_of(var));
         }
         Ok(var)
     }
@@ -1022,12 +1074,12 @@ where
                 self.leave(around, matches!(stmt.kind, StmtKind::Break));
             }
             StmtKind::Trigger(event) => {
-                let ExprKind::Name(Some(symbol)) = typed[*event].kind else {
-                    return self.stop("this event");
+                match self.place(*event, true)? {
+                    Some(place) => self.push(Step::Trigger(place)),
+                    None => return self.stop("this event"),
                 };
-                let var = self.variable(symbol, *event, true)?;
-                self.push(Step::Trigger(var));
             }
+            StmtKind::Constraint { .. } => return self.stop("a constraint here"),
             StmtKind::ProceduralAssign { .. } => {
                 return self.stop("a `force`, a `release` or an `assign` in a process");
             }
@@ -1155,7 +1207,34 @@ where
         let TypeKind::Index { dim, .. } = written.ty.kind else {
             return self.stop("this `foreach`");
         };
+        let var = {
+            let (at, (place, _)) = (self.frames.iter().enumerate().rev())
+                .find_map(|(at, frame)| Some((at, *frame.locals.get(&symbol)?)))
+                .expect("it is declared");
+            self.local((at, place))
+        };
         let ty = self.typed[array].ty.clone();
+        if let Ty::Associative(_) = ty {
+            if dim > 0 || !rest.is_empty() {
+                return self.stop("a `foreach` over an associative array of arrays");
+            }
+            let of = self.expr(array)?;
+            let key = Place {
+                ty: data.ty.clone(),
+                ..whole_of(var)
+            };
+            let goes =
+                |to: &str| Expr::Goes(to.into(), Box::new(of.clone()), Box::new(key.clone()));
+            let none = self.unless(goes("first"));
+            let begins = self.steps.len();
+            self.maybe(body)?;
+            self.goes_on();
+            let ends = self.unless(goes("next"));
+            self.push(Step::Jump(begins));
+            self.here(ends);
+            self.here(none);
+            return Ok(());
+        }
         let (left, right) = match &ty {
             Ty::Dynamic(_) if dim == 0 => {
                 let Some(place) = self.place(array, false)? else {
@@ -1173,12 +1252,6 @@ where
                 (MINUS_MINUS, GT_EQ)
             }
             _ => (PLUS_PLUS, LT_EQ),
-        };
-        let var = {
-            let (at, (place, _)) = (self.frames.iter().enumerate().rev())
-                .find_map(|(at, frame)| Some((at, *frame.locals.get(&symbol)?)))
-                .expect("it is declared");
-            self.local((at, place))
         };
         let index = Place {
             var,
@@ -1254,11 +1327,8 @@ where
         match timing {
             Timing::Star => {
                 let wait = self.push(Step::End);
-                let outer = std::mem::take(&mut self.touched);
-                self.maybe(body)?;
-                let of = std::mem::replace(&mut self.touched, outer);
-                self.steps[wait] = Step::Changes(watched(&of));
-                self.touched.extend(of);
+                let ((), of) = self.asking(|it| it.maybe(body))?;
+                self.steps[wait] = Step::Changes(of);
                 Ok(())
             }
             Timing::Delay(..) => {
@@ -1282,14 +1352,20 @@ where
         }
     }
 
-    /// `expr`, and what has to change for it to.
-    fn watching(&mut self, expr: ExprId) -> Made<(Expr, Rc<[Var]>)> {
+    /// What `write` gives, and what it reads.
+    fn asking<T>(&mut self, write: impl FnOnce(&mut Self) -> Made<T>) -> Made<(T, Rc<[Place]>)> {
         let outer = std::mem::take(&mut self.touched);
-        let made = self.expr(expr);
-        let of = std::mem::replace(&mut self.touched, outer);
-        let made = made?;
-        let watched = watched(&of);
-        self.touched.extend(of);
+        let read_objects = std::mem::take(&mut self.reads_objects);
+        let made = write(self)?;
+        let watched = self.all_of(&self.touched)?;
+        self.touched.extend(outer);
+        self.reads_objects |= read_objects;
+        Ok((made, watched))
+    }
+
+    /// `expr`, and what has to change for it to.
+    fn watching(&mut self, expr: ExprId) -> Made<(Expr, Rc<[Place]>)> {
+        let (made, watched) = self.asking(|it| it.expr(expr))?;
         if watched.is_empty() && !matches!(made, Expr::Const(_)) {
             return self.stop("a wait for what only the process itself can change");
         }
@@ -1301,16 +1377,16 @@ where
         for event in events {
             let typed = &self.typed[event.expr];
             let named = match typed.kind {
-                ExprKind::Name(Some(symbol)) if matches!(typed.own, Ty::Unknown(_)) => Some(symbol),
-                _ => None,
+                ExprKind::Name(Some(_)) | ExprKind::Member { .. } => self.is_event(event.expr),
+                _ => false,
             };
             let iff = event.iff.map(|iff| self.expr(iff)).transpose()?;
             let (expr, of) = match named {
-                Some(symbol) => {
-                    let var = self.variable(symbol, event.expr, false)?;
-                    (Expr::Const(number(0)), vec![var])
-                }
-                None => {
+                true => match self.place(event.expr, false)? {
+                    Some(place) => (Expr::Const(number(0)), vec![place]),
+                    None => return self.stop("this event"),
+                },
+                false => {
                     let (expr, of) = self.watching(event.expr)?;
                     (expr, of.to_vec())
                 }
@@ -1320,10 +1396,15 @@ where
                 expr,
                 iff,
                 of,
-                named: named.is_some(),
+                named,
             });
         }
         Ok(made.into())
+    }
+
+    /// Whether `id` names an event, which has no value.
+    fn is_event(&self, id: ExprId) -> bool {
+        matches!(self.typed[id].own, Ty::Unknown(_))
     }
 
     /// An expression that stands as a statement.
@@ -1389,8 +1470,8 @@ where
             _ => {
                 let made = self.any(id)?;
                 match made {
-                    Expr::Call(code, given) if self.home.all.tasks.contains(&code) => {
-                        self.push(Step::Call(code, given));
+                    Expr::Call(callee, given) if self.home.all.is_task(&callee) => {
+                        self.push(Step::Call(callee, given));
                     }
                     made => {
                         self.push(Step::Do(made));
@@ -1430,7 +1511,21 @@ where
             _ => {
                 let args: Vec<ExprId> = args.iter().flatten().copied().collect();
                 let made = self.system(name, &args)?;
-                self.push(Step::Do(made));
+                if name != "$cast" {
+                    self.push(Step::Do(made));
+                    return Ok(());
+                }
+                // As a task it has no other way to say that it failed.
+                let failed = self.unless(made);
+                let end = self.push(Step::Jump(0));
+                self.here(failed);
+                let why = "the object is not of the class it is cast to";
+                let why = Argument {
+                    value: Expr::Const(Value::String(why.as_bytes().into())),
+                    is_text: true,
+                };
+                self.push(Step::Task(Task::Report(Severity::Error), vec![why]));
+                self.here(end);
                 return Ok(());
             }
         };
@@ -1470,6 +1565,20 @@ fn assign(var: Var, ty: Ty, value: Expr) -> Expr {
     Expr::Assign(Box::new((target, ty)), None, Box::new(value))
 }
 
+/// What `id` always is, if that is known: a value, or `null`.
+fn constant(walked: &Walked, typed: &TypedBody, id: ExprId) -> Option<Value> {
+    if let ExprKind::Convert { operand, .. } = typed[id].kind
+        && matches!(typed[id].ty, Ty::Class(_) | Ty::Interface(_))
+    {
+        return constant(walked, typed, operand);
+    }
+    let hir = &walked.elaboration().design()[typed.file()];
+    match hir[typed[id].hir].kind {
+        sema::ExprKind::Keyword(NULL_KW) => Some(Value::Handle(None)),
+        _ => (typed.value(walked, id)).filter(|value| value.reason().is_none()),
+    }
+}
+
 fn number(value: i64) -> Value {
     Value::Bits(sema::Bits::from_i64(32, true, value))
 }
@@ -1479,10 +1588,22 @@ pub fn whole(value: &Value) -> Option<i64> {
 }
 
 /// Of these, what others than a process itself may change, each once.
-fn watched(of: &[Var]) -> Rc<[Var]> {
+fn watched(of: &[Place]) -> Rc<[Place]> {
     let mut seen = FxHashSet::default();
-    (of.iter().copied())
-        .filter(|var| !matches!(var, Var::Local { .. }))
-        .filter(|var| seen.insert(*var))
+    (of.iter())
+        .filter(|it| match &it.walk[..] {
+            [] => !matches!(it.var, Var::Local { .. }) && seen.insert(it.var),
+            _ => true,
+        })
+        .cloned()
         .collect()
+}
+
+/// A variable, to wait for it.
+fn whole_of(var: Var) -> Place {
+    Place {
+        var,
+        walk: Vec::new(),
+        ty: Ty::Null,
+    }
 }

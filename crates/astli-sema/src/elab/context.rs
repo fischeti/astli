@@ -350,7 +350,10 @@ impl Elaboration {
                     Some(_) => own(*rhs, f),
                 }
             }
-            ExprKind::Inside { expr: tested, set } => {
+            ExprKind::Inside { expr: tested, set }
+            | ExprKind::Dist {
+                expr: tested, set, ..
+            } => {
                 let common = self.set_type(cx, *tested, set);
                 self.sized_at(cx, *tested, &common, f);
                 for &item in set {
@@ -364,6 +367,9 @@ impl Elaboration {
                             _ => self.sized_at(cx, item, &common, f),
                         },
                     }
+                }
+                if let ExprKind::Dist { weights, .. } = &hir[expr].kind {
+                    weights.iter().flatten().for_each(|it| own(it.value, f));
                 }
             }
             ExprKind::Call { callee, args } => {
@@ -464,7 +470,11 @@ impl Elaboration {
                         Some(owner) => self.type_of(owner, formal),
                         None => Ty::unknown(self.foreign(at)),
                     };
-                    given.push((value, ty));
+                    // What a type parameter without a value is, as a mailbox's
+                    // of any messages, holds anything as it is.
+                    if ty.reason() != Some(crate::unknown::Reason::Unset) {
+                        given.push((value, ty));
+                    }
                 }
             }
         }

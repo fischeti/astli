@@ -10,25 +10,34 @@ use astli_testing::{Fixture, snapshots};
 use crate::Case;
 
 /// Those that Verilator does not run as the standard says, and why.
-const ALONE: [(&str, &str); 5] = [
+const ALONE: [(&str, &str); 9] = [
     ("checks.sv", "its first error ends it"),
+    ("cyclic.sv", "it is refused here"),
     ("lifetimes.sv", "all rounds of a loop share their variables"),
+    ("null.sv", "it says so in its own words"),
+    ("objects.sv", "it needs a solver"),
     ("random.sv", "it needs a solver"),
     ("refused.sv", "it is refused here"),
     ("unknown.sv", "it has no `x`"),
+    ("untyped.sv", "it wants a type"),
 ];
 
 /// Those that Verilator before 5.054 does not run as the standard says. Most
 /// have a `<=` in an `initial`, which it may run as a `=`, and says so in a
-/// warning; an image read from the last address down is an error to it.
-const NEWER: [&str; 7] = [
+/// warning; an image read from the last address down and much of a class are
+/// errors to it.
+const NEWER: [&str; 11] = [
+    "associative.sv",
+    "classes.sv",
     "descending.sv",
     "hardware.sv",
     "interfaces.sv",
+    "mailboxes.sv",
     "names.sv",
     "printing.sv",
     "processes.sv",
     "subroutines.sv",
+    "virtuals.sv",
 ];
 
 fn cases() -> PathBuf {
@@ -45,7 +54,7 @@ const PLUSARGS: [&str; 4] = [
 
 /// What the testbench `text` prints, and how it ends.
 fn run(name: &str, text: &str) -> String {
-    let case = Case::of_text(text);
+    let case = Case::of_texts(&[text, astli_sim::STD]);
     let modules = case.modules();
     let lowered = modules.each(|it| it);
     let top = lowered[0].id;

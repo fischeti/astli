@@ -24,6 +24,9 @@ pub enum Value {
     Array(Arc<[Value]>),
     /// An unpacked struct's members, in order.
     Struct(Arc<[Value]>),
+    /// A handle, by the number of what it refers to: `None` is `null`. Sema
+    /// makes none, as an object is there only in a simulation.
+    Handle(Option<Arc<usize>>),
     /// What sema cannot evaluate: it depends on what sema does not model,
     /// or on what only elaborating the design decides. It absorbs what is
     /// computed from it, keeping its reason, and is never an error:
@@ -40,6 +43,7 @@ impl PartialEq for Value {
             (Value::Real(a), Value::Real(b)) => a == b || a.is_nan() && b.is_nan(),
             (Value::String(a), Value::String(b)) => a == b,
             (Value::Array(a), Value::Array(b)) | (Value::Struct(a), Value::Struct(b)) => a == b,
+            (Value::Handle(a), Value::Handle(b)) => a == b,
             (Value::Unknown(a), Value::Unknown(b)) => a == b,
             _ => false,
         }
@@ -66,7 +70,7 @@ impl Value {
         match self {
             Value::Unknown(_) => true,
             Value::Array(values) | Value::Struct(values) => values.iter().any(Value::holds_unknown),
-            Value::Bits(_) | Value::Real(_) | Value::String(_) => false,
+            Value::Bits(_) | Value::Real(_) | Value::String(_) | Value::Handle(_) => false,
         }
     }
 
@@ -179,6 +183,8 @@ impl fmt::Display for Value {
                 }
                 f.write_str("}")
             }
+            Value::Handle(None) => f.write_str("null"),
+            Value::Handle(Some(object)) => write!(f, "object {object}"),
             Value::Unknown(_) => f.write_str("unknown"),
         }
     }

@@ -20,7 +20,9 @@ use astli_text::Span;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::code::*;
-use super::eval::{At, Cx, Frame, Slot, flat, same, shaped};
+use super::eval::{At, Cx, Frame, convert, flat, same, shaped};
+use super::objects::Objects;
+use super::randomize::Extra;
 use super::{End, Verdict};
 use crate::Simulator;
 use crate::graph::StateId;
@@ -42,6 +44,17 @@ pub struct Cell {
     queued: bool,
 }
 
+impl Cell {
+    fn new(value: Value) -> Cell {
+        Cell {
+            value,
+            watchers: Vec::new(),
+            link: None,
+            queued: false,
+        }
+    }
+}
+
 /// A variable that both the processes and the hardware have.
 pub struct Link {
     pub cell: usize,
@@ -60,6 +73,7 @@ pub struct Link {
 }
 
 /// A piece of code as it runs.
+#[derive(Clone)]
 pub struct Activation {
     pub code: CodeId,
     pub pc: usize,
@@ -117,7 +131,7 @@ struct TimeFormat {
 }
 
 /// How a message names a place.
-type Place = Box<dyn Fn(FileId, Span) -> String>;
+type Named = Box<dyn Fn(FileId, Span) -> String>;
 
 /// The variables, the processes and the time.
 pub struct World {
@@ -128,6 +142,7 @@ pub struct World {
     /// further down.
     pub far: FxHashMap<(usize, u32), usize>,
     pub links: Vec<Link>,
+    pub objects: Objects,
     /// The links that the hardware has to be given.
     queued: Vec<u32>,
     /// The path of the instance that begins with each variable.
@@ -151,9 +166,11 @@ pub struct World {
     /// What the hardware sees of an `x` is drawn from it, or is 0.
     pub undefined: Option<u64>,
     pub depth: u32,
+    /// What the `randomize` of an object that is called has to meet too.
+    pub extra: Vec<Extra>,
     pub plusargs: Vec<String>,
     pub is_asserted: bool,
-    pub place: Option<Place>,
+    pub place: Option<Named>,
     out: Vec<u8>,
     at: (FileId, Span),
     failed: Option<(String, (FileId, Span))>,
@@ -169,14 +186,7 @@ impl World {
         codes: &[Code],
         seed: u64,
     ) -> World {
-        let mut cells: Vec<Cell> = (values.into_iter())
-            .map(|value| Cell {
-                value,
-                watchers: Vec::new(),
-                link: None,
-                queued: false,
-            })
-            .collect();
+        let mut cells: Vec<Cell> = values.into_iter().map(Cell::new).collect();
         for (at, link) in links.iter().enumerate() {
             cells[link.cell].link = Some(at as u32);
         }
@@ -188,6 +198,7 @@ impl World {
             queued: Vec::new(),
             far: FxHashMap::default(),
             links,
+            objects: Objects::default(),
             paths: BTreeMap::new(),
             threads: FxHashMap::default(),
             next: 0,
@@ -207,6 +218,7 @@ impl World {
             random: seed,
             undefined: None,
             depth: 0,
+            extra: Vec::new(),
             plusargs: Vec::new(),
             is_asserted: true,
             place: None,
@@ -478,12 +490,17 @@ impl World {
     }
 
     /// The variables that are there from begin to end among `of`.
-    fn cells_of(&self, cx: Cx, of: &[Var]) -> Vec<usize> {
-        let cells = of.iter().filter_map(|&var| match self.slot(cx, var).slot {
-            Slot::Cell(cell) => Some(cell),
-            Slot::Frame(..) => None,
-        });
-        cells.collect()
+    fn cells_of(&mut self, cx: Cx, of: &[Place]) -> Vec<usize> {
+        let mut cells = Vec::new();
+        of.iter().for_each(|it| self.watched(cx, it, &mut cells));
+        cells
+    }
+
+    /// Adds variables, and gives the place of the first.
+    pub fn more(&mut self, values: Vec<Value>) -> usize {
+        let first = self.cells.len();
+        self.cells.extend(values.into_iter().map(Cell::new));
+        first
     }
 
     /// Runs `thread` until it waits or ends.
@@ -579,22 +596,17 @@ impl World {
                     thread.wait = Wait::Change(of);
                     return Runs::Waits;
                 }
-                Step::Trigger(var) => {
-                    if let Slot::Cell(cell) = self.slot(here, *var).slot {
+                Step::Trigger(event) => {
+                    if let Some(cell) = self.cells_of(here, std::slice::from_ref(event)).pop() {
                         self.tell(codes, cell);
                     }
                 }
-                Step::Call(called, given) => {
-                    let frame = Frame::new(codes[*called].locals, None);
-                    self.given(here, &frame, given);
-                    let base = at.base;
-                    thread.calls.push(Activation {
-                        code: *called,
-                        pc: 0,
-                        frame,
-                        base,
-                    });
+                Step::Call(callee, given) => {
+                    if let Some(called) = self.called(here, callee, given) {
+                        thread.calls.push(called);
+                    }
                 }
+                Step::Fail(why) => self.fail(why.to_string()),
                 Step::Return => {
                     let done = thread.calls.pop().expect("it runs");
                     let Some(at) = thread.calls.last() else {
@@ -637,13 +649,7 @@ impl World {
                     thread.children = 0;
                 }
                 Step::Task(Task::Strobe(_), _) => {
-                    let of = Activation {
-                        code: at.code,
-                        pc: at.pc,
-                        frame: at.frame.clone(),
-                        base: at.base,
-                    };
-                    self.strobes.push((of, at.pc - 1));
+                    self.strobes.push((at.clone(), at.pc - 1));
                 }
                 Step::Task(task, args) => self.task(here, *task, args),
             }
@@ -663,7 +669,7 @@ impl World {
                     let value = Value::Bits(bits.slice(low, *width));
                     low += i64::from(*width);
                     let value = match part {
-                        Target::Place(place) => astli_sema::ops::convert(value, &place.ty),
+                        Target::Place(place) => convert(value, &place.ty),
                         Target::Concat(_) => value,
                     };
                     self.places(cx, part, value, all);
@@ -677,6 +683,9 @@ impl World {
             Task::Strobe(_) => unreachable!("it is run at the end of the moment"),
             Task::Display(ends, radix) => {
                 let text = self.text(cx, args, radix);
+                if self.failed.is_some() {
+                    return;
+                }
                 self.out.extend_from_slice(&text);
                 if ends {
                     self.out.push(b'\n');
@@ -684,6 +693,9 @@ impl World {
             }
             Task::Report(severity) => {
                 let text = self.text(cx, args, 10);
+                if self.failed.is_some() {
+                    return;
+                }
                 let text = String::from_utf8_lossy(&text).into_owned();
                 let name = match severity {
                     Severity::Info => "info",
@@ -720,7 +732,7 @@ impl World {
                     format.digits = digits.clamp(0, 30) as usize;
                 }
                 if let Some(Value::String(suffix)) =
-                    (values.get(2)).map(|it| astli_sema::ops::convert(it.clone(), &Ty::String))
+                    (values.get(2)).map(|it| convert(it.clone(), &Ty::String))
                 {
                     format.suffix = String::from_utf8_lossy(&suffix).into_owned();
                 }

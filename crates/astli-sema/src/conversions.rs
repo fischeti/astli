@@ -215,6 +215,7 @@ impl<'a, F: FnMut(Conversion<'a>)> Walk<'a, F> {
                     self.expr(value);
                 }
             }
+            StmtKind::Constraint { exprs, .. } => exprs.iter().for_each(|&it| self.expr(it)),
             StmtKind::Block { locals, stmts, .. } => {
                 self.locals(locals);
                 self.stmts(stmts);

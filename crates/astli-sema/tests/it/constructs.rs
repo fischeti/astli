@@ -149,6 +149,11 @@ const KINDS: &[Kind] = &[
                 "while, do while, repeat or forever loop",
                 "12.7.2, 12.7.4, 12.7.5, 12.7.6",
             ),
+            (
+                "Constraint",
+                "soft, disable soft, unique or solve",
+                "18.5.5, 18.5.10, 18.5.14",
+            ),
             ("Timed", "statement under a timing control", "9.4"),
             ("Wait", "wait", "9.4.3, 9.6.1"),
             ("Disable", "disable", "9.6.2, 9.6.3"),
