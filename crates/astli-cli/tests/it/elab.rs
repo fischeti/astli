@@ -718,6 +718,85 @@ fn elab_writes_the_hardware_as_json() {
     "#]].assert_eq(&stdout(&output));
 }
 
+/// The tree of what each instance holds: largest first, without what holds
+/// nothing, and with the instances of one body in one line.
+#[test]
+fn elab_counts_the_state_of_each_instance() {
+    let fixture = Fixture::new("elab-stats");
+    fixture.file(
+        "d.sv",
+        "module bits #(parameter int W = 1) (input logic clk, input logic [W-1:0] d, output logic [W-1:0] q);\n\
+         \x20 always_ff @(posedge clk) q <= d;\n\
+         endmodule\n\
+         module lane (input logic clk, we, input logic [7:0] at, d, output logic [7:0] q);\n\
+         \x20 logic [7:0] mem [256];\n\
+         \x20 always_ff @(posedge clk) if (we) mem[at] <= d;\n\
+         \x20 bits #(8) u_out (.clk, .d(mem[at]), .q);\n\
+         endmodule\n\
+         module gate (input logic en, d, output logic q);\n\
+         \x20 always_latch if (en) q = d;\n\
+         endmodule\n\
+         module wires (input logic d, output logic q);\n\
+         \x20 assign q = d;\n\
+         endmodule\n\
+         module again (input logic clk, d, output logic q);\n\
+         \x20 logic unused;\n\
+         \x20 always_ff @(posedge clk) q <= d;\n\
+         \x20 again u_again (.clk, .d, .q(unused));\n\
+         endmodule\n\
+         extern module macro (input logic clk);\n\
+         module top (input logic clk, d, input logic [7:0] x, output logic [7:0] y [2], output logic [9:0] z);\n\
+         \x20 wires u_wires (.d, .q());\n\
+         \x20 gate u_gate (.en(clk), .d, .q(z[0]));\n\
+         \x20 for (genvar i = 0; i < 2; i++) begin : gen_lane\n\
+         \x20   lane u_lane (.clk, .we(d), .at(x), .d(x), .q(y[i]));\n\
+         \x20 end\n\
+         \x20 bits u_array [3] (.clk, .d, .q(z[3:1]));\n\
+         \x20 bits #(2) u_pair (.clk, .d(x[1:0]), .q(z[5:4]));\n\
+         \x20 always_ff @(posedge clk) z[6] <= d;\n\
+         \x20 again u_again (.clk, .d, .q(z[7]));\n\
+         \x20 macro u_macro (.clk);\n\
+         \x20 absent u_absent ();\n\
+         \x20 and u_and (z[8], d, clk);\n\
+         endmodule\n",
+    );
+    let stats = ["elab", "d.sv", "--top", "top", "--stats"];
+    let output = driver(&fixture).args(stats);
+    expect_test::expect![[r#"
+                                       flip-flops  in arrays  latches
+        top                                 4,119      4,096        1
+          gen_lane[*].u_lane: lane x2       4,112      4,096        0
+            u_out: bits                         8          0        0
+            (its own)                       2,048      2,048        0
+          u_array: bits x3                      3          0        0
+          u_pair: bits                          2          0        0
+          u_gate: gate                          0          0        1
+          u_again: again                        1          0        0
+          (its own)                             1          0        0
+    "#]]
+    .assert_eq(&stdout(&output));
+    expect_test::expect![[r#"
+        note: `astli elab` is a preview: what it writes may change in any release
+        warning: the counts are incomplete
+          = note: 1 instance of `absent`, which has no body
+          = note: 1 instance of `again` in itself
+          = note: 1 instance of `macro`, which has no body
+          = note: 1 construct that astli does not lower to hardware
+          = help: `astli elab --ir` shows each as `opaque`
+    "#]]
+    .assert_eq(&stderr(&output));
+
+    let output = driver(&fixture).args(stats.iter().chain(&["-q", "--depth", "0"]));
+    expect_test::expect![[r#"
+             flip-flops  in arrays  latches
+        top       4,119      4,096        1
+    "#]]
+    .assert_eq(&stdout(&output));
+
+    let output = driver(&fixture).args(["elab", "d.sv", "--top", "top", "--depth", "1"]);
+    assert!(stderr(&output).contains("--stats"), "{}", stderr(&output));
+}
+
 #[test]
 fn a_parameter_set_as_a_top_cannot_take_it_is_refused() {
     let fixture = Fixture::new("top-params-refused");

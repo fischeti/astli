@@ -8,7 +8,8 @@
 //! and the tree as instances pointing at bodies. With `--ir` it writes the
 //! word IR of each module the tops build, as text or with `--json` too as
 //! JSON, and with `--verilog` that as plain Verilog, for a tool that reads
-//! less SystemVerilog.
+//! less SystemVerilog. With `--stats` it counts the flip-flops and latches
+//! of each instance.
 //!
 //! With no file named, the design is the package the current directory is
 //! in and its dependencies, as `check` reads it, and the tops are those
@@ -17,6 +18,7 @@
 //! What it writes is a preview, and may change in any release.
 
 mod ir;
+mod stats;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
@@ -46,7 +48,7 @@ const PREVIEW: &str = "`astli elab` is a preview: what it writes may change in a
 /// Inspect the elaborated instance hierarchy for a top-level module (preview)
 #[derive(Args)]
 #[usage(
-    after_help = "A preview: what it writes, the tree, the JSON, the IR and the Verilog alike, may change in any release."
+    after_help = "A preview: what it writes, the tree, the JSON, the IR, the Verilog and the counts alike, may change in any release."
 )]
 pub struct Elab {
     #[usage(flatten)]
@@ -72,6 +74,12 @@ pub struct Elab {
     /// Write the hardware each module built describes as plain Verilog, for tools that read less SystemVerilog
     #[usage(long, conflicts("--json", "--ir"))]
     pub verilog: bool,
+    /// Count the flip-flops and latches of each instance that hardware reads, those below it included
+    #[usage(long, conflicts("--json", "--ir", "--verilog"))]
+    pub stats: bool,
+    /// Show the counts of only so many levels below each top
+    #[usage(long, value_name = "LEVELS", requires = "--stats")]
+    pub depth: Option<usize>,
     #[usage(flatten)]
     pub build: BuildArgs,
 }
@@ -114,6 +122,8 @@ impl RunWith<Ctx<'_>> for Elab {
             let (text, tally) = verilog(out, &analysis)?;
             refused = tally;
             text
+        } else if self.stats {
+            stats::stats(&analysis, self.depth.unwrap_or(usize::MAX), run)
         } else {
             (analysis.tops.iter())
                 .map(|top| analysis.elaboration.dump(top.body))

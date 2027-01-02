@@ -305,6 +305,10 @@ same on the benchmarks.
   marked `synthesis = true` are written: a `$onehot` is additions in the graph,
   and the source says what they were.
 - `clock-crossing`, from `Clocks::crossings`.
+- `elab --stats`, from `Module::state`: the bits of each `Reg` and `Latch` that
+  reach an output, an instance or an opaque node. Without that, CVA6 would have
+  173,370 flip-flops rather than 34,719, most of them copies of its caches'
+  tags that only assertions read.
 - `reset-in-logic`, `reset-kind` and `forbid-derived-clock`, from
   `Clocks`' nets. Of what an opaque node does with a clock or a reset they say
   nothing.

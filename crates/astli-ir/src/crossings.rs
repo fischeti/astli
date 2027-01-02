@@ -13,7 +13,7 @@ use astli_syntax::SyntaxKind::ALWAYS_COMB_KW;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::clocks::{Following, Walk, count, port_of, range};
+use crate::clocks::{Following, Walk, port_of, range};
 use crate::follow::How;
 use crate::{
     Clocks, Direction, InstanceId, Link, Module, ModuleId, Node, NodeKind, Of, Origin, Reach,
@@ -531,7 +531,7 @@ impl Flow {
             let Of::Module(id) = instance.of else {
                 continue;
             };
-            if count(instance).is_none() {
+            if instance.count().is_none() {
                 continue;
             }
             let inner = &clocks.modules()[id.index()];

@@ -18,6 +18,7 @@ mod by_hand;
 mod clocks;
 mod random;
 mod simulate;
+mod state;
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};

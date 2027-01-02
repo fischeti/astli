@@ -1,0 +1,14 @@
+top: State { flops: 0, arrays: 0, latches: 0 }
+plain: State { flops: 12, arrays: 0, latches: 0 }
+memory: State { flops: 32, arrays: 32, latches: 0 }
+next_state: State { flops: 32, arrays: 32, latches: 0 }
+constant_index: State { flops: 32, arrays: 0, latches: 0 }
+row_of_next: State { flops: 8, arrays: 0, latches: 0 }
+bits: State { flops: 4, arrays: 0, latches: 0 }
+latches: State { flops: 0, arrays: 0, latches: 8 }
+unread: State { flops: 0, arrays: 0, latches: 0 }
+asserted: State { flops: 8, arrays: 0, latches: 0 }
+chain: State { flops: 16, arrays: 0, latches: 0 }
+into_instance: State { flops: 8, arrays: 0, latches: 0 }
+into_opaque: State { flops: 8, arrays: 0, latches: 0 }
+cleared: State { flops: 36, arrays: 36, latches: 0 }
