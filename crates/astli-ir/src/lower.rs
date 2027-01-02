@@ -21,6 +21,7 @@ use crate::constants::{Constants, Given};
 use crate::expr::{Run, fixed, flat, initial};
 use crate::frames::{Body, Frames, Packages};
 use crate::held::{Piece, Track, When};
+use crate::names::Names;
 use crate::process::Drives;
 use crate::scopes::{At, Named, PortOf, Scopes, direction};
 use crate::uses::{Accesses, Gathered, names_below};
@@ -131,6 +132,16 @@ impl<'a> Modules<'a> {
             frame = parent;
         }
         self.of_frame[frame]
+    }
+
+    /// The names of the module `id`.
+    pub fn names(&'a self, id: ModuleId) -> Names<'a> {
+        Names::new(self, id)
+    }
+
+    /// The frame of the body `id` is built from.
+    pub(crate) fn frame(&self, id: ModuleId) -> usize {
+        self.frames[id.index()]
     }
 
     /// The body `id` is built from.
@@ -1045,6 +1056,7 @@ impl<'a> Lower<'a> {
                 } => {
                     // What a `bind` adds is written in its file.
                     let added = body.added(*symbol);
+                    let is_bound = added.is_some();
                     let body = added.as_ref().unwrap_or(body);
                     if let Some(named) = self.scopes.child(at, &child.name) {
                         self.interface(body, *symbol, *definition, named);
@@ -1065,7 +1077,8 @@ impl<'a> Lower<'a> {
                             (Of::Unknown(name), self.unknown(at, *symbol))
                         }
                     };
-                    self.instance(at, &child.name, *symbol, of, dims.clone(), connections);
+                    let symbol = (*symbol, is_bound);
+                    self.instance(at, &child.name, symbol, of, dims.clone(), connections);
                 }
                 ChildKind::Missing { symbol } => {
                     let SymbolKind::Instance(instance) = &design.symbol(*symbol).kind else {
@@ -1074,7 +1087,8 @@ impl<'a> Lower<'a> {
                     let of = Of::Unknown(instance.definition.text.clone());
                     let dims = instance.dims.is_empty().then(Vec::new);
                     let connections = self.unknown(at, *symbol);
-                    self.instance(at, &child.name, *symbol, of, dims, connections);
+                    let symbol = (*symbol, !body.holds(*symbol));
+                    self.instance(at, &child.name, symbol, of, dims, connections);
                 }
                 ChildKind::Gate { symbol } => self.gate(at, *symbol),
                 // Its own scope, or none past the blocks the walk enters.
@@ -1115,7 +1129,7 @@ impl<'a> Lower<'a> {
         &mut self,
         at: At,
         name: &str,
-        symbol: SymbolRef,
+        (symbol, is_bound): (SymbolRef, bool),
         of: Of,
         dims: Option<Vec<(i64, i64)>>,
         connections: Vec<Connection>,
@@ -1125,6 +1139,7 @@ impl<'a> Lower<'a> {
             source: self.source(at, symbol.file, span),
             name: format!("{}{name}", self.scopes.all[at].prefix).into(),
             symbol,
+            is_bound,
             of,
             dims,
             connections,

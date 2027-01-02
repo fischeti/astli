@@ -176,7 +176,7 @@ impl<'a> Scopes<'a> {
         }
     }
 
-    fn body(&self, at: At) -> astli_sema::BodyId {
+    pub fn body(&self, at: At) -> astli_sema::BodyId {
         self.built.frames()[self.all[at].frame].body
     }
 
