@@ -138,20 +138,22 @@ impl Dump<'_> {
                     self.expr(*connection, depth + 1);
                 }
             }
-            Member::Added {
-                instance,
-                definition,
-                frame,
-                ..
-            } => {
-                let design = self.elaboration.design();
-                let line = format!(
-                    "added {} of {} ({})",
-                    design.symbol(*instance).name.text,
-                    design.symbol(*definition).name.text,
-                    self.frame(*frame)
-                );
-                self.line(depth, line);
+            Member::Added(added) => {
+                // Written in the `bind`'s file, and read with a walk for it.
+                let walked = self.elaboration.walk_in(added.body, added.file);
+                let mut dump = Dump {
+                    typed: added,
+                    walked: &walked,
+                    elaboration: self.elaboration,
+                    built: self.built,
+                    hir: &self.elaboration.design()[added.file],
+                    out: String::new(),
+                };
+                self.line(depth, "added");
+                for member in &added.members {
+                    dump.member(member, depth + 1);
+                }
+                self.out.push_str(&dump.out);
             }
             Member::Assign(assigns) => {
                 self.line(depth, "assign");

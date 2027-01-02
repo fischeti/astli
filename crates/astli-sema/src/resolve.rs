@@ -110,6 +110,10 @@ pub struct Names {
     /// declarations of, and the packages of the first two, as the imports
     /// spell them.
     ambiguous: Vec<(ExprId, [Name; 2])>,
+    /// Each name a `bind` writes that its target declares nowhere, left
+    /// unknown because the target may declare it implicitly, and the file
+    /// of the target.
+    bound: Vec<(ExprId, FileId)>,
     /// The nets names declare by their use, each named by its first; the
     /// first is numbered `first_implicit`, after the HIR's symbols.
     implicit: Vec<Symbol>,
@@ -182,6 +186,12 @@ impl Names {
     /// and the packages of the two imports.
     pub(crate) fn ambiguous(&self) -> &[(ExprId, [Name; 2])] {
         &self.ambiguous
+    }
+
+    /// Each name of a `bind` that its target declares nowhere, and the file
+    /// of the target, whose implicit nets it may be.
+    pub(crate) fn bound(&self) -> &[(ExprId, FileId)] {
+        &self.bound
     }
 
     /// The nets names of the file declare by their use, each a symbol of
@@ -267,6 +277,9 @@ pub(crate) struct Resolver<'d> {
     /// The nets each scope declares implicitly, by their name, and the
     /// first use of each.
     implicit: FxHashMap<ScopeId, FxHashMap<Box<str>, (SymbolId, ExprId)>>,
+    /// Whether the expressions walked are written as the value of a port
+    /// connection, and not the shorthand `.name`.
+    connected: bool,
     /// Where the names the walk meets are looked up: a bound instance's in
     /// its target.
     within: Within,
@@ -281,6 +294,18 @@ pub(crate) struct Resolver<'d> {
     /// the members of, where everything is.
     reached: Vec<Option<u32>>,
     names: Names,
+}
+
+/// Whether the definition around `scope` lets a net be declared implicitly.
+fn allows_implicit(hir: &Hir, scope: ScopeId) -> bool {
+    let definition = hir.enclosing(scope, ScopeKind::Definition);
+    match definition
+        .and_then(|it| hir[it].owner)
+        .map(|it| &hir[it].kind)
+    {
+        Some(SymbolKind::Definition { implicit_nets, .. }) => *implicit_nets,
+        _ => true,
+    }
 }
 
 impl<'d> Resolver<'d> {
@@ -301,6 +326,7 @@ impl<'d> Resolver<'d> {
             file,
             hir,
             implicit: FxHashMap::default(),
+            connected: false,
             within: Within::Written,
             object: None,
             since,
@@ -315,6 +341,7 @@ impl<'d> Resolver<'d> {
                 ported: Vec::new(),
                 redeclared: Vec::new(),
                 ambiguous: Vec::new(),
+                bound: Vec::new(),
                 implicit: Vec::new(),
                 first_implicit: hir.symbols.len() as u32,
             },
@@ -708,15 +735,7 @@ impl<'d> Resolver<'d> {
     /// Whether the definition around `scope` lets a net be declared
     /// implicitly.
     fn allows_implicit(&self, scope: ScopeId) -> bool {
-        let hir = self.hir;
-        let definition = hir.enclosing(scope, ScopeKind::Definition);
-        match definition
-            .and_then(|it| hir[it].owner)
-            .map(|it| &hir[it].kind)
-        {
-            Some(SymbolKind::Definition { implicit_nets, .. }) => *implicit_nets,
-            _ => true,
-        }
+        allows_implicit(self.hir, scope)
     }
 
     // ------------------------------------------------------------------ walk
@@ -822,7 +841,7 @@ impl<'d> Resolver<'d> {
             SymbolKind::Class(class) => {
                 if let Some((base, args)) = &class.extends {
                     self.ty(class.scope, base);
-                    self.args(class.scope, args);
+                    self.args(class.scope, args, false);
                 }
                 for ty in &class.implements {
                     self.ty(class.scope, ty);
@@ -939,12 +958,12 @@ impl<'d> Resolver<'d> {
                 }
             }
             SymbolKind::Instance(instance) => {
-                self.args(scope, &instance.parameters);
+                self.args(scope, &instance.parameters, false);
                 if let Some(delay) = &instance.delay {
                     self.timing(scope, delay);
                 }
                 self.dims(scope, &instance.dims);
-                self.args(scope, &instance.connections);
+                self.args(scope, &instance.connections, true);
                 self.wildcard(scope, symbol, instance);
             }
             // Walked where the block or statement stands.
@@ -1092,10 +1111,17 @@ impl<'d> Resolver<'d> {
         }
     }
 
-    fn args(&mut self, scope: ScopeId, args: &[Arg]) {
+    /// Resolves `args`, which are a port's connections if `connect`: what a
+    /// name there that a `bind`'s target does not declare stands for is not
+    /// known, as a port connection may declare a net (6.10).
+    fn args(&mut self, scope: ScopeId, args: &[Arg], connect: bool) {
         for arg in args {
             match arg {
-                Arg::Positional(value) | Arg::Named { value, .. } => self.value(scope, *value),
+                Arg::Positional(value) | Arg::Named { value, .. } => {
+                    let before = std::mem::replace(&mut self.connected, connect);
+                    self.value(scope, *value);
+                    self.connected = before;
+                }
                 Arg::Implicit { value, .. } => self.expr(scope, *value),
                 Arg::Wildcard(_) => {}
             }
@@ -1167,6 +1193,13 @@ impl<'d> Resolver<'d> {
         match &hir[expr].kind {
             ExprKind::Name(name) if place == Place::Value => {
                 let (found, below) = self.find(scope, name, true);
+                if let Within::Target(file, target) = self.within
+                    && let Resolution::Undeclared(_) =
+                        self.design.lookup(file, target, name, Filter::default())
+                    && !(self.connected && allows_implicit(&self.design[file], target))
+                {
+                    self.names.bound.push((expr, file));
+                }
                 if let Some(symbol) = below {
                     self.names.early.push((hir[expr].span, symbol));
                 }
@@ -1246,7 +1279,7 @@ impl<'d> Resolver<'d> {
                 let object = self.randomized(scope, expr, None);
                 let outer = self.object;
                 self.object = object.or(outer);
-                self.args(scope, args);
+                self.args(scope, args, false);
                 self.object = outer;
             }
             ExprKind::Pattern { ty, items } => {

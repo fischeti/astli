@@ -1,0 +1,238 @@
+top (frame 0)
+  instance u_a of target (frame 2)
+  instance u_b of target (frame 5)
+    override W
+      6: bit signed [31:0] = 32'sd6
+  instance u_c of target (frame 7)
+  parameter W: bit signed [31:0] = 32'sd99
+    99: bit signed [31:0] = 32'sd99
+  data data: logic [99:0]
+  data valid: logic
+  block gen_bound (frame 1)
+  instance u_own of own (frame 8)
+top.gen_bound (frame 1)
+top.u_a (frame 2)
+  parameter W: bit signed [31:0] = 32'sd4
+    4: bit signed [31:0] = 32'sd4
+  data data: logic [3:0]
+  data narrow: logic [1:0]
+  data valid: logic
+  data ok: logic
+  data seen: logic
+  added
+    instance u_all of check (frame 3)
+      override W
+        W: bit signed [31:0] = 32'sd4 at top.u_a.W
+      port input data: logic [3:0] by .* top.u_a.data
+      port input valid: logic by .* top.u_a.valid
+      port input ok: logic by .* top.u_a.ok
+      port output seen: logic by .* top.u_a.seen
+  added
+    instance u_named of check (frame 3)
+      override W
+        W: bit signed [31:0] = 32'sd4 at top.u_a.W
+      port input data: logic [3:0]
+        convert width to logic [3:0]
+          narrow: logic [1:0] at top.u_a.narrow
+      port input valid: logic
+        valid: logic at top.u_a.valid
+      port input ok: logic
+        (ok & valid): logic
+          ok: logic at top.u_a.ok
+          valid: logic at top.u_a.valid
+      port output seen: logic unconnected
+  added
+    instance u_position of check (frame 4)
+      override W
+        2: bit signed [31:0] = 32'sd2
+      port input data: logic [1:0]
+        narrow: logic [1:0] at top.u_a.narrow
+      port input valid: logic
+        valid: logic at top.u_a.valid
+      port input ok: logic
+        ok: logic at top.u_a.ok
+      port output seen: logic
+        seen: logic at top.u_a.seen
+  added
+    leaf u_unknown
+      narrow: logic [1:0] at top.u_a.narrow
+      valid: logic at top.u_a.valid
+  added
+    instance u_generate of check (frame 4)
+      override W
+        2: bit signed [31:0] = 32'sd2
+      port input data: logic [1:0]
+        narrow: logic [1:0] at top.u_a.narrow
+      port input valid: logic
+        valid: logic at top.u_a.valid
+      port input ok: logic
+        ok: logic at top.u_a.ok
+      port output seen: logic
+        seen: logic at top.u_a.seen
+top.u_a.u_all (frame 3)
+  parameter W: bit signed [31:0] = 32'sd4
+    1: bit signed [31:0] = 32'sd1
+  declare data: logic [3:0]
+  declare valid: logic
+  declare ok: logic
+  declare seen: logic
+top.u_a.u_position (frame 4)
+  parameter W: bit signed [31:0] = 32'sd2
+    1: bit signed [31:0] = 32'sd1
+  declare data: logic [1:0]
+  declare valid: logic
+  declare ok: logic
+  declare seen: logic
+top.u_b (frame 5)
+  parameter W: bit signed [31:0] = 32'sd6
+    4: bit signed [31:0] = 32'sd4
+  data data: logic [5:0]
+  data narrow: logic [1:0]
+  data valid: logic
+  data ok: logic
+  data seen: logic
+  added
+    instance u_all of check (frame 6)
+      override W
+        W: bit signed [31:0] = 32'sd6 at top.u_b.W
+      port input data: logic [5:0] by .* top.u_b.data
+      port input valid: logic by .* top.u_b.valid
+      port input ok: logic by .* top.u_b.ok
+      port output seen: logic by .* top.u_b.seen
+  added
+    instance u_named of check (frame 6)
+      override W
+        W: bit signed [31:0] = 32'sd6 at top.u_b.W
+      port input data: logic [5:0]
+        convert width to logic [5:0]
+          narrow: logic [1:0] at top.u_b.narrow
+      port input valid: logic
+        valid: logic at top.u_b.valid
+      port input ok: logic
+        (ok & valid): logic
+          ok: logic at top.u_b.ok
+          valid: logic at top.u_b.valid
+      port output seen: logic unconnected
+  added
+    instance u_position of check (frame 4)
+      override W
+        2: bit signed [31:0] = 32'sd2
+      port input data: logic [1:0]
+        narrow: logic [1:0] at top.u_b.narrow
+      port input valid: logic
+        valid: logic at top.u_b.valid
+      port input ok: logic
+        ok: logic at top.u_b.ok
+      port output seen: logic
+        seen: logic at top.u_b.seen
+  added
+    leaf u_unknown
+      narrow: logic [1:0] at top.u_b.narrow
+      valid: logic at top.u_b.valid
+  added
+    instance u_generate of check (frame 4)
+      override W
+        2: bit signed [31:0] = 32'sd2
+      port input data: logic [1:0]
+        narrow: logic [1:0] at top.u_b.narrow
+      port input valid: logic
+        valid: logic at top.u_b.valid
+      port input ok: logic
+        ok: logic at top.u_b.ok
+      port output seen: logic
+        seen: logic at top.u_b.seen
+top.u_b.u_all (frame 6)
+  parameter W: bit signed [31:0] = 32'sd6
+    1: bit signed [31:0] = 32'sd1
+  declare data: logic [5:0]
+  declare valid: logic
+  declare ok: logic
+  declare seen: logic
+top.u_c (frame 7)
+  parameter W: bit signed [31:0] = 32'sd4
+    4: bit signed [31:0] = 32'sd4
+  data data: logic [3:0]
+  data narrow: logic [1:0]
+  data valid: logic
+  data ok: logic
+  data seen: logic
+  added
+    instance u_all of check (frame 3)
+      override W
+        W: bit signed [31:0] = 32'sd4 at top.u_c.W
+      port input data: logic [3:0] by .* top.u_c.data
+      port input valid: logic by .* top.u_c.valid
+      port input ok: logic by .* top.u_c.ok
+      port output seen: logic by .* top.u_c.seen
+  added
+    instance u_named of check (frame 3)
+      override W
+        W: bit signed [31:0] = 32'sd4 at top.u_c.W
+      port input data: logic [3:0]
+        convert width to logic [3:0]
+          narrow: logic [1:0] at top.u_c.narrow
+      port input valid: logic
+        valid: logic at top.u_c.valid
+      port input ok: logic
+        (ok & valid): logic
+          ok: logic at top.u_c.ok
+          valid: logic at top.u_c.valid
+      port output seen: logic unconnected
+  added
+    instance u_position of check (frame 4)
+      override W
+        2: bit signed [31:0] = 32'sd2
+      port input data: logic [1:0]
+        narrow: logic [1:0] at top.u_c.narrow
+      port input valid: logic
+        valid: logic at top.u_c.valid
+      port input ok: logic
+        ok: logic at top.u_c.ok
+      port output seen: logic
+        seen: logic at top.u_c.seen
+  added
+    leaf u_unknown
+      narrow: logic [1:0] at top.u_c.narrow
+      valid: logic at top.u_c.valid
+  added
+    instance u_generate of check (frame 4)
+      override W
+        2: bit signed [31:0] = 32'sd2
+      port input data: logic [1:0]
+        narrow: logic [1:0] at top.u_c.narrow
+      port input valid: logic
+        valid: logic at top.u_c.valid
+      port input ok: logic
+        ok: logic at top.u_c.ok
+      port output seen: logic
+        seen: logic at top.u_c.seen
+  added
+    instance u_chosen of check (frame 3)
+      override W
+        W: bit signed [31:0] = 32'sd4 at top.u_c.W
+      port input data: logic [3:0] by .* top.u_c.data
+      port input valid: logic by .* top.u_c.valid
+      port input ok: logic by .* top.u_c.ok
+      port output seen: logic by .* top.u_c.seen
+top.u_own (frame 8)
+  data valid: logic
+  data ok: logic
+  data seen: logic
+  added
+    instance u_self of check (frame 9)
+      port input data: logic [0:0]
+        give states to logic [0:0] = 1'd1
+          1'b1: bit [0:0] = 1'd1
+      port input valid: logic
+        valid: logic at top.u_own.valid
+      port input ok: logic
+        ok: logic at top.u_own.ok
+      port output seen: logic
+        seen: logic at top.u_own.seen
+top.u_own.u_self (frame 9)
+  parameter W: bit signed [31:0] = 32'sd1
+    1: bit signed [31:0] = 32'sd1
+  declare data: logic [0:0]
+  declare valid: logic
+  declare ok: logic
+  declare seen: logic

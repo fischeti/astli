@@ -438,7 +438,9 @@ let walked = elaboration.walk(built.frames()[frame].body);
 let typed = TypedBody::new(&walked, &built, frame);  // one frame of a Built, typed
 let all = TypedBody::each(&elaboration, &built, |typed, walked| …);  // Vec<R>: f of each frame's, in parallel
 let packages = Built::packages(&elaboration);  // the packages, a frame each, typed the same way
+let walked = elaboration.walk_in(added.body(), added.file());  // the walk of a `Member::Added(added)`, written in its `bind`'s file
 typed.members();                              // &[Member]: in source order, each generate construct its blocks
+typed.file();                                 // FileId: whose HIR ids its nodes keep; a `Member::Added`'s is its `bind`'s
 typed[expr].ty;                               // Ty: what its value has where it stands
 typed[expr].stands;                           // Stands: in a class, a branch ruled out, or beside what is evaluated
 typed.events();                               // each &Event a statement or an assignment waits for
@@ -454,7 +456,7 @@ or a check of what is built, so that none of them works out the queries'
 answers again or holds them to each other: one frame of a `Built`, its
 members in source order, each generate construct replaced by the blocks it
 builds, each instance with its child's body and frame and a connection for
-each of its definition's ports, in the definition's order. A subroutine
+each of its definition's ports, in the definition's order. What a `bind` adds follows them, each instance a typed body of its own, as its overrides and connections are written in the `bind`'s file, and evaluated in the body it binds into. A subroutine
 has its formals, with their directions, types and defaults, and its return
 type; a block, a loop and a match have the variables they declare; and a
 frame lists the nets its names declare by their use, marked as such, and

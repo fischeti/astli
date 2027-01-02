@@ -7,5 +7,8 @@ note: dependency `tech_cells_generic` has no astli.toml, so astli uses `[describ
   = help: the same keys under `[package]` in a dependency's own astli.toml make its description unnecessary
 
 $ astli check
+formal/cc_counter_properties.sv:97:12: error[undeclared-name]: `WIDTH` is not declared
+formal/cc_counter_properties.sv:97:37: error[undeclared-name]: `STICKY_OVERFLOW` is not declared
 test/cc_fifo_tb.sv:97:29: warning[multiple-drivers]: `clk` is driven by a continuous assignment and by an `initial`
 test/cc_stream_arbiter_synth.sv:50:26: warning[multiple-drivers]: `oup` is driven by instance `i_rr_arb` and by instance `i_prio_arb`
+error: 1 of 214 files has errors

@@ -869,16 +869,23 @@ corpus has no `alias`. **Revisit when** a design uses one to join nets
 that are driven apart. **Where** `astli-ir/src/drivers.rs`,
 `astli-sema/src/check.rs`
 
-### A typed body does not type what a `bind` adds, nor an array's connections
+### A typed body does not type an array's connections
 
-An instance a `bind` adds stands at the end of the typed body of the
-frame it is added to, with its body and frame, but its overrides and
-connections are written in the `bind`'s file, and are not typed there.
 An array of instances gives each element a part of what a connection
 holds, so its connections stand by themselves, not given to the port's
-type ([S81](sema.md#decisions)). **Revisit when** a reader of typed
-bodies emits a design that binds, or an array of instances. **Where**
+type ([S81](sema.md#decisions)). **Revisit when** a reader of typed bodies
+emits a design with an array of instances. **Where**
 `astli-sema/src/typed.rs`
+
+### No check reads what a `bind` adds
+
+A typed body holds the instances a `bind` adds, typed as a body of their own
+([S81](sema.md#decisions)), but `conversions` does not list them: a width
+that a bound connection or override changes, a mixed signedness in one, or
+a select out of range in what it is given, is not reported, and the
+lint rules that read conversions do not see them. **Revisit when** a design
+is checked that binds checkers whose connections matter to its users.
+**Where** `astli-sema/src/conversions.rs`
 
 ### A typed body lists no label, local constant or iterator
 

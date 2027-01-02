@@ -492,10 +492,18 @@ impl Elaboration {
     /// `body`, for a walk that asks the type and value of many of its
     /// expressions and of the expressions they are built of.
     pub fn walk(&self, body: BodyId) -> Walked<'_> {
+        self.walk_in(body, self.scope(body).0)
+    }
+
+    /// [`walk`](Self::walk) for expressions written in `file`, which is not
+    /// `body`'s where a `bind` adds an instance: its overrides and
+    /// connections are written in the `bind`'s file and evaluated in the
+    /// body it binds into.
+    pub fn walk_in(&self, body: BodyId, file: FileId) -> Walked<'_> {
         Walked {
             elaboration: self,
             body,
-            file: self.scope(body).0,
+            file,
             kept: Kept {
                 types: RefCell::new(FxHashMap::with_capacity_and_hasher(64, Default::default())),
                 values: RefCell::default(),
