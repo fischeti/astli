@@ -216,6 +216,10 @@ impl Dump<'_> {
                 self.line(depth, "default disable iff");
                 self.expr(*expr, depth + 1);
             }
+            Member::DefaultClocking(expr) => {
+                self.line(depth, "default clocking");
+                self.expr(*expr, depth + 1);
+            }
             Member::ElaborationTask(expr) => {
                 self.line(depth, "elaboration task");
                 self.expr(*expr, depth + 1);
@@ -406,9 +410,9 @@ impl Dump<'_> {
                 pass,
                 fail,
             } => {
-                let property = self.hir.expr_text(*property);
+                let text = self.hir.expr_text(property.hir);
                 let keyword = keyword.keyword_text().unwrap_or("assert");
-                self.line(depth, format!("{keyword} property {property}"));
+                self.line(depth, format!("{keyword} property {text}"));
                 if let Some(clock) = clock {
                     self.timing(clock, depth + 1);
                 }
@@ -416,11 +420,62 @@ impl Dump<'_> {
                     self.line(depth + 1, "disable iff");
                     self.expr(*disable, depth + 2);
                 }
+                self.property(property, depth + 1);
                 branch(self, "pass", *pass);
                 branch(self, "fail", *fail);
             }
             StmtKind::Opaque(opaque) => {
                 self.line(depth, format!("opaque {}", self.hir[*opaque].construct));
+            }
+        }
+    }
+
+    fn property(&mut self, property: &Property, depth: usize) {
+        let part = |dump: &mut Self, label: &str, part: &Property| {
+            dump.line(depth + 1, label);
+            dump.property(part, depth + 2);
+        };
+        match &property.kind {
+            PropertyKind::Expr(expr) => self.expr(*expr, depth),
+            PropertyKind::Implication {
+                overlapped,
+                antecedent,
+                consequent,
+            } => {
+                self.line(depth, if *overlapped { "|->" } else { "|=>" });
+                part(self, "antecedent", antecedent);
+                part(self, "consequent", consequent);
+            }
+            PropertyKind::Delay { lhs, cycles, rhs } => {
+                let high = cycles.high.map_or("$".to_string(), |it| it.to_string());
+                self.line(depth, format!("##[{}:{high}]", cycles.low));
+                if let Some(lhs) = lhs {
+                    part(self, "before", lhs);
+                }
+                part(self, "after", rhs);
+            }
+            PropertyKind::And(lhs, rhs) | PropertyKind::Or(lhs, rhs) => {
+                let op = if matches!(property.kind, PropertyKind::And(..)) {
+                    "and"
+                } else {
+                    "or"
+                };
+                self.line(depth, op);
+                self.property(lhs, depth + 1);
+                self.property(rhs, depth + 1);
+            }
+            PropertyKind::Not(operand) => {
+                self.line(depth, "not");
+                self.property(operand, depth + 1);
+            }
+            PropertyKind::Clocked { clock, property } => {
+                self.line(depth, "clocked");
+                self.timing(clock, depth + 1);
+                self.property(property, depth + 1);
+            }
+            PropertyKind::Unsupported => {
+                let text = self.hir.expr_text(property.hir);
+                self.line(depth, format!("unsupported {text}"));
             }
         }
     }
@@ -505,6 +560,19 @@ impl Dump<'_> {
                 write!(line, " at {}", self.place(place.as_ref())).unwrap();
             }
             ExprKind::Call { args, .. } => {
+                match typed.sampled(self.walked, id) {
+                    Some(Ok(sampled)) => {
+                        let gate = if sampled.gate.is_some() {
+                            ", gated"
+                        } else {
+                            ""
+                        };
+                        let (function, cycles) = (sampled.function, sampled.cycles);
+                        write!(line, ", sampled {function:?} by {cycles}{gate}").unwrap();
+                    }
+                    Some(Err(unread)) => write!(line, ", sampled, not read: {unread:?}").unwrap(),
+                    None => {}
+                }
                 let formals: Vec<&str> = (args.iter())
                     .filter_map(|arg| arg.formal)
                     .map(|formal| &*self.elaboration.design().symbol(formal).name.text)

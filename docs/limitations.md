@@ -472,14 +472,26 @@ and defines its methods in another's scope. **Revisit when** a rule needs
 a value inside a class. **Where** `Design::class_of`,
 `astli-sema/src/lower.rs`
 
-### Nothing in a property is typed or sized
+### A property is typed in part
 
-Its names resolve and are read ([S37](sema.md#decisions)), but no width
-lint compares inside it, an instance's arguments are not matched to its
-formals, and a formal typed `sequence` or `property` has no type sema
-models. **Revisit when** a rule needs what a property means, or `check` is
-to report what a compiler rejects in one. **Where**
-`astli-sema/src/lower/body.rs`
+The typed body types the forms a checker of properties reads: a clock, `|->`,
+`|=>`, `##`, `and`, `or`, `not` and the boolean expressions, with the sampled
+value functions in them ([S81](sema.md#decisions)). Any other form, a
+repetition, `until`, `if`, `case`, a match item, `.triggered`, `.matched`,
+`.ended`, an implication or `not` where a sequence stands, and a property or
+a sequence the design declares, stands as `Unsupported` at its place and
+nothing within it is typed. A sampled value function with a clocking event
+argument is not read by `TypedBody::sampled`, as the HIR does not keep the
+event; nor is one with a number of cycles that is no constant of at least 1.
+`$sampled` is a plain call. An assertion with no clock or no `disable iff`
+written has `None`, and the typed body does not apply the `default clocking`
+or the `default disable iff` of its scope, nor the event of an `always`
+around it. No width lint compares inside a property, an instance's
+arguments are not matched to its formals, and a formal typed `sequence` or
+`property` has no type sema models. **Revisit when** a rule needs what a
+property means, a design relies on a clocking event of a sampled value
+function, or `check` is to report what a compiler rejects in one. **Where**
+`astli-sema/src/typed.rs`, `astli-sema/src/lower/body.rs`
 
 ### Nothing in a covergroup is evaluated
 

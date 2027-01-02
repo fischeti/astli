@@ -179,6 +179,8 @@ pub enum Member {
     Alias(Vec<ExprId>),
     /// `default disable iff`.
     DefaultDisable(ExprId),
+    /// `default clocking cb;`: the name of the clocking block.
+    DefaultClocking(ExprId),
     /// `$fatal`, `$error`, `$warning` or `$info` among items.
     ElaborationTask(ExprId),
     /// A region sema did not lower, which may hold anything.
@@ -396,12 +398,16 @@ pub enum StmtKind {
         pass: Option<StmtId>,
         fail: Option<StmtId>,
     },
-    /// Its property has no value and is not typed: the HIR's.
+    /// What is written: `clock` and `disable` are `None` where the assertion
+    /// has none, and then the `default clocking` and the `default disable
+    /// iff` of the scope apply, or for a clock the event of the `always`
+    /// it stands in. Its label is the `Label` symbol of the scope whose
+    /// statement is this one's HIR.
     ConcurrentAssertion {
         keyword: SyntaxKind,
         clock: Option<Timing>,
         disable: Option<ExprId>,
-        property: hir::ExprId,
+        property: Property,
         pass: Option<StmtId>,
         fail: Option<StmtId>,
     },
@@ -415,6 +421,97 @@ pub struct CaseItem {
     /// Empty for `default`.
     pub labels: Vec<ExprId>,
     pub body: Option<StmtId>,
+}
+
+/// A property of a concurrent assertion, or a part of one, standing beside
+/// what the frame evaluates. It has no value, but its boolean expressions
+/// have, and stand as typed expressions.
+#[derive(Debug, Clone)]
+pub struct Property {
+    /// The HIR expression it is, and so its place.
+    pub hir: hir::ExprId,
+    pub kind: PropertyKind,
+}
+
+/// What a property is, its parts typed where they stand. A form that is not
+/// read is [`Unsupported`](PropertyKind::Unsupported), at its place.
+#[derive(Debug, Clone)]
+pub enum PropertyKind {
+    /// A boolean expression, by itself: the sampled value functions in it
+    /// are [`TypedBody::sampled`].
+    Expr(ExprId),
+    /// `a |-> b` where `overlapped`, `a |=> b` where not: `b` starts in the
+    /// cycle each match of `a` ends in, or the one after.
+    Implication {
+        overlapped: bool,
+        antecedent: Box<Property>,
+        consequent: Box<Property>,
+    },
+    /// `a ##[1:3] b`, or `##1 b` with no `lhs`.
+    Delay {
+        lhs: Option<Box<Property>>,
+        cycles: Cycles,
+        rhs: Box<Property>,
+    },
+    And(Box<Property>, Box<Property>),
+    Or(Box<Property>, Box<Property>),
+    Not(Box<Property>),
+    /// `@(posedge clk) p` within a property.
+    Clocked {
+        clock: Timing,
+        property: Box<Property>,
+    },
+    /// A property, a sequence or a repetition that is not read: a property
+    /// that another makes, `until`, `nexttime`, `if`, a match item, and a
+    /// bound that is no constant. Nothing within it is typed.
+    Unsupported,
+}
+
+/// How many cycles a `##` waits: `##2` is `2..=2`, `##[1:3]` is `1..=3`,
+/// `##[*]` is `0..` and `##[+]`, and `##[1:$]`, are `1..`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cycles {
+    pub low: u64,
+    /// `None` where there is no last.
+    pub high: Option<u64>,
+}
+
+/// A sampled value function, read from a call by [`TypedBody::sampled`]. Its
+/// clock is the assertion's, or the one of a [`PropertyKind::Clocked`]
+/// around it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sampled {
+    pub function: SampledFunction,
+    /// What is sampled: the first argument, typed by itself.
+    pub operand: ExprId,
+    /// How many cycles back `$past` looks, a constant of at least 1; 1 for
+    /// the others, which compare with the previous cycle.
+    pub cycles: u64,
+    /// `$past`'s gating expression: its value is sampled in the cycles
+    /// where this holds.
+    pub gate: Option<ExprId>,
+}
+
+/// Why a call of a sampled value function is not read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SampledUnread {
+    /// It has a clocking event, or an argument left empty where one stands,
+    /// which the HIR keeps no value for.
+    ClockingEvent,
+    /// Its number of cycles is no constant of at least 1.
+    Cycles,
+    /// It has no operand, more arguments than the function takes, or one
+    /// that is not written by its place.
+    Arguments,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SampledFunction {
+    Past,
+    Stable,
+    Changed,
+    Rose,
+    Fell,
 }
 
 /// An event or delay control, its expressions each by itself.
@@ -459,8 +556,8 @@ pub struct Stands {
     pub unevaluated: bool,
     /// Beside what the frame evaluates as it runs, where the checks of
     /// operands do not look: an override, a default an instance or a call
-    /// replaces, a net's delay, an assertion's clock and `disable iff`, an
-    /// `alias`, an elaboration task.
+    /// replaces, a net's delay, an assertion's clock, `disable iff` and
+    /// property, an `alias`, an elaboration task.
     pub beside: bool,
 }
 
@@ -845,6 +942,92 @@ impl TypedBody {
             .collect()
     }
 
+    /// Whether the call `expr` is a sampled value function, `$past`,
+    /// `$stable`, `$changed`, `$rose` or `$fell`: `None` if it is not, and
+    /// otherwise what it samples, or why that is not read. `$past(x, , en)`
+    /// looks back one cycle, as the standard has it (16.9.3).
+    pub fn sampled(&self, walked: &Walked, expr: ExprId) -> Option<Result<Sampled, SampledUnread>> {
+        let ExprKind::Call { callee, args, .. } = &self[expr].kind else {
+            return None;
+        };
+        let ExprKind::System(name) = &self[*callee].kind else {
+            return None;
+        };
+        let (function, clock) = match &**name {
+            "$past" => (SampledFunction::Past, 3),
+            "$stable" => (SampledFunction::Stable, 1),
+            "$changed" => (SampledFunction::Changed, 1),
+            "$rose" => (SampledFunction::Rose, 1),
+            "$fell" => (SampledFunction::Fell, 1),
+            _ => return None,
+        };
+        Some(self.sampled_of(walked, expr, args, function, clock))
+    }
+
+    /// What the call `expr`, of `function`, samples, its arguments `args`
+    /// typed and its clocking event the one at `clock`.
+    fn sampled_of(
+        &self,
+        walked: &Walked,
+        expr: ExprId,
+        args: &[Argument],
+        function: SampledFunction,
+        clock: usize,
+    ) -> Result<Sampled, SampledUnread> {
+        let design = walked.elaboration().design();
+        let hir::ExprKind::Call { args: written, .. } = &design[self.file()][self[expr].hir].kind
+        else {
+            return Err(SampledUnread::Arguments);
+        };
+        // A value, or nothing where an argument is empty or an event, which
+        // the HIR keeps no value for.
+        let mut places = Vec::new();
+        for arg in written {
+            match arg {
+                hir::Arg::Positional(value) => places.push(*value),
+                _ => return Err(SampledUnread::Arguments),
+            }
+        }
+        if places.len() > clock + 1 || places.first().is_none_or(|it| it.is_none()) {
+            return Err(SampledUnread::Arguments);
+        }
+        if places.len() > clock {
+            return Err(match places[clock] {
+                None => SampledUnread::ClockingEvent,
+                Some(_) => SampledUnread::Arguments,
+            });
+        }
+        let typed = |at: usize| {
+            let written = places.get(at).copied().flatten()?;
+            args.iter()
+                .map(|it| it.value)
+                .find(|&it| self[it].hir == written)
+        };
+        let given = |at: usize| places.get(at).copied().flatten().is_some();
+        let operand = typed(0).ok_or(SampledUnread::Arguments)?;
+        let cycles = match given(1) {
+            false => 1,
+            true => {
+                let count = typed(1).and_then(|it| self.value(walked, it));
+                let count = match count {
+                    Some(Value::Bits(bits)) => bits.to_i64().and_then(|it| u64::try_from(it).ok()),
+                    _ => None,
+                };
+                count.filter(|&it| it >= 1).ok_or(SampledUnread::Cycles)?
+            }
+        };
+        let gate = match given(2) {
+            false => None,
+            true => Some(typed(2).ok_or(SampledUnread::Arguments)?),
+        };
+        Ok(Sampled {
+            function,
+            operand,
+            cycles,
+            gate,
+        })
+    }
+
     /// The operands of `expr`, as its kind holds them, in order.
     pub fn operands(&self, expr: ExprId, mut f: impl FnMut(ExprId)) {
         match &self[expr].kind {
@@ -1127,16 +1310,17 @@ impl Builder<'_> {
                 let expr = self.beside(|builder| builder.root(*expr, Root::Own));
                 members.push(Member::DefaultDisable(expr))
             }
+            hir::Member::DefaultClocking(expr) => {
+                let expr = self.beside(|builder| builder.root(*expr, Root::Own));
+                members.push(Member::DefaultClocking(expr))
+            }
             hir::Member::ElaborationTask(expr) => {
                 let expr = self.beside(|builder| builder.root(*expr, Root::Own));
                 members.push(Member::ElaborationTask(expr))
             }
             hir::Member::Opaque(opaque) => members.push(Member::Opaque(*opaque)),
             // What elaboration has applied already, or names alone.
-            hir::Member::Import(_)
-            | hir::Member::Bind(_)
-            | hir::Member::Defparam(_)
-            | hir::Member::DefaultClocking(_) => {}
+            hir::Member::Import(_) | hir::Member::Bind(_) | hir::Member::Defparam(_) => {}
             hir::Member::GenerateIf(_)
             | hir::Member::GenerateCase { .. }
             | hir::Member::GenerateFor { .. }
@@ -1579,7 +1763,7 @@ impl Builder<'_> {
                 disable: spec
                     .disable
                     .map(|it| self.beside(|builder| own(builder, it))),
-                property: spec.property,
+                property: self.beside(|builder| builder.property(spec.property)),
                 pass: branch(self, pass),
                 fail: branch(self, fail),
             },
@@ -1587,6 +1771,141 @@ impl Builder<'_> {
         };
         self.stmts.push(Stmt { hir: id, kind });
         StmtId(self.stmts.len() as u32 - 1)
+    }
+
+    // ---------------------------------------------------------- properties
+
+    /// The property `expr`: the forms that are read, each part typed, and
+    /// `Unsupported` for any other.
+    fn property(&mut self, expr: hir::ExprId) -> Property {
+        let kind = match &self.hir[expr].kind {
+            hir::ExprKind::Property(property) => self.property_form(property),
+            _ if self.is_boolean(expr) => Some(PropertyKind::Expr(self.root(expr, Root::Own))),
+            _ => None,
+        };
+        Property {
+            hir: expr,
+            kind: kind.unwrap_or(PropertyKind::Unsupported),
+        }
+    }
+
+    /// What `property` is, or `None` where it is a form that is not read.
+    /// Nothing is typed before that is known, so that nothing stands typed
+    /// in what is not read.
+    fn property_form(&mut self, property: &hir::Property) -> Option<PropertyKind> {
+        let part = |builder: &mut Self, expr| Box::new(builder.property(expr));
+        Some(match property {
+            hir::Property::Binary { op, lhs, rhs } => {
+                let (lhs, rhs) = (*lhs, *rhs);
+                match op {
+                    // Its antecedent is a sequence.
+                    PIPE_MINUS_GT | PIPE_EQ_GT if !self.is_sequence(lhs) => return None,
+                    PIPE_MINUS_GT | PIPE_EQ_GT => PropertyKind::Implication {
+                        overlapped: *op == PIPE_MINUS_GT,
+                        antecedent: part(self, lhs),
+                        consequent: part(self, rhs),
+                    },
+                    AND_KW => PropertyKind::And(part(self, lhs), part(self, rhs)),
+                    OR_KW => PropertyKind::Or(part(self, lhs), part(self, rhs)),
+                    _ => return None,
+                }
+            }
+            hir::Property::Unary {
+                op: NOT_KW,
+                bounds: None,
+                condition: None,
+                operand,
+            } => PropertyKind::Not(part(self, *operand)),
+            hir::Property::Delay {
+                lhs,
+                op,
+                bounds,
+                rhs,
+            } => {
+                let cycles = self.cycles(*op, *bounds)?;
+                // Its operands are sequences.
+                if !(lhs.is_none_or(|it| self.is_sequence(it)) && self.is_sequence(*rhs)) {
+                    return None;
+                }
+                PropertyKind::Delay {
+                    lhs: lhs.map(|lhs| part(self, lhs)),
+                    cycles,
+                    rhs: part(self, *rhs),
+                }
+            }
+            hir::Property::Clocked { clock, property } => PropertyKind::Clocked {
+                clock: self.timing(clock),
+                property: part(self, *property),
+            },
+            _ => return None,
+        })
+    }
+
+    /// Whether `expr` is a sequence and not more: what `|->` takes on its
+    /// left and `##` on either side, `not` and `|->` being properties.
+    fn is_sequence(&self, expr: hir::ExprId) -> bool {
+        match &self.hir[expr].kind {
+            hir::ExprKind::Property(property) => match property {
+                hir::Property::Binary { op, lhs, rhs } => {
+                    matches!(op, AND_KW | OR_KW) && self.is_sequence(*lhs) && self.is_sequence(*rhs)
+                }
+                hir::Property::Delay { lhs, rhs, .. } => {
+                    lhs.is_none_or(|it| self.is_sequence(it)) && self.is_sequence(*rhs)
+                }
+                hir::Property::Clocked { property, .. } => self.is_sequence(*property),
+                hir::Property::Repetition { .. } | hir::Property::Match { .. } => true,
+                _ => false,
+            },
+            _ => true,
+        }
+    }
+
+    /// Whether `expr` is a value: no property, no sequence, no call of a
+    /// property or a sequence a design declares, and no `.triggered`,
+    /// `.matched` or `.ended` of one.
+    fn is_boolean(&self, expr: hir::ExprId) -> bool {
+        let callee = match &self.hir[expr].kind {
+            hir::ExprKind::Opaque(_) => return false,
+            hir::ExprKind::Member { base, name }
+                if matches!(&*name.text, "triggered" | "matched" | "ended") =>
+            {
+                return self.is_boolean(*base);
+            }
+            hir::ExprKind::Call { callee, .. } => *callee,
+            _ => expr,
+        };
+        let declared = self.resolved(callee);
+        let kind = declared.map(|at| &self.elaboration.design().symbol(at).kind);
+        !matches!(kind, Some(SymbolKind::Property { .. }))
+    }
+
+    /// How many cycles a `##` with `op` and `bounds` waits, if that is
+    /// constant.
+    fn cycles(&self, op: Option<SyntaxKind>, bounds: Option<hir::Bounds>) -> Option<Cycles> {
+        let constant = |expr| match self.walked.eval(expr) {
+            Value::Bits(bits) => bits.to_i64().and_then(|it| u64::try_from(it).ok()),
+            _ => None,
+        };
+        let cycles = match (op, bounds) {
+            (Some(STAR), None) => Cycles { low: 0, high: None },
+            (Some(PLUS), None) => Cycles { low: 1, high: None },
+            (None, Some(bounds)) => {
+                let low = constant(bounds.low)?;
+                let high = match bounds.high {
+                    None => Some(low),
+                    Some(high) if matches!(self.hir[high].kind, hir::ExprKind::Keyword(DOLLAR)) => {
+                        None
+                    }
+                    Some(high) => Some(constant(high)?),
+                };
+                Cycles { low, high }
+            }
+            _ => return None,
+        };
+        cycles
+            .high
+            .is_none_or(|high| cycles.low <= high)
+            .then_some(cycles)
     }
 
     fn timing(&mut self, timing: &hir::Timing) -> Timing {
