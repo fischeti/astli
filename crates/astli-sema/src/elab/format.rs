@@ -5,8 +5,10 @@
 //! format gives a width, `%0d` the fewest; a decimal is padded with spaces,
 //! the other bases with zeros. A real is written as C's `printf` writes it.
 //! What depends on where the call runs, `%m`'s instance path and `%t`'s
-//! time format, is unknown, and so are `%g` and the specifiers that write
-//! raw bits or patterns.
+//! time format, is unknown but where a [`Site`] says, and so are the
+//! specifiers that write raw bits.
+
+use std::slice;
 
 use crate::value::{Bit, Bits, Value, bits_string, string_bits};
 
@@ -19,11 +21,35 @@ struct Options {
     precision: Option<usize>,
 }
 
+/// Where a call that writes a format runs.
+pub struct Site<'a> {
+    /// The path of its instance and the scope in it.
+    pub path: &'a str,
+    /// Writes a time as `$timeformat` has it, in as few characters as it takes
+    /// if the flag is set.
+    pub time: &'a dyn Fn(&Value, bool) -> String,
+}
+
 /// `format` with each specifier replaced by the next of `args`; `None` if
 /// a specifier is malformed or not modelled, or the arguments do not match.
 pub(crate) fn sformatf(format: &[u8], args: &[Value]) -> Option<Box<[u8]>> {
     let mut out = Vec::new();
     let mut args = args.iter();
+    write(&mut out, format, &mut args, None)?;
+    match args.next() {
+        Some(_) => None,
+        None => Some(out.into()),
+    }
+}
+
+/// Writes `format`, each specifier replaced by the next of `args`; `None` if
+/// one is malformed or not modelled, or there are too few arguments.
+pub fn write(
+    out: &mut Vec<u8>,
+    format: &[u8],
+    args: &mut slice::Iter<Value>,
+    site: Option<&Site>,
+) -> Option<()> {
     let mut rest = format;
     while let Some((&byte, after)) = rest.split_first() {
         rest = after;
@@ -52,20 +78,33 @@ pub(crate) fn sformatf(format: &[u8], args: &[Value]) -> Option<Box<[u8]>> {
         }
         let (&specifier, after) = rest.split_first()?;
         rest = after;
+        let specifier = specifier.to_ascii_lowercase();
+        if specifier == b'm' {
+            out.extend_from_slice(site?.path.as_bytes());
+            continue;
+        }
         let arg = args.next()?;
-        match specifier.to_ascii_lowercase() {
-            b'd' => integer(&mut out, arg, 10, options)?,
-            b'h' | b'x' => integer(&mut out, arg, 16, options)?,
-            b'o' => integer(&mut out, arg, 8, options)?,
-            b'b' => integer(&mut out, arg, 2, options)?,
-            b'e' | b'f' => real(&mut out, arg, specifier.to_ascii_lowercase(), options)?,
+        match specifier {
+            b'd' => integer(out, arg, 10, options)?,
+            b'h' | b'x' => integer(out, arg, 16, options)?,
+            b'o' => integer(out, arg, 8, options)?,
+            b'b' => integer(out, arg, 2, options)?,
+            b'e'..=b'g' => real(out, arg, specifier, options)?,
+            b't' => {
+                let text = (site?.time)(arg, options.zero || options.width == Some(0));
+                pad(out, text.as_bytes(), options.width, options.left, b' ');
+            }
+            b'p' => {
+                site?;
+                out.extend_from_slice(arg.to_string().as_bytes());
+            }
             b's' => {
                 let text = match arg {
                     Value::String(bytes) => bytes.clone(),
                     Value::Bits(bits) => bits_string(bits),
                     _ => return None,
                 };
-                pad(&mut out, &text, options.width, false, b' ');
+                pad(out, &text, options.width, options.left, b' ');
             }
             b'c' => match arg {
                 Value::Bits(bits) => out.push(bits.resize(8).to_u64()? as u8),
@@ -74,10 +113,7 @@ pub(crate) fn sformatf(format: &[u8], args: &[Value]) -> Option<Box<[u8]>> {
             _ => return None,
         }
     }
-    match args.next() {
-        Some(_) => None,
-        None => Some(out.into()),
-    }
+    Some(())
 }
 
 /// The decimal number at the start of `rest`, taken from it.
@@ -179,7 +215,8 @@ fn digit(bits: &[Bit]) -> char {
 }
 
 /// `arg` as a real, `%f` or `%e` as C writes it: six digits after the point
-/// unless a precision says otherwise, and an exponent of at least two.
+/// unless a precision says otherwise, and an exponent of at least two. `%g` is
+/// the shorter of the two, of six digits in all.
 fn real(out: &mut Vec<u8>, arg: &Value, specifier: u8, options: Options) -> Option<()> {
     let real = match arg {
         Value::Real(real) => *real,
@@ -190,14 +227,33 @@ fn real(out: &mut Vec<u8>, arg: &Value, specifier: u8, options: Options) -> Opti
         return None;
     }
     let precision = options.precision.unwrap_or(6);
+    let scientific = |precision: usize| {
+        let text = format!("{real:.precision$e}");
+        let (mantissa, exponent) = text.split_once('e')?;
+        Some((mantissa.to_string(), exponent.parse::<i32>().ok()?))
+    };
+    let joined = |mantissa: &str, exponent: i32| {
+        let sign = if exponent < 0 { '-' } else { '+' };
+        format!("{mantissa}e{sign}{:02}", exponent.abs())
+    };
+    // Without the zeros after the last digit that counts.
+    let short = |text: &str| match text.contains('.') {
+        true => text.trim_end_matches('0').trim_end_matches('.').to_string(),
+        false => text.to_string(),
+    };
     let text = match specifier {
         b'f' => format!("{real:.precision$}"),
+        b'e' => {
+            let (mantissa, exponent) = scientific(precision)?;
+            joined(&mantissa, exponent)
+        }
         _ => {
-            let text = format!("{real:.precision$e}");
-            let (mantissa, exponent) = text.split_once('e')?;
-            let exponent: i32 = exponent.parse().ok()?;
-            let sign = if exponent < 0 { '-' } else { '+' };
-            format!("{mantissa}e{sign}{:02}", exponent.abs())
+            let digits = precision.max(1);
+            let (mantissa, exponent) = scientific(digits - 1)?;
+            match usize::try_from(digits as i32 - 1 - exponent) {
+                Ok(after) if exponent >= -4 => short(&format!("{real:.after$}")),
+                _ => joined(&short(&mantissa), exponent),
+            }
         }
     };
     match (options.zero && !options.left, text.strip_prefix('-')) {

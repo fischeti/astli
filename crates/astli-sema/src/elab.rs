@@ -21,14 +21,14 @@
 //! computed from it: a name it does not model, a construct left opaque, a
 //! cycle, a function that runs too long.
 
-mod call;
+pub(crate) mod call;
 mod context;
 mod coverage;
-mod expr;
-mod format;
+pub(crate) mod expr;
+pub(crate) mod format;
 mod interface;
 mod pattern;
-mod select;
+pub(crate) mod select;
 mod shared;
 mod top;
 mod tree;
@@ -54,7 +54,7 @@ pub(crate) use context::Step;
 pub use context::{Context, Root};
 pub use coverage::{CaseValue, Coverage, Matched};
 pub use expr::{Operator, compound};
-use expr::{four_state, literal_type};
+use expr::{convert, four_state, literal_type};
 use shared::{Arena, Memo, Shards};
 pub use top::{TopError, TopSetting, TopValue};
 pub use tree::{Child, ChildKind};
@@ -735,7 +735,7 @@ impl Elaboration {
             SymbolKind::Parameter(parameter) if !parameter.is_type => {
                 let ty = self.type_of(cx.body, symbol);
                 if let Some(Given::Literal(given)) = self.given(cx.body, symbol) {
-                    return self.convert(given.at(&ty), &ty);
+                    return convert(given.at(&ty), &ty);
                 }
                 match self.source(cx, symbol, parameter.value) {
                     Some((from, value)) => self.eval_assign(from, value, &ty),
@@ -749,7 +749,7 @@ impl Elaboration {
                 let ty = self.enum_base(cx, base);
                 match (value, index) {
                     (Some(value), _) => self.eval_assign(cx, *value, &ty),
-                    (None, 0) => self.convert(Value::Bits(Bits::from_u64(1, false, 0)), &ty),
+                    (None, 0) => convert(Value::Bits(Bits::from_u64(1, false, 0)), &ty),
                     (None, _) => match self.value(cx.body, members[index - 1]) {
                         Value::Bits(previous) => {
                             let one = Bits::from_u64(previous.width(), previous.is_signed(), 1);

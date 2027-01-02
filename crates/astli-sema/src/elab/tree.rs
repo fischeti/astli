@@ -10,7 +10,7 @@ use astli_syntax::SyntaxKind::*;
 use astli_syntax::spelled_name;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::expr::truth;
+use super::expr::{convert, truth};
 use super::{Blocks, Body, BodyId, Cx, Elaboration, Given, Run};
 use crate::bind::{self, Bound};
 use crate::design::{BindTarget, Design, FileId, SymbolRef};
@@ -1352,7 +1352,7 @@ impl Elaboration {
 
     /// `value` as a genvar's: an integer, without an `x` or `z`.
     fn genvar_value(&self, value: Value) -> Option<Bits> {
-        match self.convert(value, &Ty::INTEGER) {
+        match convert(value, &Ty::INTEGER) {
             Value::Bits(bits) if !bits.has_unknown() => Some(bits),
             _ => None,
         }

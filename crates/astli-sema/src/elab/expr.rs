@@ -13,6 +13,7 @@ use std::sync::Arc;
 use astli_syntax::SyntaxKind::{self, *};
 
 use super::call::method_type;
+use super::select::selected;
 use super::{Cx, Elaboration, builtin};
 use crate::design::SymbolRef;
 use crate::hir::*;
@@ -129,7 +130,7 @@ impl Elaboration {
                         Some((COLON, _)) => self.integer(cx, *index),
                         _ => Err(Reason::Invalid),
                     };
-                    match self.selected(cx, &base, index, *range) {
+                    match selected(&base, index, self.ends(cx, *range)) {
                         Ok(selected) => selected.ty,
                         Err(reason) => Ty::unknown(reason),
                     }
@@ -278,7 +279,7 @@ impl Elaboration {
                     None => target.clone(),
                 };
                 let value = self.pattern(cx, items, None, &ty);
-                return self.convert(value, target);
+                return convert(value, target);
             }
             // So does a pattern chosen between, which has no type of its own
             // to merge with the other arm's.
@@ -318,7 +319,7 @@ impl Elaboration {
             (Ty::Packed(_), Ty::Packed(_)) => self.eval_at(cx, expr, &assigned_type(target, &own)),
             (_, own) => self.eval_at(cx, expr, own),
         };
-        self.convert(value, target)
+        convert(value, target)
     }
 
     /// `expr` evaluated where the expression around it has type `ty`: at
@@ -573,32 +574,12 @@ impl Elaboration {
             Some(Operator::Logical) => {
                 let left = self.eval_self(cx, lhs);
                 let lhs = truth(&left);
-                // The right side decides nothing once the left has.
-                let decided = match op {
-                    AMP_AMP | AMP_AMP_AMP => lhs == Some(Bit::Zero),
-                    PIPE_PIPE => lhs == Some(Bit::One),
-                    MINUS_GT => lhs == Some(Bit::Zero),
-                    _ => false,
-                };
-                let right = (!decided).then(|| self.eval_self(cx, rhs));
+                let right = (!decides(op, lhs)).then(|| self.eval_self(cx, rhs));
                 // Whether it was to run at all is unknown if the left is.
                 self.lose(cx, rhs, &left);
                 let rhs = right.as_ref().and_then(truth);
-                let bit = match (op, lhs, rhs) {
-                    (AMP_AMP | AMP_AMP_AMP, Some(Bit::Zero), _)
-                    | (AMP_AMP | AMP_AMP_AMP, _, Some(Bit::Zero)) => Bit::Zero,
-                    (PIPE_PIPE, Some(Bit::One), _) | (PIPE_PIPE, _, Some(Bit::One)) => Bit::One,
-                    (MINUS_GT, Some(Bit::Zero), _) | (MINUS_GT, _, Some(Bit::One)) => Bit::One,
-                    (_, Some(a), Some(b)) => match op {
-                        AMP_AMP | AMP_AMP_AMP => and(a, b),
-                        PIPE_PIPE => not(and(not(a), not(b))),
-                        MINUS_GT => not(and(a, not(b))),
-                        _ => match (a, b) {
-                            (Bit::Zero | Bit::One, Bit::Zero | Bit::One) => Bit::from(a == b),
-                            _ => Bit::X,
-                        },
-                    },
-                    _ => return value::derived([&left].into_iter().chain(&right), Reason::Invalid),
+                let Some(bit) = logical(op, lhs, rhs) else {
+                    return value::derived([&left].into_iter().chain(&right), Reason::Invalid);
                 };
                 operand(Value::Bits(Bits::bit_value(bit)), ty)
             }
@@ -617,99 +598,6 @@ impl Elaboration {
             class @ Ty::Class(_) if &*name.text == "new" => Some(class),
             _ => None,
         }
-    }
-
-    /// A value written to a declaration of type `target`: truncated or
-    /// extended to it, `x` and `z` dropped by a two-state one; an
-    /// aggregate's elements each written to theirs.
-    pub(super) fn convert(&self, value: Value, target: &Ty) -> Value {
-        match (value, target) {
-            (Value::Bits(bits), Ty::Packed(ty)) => {
-                let bits = bits.resize(ty.width).with_signed(ty.signed);
-                Value::Bits(match ty.four_state {
-                    true => bits,
-                    false => bits.to_two_state(),
-                })
-            }
-            (Value::Real(real), Ty::Packed(ty)) => {
-                Value::Bits(Bits::from_f64(ty.width, ty.signed, real))
-            }
-            (Value::String(bytes), Ty::Packed(ty)) => {
-                Value::Bits(string_bits(&bytes).resize(ty.width).with_signed(ty.signed))
-            }
-            (Value::Bits(bits), Ty::Real { short }) => Value::Real(single(bits.to_f64(), *short)),
-            (Value::Real(real), Ty::Real { short }) => Value::Real(single(real, *short)),
-            (Value::Bits(bits), Ty::String) => Value::String(bits_string(&bits)),
-            (Value::String(bytes), Ty::String) => Value::String(bytes),
-            (Value::Bits(text), Ty::Array(array)) if array.element.is_byte() => {
-                let size = array.left.abs_diff(array.right) + 1;
-                self.text_elements(&text, Some(size), &array.element)
-            }
-            (Value::Bits(text), Ty::Dynamic(dynamic)) if dynamic.element.is_byte() => {
-                let chars = u64::from(text.width().div_ceil(8));
-                let size = dynamic.limit.map(|limit| chars.min(limit as u64));
-                self.text_elements(&text, size, &dynamic.element)
-            }
-            (Value::Array(values), Ty::Array(array)) => {
-                let size = array.left.abs_diff(array.right) + 1;
-                if values.len() as u64 != size {
-                    return Value::unknown(Reason::Invalid);
-                }
-                self.convert_elements(&values, &array.element)
-            }
-            (Value::Array(values), Ty::Dynamic(dynamic)) => {
-                let held = dynamic.limit.unwrap_or(values.len()).min(values.len());
-                self.convert_elements(&values[..held], &dynamic.element)
-            }
-            (Value::Struct(values), Ty::Struct(ty)) if values.len() == ty.members.len() => {
-                Value::Struct(
-                    (values.iter().zip(&ty.members))
-                        .map(|(value, member)| self.convert(value.clone(), &member.ty))
-                        .collect(),
-                )
-            }
-            (value, target) => convert_unknown(&value, target),
-        }
-    }
-
-    /// Text written to an array of `size` bytes, or as many as it has:
-    /// from its left, its last characters dropped or zeros after them.
-    fn text_elements(&self, text: &Bits, size: Option<u64>, element: &Ty) -> Value {
-        let chars = u64::from(text.width().div_ceil(8));
-        let size = size.unwrap_or(chars);
-        if size > ELEMENTS {
-            return Value::unknown(Reason::Budget);
-        }
-        let wide = text.resize((chars * 8) as u32);
-        Value::Array(
-            (0..size)
-                .map(|index| match index < chars {
-                    true => wide.slice(((chars - 1 - index) * 8) as i64, 8),
-                    false => Bits::from_u64(8, false, 0),
-                })
-                .map(|byte| self.convert(Value::Bits(byte), element))
-                .collect(),
-        )
-    }
-
-    /// An array's elements written to one whose elements are of type
-    /// `element`, which they must be equivalent to: a packed one as wide
-    /// and signed alike.
-    fn convert_elements(&self, values: &[Value], element: &Ty) -> Value {
-        let equivalent = |value: &Value| match (value, element) {
-            (Value::Bits(bits), Ty::Packed(packed)) => {
-                bits.width() == packed.width && bits.is_signed() == packed.signed
-            }
-            _ => true,
-        };
-        if !values.iter().all(equivalent) {
-            return Value::unknown(Reason::Invalid);
-        }
-        Value::Array(
-            (values.iter())
-                .map(|value| self.convert(value.clone(), element))
-                .collect(),
-        )
     }
 
     // ------------------------------------------------------ concatenations
@@ -866,10 +754,10 @@ impl Elaboration {
     fn stream_into(&self, cx: Cx, expr: ExprId, target: &Ty) -> Value {
         match (self.eval_self(cx, expr), target) {
             (Value::Bits(bits), Ty::Packed(into)) => match into.width.checked_sub(bits.width()) {
-                Some(0) => self.convert(Value::Bits(bits), target),
+                Some(0) => convert(Value::Bits(bits), target),
                 Some(fill) => {
                     let zeros = Bits::filled(fill, false, Bit::Zero);
-                    self.convert(Value::Bits(Bits::concat([&bits, &zeros])), target)
+                    convert(Value::Bits(Bits::concat([&bits, &zeros])), target)
                 }
                 None => Value::unknown(Reason::Invalid),
             },
@@ -970,7 +858,7 @@ impl Operator {
 ///
 /// The standard leaves open whether two enums of one type give that enum;
 /// they do, so `sel ? Idle : Busy` and `a | b` assign to one without a cast.
-pub(crate) fn merge(a: &Ty, b: &Ty) -> Ty {
+pub fn merge(a: &Ty, b: &Ty) -> Ty {
     match (a, b) {
         (Ty::Packed(_), Ty::Packed(_)) if a == b => a.clone(),
         (Ty::Packed(a), Ty::Packed(b)) => Ty::Packed(Packed::vector(
@@ -1067,9 +955,102 @@ fn single(real: f64, short: bool) -> f64 {
     }
 }
 
+/// A value written to a declaration of type `target`: truncated or
+/// extended to it, `x` and `z` dropped by a two-state one; an
+/// aggregate's elements each written to theirs.
+pub fn convert(value: Value, target: &Ty) -> Value {
+    match (value, target) {
+        (Value::Bits(bits), Ty::Packed(ty)) => {
+            let bits = bits.resize(ty.width).with_signed(ty.signed);
+            Value::Bits(match ty.four_state || !bits.has_unknown() {
+                true => bits,
+                false => bits.to_two_state(),
+            })
+        }
+        (Value::Real(real), Ty::Packed(ty)) => {
+            Value::Bits(Bits::from_f64(ty.width, ty.signed, real))
+        }
+        (Value::String(bytes), Ty::Packed(ty)) => {
+            Value::Bits(string_bits(&bytes).resize(ty.width).with_signed(ty.signed))
+        }
+        (Value::Bits(bits), Ty::Real { short }) => Value::Real(single(bits.to_f64(), *short)),
+        (Value::Real(real), Ty::Real { short }) => Value::Real(single(real, *short)),
+        (Value::Bits(bits), Ty::String) => Value::String(bits_string(&bits)),
+        (Value::String(bytes), Ty::String) => Value::String(bytes),
+        (Value::Bits(text), Ty::Array(array)) if array.element.is_byte() => {
+            let size = array.left.abs_diff(array.right) + 1;
+            text_elements(&text, Some(size), &array.element)
+        }
+        (Value::Bits(text), Ty::Dynamic(dynamic)) if dynamic.element.is_byte() => {
+            let chars = u64::from(text.width().div_ceil(8));
+            let size = dynamic.limit.map(|limit| chars.min(limit as u64));
+            text_elements(&text, size, &dynamic.element)
+        }
+        (Value::Array(values), Ty::Array(array)) => {
+            let size = array.left.abs_diff(array.right) + 1;
+            if values.len() as u64 != size {
+                return Value::unknown(Reason::Invalid);
+            }
+            convert_elements(&values, &array.element)
+        }
+        (Value::Array(values), Ty::Dynamic(dynamic)) => {
+            let held = dynamic.limit.unwrap_or(values.len()).min(values.len());
+            convert_elements(&values[..held], &dynamic.element)
+        }
+        (Value::Struct(values), Ty::Struct(ty)) if values.len() == ty.members.len() => {
+            Value::Struct(
+                (values.iter().zip(&ty.members))
+                    .map(|(value, member)| convert(value.clone(), &member.ty))
+                    .collect(),
+            )
+        }
+        (value, target) => convert_unknown(&value, target),
+    }
+}
+
+/// Text written to an array of `size` bytes, or as many as it has:
+/// from its left, its last characters dropped or zeros after them.
+fn text_elements(text: &Bits, size: Option<u64>, element: &Ty) -> Value {
+    let chars = u64::from(text.width().div_ceil(8));
+    let size = size.unwrap_or(chars);
+    if size > ELEMENTS {
+        return Value::unknown(Reason::Budget);
+    }
+    let wide = text.resize((chars * 8) as u32);
+    Value::Array(
+        (0..size)
+            .map(|index| match index < chars {
+                true => wide.slice(((chars - 1 - index) * 8) as i64, 8),
+                false => Bits::from_u64(8, false, 0),
+            })
+            .map(|byte| convert(Value::Bits(byte), element))
+            .collect(),
+    )
+}
+
+/// An array's elements written to one whose elements are of type
+/// `element`, which they must be equivalent to: a packed one as wide
+/// and signed alike.
+fn convert_elements(values: &[Value], element: &Ty) -> Value {
+    let equivalent = |value: &Value| match (value, element) {
+        (Value::Bits(bits), Ty::Packed(packed)) => {
+            bits.width() == packed.width && bits.is_signed() == packed.signed
+        }
+        _ => true,
+    };
+    if !values.iter().all(equivalent) {
+        return Value::unknown(Reason::Invalid);
+    }
+    Value::Array(
+        (values.iter())
+            .map(|value| convert(value.clone(), element))
+            .collect(),
+    )
+}
+
 /// A value evaluated at its own type, taken to the type `ty` of the
 /// expression around it: extended by its sign only if that is signed.
-pub(crate) fn operand(value: Value, ty: &Ty) -> Value {
+pub fn operand(value: Value, ty: &Ty) -> Value {
     match (value, ty) {
         (Value::Bits(bits), Ty::Packed(ty)) => {
             Value::Bits(bits.with_signed(ty.signed).resize(ty.width))
@@ -1106,7 +1087,7 @@ pub(crate) const ELEMENTS: u64 = 1 << 20;
 /// What a variable of type `ty` holds before it is written: `x` if it has
 /// four states, 0 if two, and an aggregate of such, but for a struct's
 /// member declared with a value, which holds that.
-pub(crate) fn initial(ty: &Ty) -> Value {
+pub fn initial(ty: &Ty) -> Value {
     match ty {
         Ty::Packed(ty) => {
             let bit = if ty.four_state { Bit::X } else { Bit::Zero };
@@ -1136,17 +1117,17 @@ pub(crate) fn initial(ty: &Ty) -> Value {
 }
 
 /// A member of a struct of type `base`.
-pub(crate) struct Member {
+pub struct Member {
     /// Its place among the members.
-    pub(crate) index: usize,
-    pub(crate) ty: Ty,
+    pub index: usize,
+    pub ty: Ty,
     /// For a packed struct, the bit it starts at; a union's members all
     /// start at 0.
-    pub(crate) offset: Option<u32>,
+    pub offset: Option<u32>,
 }
 
 /// The member `name` of a struct of type `base`.
-pub(crate) fn member(base: &Ty, name: &str) -> Option<Member> {
+pub fn member(base: &Ty, name: &str) -> Option<Member> {
     let (ty, packed) = match base {
         Ty::Packed(Packed {
             shape: Shape::Struct(ty),
@@ -1195,7 +1176,7 @@ pub fn compound(op: SyntaxKind) -> Option<SyntaxKind> {
 }
 
 /// A binary operator on two operands already sized.
-pub(crate) fn apply(op: SyntaxKind, lhs: Value, rhs: Value) -> Value {
+pub fn apply(op: SyntaxKind, lhs: Value, rhs: Value) -> Value {
     match (lhs, rhs) {
         (Value::Bits(a), Value::Bits(b)) => Value::Bits(match op {
             PLUS => a.add(&b),
@@ -1233,7 +1214,7 @@ pub(crate) fn apply(op: SyntaxKind, lhs: Value, rhs: Value) -> Value {
 }
 
 /// A comparison of two operands sized alike; `None` if it cannot be made.
-fn compare(op: SyntaxKind, lhs: &Value, rhs: &Value) -> Option<Bit> {
+pub fn compare(op: SyntaxKind, lhs: &Value, rhs: &Value) -> Option<Bit> {
     let ordering = |ordering: Option<Ordering>| match ordering {
         None => Bit::X,
         Some(ordering) => Bit::from(match op {
@@ -1267,6 +1248,37 @@ fn compare(op: SyntaxKind, lhs: &Value, rhs: &Value) -> Option<Bit> {
     })
 }
 
+/// Whether the left side of the logical operator `op`, where it holds `lhs`,
+/// says what it gives, so that its right side is not evaluated.
+pub fn decides(op: SyntaxKind, lhs: Option<Bit>) -> bool {
+    match op {
+        AMP_AMP | AMP_AMP_AMP | MINUS_GT => lhs == Some(Bit::Zero),
+        PIPE_PIPE => lhs == Some(Bit::One),
+        _ => false,
+    }
+}
+
+/// What a logical operator gives of two conditions, each `None` if it is not
+/// known; `None` if that isn't either.
+pub fn logical(op: SyntaxKind, lhs: Option<Bit>, rhs: Option<Bit>) -> Option<Bit> {
+    Some(match (op, lhs, rhs) {
+        (AMP_AMP | AMP_AMP_AMP, Some(Bit::Zero), _)
+        | (AMP_AMP | AMP_AMP_AMP, _, Some(Bit::Zero)) => Bit::Zero,
+        (PIPE_PIPE, Some(Bit::One), _) | (PIPE_PIPE, _, Some(Bit::One)) => Bit::One,
+        (MINUS_GT, Some(Bit::Zero), _) | (MINUS_GT, _, Some(Bit::One)) => Bit::One,
+        (_, Some(a), Some(b)) => match op {
+            AMP_AMP | AMP_AMP_AMP => and(a, b),
+            PIPE_PIPE => not(and(not(a), not(b))),
+            MINUS_GT => not(and(a, not(b))),
+            _ => match (a, b) {
+                (Bit::Zero | Bit::One, Bit::Zero | Bit::One) => Bit::from(a == b),
+                _ => Bit::X,
+            },
+        },
+        _ => return None,
+    })
+}
+
 /// The element type of an unpacked array, however deep; any other type
 /// itself.
 fn singular(ty: &Ty) -> &Ty {
@@ -1280,7 +1292,7 @@ fn singular(ty: &Ty) -> &Ty {
 
 /// Whether `tested` equals `member`, at `ty`, or an element of it if it is
 /// an unpacked array. An `x` or `z` in an integral member matches any bit.
-fn in_value(tested: &Value, member: Value, ty: &Ty) -> Result<Bit, Reason> {
+pub fn in_value(tested: &Value, member: Value, ty: &Ty) -> Result<Bit, Reason> {
     match member {
         Value::Array(elements) => {
             any((elements.iter()).map(|element| in_value(tested, element.clone(), ty)))
@@ -1342,7 +1354,7 @@ fn streamed(ty: &Ty) -> Result<u64, Reason> {
 
 /// A streamed value's bits, an aggregate's elements or members side by
 /// side, the first most significant; the value itself if it has none.
-fn streamed_value(value: Value) -> Result<Bits, Value> {
+pub fn streamed_value(value: Value) -> Result<Bits, Value> {
     match value {
         Value::Bits(bits) => Ok(bits.with_signed(false)),
         Value::Array(elements) | Value::Struct(elements) => {
@@ -1356,7 +1368,7 @@ fn streamed_value(value: Value) -> Result<Bits, Value> {
 }
 
 /// What a value is as a condition; `None` if it is not known.
-pub(crate) fn truth(value: &Value) -> Option<Bit> {
+pub fn truth(value: &Value) -> Option<Bit> {
     match value {
         Value::Bits(bits) => Some(bits.truth()),
         Value::Real(real) => Some(Bit::from(*real != 0.0)),
@@ -1365,7 +1377,7 @@ pub(crate) fn truth(value: &Value) -> Option<Bit> {
     }
 }
 
-fn not(bit: Bit) -> Bit {
+pub fn not(bit: Bit) -> Bit {
     match bit {
         Bit::Zero => Bit::One,
         Bit::One => Bit::Zero,
@@ -1382,7 +1394,7 @@ fn and(a: Bit, b: Bit) -> Bit {
 }
 
 /// A reduction operator over `bits`.
-fn reduce(op: SyntaxKind, bits: &Bits) -> Bit {
+pub fn reduce(op: SyntaxKind, bits: &Bits) -> Bit {
     match op {
         AMP => bits.reduce_and(),
         PIPE => bits.truth(),

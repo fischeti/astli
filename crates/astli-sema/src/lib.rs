@@ -72,6 +72,7 @@ mod elab;
 mod hierarchy;
 mod hir;
 mod lower;
+pub mod ops;
 mod resolve;
 mod sites;
 pub mod typed;

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use astli_syntax::SyntaxKind::*;
 
-use super::expr::ELEMENTS;
+use super::expr::{ELEMENTS, convert};
 use super::{Cx, Elaboration};
 use crate::hir::*;
 use crate::resolve::Resolution;
@@ -353,9 +353,8 @@ impl Elaboration {
         for &part in parts {
             match self.self_type(cx, part) {
                 Ty::Array(_) | Ty::Dynamic(_) if !nested => match self.eval_self(cx, part) {
-                    Value::Array(elements) => values.extend(
-                        (elements.iter()).map(|it| self.convert(it.clone(), &dynamic.element)),
-                    ),
+                    Value::Array(elements) => values
+                        .extend((elements.iter()).map(|it| convert(it.clone(), &dynamic.element))),
                     value => return value::derived([&value], Reason::Invalid),
                 },
                 _ => values.push(self.eval_assign(cx, part, &dynamic.element)),
