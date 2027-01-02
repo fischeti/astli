@@ -10,7 +10,11 @@ use astli_testing::{Fixture, snapshots};
 use crate::Case;
 
 /// Those that Verilator does not run as the standard says, and why.
-const ALONE: [(&str, &str); 9] = [
+const ALONE: [(&str, &str); 10] = [
+    (
+        "assert-else.sv",
+        "it reads the `else` after `assert (x);` as the assertion's",
+    ),
     ("checks.sv", "its first error ends it"),
     ("cyclic.sv", "it is refused here"),
     ("lifetimes.sv", "all rounds of a loop share their variables"),

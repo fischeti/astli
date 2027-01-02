@@ -6,7 +6,8 @@ module m;
   initial begin
     assert (x);
     assert (y) else $error("y");
-    assert (y); else $error("y");
+    assert (y);
+    else $error("y");
     lbl: assume (z) $display("ok");
     else begin
       $error("z");

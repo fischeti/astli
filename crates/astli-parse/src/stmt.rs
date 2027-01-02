@@ -653,13 +653,7 @@ fn wait_order<T: Tokens>(
         parser.bump();
     }
     rest_as_verbatim(parser, events, R_PAREN, PAREN_EXPR);
-    if !parser.at(ELSE_KW) {
-        any(parser);
-    }
-    if parser.at(ELSE_KW) {
-        parser.bump();
-        any(parser);
-    }
+    action_block(parser, false);
     Some(parser.complete(marker, WAIT_ORDER_STMT))
 }
 
@@ -693,15 +687,25 @@ fn immediate_assertion<T: Tokens>(parser: &mut Parser<T>, marker: Marker) -> Opt
     condition(parser);
     // What it runs is a statement, even when it stands among items.
     let scope = parser.set_scope(Scope::Statement);
+    action_block(parser, cover);
+    parser.set_scope(scope);
+    Some(parser.complete(marker, IMMEDIATE_ASSERTION))
+}
+
+/// Parses what an assertion or a `wait_order` runs: a statement, which may be
+/// left out before `else`, and after `else` what it runs when it fails.
+/// `cover` has no `else`. A statement that is the empty one, `;`, ends it:
+/// an `else` after it is the one of an `if` around it (1800-2023, 16.3).
+pub(super) fn action_block<T: Tokens>(parser: &mut Parser<T>, cover: bool) {
+    let mut empty = false;
     if cover || !parser.at(ELSE_KW) {
+        empty = parser.at(SEMICOLON);
         any(parser);
     }
-    if !cover && parser.at(ELSE_KW) {
+    if !cover && !empty && parser.at(ELSE_KW) {
         parser.bump();
         any(parser);
     }
-    parser.set_scope(scope);
-    Some(parser.complete(marker, IMMEDIATE_ASSERTION))
 }
 
 /// Parses an expression or assignment statement terminated by a semicolon.
