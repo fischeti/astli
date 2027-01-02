@@ -341,6 +341,13 @@ const NESTINGS: &[(&str, &str, &str, &str, &str)] = &[
     ("module m; assign a = ", "", "b", "[0]", "; endmodule"),
     ("module m; assign a = ", "", "f", "()", "; endmodule"),
     (
+        "module m; class c; c n; function c f(); endfunction endclass c h; initial h = ",
+        "",
+        "h.f()",
+        ".n.f()",
+        "; endmodule",
+    ),
+    (
         "module m; initial ",
         "begin ",
         "b = 1;",

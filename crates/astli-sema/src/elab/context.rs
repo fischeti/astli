@@ -15,8 +15,9 @@
 use astli_syntax::SyntaxKind::*;
 
 use super::expr::{Operator, assigned_type, compound, merge};
-use super::{Cx, Elaboration, Walked};
+use super::{BodyId, Cx, Elaboration, Walked};
 use crate::bind::{Bound, bind};
+use crate::design::SymbolRef;
 use crate::hir::*;
 use crate::resolve::Resolution;
 use crate::types::{Packed, Shape, Ty};
@@ -155,6 +156,18 @@ impl Elaboration {
                 }
                 _ => self.operands(cx, expr, target, f),
             }
+            return f(Step::Out);
+        }
+        // `new` constructs an object of the class it is given to.
+        if let Ty::Class(class) = target
+            && let Some(args) = hir.constructs(expr)
+        {
+            give(f, target.clone());
+            if let ExprKind::Call { callee, .. } = hir[expr].kind {
+                self.by_itself(cx, callee, f);
+            }
+            let constructor = self.design.constructor(class.class);
+            self.arguments_of(cx, constructor.map(|it| (it, class.body)), args, None, f);
             return f(Step::Out);
         }
         match (&hir[expr].kind, target) {
@@ -385,13 +398,48 @@ impl Elaboration {
     /// The arguments of a call: each given to its input where the callee is
     /// a subroutine the design declares or a `let`, and by itself otherwise.
     fn arguments(&self, cx: Cx, callee: ExprId, args: &[Arg], f: &mut dyn FnMut(Step)) {
+        // A format is a string, and the steps an enum's `next` or `prev`
+        // takes an `int unsigned`.
+        let first = match &self.design[cx.file][callee].kind {
+            ExprKind::System(name) if &**name == "$sformatf" => Some(Ty::String),
+            ExprKind::Member { base, name } if matches!(&*name.text, "next" | "prev") => {
+                match self.self_type(cx, *base) {
+                    Ty::Packed(Packed {
+                        shape: Shape::Enum(_),
+                        ..
+                    }) => Some(Ty::Packed(Packed::vector(32, false, false))),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        let called = match self.resolution(cx, callee) {
+            Some(Resolution::Declared(at)) => {
+                let owner = self.owner(self.through_class(cx, callee, at), at);
+                Some((at, owner))
+            }
+            _ => None,
+        };
+        self.arguments_of(cx, called, args, first, f);
+    }
+
+    /// The arguments of a call of `called`, declared in the body beside it,
+    /// if that is known; `first` is what the first is evaluated at where
+    /// nothing says so otherwise.
+    fn arguments_of(
+        &self,
+        cx: Cx,
+        called: Option<(SymbolRef, Option<BodyId>)>,
+        args: &[Arg],
+        first: Option<Ty>,
+        f: &mut dyn FnMut(Step),
+    ) {
         let mut given = Vec::new();
-        if let Some(Resolution::Declared(at)) = self.resolution(cx, callee)
+        if let Some((at, owner)) = called
             && let SymbolKind::Subroutine { ports, .. } | SymbolKind::Let { ports, .. } =
                 &self.design.symbol(at).kind
         {
             let theirs = &self.design[at.file];
-            let owner = self.owner(cx, at);
             for (formal, actual) in bind(theirs, ports, args, self.design.names(cx.file)) {
                 let Bound::Expr(value) = actual else {
                     continue;
@@ -420,22 +468,6 @@ impl Elaboration {
                 }
             }
         }
-        // A format is a string, and the steps an enum's `next` or `prev`
-        // takes an `int unsigned`.
-        let hir = &self.design[cx.file];
-        let first = match &hir[callee].kind {
-            ExprKind::System(name) if &**name == "$sformatf" => Some(Ty::String),
-            ExprKind::Member { base, name } if matches!(&*name.text, "next" | "prev") => {
-                match self.self_type(cx, *base) {
-                    Ty::Packed(Packed {
-                        shape: Shape::Enum(_),
-                        ..
-                    }) => Some(Ty::Packed(Packed::vector(32, false, false))),
-                    _ => None,
-                }
-            }
-            _ => None,
-        };
         let at = match (first, args.first()) {
             (Some(ty), Some(Arg::Positional(Some(value)))) => Some((*value, ty)),
             _ => None,

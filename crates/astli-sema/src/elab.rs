@@ -22,6 +22,7 @@
 //! cycle, a function that runs too long.
 
 pub(crate) mod call;
+mod class;
 mod context;
 mod coverage;
 pub(crate) mod expr;
@@ -45,7 +46,7 @@ use crate::design::{Design, FileId, SymbolRef};
 use crate::hir::*;
 use crate::resolve::{Names, Resolution};
 use crate::types::{
-    self, ArrayTy, AssociativeTy, ClassTy, DynamicTy, EnumTy, MemberTy, Packed, Shape, StructTy, Ty,
+    self, ArrayTy, AssociativeTy, DynamicTy, EnumTy, MemberTy, Packed, Shape, StructTy, Ty,
 };
 use crate::unknown::Reason;
 use crate::value::{self, Bit, Bits, Literal, Value};
@@ -74,11 +75,12 @@ impl BodyId {
 #[derive(Debug, Clone)]
 struct Body {
     file: FileId,
-    /// The scope it gives values to: a definition's, a generate block's, or
-    /// the file's.
+    /// The scope it gives values to: a definition's, a generate block's, a
+    /// class's, or the file's.
     scope: ScopeId,
-    /// The body a generate block is built in; `None` for a definition's or
-    /// a file's, which see nothing of where they are instantiated.
+    /// The body a generate block is built in or a class is declared in;
+    /// `None` for a definition's or a file's, which see nothing of where they
+    /// are instantiated.
     parent: Option<BodyId>,
     /// What is decided outside the body: an instance's overrides, a loop
     /// iteration's genvar, what a `let` is used with.
@@ -151,6 +153,13 @@ pub struct Elaboration {
     /// The bodies uses of each `let` have been given, by the body declaring
     /// it: one for each list of types its formals take.
     lets: Shards<(BodyId, SymbolId), Vec<BodyId>>,
+    /// The bodies of each class's specializations, by the body declaring it
+    /// and the values of its parameters.
+    classes: Shards<(BodyId, SymbolId), Vec<Keyed>>,
+    /// The specialization of each class that is given no parameter.
+    unspecialized: Memo<(BodyId, SymbolId), Option<BodyId>>,
+    /// The specialization each one's class extends.
+    bases: Memo<BodyId, Option<BodyId>>,
     /// The definition and body of each instance a port's connection or a
     /// hierarchical name reaches, by the body it is built in; `None` for an
     /// instance of a gate or of a definition no file declares.
@@ -279,7 +288,7 @@ impl Walked<'_> {
         }
     }
 
-    pub(crate) fn elaboration(&self) -> &Elaboration {
+    pub fn elaboration(&self) -> &Elaboration {
         self.elaboration
     }
 
@@ -407,6 +416,9 @@ impl Elaboration {
             types: Memo::default(),
             instances: Shards::default(),
             lets: Shards::default(),
+            classes: Shards::default(),
+            unspecialized: Memo::default(),
+            bases: Memo::default(),
             held: Memo::default(),
             children: Memo::default(),
             blocks: Memo::default(),
@@ -632,7 +644,7 @@ impl Elaboration {
     /// The body a generate block's `body` is built in: the one around it,
     /// or for a loop's block the iteration holding its genvar; `None` for a
     /// definition's, a package's or a file's.
-    pub(crate) fn parent(&self, body: BodyId) -> Option<BodyId> {
+    pub fn parent(&self, body: BodyId) -> Option<BodyId> {
         self.bodies.get(body.index()).parent
     }
 
@@ -670,21 +682,28 @@ impl Elaboration {
         let home = self.design.symbol(at).scope;
         let outermost =
             |scope: ScopeId| matches!(hir[scope].kind, ScopeKind::Definition | ScopeKind::File);
+        let in_class = hir.enclosing(home, ScopeKind::Class).is_some();
         let mut body = Some(cx.body);
         while let Some(id) = body {
-            let held = self.bodies.get(id.index());
             // Whether the body's scope is one around `at`, out to its
             // definition's or its file's.
-            if held.file == at.file {
+            let holds = |id: BodyId| {
+                let held = self.bodies.get(id.index());
                 let mut scope = home;
                 while scope != held.scope && !outermost(scope) {
                     scope = hir[scope].parent?;
                 }
-                if scope == held.scope {
-                    return Some(id);
-                }
+                (held.file == at.file && scope == held.scope).then_some(id)
+            };
+            // What a class inherits is its base's.
+            let found = match in_class && self.is_class(id) {
+                true => self.bases(id).find_map(holds),
+                false => holds(id),
+            };
+            if found.is_some() {
+                return found;
             }
-            body = held.parent;
+            body = self.bodies.get(id.index()).parent;
         }
         let mut scope = home;
         while !outermost(scope) {
@@ -713,8 +732,24 @@ impl Elaboration {
 
     // --------------------------------------------------------------- facts
 
+    /// What `expr`, written in `file` and evaluated in `body`, names. Of a
+    /// member, `f().m`, the type of what it is taken of may say it where the
+    /// names alone do not.
+    pub fn resolution_in(&self, body: BodyId, file: FileId, expr: ExprId) -> Option<Resolution> {
+        self.resolution(Cx::new(body, file), expr)
+    }
+
     fn resolution(&self, cx: Cx, expr: ExprId) -> Option<Resolution> {
-        self.design.names(cx.file).expr(expr)
+        match &self.design[cx.file][expr].kind {
+            ExprKind::Member { base, name } => match self.design.names(cx.file).expr(expr) {
+                found @ Some(Resolution::Declared(_)) => found,
+                found => match self.self_type(cx, *base) {
+                    Ty::Class(class) => Some(self.design.class_member(class.class, &name.text)),
+                    _ => found,
+                },
+            },
+            _ => self.design.names(cx.file).expr(expr),
+        }
     }
 
     /// Why `expr`, a name that resolves to no declaration, has no value or
@@ -882,8 +917,8 @@ impl Elaboration {
 
     /// Where a parameter of `cx`'s body takes its value from: the override
     /// its instance gives, evaluated where the instance stands, or its
-    /// default. A class's parameter has none: each specialization gives it
-    /// its own, and they share the class's scope.
+    /// default. A class's parameter has none outside a specialization, as
+    /// where a walk of what declares the class comes to it.
     fn source(
         &self,
         cx: Cx,
@@ -894,6 +929,7 @@ impl Elaboration {
         let home = hir[symbol].scope;
         if let Some(SymbolKind::Class(class)) = hir[home].owner.map(|owner| &hir[owner].kind)
             && class.parameters.contains(&symbol)
+            && self.scope(cx.body).1 != home
         {
             return None;
         }
@@ -1246,9 +1282,9 @@ impl Elaboration {
         if let Some(interface) = self.virtual_type(cx, path) {
             return interface;
         }
-        // A specialization, `C#(8)`, is its class.
-        let name = match &self.design[cx.file][path].kind {
-            ExprKind::Call { callee, .. } => *callee,
+        let (name, args) = match &self.design[cx.file][path].kind {
+            // A specialization, `C#(8)`.
+            ExprKind::Call { callee, args } => (*callee, Some(&**args)),
             // `bus.id_t`, a type the interface of a port declares.
             ExprKind::Member { base, name } => {
                 if let Ty::Interface(interface) = self.self_type(cx, *base) {
@@ -1256,7 +1292,7 @@ impl Elaboration {
                 }
                 return Ty::unknown(self.unresolved(cx, path));
             }
-            _ => path,
+            _ => (path, None),
         };
         let Some(Resolution::Declared(at)) = self.resolution(cx, name) else {
             return Ty::unknown(self.unresolved(cx, name));
@@ -1264,12 +1300,9 @@ impl Elaboration {
         let symbol = self.design.symbol(at);
         match symbol.kind {
             SymbolKind::Typedef(_) | SymbolKind::Parameter(Parameter { is_type: true, .. }) => {
-                self.type_in(cx, at)
+                self.type_in(self.through_class(cx, name, at), at)
             }
-            SymbolKind::Class(_) => Ty::Class(Arc::new(ClassTy {
-                name: symbol.name.text.clone(),
-                class: at,
-            })),
+            SymbolKind::Class(_) => self.class_type(cx, at, name, args),
             SymbolKind::Other(opaque) => Ty::unknown(Reason::Opaque(at.file, opaque)),
             _ => Ty::unknown(Reason::Invalid),
         }
@@ -1285,9 +1318,8 @@ impl Elaboration {
             ExprKind::Name(_) | ExprKind::Scoped { .. } => match self.resolution(cx, expr) {
                 Some(Resolution::Declared(at)) => match &self.design.symbol(at).kind {
                     SymbolKind::Typedef(_)
-                    | SymbolKind::Parameter(Parameter { is_type: true, .. }) => {
-                        self.type_in(cx, at)
-                    }
+                    | SymbolKind::Parameter(Parameter { is_type: true, .. })
+                    | SymbolKind::Class(_) => self.named_type(cx, expr),
                     _ => self.self_type(cx, expr),
                 },
                 _ => Ty::unknown(self.unresolved(cx, expr)),
@@ -1296,6 +1328,12 @@ impl Elaboration {
                 Some(ty) => ty,
                 None => self.self_type(cx, expr),
             },
+            ExprKind::Call { callee, .. }
+                if let Some(Resolution::Declared(at)) = self.resolution(cx, *callee)
+                    && let SymbolKind::Class(_) = self.design.symbol(at).kind =>
+            {
+                self.named_type(cx, expr)
+            }
             _ => self.self_type(cx, expr),
         }
     }

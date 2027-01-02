@@ -1,0 +1,98 @@
+top (frame 0)
+  data by_default: base
+  data narrow: base
+  data w: wide
+  parameter A: bit signed [31:0] = 32'sd8
+    base(8)::width(): bit signed [31:0] = 32'sd8
+      base(8)::width: bit signed [31:0] at base::width
+  parameter B: bit signed [31:0] = 32'sd16
+    wide::width(): bit signed [31:0] = 32'sd16
+      wide::width: bit signed [31:0] at base::width
+  initial
+    begin
+      by_default = new: base
+        by_default: base at top.by_default
+        new: base, own unknown (runtime)
+      w = new(8'd7): wide
+        w: wide at top.w
+        new(8'd7): wide, own unknown (runtime) = unknown (runtime) to extra
+          new: unknown (runtime)
+          8'd7: bit [31:0], own bit [7:0] = 32'd7
+      w = new(): wide
+        w: wide at top.w
+        new(): wide, own unknown (runtime) = unknown (runtime)
+          new: unknown (runtime)
+      by_default.word = w.word: logic [3:0]
+        by_default.word: logic [3:0]
+          by_default: base at top.by_default
+        give width to logic [3:0]
+          w.word: logic [15:0]
+            w: wide at top.w
+      narrow.word = narrow.get(w.next.word): logic [7:0]
+        narrow.word: logic [7:0]
+          narrow: base at top.narrow
+        narrow.get(w.next.word): logic [7:0] to given
+          narrow.get: logic [7:0]
+            narrow: base at top.narrow
+          give width to logic [7:0]
+            w.next.word: logic [15:0]
+              w.next: base
+                w: wide at top.w
+      narrow.same.next.word = 1: logic [7:0]
+        narrow.same.next.word: logic [7:0]
+          narrow.same.next: base
+            narrow.same: base
+              narrow: base at top.narrow
+        give width, sign, states to logic [7:0] = 8'd1
+          1: bit signed [31:0] = 32'sd1
+      w.ids.push_back(w.extra): unknown (invalid)
+        w.ids.push_back: unknown (invalid)
+          w.ids: queue of bit signed [7:0]
+            w: wide at top.w
+        w.extra: bit signed [31:0]
+          w: wide at top.w
+      w.word = (w.both() + w.get()): logic [15:0]
+        w.word: logic [15:0]
+          w: wide at top.w
+        (w.both() + w.get()): logic [15:0] = unknown (runtime)
+          w.both(): logic [15:0] = unknown (runtime)
+            w.both: logic [15:0]
+              w: wide at top.w
+          w.get(): logic [15:0] = unknown (runtime)
+            w.get: logic [15:0]
+              w: wide at top.w
+p (frame 0)
+  class base
+    parameter W: bit signed [31:0] = unknown (unset)
+      4: bit signed [31:0] = 32'sd4
+    parameter type id_t = unknown (unset)
+    declare word_t: unknown (unset)
+    data word: unknown (unset)
+    data ids: queue of unknown
+    data next: base
+    data same: base
+    subroutine get: unknown (unset)
+      formal input given: unknown (unset)
+        '1: unknown (unset), own logic = unknown (unset)
+      return
+        given: unknown (unset) at p.given
+    subroutine width: bit signed [31:0]
+      return
+        W: bit signed [31:0] = unknown (unset) at p.W
+  class wide
+    data extra: bit signed [31:0]
+    subroutine new: logic
+      formal input extra: bit [31:0]
+        give sign to bit [31:0] = 32'd3
+          3: bit signed [31:0] = 32'sd3
+      this.extra = extra: bit signed [31:0]
+        this.extra: bit signed [31:0]
+          this: unknown (runtime)
+        give sign to bit signed [31:0]
+          extra: bit [31:0] at p.extra
+    subroutine both: unknown (unset)
+      return
+        (word + super.word): unknown (unset)
+          word: unknown (unset) at p.word
+          super.word: unknown (unset)
+            super: unknown (runtime)

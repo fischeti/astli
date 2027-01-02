@@ -671,27 +671,16 @@ impl Elaboration {
             })
             .collect();
         let key = |body: BodyId| -> Vec<Key> {
-            let hir = &self.design[definition.file];
-            let parameters = parameters
-                .iter()
-                .map(|&parameter| match hir[parameter].kind {
-                    SymbolKind::Parameter(Parameter { is_type: true, .. }) => {
-                        Key::Type(self.type_of(body, parameter))
-                    }
-                    _ => {
-                        let value = self.value(body, parameter);
-                        let given = matches!(value, Value::Unknown(_))
-                            && self.given(body, parameter).is_some();
-                        Key::Value(value, self.type_of(body, parameter), given)
-                    }
-                });
+            let parameters = self.parameter_keys(definition.file, parameters, body);
             let interfaces = interfaces.iter().map(|&port| match self.given(body, port) {
                 Some(Given::Interface(interface)) => Key::Interface(Some(interface)),
                 _ => Key::Interface(None),
             });
             let passed = self.bodies.get(body.index()).passed.clone();
             let passed = (!passed.is_empty()).then_some(Key::Deferred(passed));
-            parameters.chain(interfaces).chain(passed).collect()
+            (parameters.into_iter().chain(interfaces))
+                .chain(passed)
+                .collect()
         };
         // The keys are computed before the lock is taken, since computing
         // one asks queries that may come back here.
@@ -704,6 +693,29 @@ impl Elaboration {
         }
         bodies.push((own, body));
         body
+    }
+
+    /// What `body` gives each of `parameters`, declared in `file`.
+    pub(super) fn parameter_keys(
+        &self,
+        file: FileId,
+        parameters: &[SymbolId],
+        body: BodyId,
+    ) -> Vec<Key> {
+        let hir = &self.design[file];
+        (parameters.iter())
+            .map(|&parameter| match hir[parameter].kind {
+                SymbolKind::Parameter(Parameter { is_type: true, .. }) => {
+                    Key::Type(self.type_of(body, parameter))
+                }
+                _ => {
+                    let value = self.value(body, parameter);
+                    let given =
+                        matches!(value, Value::Unknown(_)) && self.given(body, parameter).is_some();
+                    Key::Value(value, self.type_of(body, parameter), given)
+                }
+            })
+            .collect()
     }
 
     /// Collects what `scope`, built in `cx`'s body, holds: its generate
@@ -957,7 +969,8 @@ impl Elaboration {
     pub(crate) fn hierarchy(&self, cx: Cx, expr: ExprId) -> Option<BodyId> {
         let hir = &self.design[cx.file];
         let (head, selects) = self.design.head(cx.file, expr);
-        let Some(Resolution::Declared(at)) = self.resolution(cx, head) else {
+        // The names alone say it: no object holds a scope.
+        let Some(Resolution::Declared(at)) = self.design.names(cx.file).expr(head) else {
             return None;
         };
         let holder = match hir[head].kind {

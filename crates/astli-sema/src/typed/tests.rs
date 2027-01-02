@@ -23,6 +23,7 @@ use crate::conversions::ConversionKind;
 use crate::design::Design;
 use crate::elab::TopSetting;
 use crate::lower;
+use crate::unknown::Reason;
 
 /// A typed expression read back as the context it gives: the node it
 /// stands for, and the conversions above it.
@@ -106,7 +107,12 @@ fn target(
             _ => return None,
         },
         ConversionKind::Argument { formal, value, .. } => {
-            (value, elaboration.symbol_type(typed.body(), formal))
+            let ty = elaboration.symbol_type(typed.body(), formal);
+            // Only the specialization that the method is called in says.
+            if ty.reason() == Some(Reason::Unset) {
+                return None;
+            }
+            (value, ty)
         }
         ConversionKind::Return { function, value } => (value, symbol_type(function.symbol)),
         _ => return None,
@@ -565,7 +571,7 @@ fn check_body(
             }) = arg
             {
                 let ty = elaboration.symbol_type(frame.body, *formal);
-                if ty != expr.ty {
+                if ty != expr.ty && ty.reason() != Some(Reason::Unset) {
                     say(
                         expr.hir,
                         format!("given to {}, its formal is {ty}", expr.ty),
