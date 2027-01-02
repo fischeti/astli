@@ -306,6 +306,7 @@ impl<'a> Modules<'a> {
             disables: FxHashMap::default(),
             defaults: FxHashSet::default(),
             outer_default: false,
+            reclocked: 0,
             assertions: Vec::new(),
         };
         listing.outer_default = listing.around_declares_a_default(self.frame(id));
@@ -333,6 +334,9 @@ struct Listing<'a> {
     /// Whether a module declaration around this one has a `default disable
     /// iff`, which reaches into it (16.15) and is not applied.
     outer_default: bool,
+    /// How many clocks within a property were read that are not the one
+    /// around them.
+    reclocked: usize,
     assertions: Vec<Assertion>,
 }
 
@@ -824,9 +828,6 @@ impl<'a> Listing<'a> {
     /// The property `property`, which `clocking` clocks.
     fn property(&mut self, body: &Body<'_, 'a>, clocking: &Clocking, property: &Typed) -> Property {
         let source = self.place_of(body, property.hir);
-        let part = |listing: &mut Self, property: &Typed| {
-            Box::new(listing.property(body, clocking, property))
-        };
         let kind = match &property.kind {
             TypedKind::Expr(expr) => {
                 self.sampling.clock = Some(clocking.clone());
@@ -839,27 +840,49 @@ impl<'a> Listing<'a> {
                 overlapped,
                 antecedent,
                 consequent,
-            } => PropertyKind::Implication {
-                overlapped: *overlapped,
-                antecedent: part(self, antecedent),
-                consequent: part(self, consequent),
-            },
-            TypedKind::Delay { lhs, cycles, rhs } => PropertyKind::Delay {
-                lhs: lhs.as_ref().map(|lhs| part(self, lhs)),
-                cycles: *cycles,
-                rhs: part(self, rhs),
-            },
-            TypedKind::And(a, b) => PropertyKind::And(part(self, a), part(self, b)),
-            TypedKind::Or(a, b) => PropertyKind::Or(part(self, a), part(self, b)),
-            TypedKind::Not(a) => PropertyKind::Not(part(self, a)),
+            } => {
+                let (antecedent, consequent) = self.pair(body, clocking, antecedent, consequent);
+                PropertyKind::Implication {
+                    overlapped: *overlapped,
+                    antecedent,
+                    consequent,
+                }
+            }
+            TypedKind::Delay { lhs, cycles, rhs } => {
+                let (lhs, rhs) = match lhs {
+                    Some(lhs) => {
+                        let (lhs, rhs) = self.pair(body, clocking, lhs, rhs);
+                        (Some(lhs), rhs)
+                    }
+                    None => (None, Box::new(self.property(body, clocking, rhs))),
+                };
+                PropertyKind::Delay {
+                    lhs,
+                    cycles: *cycles,
+                    rhs,
+                }
+            }
+            TypedKind::And(a, b) => {
+                let (a, b) = self.pair(body, clocking, a, b);
+                PropertyKind::And(a, b)
+            }
+            TypedKind::Or(a, b) => {
+                let (a, b) = self.pair(body, clocking, a, b);
+                PropertyKind::Or(a, b)
+            }
+            TypedKind::Not(a) => PropertyKind::Not(Box::new(self.property(body, clocking, a))),
             TypedKind::Clocked {
                 clock,
                 property: inner,
             } => {
-                let clocking = self.clocking(body, clock, false);
-                let property = Box::new(self.property(body, &clocking, inner));
+                let written = self.clocking(body, clock, false);
+                match (&written, clocking) {
+                    (Clocking::Clock(a), Clocking::Clock(b)) if self.same(a, b) => {}
+                    _ => self.reclocked += 1,
+                }
+                let property = Box::new(self.property(body, &written, inner));
                 PropertyKind::Clocked {
-                    clock: clocking,
+                    clock: written,
                     property,
                 }
             }
@@ -869,6 +892,30 @@ impl<'a> Listing<'a> {
             }
         };
         Property { source, kind }
+    }
+
+    /// The operands `lhs` and `rhs` of a property that `clocking` clocks. A
+    /// clock in `lhs` also clocks `rhs`, unless parentheses end it (16.13.3),
+    /// which the tree does not tell, so `rhs` is read only if it has its own.
+    fn pair(
+        &mut self,
+        body: &Body<'_, 'a>,
+        clocking: &Clocking,
+        lhs: &Typed,
+        rhs: &Typed,
+    ) -> (Box<Property>, Box<Property>) {
+        let before = self.reclocked;
+        let lhs = self.property(body, clocking, lhs);
+        let rhs = match self.reclocked != before && !matches!(rhs.kind, TypedKind::Clocked { .. }) {
+            true => Property {
+                source: self.place_of(body, rhs.hir),
+                kind: PropertyKind::Unsupported(Unread::Form(
+                    "an operand after one with another clock, which may clock it too",
+                )),
+            },
+            false => self.property(body, clocking, rhs),
+        };
+        (Box::new(lhs), Box::new(rhs))
     }
 
     /// The assertions and what they use, whole.

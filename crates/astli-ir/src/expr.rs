@@ -684,6 +684,15 @@ impl<'b, 'a> Run<'b, 'a> {
             }
             EQ_EQ_EQ | BANG_EQ_EQ => {
                 if let Some(holds) = self.same(lhs, rhs) {
+                    // As with `$isunknown`: the reader has to see the test.
+                    if self.sampling.is_some()
+                        && (self.known(lhs).is_none() || self.known(rhs).is_none())
+                    {
+                        return self.unlowered(
+                            "a comparison with an `x` or a `z`, which a graph without one cannot make",
+                            source,
+                        );
+                    }
                     let bit = holds == (op == EQ_EQ_EQ);
                     return Some(self.values.filled(bit, 1, source));
                 }

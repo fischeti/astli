@@ -20,4 +20,7 @@ module top (input logic clk, rst, a);
   assert property (@(posedge clk) disable iff ($past(rst)) a);
   assert property (@(posedge clk) disable iff (rst !== 1'b0) a);
   assert property (@(posedge clk) !$isunknown(a));
+  assert property (@(posedge clk) a !== 1'bx);
+  assert property (@(posedge clk) word === 4'bzzzz);
+  assert property (@(posedge clk) 1'bx === 1'bx);
 endmodule

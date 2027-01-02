@@ -1,0 +1,81 @@
+assertions of top at top
+  %0: 1 = clk
+  %1: 1 = a
+  %2: 1 = clk2
+  %3: 1 = b
+  %4: 1 = clk
+  %5: 1 = a
+  %6: 1 = clk2
+  %7: 1 = b
+  %8: 1 = clk
+  %9: 1 = a
+  %10: 1 = clk2
+  %11: 1 = b
+  %12: 1 = clk
+  %13: 1 = c
+  %14 = sample 0
+  %15: 1 = clk
+  %16: 1 = a
+  %17: 1 = clk
+  %18: 1 = b
+  %19: 1 = c
+  %20 = sample 1
+  %21: 1 = clk
+  %22: 1 = a
+  %23: 1 = clk2
+  %24: 1 = b
+  %25: 1 = c
+  %26 = sample 2
+  %27: 1 = clk
+  %28: 1 = clk
+  %29: 1 = a
+  sample 0: $past %13 by 1, clock posedge %12 at 8:78
+  sample 1: $past %19 by 1, clock posedge %15 at 9:62
+  sample 2: $past %25 by 1, clock posedge %23 at 10:63
+  assert  at 6:3
+    clock posedge %0
+      |->
+        ##[1:1]
+          %1
+          clocked, clock posedge %2
+            %3
+        unsupported: an operand after one with another clock, which may clock it too
+  assert  at 7:3
+    clock posedge %4
+      |->
+        ##[1:1]
+          %5
+          clocked, clock posedge %6
+            %7
+        unsupported: an operand after one with another clock, which may clock it too
+  assert  at 8:3
+    clock posedge %8
+      |->
+        ##[1:1]
+          %9
+          clocked, clock posedge %10
+            %11
+        clocked, clock posedge %12
+          %14
+  assert  at 9:3
+    clock posedge %15
+      |->
+        ##[1:1]
+          %16
+          clocked, clock posedge %17
+            %18
+        %20
+  assert  at 10:3
+    clock posedge %21
+      |=>
+        %22
+        clocked, clock posedge %23
+          ##[1:1]
+            %24
+            %26
+  assert  at 11:3
+    clock posedge %27
+      and
+        clocked, clock negedge %28
+          %29
+        unsupported: an operand after one with another clock, which may clock it too
