@@ -21,7 +21,7 @@ use astli_sema::{Bits, Elaboration, FileId, Value};
 use astli_text::Span;
 use rustc_hash::FxHashMap;
 
-use crate::flat::Written;
+use crate::flat::{Written, flatten};
 use crate::{Refused, SHARED, Simulator};
 use code::{Code, CodeId};
 use run::{Link, World};
@@ -70,13 +70,45 @@ pub struct Verdict {
 }
 
 impl Verdict {
-    /// Whether it ended as a testbench should, without an error.
+    /// Whether it ended as a testbench should, without an error. A `$stop` asks
+    /// for someone to look.
     pub fn is_good(&self) -> bool {
-        self.errors == 0 && matches!(self.end, End::Finished | End::Idle | End::Stopped)
+        self.errors == 0 && matches!(self.end, End::Finished | End::Idle)
     }
 }
 
+fn translated(
+    elaboration: &Elaboration,
+    modules: &Modules,
+    lowered: &[Module],
+    top: ModuleId,
+) -> Result<Program, Vec<Refused>> {
+    let program = translate(elaboration, modules, lowered, top)?;
+    if program.codes.is_empty() {
+        return Err(vec![Refused {
+            path: String::new(),
+            why: "nothing in it is run: it has no `initial`".to_string(),
+            source: None,
+        }]);
+    }
+    Ok(program)
+}
+
 impl Testbench {
+    /// What [`new`](Self::new) refuses, and what it leaves out, found without
+    /// compiling anything.
+    pub fn check(
+        elaboration: &Elaboration,
+        modules: &Modules,
+        lowered: &[Module],
+        top: ModuleId,
+    ) -> Result<LeftOut, Vec<Refused>> {
+        let program = translated(elaboration, modules, lowered, top)?;
+        let taps: Vec<_> = program.modules.into_iter().map(|it| it.tap).collect();
+        flatten(lowered, top, None, SHARED, &taps)?;
+        Ok(program.left_out)
+    }
+
     /// The testbench `top`, one of `lowered`, which are all there are of
     /// `modules` by their ids. Its random numbers are drawn from
     /// `seed`.
@@ -93,14 +125,7 @@ impl Testbench {
             globals,
             far,
             left_out,
-        } = translate(elaboration, modules, lowered, top)?;
-        if codes.is_empty() {
-            return Err(vec![Refused {
-                path: String::new(),
-                why: "nothing in it is run: it has no `initial`".to_string(),
-                source: None,
-            }]);
-        }
+        } = translated(elaboration, modules, lowered, top)?;
         let (taps, running): (Vec<_>, Vec<_>) = (modules.into_iter())
             .map(|it| (it.tap, (it.cells, it.processes)))
             .unzip();
@@ -211,6 +236,17 @@ impl Testbench {
     pub fn undefined(&mut self, seed: u64) {
         self.simulator.start(seed);
         self.world.undefined = Some(seed);
+    }
+
+    /// Has an immediate assertion, `assert (..)`, do nothing.
+    pub fn no_assertions(&mut self) {
+        self.world.is_asserted = false;
+    }
+
+    /// How a message of `$error` and its like names its place in the source.
+    /// Without it, only the instance is named.
+    pub fn place(&mut self, place: impl Fn(FileId, Span) -> String + 'static) {
+        self.world.place = Some(Box::new(place));
     }
 
     /// What `$test$plusargs` looks for, each without its `+`.

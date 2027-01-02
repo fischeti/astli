@@ -3,14 +3,14 @@
 > **Status:** a design runs through Cranelift or C, whatever its clocks are,
 > with its inputs set by a program that calls it or, through Cranelift, by a
 > testbench without classes; the rest is designed (M23 in
-> [`plan.md`](plan.md#5-milestones)). It is an experiment: no command and no
-> published crate depends on it, and no release waits for it (V1).
+> [`plan.md`](plan.md#5-milestones)). `build`, `run` and `test` take it with
+> `--sim astli`, as a preview (V1), and no release waits for it.
 
 A simulator of astli's own, for the loop of editing, building and running a
 test. It takes the design from the word IR ([`ir.md`](ir.md)) and compiles it
 to machine code in memory, so that a run starts in well under a second, where
 Verilator and a C++ compiler take many. A slower build in C gives the speed
-for a long run. `build`, `run` and `test` go on driving other simulators
+for a long run. `build`, `run` and `test` drive Verilator unless told otherwise
 ([`build.md`](build.md)), and Verilator is what this one is held to.
 
 ```text
@@ -23,7 +23,7 @@ typed body ─▶ testbench processes
 
 | # | Decision | Why |
 | --- | --- | --- |
-| V1 | An experiment until it earns a place. It is a crate of its own, `astli-sim`, unpublished and run by its tests and an example; no command names it. The first command that does marks it a preview (C15) and publishes the crate, which promises no API, as `astli-lsp` does (D18) | Nothing of it can then hold back a release, change a version or show in the changelog. A published `astli-cli` cannot depend on an unpublished crate, not even under a feature, so the two go together. |
+| V1 | A preview until it earns more (C15). It is a crate of its own, `astli-sim`, published since the driver depends on it, with a version of its own and no API promised, as `astli-lsp` (D18). Verilator stays the default | A preview changes as it has to, without holding back a release or breaking a command, and is how others find out what is missing. |
 | V2 | Two-state. What a register holds before anything gives it a value, and what the source does not define, as a row past the end of an array, is drawn from a seed. A division by zero is 0, as in Verilator. Four-state may come later as a pass that gives each value a second word, and until then `undef` stays in the graph up to the last step, a register's place in the state can hold a second word, and what a testbench reads has a type that can hold unknown bits | A design without the pass is the same code as if there were none, so 0 and 1 pay nothing for it. As a plain rewrite of the graph four-state was 6 to 11 times slower, so it is no default. |
 | V3 | The design comes from the word IR, and a testbench's processes from the typed body. A design that reads what an opaque node drives is refused, with why | Registers, latches, memories, widths and signs are settled there, and held to the source by simulation; a second lowering would be a second place for the same faults. Delays, events, `fork` and classes never lower, and a simulator reads them as statements. |
 | V4 | Cycle-based: the operations of a clock are sorted once, cut into groups, and a group runs only when a value it reads has changed | In a cycle of CVA6 13.5% of the operations have a changed input, in CV32E40P 23.7%. An order found once needs no event queue. Where most of a design is busy, as in a small core, everything is computed instead. |
@@ -232,7 +232,8 @@ for less than 0.2 s, and the longest two for 7 and 9 s.
 
 What is built is above. What follows, in this order:
 
-1. `--sim astli` as a preview (V1), then classes and what comes with them.
+1. Classes and what comes with them, and the other tasks that read or write
+   files.
 2. The recording and its questions.
 3. Threads for clusters, then vector lanes.
 4. Four-state values.

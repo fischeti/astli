@@ -112,10 +112,10 @@ Each of these tools excels in specific areas, and several remain mature industry
 - Building and testing with Verilator, from the files each top needs
 - A language server over the same semantic model
 
-`astli` is an analysis, verification, and tooling platform; it is **not** a simulator or synthesis tool, nor does it aim to be one. `astli build`, `run` and `test` hand the design to Verilator.
+`astli` is an analysis, verification, and tooling platform; it is **not** a synthesis tool, nor does it aim to be one. `astli build`, `run` and `test` hand the design to Verilator, or with `--sim astli` to a simulator of `astli`'s own, which is a preview.
 
 > [!IMPORTANT]
-> `astli` is currently pre-1.0. While active development is thoroughly validated against large real-world open-source designs via [`scripts/fetch-corpus.sh`](https://github.com/fischeti/astli/blob/main/scripts/fetch-corpus.sh), command flags and library APIs may evolve before stabilization. `astli elab` and `astli lsp` are previews, whose output may change in any release.
+> `astli` is currently pre-1.0. While active development is thoroughly validated against large real-world open-source designs via [`scripts/fetch-corpus.sh`](https://github.com/fischeti/astli/blob/main/scripts/fetch-corpus.sh), command flags and library APIs may evolve before stabilization. `astli elab`, `astli lsp` and `--sim astli` are previews, whose output may change in any release.
 
 ---
 
@@ -264,7 +264,7 @@ cargo run -- parse top.sv --quiet
 | `crates/astli-index` | Fast indexing of symbols declared and referenced across files |
 | `crates/astli-sema` | High-level Intermediate Representation (HIR), typing, and elaboration |
 | `crates/astli-ir` | The hardware each module of an elaborated design describes, as a graph |
-| `crates/astli-sim` | A simulator on that graph, an experiment (never published) |
+| `crates/astli-sim` | A simulator on that graph, behind `--sim astli`, a preview |
 | `crates/astli-lint` | Syntactic and semantic lint rules |
 | `crates/astli-package` | Package discovery and `astli.toml` manifest parser |
 | `crates/astli-resolve` | Dependency resolution, version solver, and lockfile generation |

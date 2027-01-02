@@ -31,7 +31,7 @@ use crate::json;
 use crate::listing::Listing;
 use crate::render::Out;
 use crate::run::Run;
-use crate::sim::{Backend, Jobs};
+use crate::sim::{Backend, Jobs, Simulation};
 use crate::term::{self, status};
 use crate::tops::{Chosen, Flags, point_of};
 
@@ -61,9 +61,9 @@ impl RunWith<Ctx<'_>> for Build {
 }
 
 impl Build {
-    /// Builds the top, unless it is fresh, and hands back where its
-    /// executable is, and what the profile gives every run of it.
-    pub(crate) fn built(self, ctx: Ctx<'_>) -> Result<(PathBuf, Vec<OsString>)> {
+    /// Builds the top, unless it is fresh, and hands back how it is run, and
+    /// what the profile gives every run of it.
+    pub(crate) fn built(self, ctx: Ctx<'_>) -> Result<(Simulation, Vec<OsString>)> {
         let Ctx { out, run } = ctx;
         let target = cmd::choose(self.package.package.as_deref(), false)?;
         let asked: Vec<String> = self.top.into_iter().collect();
@@ -82,7 +82,7 @@ impl Build {
                 .into());
         }
         // Found before the check, so that a missing simulator fails at once.
-        let builder = Builder::new(&plan, &self.sim, &mut None)?;
+        let builder = Builder::new(&plan, &self.sim, &mut None, run)?;
         let mut designs = Designs {
             chosen: vec![tops],
             flags,
@@ -92,8 +92,9 @@ impl Build {
         };
         let listed = listed_tops(out, plan, &mut designs, run, checked)?;
         let listed = listed.first().expect("the top is listed");
-        let executable = builder.build(listed, None, &Jobs::new(run.args.jobs)?)?;
-        Ok((executable, builder.run_args().collect()))
+        let simulation = builder.build(listed, None, &Jobs::new(run.args.jobs)?, run)?;
+        simulation.warn(&listed.elaborated.top.name, run);
+        Ok((simulation, builder.run_args().collect()))
     }
 }
 
@@ -160,7 +161,12 @@ impl Builder {
     /// The profiles are the package's written over the workspace root's: a
     /// package chose its own, where a dependency's would change a design
     /// that never chose it, so only the package built is read.
-    pub(crate) fn new(plan: &Plan, sim: &SimArgs, found: &mut Option<Backend>) -> Result<Builder> {
+    pub(crate) fn new(
+        plan: &Plan,
+        sim: &SimArgs,
+        found: &mut Option<Backend>,
+        run: &Run,
+    ) -> Result<Builder> {
         let (Some((package, _)), Some(shared)) = (plan.packages(), plan.shared()) else {
             return Err(Error::failed("a build is of a package's top"));
         };
@@ -176,8 +182,11 @@ impl Builder {
         let named = named(profile.args_for(simulator), &at);
         let backend = match found.take() {
             Some(backend) if backend.simulator() == simulator => backend,
-            _ => Backend::find(simulator)?,
+            _ => Backend::find(simulator, run)?,
         };
+        if profile.trace && !backend.traces() {
+            term::warning("astli's own simulator writes no waveforms yet").report(run);
+        }
         *found = Some(backend.clone());
         Ok(Builder {
             backend,
@@ -222,16 +231,16 @@ impl Builder {
     }
 
     /// Builds the top `listed` lists, unless it is fresh, on a job of
-    /// `jobs` and as many more as it can take, and hands back where its
-    /// executable is. The top is shown after `package`, the name of its
-    /// package, where a run builds the tops of several, which may each
-    /// hold one of a name.
+    /// `jobs` and as many more as it can take, and hands back how it is
+    /// run. The top is shown after `package`, the name of its package, where
+    /// a run builds the tops of several, which may each hold one of a name.
     pub(crate) fn build(
         &self,
         listed: &Listed,
         package: Option<&str>,
         jobs: &Jobs,
-    ) -> Result<PathBuf> {
+        run: &Run,
+    ) -> Result<Simulation> {
         let Builder {
             backend,
             profile_name,
@@ -245,14 +254,14 @@ impl Builder {
         let fingerprint = fingerprint(backend, &args, &self.at, &self.inputs(listed), listed)?;
         let stamp = dir.join("fingerprint");
         let built = std::fs::read_to_string(&stamp).is_ok_and(|it| it == fingerprint);
-        let executable = backend.executable(&dir, &top.module);
         let shown = match package {
             Some(package) => mark::name(format!("{package} {}", top.name)),
             None => mark::name(&top.name),
         };
         // A build with nothing to do says nothing, as it changes nothing.
-        if built && executable.is_file() {
-            return Ok(executable);
+        let simulation = backend.built(dir.clone(), &top.module, args.clone())?;
+        if built && simulation.is_there() {
+            return Ok(simulation);
         }
         // Gone until the build succeeds, so that one stopped halfway is
         // never taken for current.
@@ -273,7 +282,7 @@ impl Builder {
             status!("Building", "{shown} {how}");
         }
         let started = Instant::now();
-        backend.build(listed, &dir, &args, &self.at, jobs)?;
+        backend.build(listed, &dir, &args, &self.at, jobs, run)?;
         drop(spinner);
         let took = started.elapsed().as_secs_f64();
         let took_file = dir.join(TOOK);
@@ -281,7 +290,7 @@ impl Builder {
             .map_err(|err| Error::io(&took_file, err))?;
         std::fs::write(&stamp, &fingerprint).map_err(|err| Error::io(&stamp, err))?;
         status!("Built", "{shown} in {took:.1}s {how}");
-        Ok(executable)
+        backend.built(dir, &top.module, args)
     }
 
     /// Every file a build of the top `listed` lists reads, whose bytes it

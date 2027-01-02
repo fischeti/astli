@@ -26,6 +26,7 @@ pub mod pickle;
 pub mod preprocess;
 pub mod remove;
 pub mod run;
+pub mod simulate;
 pub mod snapshot;
 pub mod test;
 pub mod tree;

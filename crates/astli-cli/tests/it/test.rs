@@ -5,6 +5,81 @@ use std::process::{Command, Output};
 use crate::support::*;
 
 #[test]
+fn astli_simulates_tests() {
+    let fixture = Fixture::new("astli-tests");
+    fixture.file(
+        "astli.toml",
+        "[package]\nname = \"bench\"\n\n[test]\ntimeout = 1\n",
+    );
+    fixture.file(
+        "tb/tb.sv",
+        "package modes;\n  typedef enum logic [1:0] {Idle, Up = 2, Down} mode_e;\nendpackage\n\
+         (* astli_test *)\nmodule tb_modes;\n  import modes::*;\n\
+         \x20 (* astli_sweep *) parameter mode_e Mode = Idle;\n  logic clk = 0;\n\
+         \x20 assert property (@(posedge clk) 1);\n\
+         \x20 initial begin\n\
+         \x20   $display(\"%s %0d\", Mode.name(), $urandom_range(1000000));\n\
+         \x20   if (Mode == Down) $error(\"no way down\");\n  end\nendmodule\n\
+         (* astli_test, astli_should_fail = \"[OVF]\" *)\nmodule tb_full;\n\
+         \x20 initial $fatal(1, \"[OVF] full\");\nendmodule\n\
+         (* astli_test *)\nmodule tb_hang;\n  logic clk = 0;\n  always #1 clk = !clk;\n\
+         \x20 initial $display(\"begun\");\nendmodule\n\
+         (* astli_test *)\nmodule tb_class;\n  class c; int a; endclass\n\
+         \x20 c it;\n  initial begin it = new; $display(it.a); end\nendmodule\n",
+    );
+    let test = |args: &[&str]| {
+        let args = [&["test", "--sim", "astli"], args].concat();
+        driver(&fixture).args(&args)
+    };
+
+    let all = test(&[]);
+    let seed = |seed: &str| {
+        let args = [
+            "--nocapture",
+            "--exact",
+            "tb_modes[Mode=Up]",
+            "--seed",
+            seed,
+        ];
+        let output = test(&args);
+        assert!(output.status.success(), "{}", stderr(&output));
+        stdout(&output)
+    };
+    let (one, same, other) = (seed("1"), seed("1"), seed("2"));
+
+    assert!(!all.status.success());
+    let said = stderr(&all);
+    for passed in ["tb_modes[Mode=Idle]", "tb_modes[Mode=Up]", "tb_full"] {
+        assert!(said.contains(&format!("Passed `{passed}`")), "{said}");
+    }
+    assert!(
+        said.contains("`tb_modes[Mode=Down]` failed: the simulation exited with status 1"),
+        "{said}"
+    );
+    // There are no waveforms to ask for.
+    assert!(
+        said.contains("--sim astli") && !said.contains("--trace"),
+        "{said}"
+    );
+    assert!(
+        said.contains("`tb_hang` failed: it ran past its timeout"),
+        "{said}"
+    );
+    assert!(said.contains("cannot run `tb_class`"), "{said}");
+    // What a run wrote before it was stopped.
+    assert!(stdout(&all).contains("begun"), "{}", stdout(&all));
+    // Once for the points of a test.
+    assert_eq!(
+        said.matches("runs without 1 clocked assertion").count(),
+        1,
+        "{said}"
+    );
+    assert!(one.starts_with("Up "), "{one}");
+    assert_eq!(one, same);
+    assert_ne!(one, other);
+}
+
+#[test]
 fn check_tests_covers_every_point_of_each_test_and_a_point_is_a_top() {
     let fixture = Fixture::new("check-points");
     fixture.file("astli.toml", "[package]\nname = 'fifo'\n");

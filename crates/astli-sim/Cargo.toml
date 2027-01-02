@@ -1,13 +1,14 @@
 [package]
 name = "astli-sim"
-description = "A simulator on the word IR, an experiment"
-version.workspace = true
+description = "A simulator for elaborated SystemVerilog, for the astli driver"
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-# Nothing that is released depends on it (V1 in docs/sim.md).
-publish = false
+keywords.workspace = true
+categories.workspace = true
+include = ["src/**/*"]
 
 [lints]
 workspace = true

@@ -98,6 +98,91 @@ fn verilator_build_writes_the_file_list_and_the_executable() {
 }
 
 #[test]
+fn astli_simulates_what_a_build_lists() {
+    let fixture = Fixture::new("astli-run");
+    adder(&fixture);
+    let run = |args: &[&str]| {
+        let args = [&["run", "--sim", "astli"], args].concat();
+        driver(&fixture).args(&args)
+    };
+
+    let good = run(&[]);
+    let again = run(&["--trace"]);
+    let wrong = run(&["-G", "B=99"]);
+    fixture.file(
+        "astli.toml",
+        "[package]\nname = \"adder\"\n\n[build]\nsimulator = \"astli\"\n\n\
+         [top.tb]\ndefines = { WIDTH = 8 }\n\n\
+         [profile.release]\nassert = false\n\n\
+         [profile.release.astli]\nrun-args = [\"+words=rows.hex\"]\n",
+    );
+    fixture.file("rows.hex", "0a 0b\n");
+    fixture.file(
+        "tb/tb.sv",
+        "module tb;\n  logic [7:0] rows [2];\n  string words;\n  logic clk = 0;\n\
+         \x20 assert property (@(posedge clk) rows[0] != rows[1]);\n\
+         \x20 initial begin\n\
+         \x20   if ($value$plusargs(\"words=%s\", words)) $readmemh(words, rows);\n\
+         \x20   $display(\"read %h %h\", rows[0], rows[1]);\n\
+         \x20   assert (rows[0] == 8'h0a);\n\
+         \x20   $stop;\n  end\nendmodule\n",
+    );
+    let unread = driver(&fixture).args(["run"]);
+    let read = driver(&fixture).args(["run", "--release", "--", "+words=none.hex"]);
+
+    assert!(good.status.success(), "{}", stderr(&good));
+    assert_eq!(stdout(&good), "sum 300\n");
+    let said = stderr(&good);
+    assert!(said.contains("is a preview"), "{said}");
+    assert!(said.contains("Built `tb`"), "{said}");
+    let dir = fixture.path().join(".astli/build/astli/dev/adder/tb");
+    assert!(dir.join("files.f").is_file());
+    // Nothing changed, so it is not checked again.
+    let said = stderr(&again);
+    assert!(again.status.success(), "{said}");
+    assert!(!said.contains("Built"), "{said}");
+    assert!(said.contains("writes no waveforms yet"), "{said}");
+    assert_eq!(wrong.status.code(), Some(1));
+    let said = stdout(&wrong).replace('\\', "/");
+    assert!(
+        said.contains("fatal: ") && said.ends_with("tb/tb.sv:7: tb: wrong sum 299\n"),
+        "{said}"
+    );
+    assert!(!unread.status.success());
+    assert!(
+        stdout(&unread).contains("tb.sv:9: tb: Assertion failed"),
+        "{}",
+        stdout(&unread)
+    );
+    let said = stderr(&unread);
+    assert!(
+        said.contains("`tb` runs without 1 clocked assertion"),
+        "{said}"
+    );
+    assert!(said.contains("`$stop` ended the run"), "{said}");
+    // The profile's comes first, so the bench finds it. Nothing is asserted.
+    assert!(!read.status.success());
+    assert_eq!(stdout(&read), "read 0a 0b\n");
+}
+
+#[test]
+fn astli_says_where_it_cannot_simulate() {
+    let fixture = Fixture::new("astli-refused");
+    fixture.file("astli.toml", "[top.tb]\n");
+    fixture.file(
+        "tb.sv",
+        "module tb;\n  int seen[string];\n  initial seen[\"a\"] = 1;\nendmodule\n",
+    );
+
+    let output = driver(&fixture).args(["build", "--sim", "astli"]);
+
+    assert!(!output.status.success());
+    let said = stderr(&output);
+    assert!(said.contains("an associative array"), "{said}");
+    assert!(said.contains("astli's simulator cannot run `tb`"), "{said}");
+}
+
+#[test]
 fn verilator_build_stops_at_what_check_finds() {
     let fixture = Fixture::new("verilator-build-check");
     adder(&fixture);
