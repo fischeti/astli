@@ -6,7 +6,7 @@ use std::cell::Cell;
 use astli_syntax::SyntaxKind::{self, *};
 use rustc_hash::FxHashMap;
 
-use super::expr::{ELEMENTS, initial, truth};
+use super::expr::{ELEMENTS, convert, initial, truth};
 use super::format::sformatf;
 use super::{Body, BodyId, Cx, Elaboration, Given, Run, whole};
 use crate::bind::{Bound, bind};
@@ -304,43 +304,11 @@ impl Elaboration {
             // What was added to or removed from it, it stays unknown.
             unknown => return Ok(unknown),
         };
-        // An index outside the queue, or with an unknown bit, changes nothing.
-        let index = |index: &Value, end: usize| match index {
-            Value::Unknown(why) => Err(why.reason()),
-            index => Ok((whole(index).ok())
-                .and_then(|index| usize::try_from(index).ok())
-                .filter(|&index| index < end)),
-        };
-        let mut popped = None;
-        match (name, given.as_slice()) {
-            ("delete", []) => items.clear(),
-            _ if !dynamic.queue => return Err(unmodelled),
-            ("delete", [at]) => {
-                if let Some(at) = index(at, items.len())? {
-                    items.remove(at);
-                }
-            }
-            ("insert", [at, item]) => {
-                if let Some(at) = index(at, items.len() + 1)? {
-                    items.insert(at, item.clone());
-                }
-            }
-            ("push_front", [item]) => items.insert(0, item.clone()),
-            ("push_back", [item]) => items.push(item.clone()),
-            ("pop_front", []) if !items.is_empty() => popped = Some(items.remove(0)),
-            ("pop_back", []) => popped = items.pop(),
-            ("pop_front", []) => {}
-            _ => return Err(unmodelled),
-        }
-        items.truncate(dynamic.limit.unwrap_or(items.len()));
-        if items.len() as u64 > ELEMENTS {
-            return Err(Reason::Budget);
-        }
+        let popped = resize(&mut items, dynamic, name, &given)?;
         // It is copied to be changed.
         copied(cx, items.len());
         self.write(cx, &place, Value::Array(items.into()));
-        // An empty queue gives what reading past its end does.
-        Ok(popped.unwrap_or_else(|| initial(&dynamic.element)))
+        Ok(popped)
     }
 
     /// What `new[size](source)` gives an array of type `target`, of
@@ -626,41 +594,7 @@ impl Elaboration {
     fn system(&self, cx: Cx, name: &str, args: &[Arg]) -> Value {
         let int = |value: u64| Value::Bits(Bits::from_u64(32, true, value));
         let first = positional(args, 0);
-        let value = || match first {
-            Some(arg) => self.eval_self(cx, arg),
-            None => Value::unknown(Reason::Invalid),
-        };
-        // What an argument that is no number gives.
-        let unknown = |value: Value| value::derived([&value], Reason::Invalid);
-        let real = || match value() {
-            Value::Real(real) => Ok(real),
-            Value::Bits(bits) => Ok(bits.to_f64()),
-            value => Err(unknown(value)),
-        };
         match name {
-            "$clog2" => match value() {
-                Value::Bits(bits) if bits.has_unknown() => {
-                    Value::Bits(Bits::filled(32, true, Bit::X))
-                }
-                Value::Bits(bits) => {
-                    let bits = bits.with_signed(false);
-                    let one = Bits::from_u64(bits.width(), false, 1);
-                    match bits.truth() == Bit::Zero || bits == one {
-                        true => int(0),
-                        false => int(u64::from(bits.sub(&one).needed())),
-                    }
-                }
-                Value::Real(real) => {
-                    int(Bits::from_f64(64, false, real).to_u64().map_or(0, |value| {
-                        if value <= 1 {
-                            0
-                        } else {
-                            u64::from(64 - (value - 1).leading_zeros())
-                        }
-                    }))
-                }
-                value => unknown(value),
-            },
             "$bits" => {
                 let ty = first.map(|arg| self.type_or_expr(cx, arg));
                 match ty.as_ref().and_then(Ty::bits) {
@@ -671,27 +605,6 @@ impl Elaboration {
                     }
                 }
             }
-            "$signed" | "$unsigned" => match value() {
-                Value::Bits(bits) => Value::Bits(bits.with_signed(name == "$signed")),
-                value => unknown(value),
-            },
-            "$countones" => match value() {
-                Value::Bits(bits) => int(bits.count_ones()),
-                value => unknown(value),
-            },
-            "$onehot" | "$onehot0" => match value() {
-                Value::Bits(bits) if bits.has_unknown() => Value::Bits(Bits::bit_value(Bit::X)),
-                Value::Bits(bits) => {
-                    let ones = bits.count_ones();
-                    let hot = ones == 1 || (name == "$onehot0" && ones == 0);
-                    Value::Bits(Bits::bit_value(Bit::from(hot)))
-                }
-                value => unknown(value),
-            },
-            "$isunknown" => match value() {
-                Value::Bits(bits) => Value::Bits(Bits::bit_value(Bit::from(bits.has_unknown()))),
-                value => unknown(value),
-            },
             "$size" | "$left" | "$right" | "$low" | "$high" | "$increment" => {
                 // Of the dimension the second argument names, the first by
                 // default.
@@ -739,47 +652,13 @@ impl Elaboration {
                 Value::Bits(Bits::from_i64(32, true, value))
             }
             "$sformatf" => self.formatted(cx, args),
-            "$rtoi" => match real() {
-                Ok(real) => Value::Bits(Bits::from_f64(32, true, real.trunc())),
-                Err(unknown) => unknown,
-            },
-            "$itor" => real().map_or_else(|unknown| unknown, Value::Real),
-            "$realtobits" => match real() {
-                Ok(real) => Value::Bits(Bits::from_u64(64, false, real.to_bits())),
-                Err(unknown) => unknown,
-            },
-            "$bitstoreal" => match value() {
-                Value::Bits(bits) => match bits.resize(64).to_u64() {
-                    Some(raw) => Value::Real(f64::from_bits(raw)),
-                    None => Value::unknown(Reason::Invalid),
-                },
-                value => unknown(value),
-            },
-            "$ln" | "$log10" | "$exp" | "$sqrt" | "$floor" | "$ceil" => match real() {
-                Ok(real) => Value::Real(match name {
-                    "$ln" => real.ln(),
-                    "$log10" => real.log10(),
-                    "$exp" => real.exp(),
-                    "$sqrt" => real.sqrt(),
-                    "$floor" => real.floor(),
-                    _ => real.ceil(),
-                }),
-                Err(unknown) => unknown,
-            },
-            "$pow" => {
-                let base = match real() {
-                    Ok(base) => base,
-                    Err(unknown) => return unknown,
-                };
-                let exponent = match positional(args, 1).map(|arg| self.eval_self(cx, arg)) {
-                    Some(Value::Real(real)) => real,
-                    Some(Value::Bits(bits)) => bits.to_f64(),
-                    Some(exponent) => return unknown(exponent),
-                    None => return Value::unknown(Reason::Invalid),
-                };
-                Value::Real(base.powf(exponent))
+            _ => {
+                let given: Vec<Value> = (0..args.len())
+                    .map_while(|at| positional(args, at))
+                    .map(|arg| self.eval_self(cx, arg))
+                    .collect();
+                (computed(name, &given)).unwrap_or_else(|| Value::unknown(system_reason(name)))
             }
-            _ => Value::unknown(system_reason(name)),
         }
     }
 
@@ -878,7 +757,7 @@ impl Elaboration {
             Flow::Break | Flow::Continue => return Err(Reason::Invalid),
             Flow::Stop(reason) => return Err(reason),
         };
-        Ok(self.convert(value, &returns))
+        Ok(convert(value, &returns))
     }
 
     /// Gives each variable `scope` declares its initial value; why not for
@@ -1305,6 +1184,52 @@ fn copied(cx: Cx, count: usize) {
     }
 }
 
+/// Runs the method `name` of `items`, what a dynamic array or a queue of type
+/// `dynamic` holds, that adds or removes some, and gives the one it removes,
+/// or for any other method what an element holds at first.
+pub fn resize(
+    items: &mut Vec<Value>,
+    dynamic: &DynamicTy,
+    name: &str,
+    given: &[Value],
+) -> Result<Value, Reason> {
+    // An index outside the queue, or with an unknown bit, changes nothing.
+    let index = |index: &Value, end: usize| match index {
+        Value::Unknown(why) => Err(why.reason()),
+        index => Ok((whole(index).ok())
+            .and_then(|index| usize::try_from(index).ok())
+            .filter(|&index| index < end)),
+    };
+    let unmodelled = Reason::Unmodelled(Construct::Method);
+    let mut popped = None;
+    match (name, given) {
+        ("delete", []) => items.clear(),
+        _ if !dynamic.queue => return Err(unmodelled),
+        ("delete", [at]) => {
+            if let Some(at) = index(at, items.len())? {
+                items.remove(at);
+            }
+        }
+        ("insert", [at, item]) => {
+            if let Some(at) = index(at, items.len() + 1)? {
+                items.insert(at, item.clone());
+            }
+        }
+        ("push_front", [item]) => items.insert(0, item.clone()),
+        ("push_back", [item]) => items.push(item.clone()),
+        ("pop_front", []) if !items.is_empty() => popped = Some(items.remove(0)),
+        ("pop_back", []) => popped = items.pop(),
+        ("pop_front", []) => {}
+        _ => return Err(unmodelled),
+    }
+    items.truncate(dynamic.limit.unwrap_or(items.len()));
+    if items.len() as u64 > ELEMENTS {
+        return Err(Reason::Budget);
+    }
+    // An empty queue gives what reading past its end does.
+    Ok(popped.unwrap_or_else(|| initial(&dynamic.element)))
+}
+
 /// Whether the method `name` of a queue or a dynamic array adds or removes
 /// elements.
 fn resizes(name: &str) -> bool {
@@ -1408,6 +1333,103 @@ fn array_method_type(element: &Ty, index: Ty, name: &str, with: Option<Ty>) -> T
         "reverse" | "sort" | "rsort" | "shuffle" => Ty::unknown(Reason::Invalid),
         _ => Ty::unknown(Reason::Unmodelled(Construct::Method)),
     }
+}
+
+/// What the system function `name` gives of the values `given` alone, as
+/// `$clog2` does; `None` for any that asks more than these.
+pub fn computed(name: &str, given: &[Value]) -> Option<Value> {
+    let int = |value: u64| Value::Bits(Bits::from_u64(32, true, value));
+    let value = || (given.first().cloned()).unwrap_or(Value::unknown(Reason::Invalid));
+    // What an argument that is no number gives.
+    let unknown = |value: Value| value::derived([&value], Reason::Invalid);
+    let real = || match value() {
+        Value::Real(real) => Ok(real),
+        Value::Bits(bits) => Ok(bits.to_f64()),
+        value => Err(unknown(value)),
+    };
+    Some(match name {
+        "$clog2" => match value() {
+            Value::Bits(bits) if bits.has_unknown() => Value::Bits(Bits::filled(32, true, Bit::X)),
+            Value::Bits(bits) => {
+                let bits = bits.with_signed(false);
+                let one = Bits::from_u64(bits.width(), false, 1);
+                match bits.truth() == Bit::Zero || bits == one {
+                    true => int(0),
+                    false => int(u64::from(bits.sub(&one).needed())),
+                }
+            }
+            Value::Real(real) => int(Bits::from_f64(64, false, real).to_u64().map_or(0, |value| {
+                if value <= 1 {
+                    0
+                } else {
+                    u64::from(64 - (value - 1).leading_zeros())
+                }
+            })),
+            value => unknown(value),
+        },
+        "$signed" | "$unsigned" => match value() {
+            Value::Bits(bits) => Value::Bits(bits.with_signed(name == "$signed")),
+            value => unknown(value),
+        },
+        "$countones" => match value() {
+            Value::Bits(bits) => int(bits.count_ones()),
+            value => unknown(value),
+        },
+        "$onehot" | "$onehot0" => match value() {
+            Value::Bits(bits) if bits.has_unknown() => Value::Bits(Bits::bit_value(Bit::X)),
+            Value::Bits(bits) => {
+                let ones = bits.count_ones();
+                let hot = ones == 1 || (name == "$onehot0" && ones == 0);
+                Value::Bits(Bits::bit_value(Bit::from(hot)))
+            }
+            value => unknown(value),
+        },
+        "$isunknown" => match value() {
+            Value::Bits(bits) => Value::Bits(Bits::bit_value(Bit::from(bits.has_unknown()))),
+            value => unknown(value),
+        },
+        "$rtoi" => match real() {
+            Ok(real) => Value::Bits(Bits::from_f64(32, true, real.trunc())),
+            Err(unknown) => unknown,
+        },
+        "$itor" => real().map_or_else(|unknown| unknown, Value::Real),
+        "$realtobits" => match real() {
+            Ok(real) => Value::Bits(Bits::from_u64(64, false, real.to_bits())),
+            Err(unknown) => unknown,
+        },
+        "$bitstoreal" => match value() {
+            Value::Bits(bits) => match bits.resize(64).to_u64() {
+                Some(raw) => Value::Real(f64::from_bits(raw)),
+                None => Value::unknown(Reason::Invalid),
+            },
+            value => unknown(value),
+        },
+        "$ln" | "$log10" | "$exp" | "$sqrt" | "$floor" | "$ceil" => match real() {
+            Ok(real) => Value::Real(match name {
+                "$ln" => real.ln(),
+                "$log10" => real.log10(),
+                "$exp" => real.exp(),
+                "$sqrt" => real.sqrt(),
+                "$floor" => real.floor(),
+                _ => real.ceil(),
+            }),
+            Err(unknown) => unknown,
+        },
+        "$pow" => {
+            let base = match real() {
+                Ok(base) => base,
+                Err(unknown) => return Some(unknown),
+            };
+            let exponent = match given.get(1) {
+                Some(Value::Real(real)) => *real,
+                Some(Value::Bits(bits)) => bits.to_f64(),
+                Some(exponent) => return Some(unknown(exponent.clone())),
+                None => return Some(Value::unknown(Reason::Invalid)),
+            };
+            Value::Real(base.powf(exponent))
+        }
+        _ => return None,
+    })
 }
 
 /// Why the system function `name` gives no value: one that reads the

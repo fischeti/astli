@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use astli_syntax::SyntaxKind::{self, *};
 
-use super::expr::{ELEMENTS, Operator, apply, compound, initial, member, merge, operand};
+use super::expr::{ELEMENTS, Operator, apply, compound, convert, initial, member, merge, operand};
 use super::{Cx, Elaboration, whole};
 use crate::hir::*;
 use crate::resolve::Resolution;
@@ -14,14 +14,17 @@ use crate::types::{ArrayTy, Packed, Shape, Ty};
 use crate::unknown::Reason;
 use crate::value::{self, Bit, Bits, Value};
 
+/// The operator of a select's range, and its end or its width.
+pub type Ends = (SyntaxKind, Result<i64, Reason>);
+
 /// What a select takes of a value of some type.
-pub(crate) struct Selected {
-    pub(crate) ty: Ty,
-    pub(crate) part: Part,
+pub struct Selected {
+    pub ty: Ty,
+    pub part: Part,
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum Part {
+pub enum Part {
     /// Bits of a packed value, from `offset` up; no offset when the index
     /// has an unknown bit.
     Bits { offset: Option<i64>, width: u32 },
@@ -35,8 +38,8 @@ pub(crate) enum Part {
 }
 
 /// One step from a variable to the part of it a place is.
-#[derive(Clone, Copy)]
-enum Step {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
     Bits { offset: i64, width: u32 },
     Element(i64),
     Member(usize),
@@ -72,7 +75,7 @@ impl Elaboration {
             ExprKind::Select { base, index, range } => {
                 let (offset, bits, ty) = self.reached(cx, *base)?;
                 let index = self.integer(cx, *index);
-                let selected = self.selected(cx, &ty, index, *range).ok()?;
+                let selected = selected(&ty, index, self.ends(cx, *range)).ok()?;
                 let (first, width) = match selected.part {
                     Part::Bits {
                         offset: Some(first),
@@ -111,94 +114,9 @@ impl Elaboration {
         }
     }
 
-    /// What `[index]`, or `[index op end]` with a range, takes of a value of
-    /// type `base`, or why sema cannot tell. `index` is its value, taken once
-    /// by the caller as evaluating it may write, `a[i++]`.
-    pub(super) fn selected(
-        &self,
-        cx: Cx,
-        base: &Ty,
-        index: Result<i64, Reason>,
-        range: Option<(SyntaxKind, ExprId)>,
-    ) -> Result<Selected, Reason> {
-        let (left, right) = match base {
-            Ty::Packed(packed) => packed.range().ok_or(Reason::Invalid)?,
-            Ty::Array(array) => (array.left, array.right),
-            base => return Err(base.reason().unwrap_or(Reason::Invalid)),
-        };
-        // What is selected is the same whatever the index, and only where
-        // it is depends on its value.
-        // The indices taken, lowest first; none where the index is unknown.
-        let (low, count) = match range {
-            None => (index.ok(), 1),
-            Some((COLON, end)) => {
-                let (index, end) = (index?, self.integer(cx, end)?);
-                (Some(index.min(end)), index.abs_diff(end) + 1)
-            }
-            Some((op, width)) => {
-                let width = match self.integer(cx, width)? {
-                    width @ 1.. => width,
-                    _ => return Err(Reason::Invalid),
-                };
-                let index = index.ok();
-                let low = match op {
-                    PLUS_COLON => index,
-                    _ => index.map(|index| index - (width - 1)),
-                };
-                (low, width as u64)
-            }
-        };
-        let high = low.map(|low| low + (count as i64 - 1));
-        let descending = left >= right;
-        match base {
-            Ty::Packed(packed) => {
-                let element = packed.element();
-                // The least significant index is the one nearest `right`.
-                let offset = match descending {
-                    true => low.map(|low| low - right),
-                    false => high.map(|high| right - high),
-                };
-                let width = u64::from(element.width) * count;
-                let width = u32::try_from(width)
-                    .ok()
-                    .filter(|&width| width <= Bits::MAX_WIDTH)
-                    .ok_or(Reason::Budget)?;
-                let ty = match range {
-                    None => element.clone(),
-                    Some(_) => slice(&element, count),
-                };
-                Ok(Selected {
-                    ty: Ty::Packed(ty),
-                    part: Part::Bits {
-                        offset: offset.map(|offset| offset * i64::from(element.width)),
-                        width,
-                    },
-                })
-            }
-            Ty::Array(array) => {
-                let first = match descending {
-                    true => high.map(|high| left - high),
-                    false => low.map(|low| low - left),
-                };
-                let ty = match range {
-                    None => array.element.clone(),
-                    Some(_) => Ty::Array(Arc::new(ArrayTy {
-                        left: 0,
-                        right: count as i64 - 1,
-                        element: array.element.clone(),
-                    })),
-                };
-                Ok(Selected {
-                    ty,
-                    part: Part::Elements {
-                        first,
-                        count,
-                        slice: range.is_some(),
-                    },
-                })
-            }
-            _ => unreachable!("the bounds are a packed or an unpacked array's"),
-        }
+    /// A select's range, its end or its width evaluated.
+    pub(super) fn ends(&self, cx: Cx, range: Option<(SyntaxKind, ExprId)>) -> Option<Ends> {
+        range.map(|(op, end)| (op, self.integer(cx, end)))
     }
 
     pub(super) fn select(
@@ -234,7 +152,7 @@ impl Elaboration {
         if let Value::Unknown(why) = index {
             return Value::Unknown(why);
         }
-        match self.selected(cx, &ty, whole(&index), range) {
+        match selected(&ty, whole(&index), self.ends(cx, range)) {
             Ok(selected) => take(value, &selected),
             Err(reason) => Value::unknown(reason),
         }
@@ -282,7 +200,7 @@ impl Elaboration {
             ExprKind::Select { base, index, range } => {
                 let mut place = self.place(cx, *base)?;
                 let index = self.integer(cx, *index);
-                let selected = self.selected(cx, &place.ty, index, *range).ok()?;
+                let selected = selected(&place.ty, index, self.ends(cx, *range)).ok()?;
                 let step = match selected.part {
                     Part::Bits {
                         offset: Some(offset),
@@ -373,7 +291,7 @@ impl Elaboration {
                     true => self.eval_at(cx, rhs, &ty),
                     false => self.eval_self(cx, rhs),
                 };
-                self.convert(apply(op, operand(current, &ty), rhs), &place.ty)
+                convert(apply(op, operand(current, &ty), rhs), &place.ty)
             }
         };
         self.write(cx, &place, value.clone());
@@ -408,6 +326,94 @@ impl Elaboration {
     }
 }
 
+/// What `[index]`, or `[index op end]` with a range, takes of a value of
+/// type `base`, or why sema cannot tell. `index` is its value, taken once
+/// by the caller as evaluating it may write, `a[i++]`.
+pub fn selected(
+    base: &Ty,
+    index: Result<i64, Reason>,
+    range: Option<Ends>,
+) -> Result<Selected, Reason> {
+    let (left, right) = match base {
+        Ty::Packed(packed) => packed.range().ok_or(Reason::Invalid)?,
+        Ty::Array(array) => (array.left, array.right),
+        base => return Err(base.reason().unwrap_or(Reason::Invalid)),
+    };
+    // What is selected is the same whatever the index, and only where
+    // it is depends on its value.
+    // The indices taken, lowest first; none where the index is unknown.
+    let (low, count) = match range {
+        None => (index.ok(), 1),
+        Some((COLON, end)) => {
+            let (index, end) = (index?, end?);
+            (Some(index.min(end)), index.abs_diff(end) + 1)
+        }
+        Some((op, width)) => {
+            let width = match width? {
+                width @ 1.. => width,
+                _ => return Err(Reason::Invalid),
+            };
+            let index = index.ok();
+            let low = match op {
+                PLUS_COLON => index,
+                _ => index.map(|index| index - (width - 1)),
+            };
+            (low, width as u64)
+        }
+    };
+    let high = low.map(|low| low + (count as i64 - 1));
+    let descending = left >= right;
+    match base {
+        Ty::Packed(packed) => {
+            let element = packed.element();
+            // The least significant index is the one nearest `right`.
+            let offset = match descending {
+                true => low.map(|low| low - right),
+                false => high.map(|high| right - high),
+            };
+            let width = u64::from(element.width) * count;
+            let width = u32::try_from(width)
+                .ok()
+                .filter(|&width| width <= Bits::MAX_WIDTH)
+                .ok_or(Reason::Budget)?;
+            let ty = match range {
+                None => element.clone(),
+                Some(_) => slice(&element, count),
+            };
+            Ok(Selected {
+                ty: Ty::Packed(ty),
+                part: Part::Bits {
+                    offset: offset.map(|offset| offset * i64::from(element.width)),
+                    width,
+                },
+            })
+        }
+        Ty::Array(array) => {
+            let first = match descending {
+                true => high.map(|high| left - high),
+                false => low.map(|low| low - left),
+            };
+            let ty = match range {
+                None => array.element.clone(),
+                Some(_) => Ty::Array(Arc::new(ArrayTy {
+                    left: 0,
+                    right: count as i64 - 1,
+                    element: array.element.clone(),
+                })),
+            };
+            Ok(Selected {
+                ty,
+                part: Part::Elements {
+                    first,
+                    count,
+                    slice: range.is_some(),
+                },
+            })
+        }
+        _ => unreachable!("the bounds are a packed or an unpacked array's"),
+    }
+}
+
 /// A slice of `count` elements of type `element`, indexed from 0.
 fn slice(element: &Packed, count: u64) -> Packed {
     let width = (u64::from(element.width) * count) as u32;
@@ -432,7 +438,7 @@ fn slice(element: &Packed, count: u64) -> Packed {
 /// What `selected` takes of `value`. An index outside an unpacked array
 /// reads the value its element type starts with, and one with an unknown
 /// bit reads `x`.
-fn take(value: Value, selected: &Selected) -> Value {
+pub fn take(value: Value, selected: &Selected) -> Value {
     match (value, selected.part) {
         (Value::Bits(bits), Part::Bits { offset, width }) => {
             let signed = matches!(&selected.ty, Ty::Packed(packed) if packed.signed);
@@ -474,7 +480,7 @@ fn take(value: Value, selected: &Selected) -> Value {
 }
 
 /// Writes `value` to the part of `slot` that `steps` lead to.
-fn put(slot: &mut Value, steps: &[Step], value: Value) {
+pub fn put(slot: &mut Value, steps: &[Step], value: Value) {
     let Some((step, rest)) = steps.split_first() else {
         *slot = value;
         return;
@@ -489,19 +495,13 @@ fn put(slot: &mut Value, steps: &[Step], value: Value) {
             }
         }
         (Step::Element(index), Value::Array(values)) => {
-            let mut values = values.to_vec();
-            if let Some(element) = usize::try_from(index)
-                .ok()
-                .and_then(|index| values.get_mut(index))
-            {
-                put(element, rest, value);
+            let index = usize::try_from(index).ok();
+            if let Some(index) = index.filter(|&index| index < values.len()) {
+                put(&mut Arc::make_mut(values)[index], rest, value);
             }
-            *slot = Value::Array(values.into());
         }
         (Step::Member(index), Value::Struct(values)) => {
-            let mut values = values.to_vec();
-            put(&mut values[index], rest, value);
-            *slot = Value::Struct(values.into());
+            put(&mut Arc::make_mut(values)[index], rest, value);
         }
         _ => *slot = value::derived([&*slot, &value], Reason::Invalid),
     }
