@@ -202,6 +202,29 @@ for module in design["modules"]:
 
 A node's `reads` and `writes` name the bits of each signal from `low` up. Both `low` and `width` are `null` where only running the design decides which bits an index picks, and `certain` is `false` where `astli` assumes the use rather than knows it. An opaque node or connection gives its `cause`.
 
+### The flip-flops of each instance
+
+`astli elab --stats` counts the flip-flops and latches of each instance, with all that is below it. `--depth` shows only so many levels below the top:
+
+```console
+$ astli elab --stats --depth 2 -f src.f --top serial_link_synth -D SYNTHESIS
+                                                              flip-flops  in arrays  latches
+serial_link_synth                                                  2,490      1,798        0
+  i_slink: slink                                                   2,490      1,798        0
+    i_serial_link_data_link: slink_link_layer                      1,040        896        0
+    gen_phy_channels[0].i_slink_phys_layer: slink_phys_layer         619        512        0
+    gen_reg_cdc.i_cdc_cfg: apb_cdc                                   484        210        0
+    i_serial_link_protocol: slink_prot_layer                         202        180        0
+    i_serial_link_reg: slink_reg                                     144          0        0
+    (its own)                                                          1          0        0
+```
+
+- **In arrays** are the flip-flops of registers that are written by rows at an index that is not constant, such as the storage of most FIFOs. A synthesis tool may use a memory for them instead. A register file that compares the index with each word's number is not one.
+- Instances of the same module with the same parameters whose names differ only in an index share a line, which counts them all, and the lines below it are those of one of them. An instance with no flip-flops and no latches is not shown.
+- **(its own)** is what the module holds outside its instances.
+
+The counts are of the source, before a synthesis tool optimizes it. What nothing in its module reads is left out, and so is what only an assertion or a `$display` reads, since synthesis removes it. What `astli` can't count, such as an instance of an `extern module`, is listed in a warning.
+
 ### The design as plain Verilog
 
 `astli elab --verilog` writes that hardware as Verilog-2005, for a tool that reads less SystemVerilog than `astli` does, such as Yosys or Icarus Verilog:
@@ -222,4 +245,4 @@ Every type, parameter, interface, generate block, loop, and function is worked o
 A module that holds something `astli` can't turn into hardware is not written, nor one with an instance of a module no file declares. Each cause is an error, and the run fails, though the other modules are still written. `-D SYNTHESIS` leaves out code a project guards for simulation. An `initial` that sets a signal, as with `$readmemh`, and a variable's initial value are left out with a warning.
 
 !!! warning "A preview"
-    `astli elab` is a preview: what it writes, the tree, the JSON, the graph and the Verilog alike, may change in any release. Each run says so in a note, which `-q` leaves out.
+    `astli elab` is a preview: what it writes, the tree, the JSON, the graph, the counts and the Verilog alike, may change in any release. Each run says so in a note, which `-q` leaves out.

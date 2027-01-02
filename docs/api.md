@@ -565,6 +565,7 @@ let modules = Modules::new(&elaboration, &built);
 let found = modules.each(|module| check(&module));  // in parallel, each dropped once read
 let mut module = modules.lower(id);                 // or one, when it is wanted
 modules.settle_resets(&mut module);                 // to the constants every instance gives its inputs
+module.state().flops;                               // the bits it holds in registers that hardware reads
 module[port.signal].name;                           // `gen_lane[0].valid`, `bus.valid`
 for node in &module.nodes { /* node.kind, node.uses.writes, node.source */ }
 ```

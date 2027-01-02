@@ -111,7 +111,7 @@ impl<'a> Modules<'a> {
     }
 
     /// The module of each top.
-    pub(crate) fn tops(&self) -> Vec<ModuleId> {
+    pub fn tops(&self) -> Vec<ModuleId> {
         let tops = self.built.tops().iter();
         tops.filter_map(|&top| self.of_body(top)).collect()
     }

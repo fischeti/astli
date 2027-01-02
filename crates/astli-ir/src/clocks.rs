@@ -10,8 +10,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use crate::crossings::{Known, Marks, RegisterId};
 use crate::follow::{Fixed, How, behind, copied, fixed, overlap};
 use crate::{
-    Bits, Connection, Direction, Edge, Instance, Link, Module, ModuleId, Modules, Node, NodeKind,
-    Of, Op, Part, SignalId, ValueId,
+    Bits, Connection, Direction, Edge, Link, Module, ModuleId, Modules, Node, NodeKind, Of, Op,
+    Part, SignalId, ValueId,
 };
 
 /// An instance the tops build, by its place in a [`Clocks`]: each top, and
@@ -165,7 +165,7 @@ impl Clocks {
         let mut children = Vec::new();
         for place in 0..self.module(at).instances.len() {
             let instance = &self.module(at).instances[place];
-            let known = match (&instance.of, count(instance)) {
+            let known = match (&instance.of, instance.count()) {
                 (&Of::Module(id), Some(count)) if !self.within(at, id) => Some((id, count)),
                 _ => None,
             };
@@ -223,7 +223,9 @@ impl Clocks {
         place: usize,
     ) -> impl ExactSizeIterator<Item = InstanceId> + use<> {
         let elements = self.placed[at.index()].children[place].map(|first| {
-            let count = count(&self.module(at).instances[place]).expect("it is placed");
+            let count = self.module(at).instances[place]
+                .count()
+                .expect("it is placed");
             first.0..first.0 + count as u32
         });
         elements.unwrap_or(0..0).map(InstanceId)
@@ -315,7 +317,7 @@ impl Clocks {
             };
             let (module, inner) = (self.module(parent), self.module(at));
             let instance = &module.instances[of.0];
-            let count = count(instance).expect("it is placed");
+            let count = instance.count().expect("it is placed");
             for connection in &instance.connections {
                 if let Link::In(value) = connection.link
                     && module[value].width == count
@@ -483,15 +485,6 @@ fn drivers(module: &Module) -> Vec<Vec<Driver>> {
         }
     }
     found
-}
-
-/// How many elements `instance` has, one if it is no array.
-pub(crate) fn count(instance: &Instance) -> Option<u64> {
-    let dims = instance.dims.as_ref()?.iter();
-    Some(
-        dims.map(|(left, right)| left.abs_diff(*right) + 1)
-            .product(),
-    )
 }
 
 fn width(module: &Module, signal: SignalId) -> u64 {
@@ -702,7 +695,7 @@ impl<'c> Walk<'c> {
             return;
         };
         let among_all = || {
-            let count = count(instance).expect("it is placed");
+            let count = instance.count().expect("it is placed");
             let width = port.width().expect("what is lowered has a width");
             moved(bits.clone(), 0, (count - 1 - of.1) * width)
         };
@@ -739,7 +732,7 @@ impl<'c> Walk<'c> {
         if trusted || !clocks.drives(first, port) {
             return Vec::new();
         }
-        let count = count(instance).expect("it is placed");
+        let count = instance.count().expect("it is placed");
         let element = |element: u64| InstanceId(first.0 + element as u32);
         let mut driven = Vec::new();
         let Link::Out(parts) = &connection.link else {

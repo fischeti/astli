@@ -94,6 +94,7 @@ astli check --top soc_top    # elaborate from a top and check what it reaches
 astli elab --top soc_top     # print the instance tree, with parameters (a preview)
 astli elab --top soc_top --json   # the design as JSON: bodies, parameters, ports, connections
 astli elab --top soc_top --ir --json   # the hardware as JSON: registers with clock and reset, drivers, instances
+astli elab --top soc_top --stats --depth 2   # flip-flops and latches of each instance, from the source
 astli elab --top soc_top --verilog   # the design as plain Verilog-2005, for a tool such as Yosys
 astli check --top tb_fifo -G Depth=8   # with a top's parameter set
 ```

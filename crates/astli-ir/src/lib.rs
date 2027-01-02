@@ -85,6 +85,7 @@ mod held;
 mod lower;
 mod process;
 mod scopes;
+mod state;
 mod uses;
 mod value;
 mod verilog;
@@ -99,6 +100,7 @@ pub use check::{INITIAL_VALUE_ONLY, NOT_SYNTHESIZABLE, check};
 pub use clocks::{Clocks, InstanceId, Made, Nets, Origin, Reach, Register};
 pub use crossings::{Crossing, Hazard, Known, RegisterId};
 pub use lower::Modules;
+pub use state::State;
 pub use value::{Arm, Binary, Op, Value, ValueId};
 pub use verilog::{NOT_PRINTED, Printer, Verilog};
 
@@ -439,6 +441,18 @@ pub struct Instance {
     /// Where it stands, from its name to the end of its connections.
     pub source: Source,
     pub connections: Vec<Connection>,
+}
+
+impl Instance {
+    /// How many elements it has, one if it is no array; `None` where that is
+    /// not known.
+    pub fn count(&self) -> Option<u64> {
+        let dims = self.dims.as_ref()?.iter();
+        Some(
+            dims.map(|(left, right)| left.abs_diff(*right) + 1)
+                .product(),
+        )
+    }
 }
 
 /// What an instance is of.

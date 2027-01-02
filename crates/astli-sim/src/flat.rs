@@ -211,15 +211,9 @@ fn units(modules: &[Module], top: ModuleId, least: u64, not: &FxHashSet<ModuleId
 /// The modules in one, and how many of each there are in an array.
 fn below(module: &Module) -> impl Iterator<Item = (ModuleId, u64)> {
     module.instances.iter().filter_map(|it| match it.of {
-        Of::Module(id) => Some((id, count(it))),
+        Of::Module(id) => Some((id, it.count().unwrap_or(1))),
         Of::Unknown(_) => None,
     })
-}
-
-fn count(of: &astli_ir::Instance) -> u64 {
-    let dims = of.dims.iter().flatten();
-    dims.map(|(left, right)| left.abs_diff(*right) + 1)
-        .product()
 }
 
 /// What drives a signal.
@@ -425,7 +419,7 @@ impl<'m> Flat<'m> {
         for (place, instance) in module.instances.iter().enumerate() {
             let mut children = Vec::new();
             if let Of::Module(of) = instance.of {
-                let each = 0..count(instance);
+                let each = 0..instance.count().unwrap_or(1);
                 children.extend(each.map(|element| self.below(of, (at, place, element), unit)));
             }
             self.instances[at].children.push(children);
