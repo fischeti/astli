@@ -236,7 +236,7 @@ pub(super) fn actual<T: Tokens>(parser: &mut Parser<T>) -> Option<Completed> {
 /// Parses a sequence or property whose operators bind at least as tightly as
 /// `min`.
 fn property<T: Tokens>(parser: &mut Parser<T>, min: u8) -> Option<Completed> {
-    let mut lhs = unary(parser)?;
+    let mut lhs = unary(parser, min)?;
     loop {
         let kind = parser.kind(0);
         let Some((left, right)) = binding(kind) else {
@@ -268,8 +268,11 @@ fn property<T: Tokens>(parser: &mut Parser<T>, min: u8) -> Option<Completed> {
 }
 
 /// Parses an operand, with the prefix operators before it and the
-/// repetitions after it.
-fn unary<T: Tokens>(parser: &mut Parser<T>) -> Option<Completed> {
+/// repetitions after it. `min` is the binding power of what the operand is
+/// in: a clock takes the operators that bind as tightly, so `a ##1 @(c) b |-> d`
+/// is `(a ##1 @(c) b) |-> d`, and one that starts a property, with `min` 0,
+/// takes all of it.
+fn unary<T: Tokens>(parser: &mut Parser<T>, min: u8) -> Option<Completed> {
     if parser.too_deep() {
         return super::verbatim::too_deep_operand(parser);
     }
@@ -309,7 +312,7 @@ fn unary<T: Tokens>(parser: &mut Parser<T>) -> Option<Completed> {
         CASE_KW => case_arms(parser).then_some(PROPERTY_CASE),
         AT => {
             timing_control(parser);
-            property(parser, 0).map(|_| CLOCKED_PROPERTY)
+            property(parser, min).map(|_| CLOCKED_PROPERTY)
         }
         HASH_HASH => {
             cycle_delay(parser);
