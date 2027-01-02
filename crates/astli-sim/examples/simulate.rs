@@ -37,6 +37,9 @@ use rayon::prelude::*;
 /// fast after them as after all of it.
 const RECORDED: u32 = 50_000;
 
+/// For how many cycles a design with random inputs is in reset.
+const RESET: u32 = 20;
+
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let all = args.len();
@@ -169,8 +172,13 @@ fn run_random(simulator: &mut Simulator, cycles: u32) {
     };
     let ports = simulator.ports().to_vec();
     let begun = Instant::now();
-    for _ in 0..cycles {
+    for cycle in 0..cycles {
         for (at, port) in ports.iter().enumerate().filter(|(_, it)| it.input) {
+            if port.width == 1 && port.name.contains("rst") {
+                let is_high = port.name.contains('n') == (cycle >= RESET);
+                simulator.set(at, &Bits::from_u64(1, false, is_high.into()));
+                continue;
+            }
             let words: Vec<u64> = (0..port.width).step_by(64).map(|_| next()).collect();
             simulator.set(at, &Bits::from_words(port.width, &words));
         }

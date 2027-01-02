@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::activity::Activity;
+use crate::code::Task;
 use crate::cut::{self, CHUNK, Part};
 use crate::flat::{Held, Kind, Unit};
 use crate::graph::{Id, Op, StateId};
@@ -140,6 +141,7 @@ impl<'d> Plan<'d> {
         unit: &'d Unit,
         children: &[&Plan],
         activity: Option<&Activity>,
+        may_always: bool,
         keep_all: bool,
         read: &[Id],
         is_top: bool,
@@ -206,7 +208,7 @@ impl<'d> Plan<'d> {
                     continue;
                 }
                 let values: Vec<Id> = values(run).collect();
-                for function in cut::functions(graph, &values, activity) {
+                for function in cut::functions(graph, &values, activity, may_always) {
                     let step = Step::Compute(plan.functions.len());
                     plan.classes[class].steps.push(step);
                     plan.functions.push(function);
@@ -675,6 +677,25 @@ impl<'d> Plan<'d> {
             .map(|it| (self.looked[it] as usize / 8, 2));
         let drawn = self.drawn().map(|(at, width, _)| (at, words(width)));
         states.chain(looked).chain(drawn)
+    }
+
+    /// Which of the words that `task` is given is 0 where it has nothing to do,
+    /// if there is one that says so.
+    pub fn flags_of(&self, task: &Task) -> Option<usize> {
+        match *task {
+            Task::Compute(at) => (self.functions[at].iter().all(|it| !it.always)).then_some(at),
+            Task::Take(child) => {
+                let is_second = |kind: &Kind| matches!(*kind, Kind::Output { child: of, output } if of == child && output >= 64);
+                let mut states = self.unit.states.iter();
+                let is_one = !states.any(|it| is_second(&it.kind));
+                is_one.then_some((self.children[child] + self.told[child]) as usize / 8)
+            }
+            Task::Load(group) if group.registers.len() <= 64 => {
+                let (at, _) = self.due(group.registers[0]).expect("it has a flag");
+                Some(at as usize / 8)
+            }
+            _ => None,
+        }
     }
 
     /// Where a value is that holds what it did when nothing it reads changes.

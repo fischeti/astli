@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Runs three designs in the simulator and in Verilator.
+"""Runs four designs in the simulator and in Verilator.
 
 They are two cores of `rtl-bench`, CV32E40P and CVA6, that run CoreMark from a
-memory beside them, and serial_link with its pins looped back, all in a bench
-from `sim-bench/`. Verilator and the simulator's C are compiled by the same
-compiler, with `-march=native`. Each has to take the same number of cycles and
-end with the same sum over what it has written, or this exits 1.
+memory beside them, a Snitch cluster whose nine cores run a loop, and
+serial_link with its pins looped back, all in a bench from `sim-bench/`.
+Verilator and the simulator's C are compiled by the same compiler, with
+`-march=native`. Each has to take the same number of cycles and end with the
+same sum over what it has written, or this exits 1.
 
     scripts/fetch-corpus.sh --rtl-bench
     scripts/sim-bench.py [--cc clang] [-k cva6]
@@ -45,11 +46,22 @@ DESIGNS = {
         ["--target=riscv64", "-march=rv64imac_zicsr", "-mabi=lp64"],
         0x8000_0000,
     ),
+    # Nine cores beside a memory that they share.
+    "snitch_cluster": (
+        ["cva6_sram.sv", "snitch_cluster.sv"],
+        ["tc_sram_stubs.sv"],
+        ["--target=riscv32", "-march=rv32imafd_zicsr", "-mabi=ilp32d"],
+        0,
+    ),
     # Its clocks make others, and it runs no program.
     "serial_link": (["serial_link.sv"], [], None, 0),
 }
 # Four of it beside each other, as designs with many cores are.
 DESIGNS["cva6-x4"] = DESIGNS["cva6"]
+
+# What these do for a simulation only is to write a trace of each instruction,
+# which would take longer than the cluster does.
+TRACED = {"snitch.sv", "snitch_cc.sv"}
 
 
 def main() -> int:
@@ -70,12 +82,12 @@ def main() -> int:
             continue
         dir = WORK / core
         dir.mkdir(exist_ok=True)
-        program = compile_program(dir, flags, origin)
-        filelist = dir / "bench.f"
         design, _, copies = core.partition("-")
+        program = compile_program(dir, design, flags, origin)
+        filelist = dir / "bench.f"
         top = "four" if copies else "bench"
         wrapper = wrapper + ["four.sv"] * bool(copies)
-        filelist.write_text(whole_filelist(design, wrapper, without))
+        filelist.write_text(whole_filelist(dir, design, wrapper, without))
 
         results = verilator(dir, filelist, top, program, args.cc)
         results += astli(simulate, dir, filelist, top, program, args.cc)
@@ -101,10 +113,17 @@ def run(command: list, **options) -> str:
     return done.stdout
 
 
-def compile_program(dir: Path, flags: list[str] | None, origin: int) -> Path:
-    program = dir / "coremark.bin"
+def compile_program(
+    dir: Path, design: str, flags: list[str] | None, origin: int
+) -> Path:
+    program = dir / "program.bin"
     if flags is None:
         program.write_bytes(b"")
+        return program
+    compiler = ["clang", *flags, "-nostdlib", "-fuse-ld=lld", "-Wl,--oformat=binary"]
+    own = BENCH / f"{design}.S"
+    if own.exists():
+        run([*compiler, f"-Wl,-Ttext={origin}", own, "-o", program])
         return program
     source = WORK / "coremark"
     if not source.exists():
@@ -113,18 +132,17 @@ def compile_program(dir: Path, flags: list[str] | None, origin: int) -> Path:
         run(["git", "checkout", "-q", "FETCH_HEAD"], cwd=source)
     parts = ["list_join", "main", "matrix", "state", "util"]
     run(
-        ["clang", *flags, "-mcmodel=medany", "-O2", "-w"]
-        + ["-ffreestanding", "-fno-builtin", "-nostdlib", "-fuse-ld=lld"]
+        [*compiler, "-mcmodel=medany", "-O2", "-w", "-ffreestanding", "-fno-builtin"]
         + ["-DITERATIONS=1", "-DPERFORMANCE_RUN=1", f"-I{BENCH}", f"-I{source}"]
         + [f"-Wl,-T,{BENCH / 'link.ld'},--defsym=origin={origin}"]
-        + ["-Wl,--oformat=binary", BENCH / "start.S", BENCH / "core_portme.c"]
+        + [BENCH / "start.S", BENCH / "core_portme.c"]
         + [source / f"core_{part}.c" for part in parts]
         + ["-o", program]
     )
     return program
 
 
-def whole_filelist(core: str, wrapper: list[str], without: list[str]) -> str:
+def whole_filelist(dir: Path, core: str, wrapper: list[str], without: list[str]) -> str:
     variant = ROOT / f"rtl-bench/designs/{core}/variants/default"
     # Verilator defines it, and the simulator has to read the same text.
     lines = ["+define+VERILATOR=1"]
@@ -133,6 +151,12 @@ def whole_filelist(core: str, wrapper: list[str], without: list[str]) -> str:
         path = line.removeprefix(prefix)
         if path.startswith("+"):
             lines.append(line)
+        elif Path(path).name in TRACED:
+            text = (variant / path).read_text()
+            off = r"// pragma translate_off.*?// pragma translate_on"
+            file = dir / Path(path).name
+            file.write_text(re.sub(off, "", text, flags=re.DOTALL))
+            lines.append(str(file))
         elif Path(path).name not in without:
             lines.append(f"{prefix}{(variant / path).resolve()}")
     lines += [str(BENCH / file) for file in wrapper]
