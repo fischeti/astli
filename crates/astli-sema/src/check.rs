@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::access::{Access, Accessed, Driver, Write};
 use crate::bind::Bound;
 use crate::built::{Built, Fate};
-use crate::design::{BindTarget, Design, FileId, SymbolRef};
+use crate::design::{BindTarget, Design, FileId, Filter, SymbolRef};
 use crate::elab::{ChildKind, Elaboration};
 use crate::hir::*;
 use crate::resolve::{Resolution, Searched};
@@ -106,7 +106,20 @@ pub fn check(elaboration: &Elaboration, file: FileId, built: Option<&Built>) -> 
         };
         let implicit = design.names(target).implicit();
         if !implicit.into_iter().any(|(_, it)| it.name.text == *name) {
-            found.push(diagnostics::undeclared_name(name, hir[id].span));
+            // What either file declares outside its definitions is not in
+            // sight, though other tools may take it.
+            let outside = [target, file].into_iter().any(|file| {
+                let found = design.lookup(file, design[file].root(), name, Filter::default());
+                matches!(found, Resolution::Declared(_))
+            });
+            let diagnostic = diagnostics::undeclared_name(name, hir[id].span);
+            found.push(match outside {
+                true => diagnostic.note(
+                    "a `bind` sees what its target declares and imports, not what a file does \
+                     outside its modules",
+                ),
+                false => diagnostic,
+            });
         }
     }
     // A compiler judges a member only in what it builds, so one in a

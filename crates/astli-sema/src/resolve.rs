@@ -394,7 +394,7 @@ impl<'d> Resolver<'d> {
             // What the target does not declare may be a net it declares
             // implicitly, so it is unknown rather than undeclared.
             Within::Target(file, scope) => {
-                let found = match self.design.lookup(file, scope, name, Filter::default()) {
+                let found = match self.in_target(file, scope, name) {
                     Resolution::Undeclared(_) => Resolution::UNRESOLVED,
                     found => found,
                 };
@@ -430,6 +430,16 @@ impl<'d> Resolver<'d> {
             (Resolution::Unknown(_), Some(symbol)) => (self.here(symbol), None),
             (found, _) => (found, None),
         }
+    }
+
+    /// What `name`, written in a `bind`, refers to in its target, the
+    /// definition of `file` whose scope is `scope`.
+    fn in_target(&self, file: FileId, scope: ScopeId, name: &str) -> Resolution {
+        let filter = Filter {
+            bound: true,
+            ..Filter::default()
+        };
+        self.design.lookup(file, scope, name, filter)
     }
 
     /// The innermost declaration of `name` in `scope` or around it that
@@ -1194,8 +1204,7 @@ impl<'d> Resolver<'d> {
             ExprKind::Name(name) if place == Place::Value => {
                 let (found, below) = self.find(scope, name, true);
                 if let Within::Target(file, target) = self.within
-                    && let Resolution::Undeclared(_) =
-                        self.design.lookup(file, target, name, Filter::default())
+                    && let Resolution::Undeclared(_) = self.in_target(file, target, name)
                     && !(self.connected && allows_implicit(&self.design[file], target))
                 {
                     self.names.bound.push((expr, file));
@@ -1211,6 +1220,17 @@ impl<'d> Resolver<'d> {
                     Resolution::Undeclared(_) => Resolution::UNRESOLVED,
                     found => found,
                 };
+                // It may be a name up the instance tree, or a struct's
+                // member, but not where the target's file declares it: that is
+                // what was meant, and a `bind` does not see it.
+                if let Within::Target(file, target) = self.within
+                    && place != Place::Key
+                    && let Resolution::Undeclared(_) = self.in_target(file, target, name)
+                    && let Resolution::Declared(_) =
+                        (self.design).lookup(file, target, name, Filter::default())
+                {
+                    self.names.bound.push((expr, file));
+                }
                 self.ambiguous(scope, expr, name, found);
                 self.names.exprs[expr.index()] = Some(found);
             }

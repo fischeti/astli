@@ -1,0 +1,5 @@
+29:22: error[undeclared-name] `Width` is not declared
+30:22: error[undeclared-name] `Busy` is not declared
+31:22: error[undeclared-name] `Config` is not declared
+32:22: error[undeclared-name] `twice` is not declared
+33:22: error[undeclared-name] `Imported` is not declared
