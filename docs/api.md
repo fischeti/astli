@@ -601,6 +601,17 @@ for (file, diagnostic) in astli_ir::check(&elaboration, &built, &[top]) {
 is checked with; a reader that wants to know of one node or link reads why it
 is `Opaque` instead.
 
+```rust
+let names = modules.names(id);                   // what the names in a module stand for
+for scope in names.scopes() { names.typed(scope) }  // (&Walked, &TypedBody), a generate block's its own
+names.signal(scope, file, expr);                 // Option<SignalId>, of the lowered module
+```
+
+`Names` is for who runs what is not hardware, as the simulator does a
+testbench: it joins a typed body to the signals of the module lowered from
+it. The operators, selects and conversions such a reader needs of a `Value`
+are in `astli_sema::ops`, the ones a constant is evaluated with.
+
 Printing gives an error for each thing in the module that is not lowered,
 the one `check` gives below a synthesized top where it has one, so a module
 is printed whole or not at all.

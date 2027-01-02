@@ -84,6 +84,7 @@ mod follow;
 mod frames;
 mod held;
 mod lower;
+mod names;
 mod process;
 mod scopes;
 mod state;
@@ -102,6 +103,7 @@ pub use clocks::{Clocks, InstanceId, Made, Nets, Origin, Reach, Register};
 pub use crossings::{Crossing, Hazard, Known, RegisterId};
 pub use diff::{Change, Compared, Kind, Version, diff};
 pub use lower::Modules;
+pub use names::{Called, Names};
 pub use state::State;
 pub use value::{Arm, Binary, Op, Value, ValueId};
 pub use verilog::{NOT_PRINTED, Printer, Verilog};
@@ -437,6 +439,8 @@ pub struct Instance {
     /// Its name in the module, through the generate blocks it stands in.
     pub name: Box<str>,
     pub symbol: SymbolRef,
+    /// Whether a `bind` adds it.
+    pub is_bound: bool,
     pub of: Of,
     /// An array's dimensions; `None` where one is not known.
     pub dims: Option<Vec<(i64, i64)>>,

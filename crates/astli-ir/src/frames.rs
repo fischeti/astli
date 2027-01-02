@@ -65,6 +65,12 @@ impl<'a> Frames<'a> {
         (walked, typed)
     }
 
+    /// The typed body of the scope `at`, kept.
+    pub fn kept(&self, scopes: &Scopes, at: At) -> (&Walked<'a>, &TypedBody) {
+        let (walked, typed) = self.own[at].get_or_init(|| self.typed(scopes, at));
+        (walked, typed)
+    }
+
     /// The function or task `symbol` as `at` sees it, and what it stands in:
     /// `None` for one of a class or of another module.
     pub fn subroutine(
@@ -75,7 +81,7 @@ impl<'a> Frames<'a> {
     ) -> Option<(At, &Walked<'a>, &TypedBody, &Subroutine)> {
         let (at, walked, typed) = match scopes.declaring(at, symbol) {
             Some(at) => {
-                let (walked, typed) = self.own[at].get_or_init(|| self.typed(scopes, at));
+                let (walked, typed) = self.kept(scopes, at);
                 (at, walked, typed)
             }
             // Neither a package nor a file's top level names a signal, so
@@ -181,6 +187,11 @@ impl<'b, 'a> Body<'b, 'a> {
             Vec::new(),
             true,
         ))
+    }
+
+    /// Whether the instance `symbol` is written in the body.
+    pub fn holds(&self, symbol: SymbolRef) -> bool {
+        symbol.file == self.typed.file() && self.instances.contains_key(&symbol.symbol)
     }
 
     /// What `symbol` connects to `port` of its definition, where it is an
