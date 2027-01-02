@@ -13,6 +13,7 @@ impl Display for Hir {
             hir: self,
             out: String::new(),
             depth: 0,
+            qualifiers: String::new(),
         };
         printer.members(self.root());
         f.write_str(&printer.out)
@@ -27,6 +28,7 @@ impl Hir {
             hir: self,
             out: String::new(),
             depth: 0,
+            qualifiers: String::new(),
         };
         printer.expr(expr)
     }
@@ -36,6 +38,8 @@ struct Printer<'a> {
     hir: &'a Hir,
     out: String,
     depth: usize,
+    /// The qualifiers of the member whose line is next.
+    qualifiers: String,
 }
 
 impl Printer<'_> {
@@ -43,7 +47,8 @@ impl Printer<'_> {
         for _ in 0..self.depth {
             self.out.push_str("  ");
         }
-        writeln!(self.out, "{text}").unwrap();
+        let qualifiers = std::mem::take(&mut self.qualifiers);
+        writeln!(self.out, "{qualifiers}{text}").unwrap();
     }
 
     fn nested(&mut self, body: impl FnOnce(&mut Self)) {
@@ -188,6 +193,13 @@ impl Printer<'_> {
         self.attributes(Attributed::Symbol(id));
         let symbol = &hir[id];
         let name = &symbol.name.text;
+        let class = hir[symbol.scope].owner.map(|owner| &hir[owner].kind);
+        if let Some(SymbolKind::Class(class)) = class {
+            let written = class.qualifiers.iter().filter(|(member, _)| *member == id);
+            self.qualifiers = written
+                .map(|(_, it)| format!("{} ", spelling(*it)))
+                .collect();
+        }
         match &symbol.kind {
             SymbolKind::Definition {
                 keyword: kw,

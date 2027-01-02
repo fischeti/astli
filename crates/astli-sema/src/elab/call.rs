@@ -64,7 +64,7 @@ impl Elaboration {
         match &hir[callee].kind {
             ExprKind::System(name) => self.system_type(cx, name, args),
             ExprKind::Name(_) | ExprKind::Scoped { .. } => match self.function(cx, callee) {
-                Some(at) => self.type_in(cx, at),
+                Some(at) => self.type_in(self.through_class(cx, callee, at), at),
                 None => match self.resolution(cx, callee) {
                     Some(Resolution::Declared(at)) => self.let_type(cx, at, args),
                     _ => Ty::unknown(self.unresolved(cx, callee)),
@@ -74,9 +74,9 @@ impl Elaboration {
             // one of those every array, string and enum has.
             ExprKind::Member { base, name } => match self.self_type(cx, *base) {
                 Ty::Interface(interface) => self.interface_member(&interface, &name.text),
-                base_ty => match self.function(cx, callee) {
-                    Some(at) => self.type_in(cx, at),
-                    None => match self.iterator_index(cx, *base, &name.text, args) {
+                base_ty => match self.member_of(cx, callee, &base_ty) {
+                    Some((cx, at)) if self.is_function(at) => self.type_in(cx, at),
+                    _ => match self.iterator_index(cx, *base, &name.text, args) {
                         Some(index) => index,
                         None => method_type(&base_ty, &name.text, None),
                     },
@@ -237,7 +237,10 @@ impl Elaboration {
         match &hir[callee].kind {
             ExprKind::System(name) => Ok(self.system(cx, name, args)),
             ExprKind::Name(_) | ExprKind::Scoped { .. } => match self.function(cx, callee) {
-                Some(at) => self.run(cx, at, args),
+                Some(at) => {
+                    let owner = self.owner(self.through_class(cx, callee, at), at);
+                    self.run(cx, at, owner.ok_or_else(|| self.foreign(at))?, args)
+                }
                 None => Err(match self.resolution(cx, callee) {
                     Some(Resolution::Declared(at)) => self.uncallable(at),
                     _ => self.unresolved(cx, callee),
@@ -524,16 +527,20 @@ impl Elaboration {
 
     /// The function `callee` names.
     fn function(&self, cx: Cx, callee: ExprId) -> Option<SymbolRef> {
-        let Some(Resolution::Declared(at)) = self.resolution(cx, callee) else {
-            return None;
-        };
-        match self.design.symbol(at).kind {
+        match self.resolution(cx, callee) {
+            Some(Resolution::Declared(at)) if self.is_function(at) => Some(at),
+            _ => None,
+        }
+    }
+
+    fn is_function(&self, at: SymbolRef) -> bool {
+        matches!(
+            self.design.symbol(at).kind,
             SymbolKind::Subroutine {
                 keyword: FUNCTION_KW,
                 ..
-            } => Some(at),
-            _ => None,
-        }
+            }
+        )
     }
 
     // ------------------------------------------------------ system functions
@@ -664,10 +671,10 @@ impl Elaboration {
 
     // ---------------------------------------------------- constant functions
 
-    /// Runs the function at `at`, its arguments `args` evaluated in `cx`,
-    /// and gives what it returns; why not, if a constant function may not do
-    /// what it does or sema cannot run it.
-    fn run(&self, cx: Cx, at: SymbolRef, args: &[Arg]) -> Result<Value, Reason> {
+    /// Runs the function at `at`, which `owner` declares, its arguments
+    /// `args` evaluated in `cx`, and gives what it returns; why not, if a
+    /// constant function may not do what it does or sema cannot run it.
+    fn run(&self, cx: Cx, at: SymbolRef, owner: BodyId, args: &[Arg]) -> Result<Value, Reason> {
         let hir = &self.design[at.file];
         let SymbolKind::Subroutine {
             scope,
@@ -683,9 +690,6 @@ impl Elaboration {
         if *prototype {
             return Err(Reason::Runtime);
         }
-        let Some(owner) = self.owner(cx, at) else {
-            return Err(self.foreign(at));
-        };
         if DEPTH.get() >= MAX_DEPTH {
             // Nor may its callers go on: with two calls in each, they would
             // soon be here again, until the budget is spent.

@@ -503,7 +503,8 @@ pub enum ExprKind {
     },
     Call {
         callee: ExprId,
-        /// The subroutine it calls, where sema resolves one.
+        /// The subroutine it calls, where sema resolves one: for `new`, the
+        /// constructor of the class it has.
         subroutine: Option<SymbolRef>,
         args: Vec<Argument>,
     },
@@ -891,6 +892,7 @@ fn transparent(hir: &Hir, expr: hir::ExprId, ty: &Ty) -> bool {
         hir::ExprKind::Pattern { ty: None, .. } => true,
         // So does `new[n]`, an array of the type it is given to.
         _ if matches!(ty, Ty::Dynamic(_)) && hir.new_array(expr).is_some() => true,
+        _ if matches!(ty, Ty::Class(_)) && hir.constructs(expr).is_some() => true,
         // Given to an unpacked array, each part fills an element.
         hir::ExprKind::Concat(_) => matches!(ty, Ty::Array(_) | Ty::Dynamic(_)),
         _ => false,
@@ -1612,7 +1614,7 @@ impl Builder<'_> {
     ) -> ExprId {
         let hir = self.hir;
         let expr = context.expr;
-        let kind = self.kind(expr, operands);
+        let kind = self.kind(expr, operands, &context.ty);
         // A hierarchical name's base names a scope, not a value of the
         // name's.
         if let ExprKind::Name(_) = kind {
@@ -1666,11 +1668,11 @@ impl Builder<'_> {
         ExprId(self.exprs.len() as u32 - 1)
     }
 
-    /// What `expr` is, from its operands. Where the walk did not give an
-    /// operand, as it gives none of what has no value, the operands it did
-    /// give stand by themselves.
-    fn kind(&mut self, expr: hir::ExprId, operands: &[(hir::ExprId, ExprId)]) -> ExprKind {
-        (self.operator(expr, operands))
+    /// What `expr`, evaluated at `ty`, is, from its operands. Where the walk
+    /// did not give an operand, as it gives none of what has no value, the
+    /// operands it did give stand by themselves.
+    fn kind(&mut self, expr: hir::ExprId, operands: &[(hir::ExprId, ExprId)], ty: &Ty) -> ExprKind {
+        (self.operator(expr, operands, ty))
             .unwrap_or_else(|| ExprKind::Other(operands.iter().map(|it| it.1).collect()))
     }
 
@@ -1687,6 +1689,7 @@ impl Builder<'_> {
         &mut self,
         expr: hir::ExprId,
         operands: &[(hir::ExprId, ExprId)],
+        ty: &Ty,
     ) -> Option<ExprKind> {
         let hir = self.hir;
         let find = |hir: hir::ExprId| operands.iter().find(|(it, _)| *it == hir).map(|it| it.1);
@@ -1768,7 +1771,12 @@ impl Builder<'_> {
             }
             hir::ExprKind::Call { callee, args } => {
                 let typed = find(*callee)?;
-                let subroutine = self.subroutine(*callee);
+                let subroutine = match ty {
+                    Ty::Class(class) if hir.constructs(expr).is_some() => {
+                        self.elaboration.design().constructor(class.class)
+                    }
+                    _ => self.subroutine(*callee),
+                };
                 let formals = subroutine.map_or_else(Vec::new, |it| self.formals_of(it, args));
                 let args = (args.iter())
                     .filter_map(|arg| match arg {

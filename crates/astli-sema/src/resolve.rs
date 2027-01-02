@@ -118,6 +118,8 @@ pub struct Names {
     /// first is numbered `first_implicit`, after the HIR's symbols.
     implicit: Vec<Symbol>,
     first_implicit: u32,
+    /// Each name of a class with parameters that stands in the class.
+    own_classes: FxHashSet<ExprId>,
 }
 
 impl Names {
@@ -192,6 +194,11 @@ impl Names {
     /// of the target, whose implicit nets it may be.
     pub(crate) fn bound(&self) -> &[(ExprId, FileId)] {
         &self.bound
+    }
+
+    /// Whether `expr` names a class with parameters from inside it.
+    pub(crate) fn is_own_class(&self, expr: ExprId) -> bool {
+        self.own_classes.contains(&expr)
     }
 
     /// The nets names of the file declare by their use, each a symbol of
@@ -344,6 +351,7 @@ impl<'d> Resolver<'d> {
                 bound: Vec::new(),
                 implicit: Vec::new(),
                 first_implicit: hir.symbols.len() as u32,
+                own_classes: FxHashSet::default(),
             },
         }
     }
@@ -1337,6 +1345,26 @@ impl<'d> Resolver<'d> {
             }
             _ => hir.expr_children(expr, |child| self.child(scope, child)),
         }
+        if let ExprKind::Name(_) | ExprKind::Scoped { .. } = hir[expr].kind {
+            self.own_class(scope, expr);
+        }
+    }
+
+    /// Notes `expr`, a name resolved in `scope`, if it is that of a class
+    /// with parameters around it.
+    fn own_class(&mut self, scope: ScopeId, expr: ExprId) {
+        let Some(Resolution::Declared(at)) = self.names.expr(expr) else {
+            return;
+        };
+        if at.file == self.file
+            && !self.is_implicit(at)
+            && let SymbolKind::Class(class) = &self.hir[at.symbol].kind
+            && !class.parameters.is_empty()
+            && std::iter::successors(Some(scope), |&it| self.hir[it].parent)
+                .any(|it| it == class.scope)
+        {
+            self.names.own_classes.insert(expr);
+        }
     }
 
     fn child(&mut self, scope: ScopeId, child: Node) {
@@ -1600,6 +1628,7 @@ impl<'d> Resolver<'d> {
                 match (self.design.package(package), named) {
                     (_, Some(at)) => {
                         self.names.exprs[base.index()] = Some(found);
+                        self.own_class(scope, base);
                         self.class_member(at, &name.text)
                     }
                     (Some(at), _) if !class => {

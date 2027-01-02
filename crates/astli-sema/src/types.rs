@@ -50,6 +50,10 @@ pub enum Ty {
 pub struct ClassTy {
     pub name: Box<str>,
     pub class: SymbolRef,
+    /// The body its members are read in, one for each set of values its
+    /// parameters are given: `None` for a class with parameters where its
+    /// own declaration names it, which is every one of them.
+    pub body: Option<BodyId>,
 }
 
 /// An interface, by its definition and the parameters it is built with.
@@ -378,6 +382,7 @@ impl Ty {
                 keys && a.element.equivalent(&b.element)
             }
             (Ty::Interface(a), Ty::Interface(b)) => a.takes(b) || b.takes(a),
+            (Ty::Class(a), Ty::Class(b)) => a.class == b.class,
             (Ty::Unknown(_), _) | (_, Ty::Unknown(_)) => true,
             _ => self == other,
         }

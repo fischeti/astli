@@ -979,11 +979,28 @@ impl Lower<'_> {
             parameters,
             extends,
             implements,
+            qualifiers: Vec::new(),
         });
         let symbol = self.declare(scope, name, kind);
         self.hir.scopes[body.index()].owner = Some(symbol);
+        let mut qualifiers = Vec::new();
         for item in decl.items() {
+            let written: Vec<SyntaxKind> = (item.syntax().children_with_tokens())
+                .filter(|it| !it.kind().is_trivia())
+                .map_while(|it| it.as_token().map(|it| it.kind()))
+                .take_while(|it| !matches!(it, FUNCTION_KW | TASK_KW | CONSTRAINT_KW))
+                .filter(|it| it.is_keyword())
+                .collect();
+            let before = self.hir.scopes[body.index()].members.len();
             self.member(body, item);
+            for member in &self.hir.scopes[body.index()].members[before..] {
+                if let Member::Declare(member) = member {
+                    qualifiers.extend(written.iter().map(|&it| (*member, it)));
+                }
+            }
+        }
+        if let SymbolKind::Class(class) = &mut self.hir.symbols[symbol.index()].kind {
+            class.qualifiers = qualifiers;
         }
         self.includes(body, own_range(decl.syntax()));
         self.ports = outer_ports;

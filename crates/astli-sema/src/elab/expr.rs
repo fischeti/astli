@@ -46,12 +46,14 @@ impl Elaboration {
             // A `realtime`.
             ExprKind::Time { .. } => Ty::REAL,
             ExprKind::Keyword(NULL_KW) => Ty::Null,
+            ExprKind::Keyword(THIS_KW) => (self.this(cx))
+                .unwrap_or_else(|| Ty::unknown(self.unevaluated(cx, &hir[expr].kind))),
             // A system function called without parentheses, as `$time`.
             ExprKind::System(name) => self.system_type(cx, name, &[]),
             ExprKind::Name(_) | ExprKind::Scoped { .. } => match self.resolution(cx, expr) {
                 Some(Resolution::Declared(at)) => match self.design.symbol(at).kind {
                     SymbolKind::Let { .. } => self.let_type(cx, at, &[]),
-                    _ => self.type_in(cx, at),
+                    _ => self.type_in(self.through_class(cx, expr, at), at),
                 },
                 _ => Ty::unknown(self.unresolved(cx, expr)),
             },
@@ -152,8 +154,8 @@ impl Elaboration {
                 }
                 // A member of an object, `h.m` or `this.m`: what its class
                 // declares or inherits.
-                match self.resolution(cx, expr) {
-                    Some(Resolution::Declared(at)) if self.in_class(at) => self.type_in(cx, at),
+                match self.member_of(cx, expr, &base_ty) {
+                    Some((cx, at)) if self.in_class(at) => self.type_in(cx, at),
                     // A built-in method called without parentheses.
                     _ => match &base_ty {
                         Ty::Packed(Packed {
@@ -212,7 +214,7 @@ impl Elaboration {
             },
             // An untyped pattern takes the type of what it is assigned to.
             ExprKind::Pattern { ty: Some(ty), .. } => self.type_or_expr(cx, *ty),
-            ExprKind::Inside { .. } => Ty::LOGIC,
+            ExprKind::Inside { .. } | ExprKind::Dist { .. } => Ty::LOGIC,
             ExprKind::Assign { lhs, .. } => self.self_type(cx, *lhs),
             kind => Ty::unknown(self.unevaluated(cx, kind)),
         }
@@ -231,7 +233,7 @@ impl Elaboration {
         name: &str,
     ) -> Option<(Cx<'static>, SymbolRef)> {
         let body = self.hierarchy(cx, base)?;
-        let at = match self.resolution(cx, expr) {
+        let at = match self.design.names(cx.file).expr(expr) {
             Some(Resolution::Declared(at)) => at,
             _ => {
                 let (file, scope) = self.scope(body);
@@ -244,7 +246,7 @@ impl Elaboration {
 
     /// Whether `at` is declared in a class: one of its properties or
     /// methods.
-    fn in_class(&self, at: SymbolRef) -> bool {
+    pub(super) fn in_class(&self, at: SymbolRef) -> bool {
         let hir = &self.design[at.file];
         let home = self.design.symbol(at).scope;
         matches!(hir[home].kind, ScopeKind::Class)
@@ -364,7 +366,9 @@ impl Elaboration {
                 value.map_or(Value::unknown(Reason::Invalid), Value::Real)
             }
             ExprKind::Name(_) | ExprKind::Scoped { .. } => match self.resolution(cx, expr) {
-                Some(Resolution::Declared(at)) => self.symbol_value(cx, at),
+                Some(Resolution::Declared(at)) => {
+                    self.symbol_value(self.through_class(cx, expr, at), at)
+                }
                 _ => Value::unknown(self.unresolved(cx, expr)),
             },
             ExprKind::Unary { op, operand } => match op {
@@ -871,7 +875,8 @@ pub fn merge(a: &Ty, b: &Ty) -> Ty {
         (Ty::Real { .. }, Ty::Packed(_)) => a.clone(),
         (Ty::Packed(_), Ty::Real { .. }) => b.clone(),
         (Ty::String, Ty::String) => Ty::String,
-        (Ty::Struct(_) | Ty::Class(_) | Ty::Null, _) if a == b => a.clone(),
+        (Ty::Struct(_) | Ty::Null, _) if a == b => a.clone(),
+        (Ty::Class(one), Ty::Class(other)) if one.class == other.class => a.clone(),
         // Two arrays of equivalent types give the first's.
         (Ty::Array(_), Ty::Array(_))
         | (Ty::Dynamic(_), Ty::Dynamic(_))

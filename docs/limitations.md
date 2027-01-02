@@ -450,19 +450,18 @@ the rule, or a project wants the wide comparison denied as a mistake.
 A region sema does not read is told where it stands, and
 [`constructs.md`](constructs.md) lists every kind of one. A detail of a
 construct it does read has no such mark when the HIR has no field for it: a
-UDP's table, a drive or charge strength, the `static` or `automatic` of a
-module or a subroutine, `rand` and `randc`, a union's `tagged` and `soft`, a
-class's and a member's qualifiers, a constraint's `soft`, a bin's `wildcard`.
-Nothing astli reports depends on one, but a tool built on sema cannot tell a design that writes one from a
-design that does not. **Revisit when** such a tool needs one, with a field on
+UDP's table, a drive or charge strength, a union's `tagged` and `soft`, a
+class's own qualifiers, a constraint's `soft`, a bin's `wildcard`. Nothing astli reports
+depends on one, but a tool built on sema cannot tell a design that writes one
+from a design that does not. **Revisit when** such a tool needs one, with a field on
 the kind that carries it. **Where** `astli-sema/src/lower.rs`
 
-### Nothing in a class is evaluated
+### No check evaluates what is in a class
 
 A class's names resolve and its expressions are typed
 ([S9](sema.md#decisions), [S47](sema.md#decisions)), but no width lint
-compares inside it, and every specialization of a parameterized class
-shares one scope, so its parameters have no value, and what depends on
+compares inside it, and what `check` reads is the class itself, not its
+specializations, so there its parameters have no value, and what depends on
 them no type. A member of what a function returns, `f().m`, is unknown, and
 so is one of an array method's iterator, `item.m` over a queue of handles;
 nor is it known what `q.push_back(x)` does with its argument, which may

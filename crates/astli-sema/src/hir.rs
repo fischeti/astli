@@ -191,6 +191,16 @@ impl Hir {
         }
     }
 
+    /// What `expr` gives the constructor of the class of what it is given to,
+    /// if it is `new` or `new(…)`.
+    pub fn constructs(&self, expr: ExprId) -> Option<&[Arg]> {
+        let (new, args) = match &self[expr].kind {
+            ExprKind::Call { callee, args } => (*callee, &args[..]),
+            _ => (expr, &[][..]),
+        };
+        matches!(self[new].kind, ExprKind::Keyword(SyntaxKind::NEW_KW)).then_some(args)
+    }
+
     /// How each name `opaque` spells is spelled.
     pub fn spelled(&self, opaque: OpaqueId) -> impl Iterator<Item = &str> {
         (self[opaque].names.iter()).map(|&name| match &self[name].kind {
@@ -597,6 +607,16 @@ pub struct Class {
     /// The interface classes it implements, or, of an interface class, those
     /// it extends past the first.
     pub implements: Vec<Type>,
+    /// The keywords written before its members, `rand`, `static`, `virtual`
+    /// and so on, each with the member.
+    pub qualifiers: Vec<(SymbolId, SyntaxKind)>,
+}
+
+impl Class {
+    /// Whether `member` is declared with the keyword `kind` before it.
+    pub fn is_written(&self, member: SymbolId, kind: SyntaxKind) -> bool {
+        self.qualifiers.contains(&(member, kind))
+    }
 }
 
 /// A covergroup, a type whose instances sample its cover points and crosses

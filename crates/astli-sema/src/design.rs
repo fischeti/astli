@@ -758,6 +758,17 @@ impl Design {
         self.inherited(class, name)
     }
 
+    /// The constructor `class` declares, if it does.
+    pub fn constructor(&self, class: SymbolRef) -> Option<SymbolRef> {
+        let SymbolKind::Class(Class { scope, .. }) = self.symbol(class).kind else {
+            return None;
+        };
+        let file = class.file;
+        let symbol = self.declared(file, scope, "new")?;
+        matches!(self[file][symbol].kind, SymbolKind::Subroutine { .. })
+            .then_some(SymbolRef { file, symbol })
+    }
+
     /// `name` as a member `class` inherits from the classes it extends;
     /// unknown where one of them is not known, or holds what is not lowered.
     pub(crate) fn inherited(&self, class: SymbolRef, name: &str) -> Resolution {
