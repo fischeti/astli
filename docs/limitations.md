@@ -887,6 +887,17 @@ lint rules that read conversions do not see them. **Revisit when** a design
 is checked that binds checkers whose connections matter to its users.
 **Where** `astli-sema/src/conversions.rs`
 
+### A bind that names an implicit net is not lowered
+
+A name in the value of a `bind`'s connection that its target does not
+declare, whether the target declares it by a use or the connection does,
+`.o(link)` read by another, has no type or value, and `check` says nothing
+of it, as either may be legal. The graph has the connection as opaque, so a
+top marked `synthesis = true` reports it as an error. In an override and in
+`.name` such a name is an `undeclared-name` unless the target declares it
+implicitly. **Revisit when** a design to be lowered binds one. **Where**
+`astli-sema/src/resolve.rs`, `astli-ir/src/lower.rs`
+
 ### A typed body lists no label, local constant or iterator
 
 Every `Place` leads to a declaration the typed body of its frame lists,
@@ -1108,8 +1119,8 @@ and what else is opaque in them writes a `z` or is for simulation.
 ### Some assignments and connections are opaque
 
 Those that write a `z`, to an index that is computed, or to a `<<` stream;
-that call a function whose call in a process would be opaque; an `alias`; and
-what a `bind` connects. So is a connection to a module no file declares. A
+that call a function whose call in a process would be opaque; and an `alias`.
+So is a connection to a module no file declares. A
 drive strength and a delay are ignored, as synthesis ignores them. **Revisit
 when** a design to be lowered has one of them.
 **Where** `astli-ir/src/expr.rs`

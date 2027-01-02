@@ -1,0 +1,36 @@
+module top at top
+  input d: logic [3:0]
+  output q: logic [3:0]
+  %0: 4 = d
+  instance u_a: stage at top.u_a
+    input d = %0
+      reads d
+    output q to q
+      writes q
+module stage at top.u_a
+  input d: logic [3:0]
+  output q: logic [3:0]
+  var pair: logic [3:0]
+  var sel: logic [1:0]
+  %0: 2 = d[1:0]
+  %1: 4 = pair
+  %2: 2 = d[1:0]
+  assign %0: assign at 11:10
+    reads d[1:0]
+    writes sel
+  assign %1: assign at 12:10
+    reads pair
+    writes q
+  instance u_picked: monitor at top.u_a.u_picked
+    input data = %2
+      reads d[1:0]
+    output seen, opaque
+      reads sel
+      writes pair[?]
+module monitor at top.u_a.u_picked
+  input data: logic [1:0]
+  output seen: logic [1:0]
+  %0: 2 = data
+  assign %0: assign at 5:10
+    reads data
+    writes seen

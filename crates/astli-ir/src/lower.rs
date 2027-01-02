@@ -1039,6 +1039,9 @@ impl<'a> Lower<'a> {
                     certain,
                     ..
                 } => {
+                    // What a `bind` adds is written in its file.
+                    let added = body.added(*symbol);
+                    let body = added.as_ref().unwrap_or(body);
                     if let Some(named) = self.scopes.child(at, &child.name) {
                         self.interface(body, *symbol, *definition, named);
                         continue;
@@ -1219,7 +1222,13 @@ impl<'a> Lower<'a> {
                 Bound::Name(_, span) => span,
             };
             let source = self.source(at, symbol.file, span);
-            let stopped = self.stopped("this connection", source);
+            let mut stopped = self.stopped("this connection", source);
+            // Where a `bind` is written, sema reports a name its target does
+            // not declare, but not one it declares by a use, which is not
+            // lowered.
+            if body.bound && stopped.why == Why::Unknown {
+                stopped.why = Why::Unlowered("a name that the target of a bind does not declare");
+            }
             let mut found = Gathered::default();
             match (&port.of.through, given) {
                 (None, Bound::Expr(expr)) => {
