@@ -5,13 +5,13 @@
 //! ```text
 //! cargo run --release -p astli-sim --example simulate -- \
 //!     <filelist> <top> <clock> [--cycles N | --program FILE] [--runs N] \
-//!     [--c DIR] [--no-pgo]
+//!     [--c DIR] [--no-pgo] [--threads N]
 //! ```
 //!
-//! With `--runs` it does all of it so many times, one after another. With
-//! `--c` it then does it once more as C, compiled in that directory. A long run
-//! is recorded for a while and compiled again by that, and so is the C, but
-//! not with `--no-pgo`.
+//! With `--runs` it does all of it so many times, one after another, and with
+//! `--threads` on at most so many threads. With `--c` it then does it once more
+//! as C, compiled in that directory. A long run is recorded for a while and
+//! compiled again by that, and so is the C, but not with `--no-pgo`.
 //!
 //! Without a clock `top` is a testbench, which runs until it ends:
 //!
@@ -57,6 +57,7 @@ fn main() -> ExitCode {
         |name: &str, or: u32| option(name).map_or(or, |it| it.parse().expect("a number"));
     let cycles = number("--cycles", 10_000);
     let runs = number("--runs", 1);
+    let threads = number("--threads", 1) as usize;
     let program = option("--program").map(|it| std::fs::read(it).expect("the program is there"));
     let through_c = option("--c").map(PathBuf::from);
     let seed = option("--seed").map_or(0, |it| it.parse().expect("a number"));
@@ -143,6 +144,7 @@ fn main() -> ExitCode {
         }
     };
     simulator.profile(is_profiled);
+    simulator.threads(threads);
     for _ in 0..runs {
         run(&mut simulator, u32::MAX);
     }

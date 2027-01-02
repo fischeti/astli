@@ -9,14 +9,18 @@
 use std::any::Any;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
+use std::thread;
 
 use rustc_hash::FxHashMap;
 
+use crate::access::Access;
 use crate::activity::Activity;
 use crate::code::Task;
 use crate::flat::{Design, Kind};
 use crate::graph::{Id, StateId};
 use crate::plan::{Flags, Plan, Step};
+use crate::threads::{self, Crew, Known};
 use crate::{c, jit};
 
 /// What each function is: it is given the memory, and says whether it
@@ -25,12 +29,14 @@ pub type Function = unsafe extern "C" fn(*mut u64) -> u64;
 
 /// A function of an instance.
 #[derive(Clone, Copy)]
-struct Call {
-    function: Function,
+pub struct Call {
+    pub function: Function,
     /// Where the memory of the instance begins.
-    begin: usize,
+    pub begin: usize,
+    /// Which of the tasks the function does.
+    pub task: usize,
     /// The word that is 0 where it has nothing to do.
-    flags: usize,
+    pub flags: usize,
 }
 
 pub struct Machine {
@@ -53,16 +59,17 @@ pub struct Machine {
     carried: Vec<(usize, usize)>,
     /// Where each output is.
     outputs: FxHashMap<Id, usize>,
-    /// Makes every value.
-    compute: Vec<Call>,
     /// The words of flags that something sets after what they are for ran.
     late: Vec<usize>,
     /// Finds which clocks rose, and whether one did.
     look: Vec<Call>,
     /// Gives the registers without a clock what they hold next.
     step: Vec<Call>,
-    /// As that, those whose clock rose.
-    clock: Vec<Call>,
+    /// What makes every value, and `step` with the same for the registers whose
+    /// clock rose.
+    known: Arc<Known>,
+    /// Runs what `known` has on several threads, if it may.
+    crew: Option<Crew>,
     /// Gives the registers of each reset that is active its value.
     reset: Vec<Call>,
     /// Gives each loop what it feeds itself with.
@@ -194,13 +201,14 @@ impl Schedule<'_> {
         }
     }
 
-    fn call(&self, function: usize, begin: usize) -> Call {
+    fn call(&self, task: usize, begin: usize) -> Call {
         // The memory ends with a word that is never 0.
         let never = self.plans[0].size as usize / 8;
         Call {
-            function: self.made[function],
+            function: self.made[task],
             begin,
-            flags: self.flags[function].map_or(never, |at| begin + at),
+            task,
+            flags: self.flags[task].map_or(never, |at| begin + at),
         }
     }
 
@@ -257,10 +265,15 @@ impl Machine {
             }
             functions.push(of);
         }
-        let (made, code) = match how.through_c {
-            None => jit::compile(&tasks),
-            Some(dir) => c::compile(&tasks, dir)?,
-        };
+        let (access, compiled) = thread::scope(|scope| {
+            let access = scope.spawn(|| Access::all(&plans, &tasks));
+            let compiled = match how.through_c {
+                None => Ok(jit::compile(&tasks)),
+                Some(dir) => c::compile(&tasks, dir),
+            };
+            (access.join().expect("what each touches"), compiled)
+        });
+        let (made, code) = compiled?;
 
         let mut schedule = Schedule {
             plans: &plans,
@@ -289,6 +302,13 @@ impl Machine {
         for class in 0..plans[0].classes.len() {
             schedule.compute(0, 0, class, &mut compute);
         }
+        let ends = (instances.iter().rev())
+            .map(|&(unit, begin)| (begin, begin + plans[unit].size as usize / 8));
+        let known = Known {
+            programs: [compute, [&step[..], &clock[..]].concat()],
+            access,
+            instances: ends.collect(),
+        };
 
         let mut memory = vec![0; plans[0].size as usize / 8];
         memory.push(1);
@@ -323,11 +343,11 @@ impl Machine {
             outputs: (design.ports.iter())
                 .map(|it| (it.value, top.place(it.value) as usize / 8))
                 .collect(),
-            compute,
+            known: Arc::new(known),
+            crew: None,
             late: schedule.late(),
             look,
             step,
-            clock,
             reset,
             feed,
             activity: (how.records).then(|| plans.iter().map(Activity::new).collect()),
@@ -336,25 +356,19 @@ impl Machine {
         })
     }
 
+    /// Runs on at most so many threads, as is fastest, or on so many in an order
+    /// chosen by a seed.
+    pub fn threads(&mut self, most: usize, shuffled: Option<u64>) {
+        let known = self.known.clone();
+        self.crew = match shuffled {
+            Some(seed) => Some(Crew::shuffled(known, most, seed)),
+            None => (most > 1).then(|| Crew::new(known, most)),
+        };
+    }
+
     /// Whether one of `calls` says so.
     fn run(memory: &mut [u64], calls: &[Call]) -> bool {
-        let mut any = 0;
-        for &Call {
-            function,
-            begin,
-            flags,
-        } in calls
-        {
-            // Most of a large design has nothing to do in a cycle, and this
-            // is sooner seen here than by a call of each function.
-            if memory[flags] == 0 {
-                continue;
-            }
-            // SAFETY: the code reads and writes the words that the plan of
-            // its unit laid out, which are all in `memory` from there on.
-            any |= unsafe { function(memory.as_mut_ptr().add(begin)) };
-        }
-        any != 0
+        threads::alone(calls, memory)
     }
 
     /// Where the words of `output` are.
@@ -404,7 +418,10 @@ impl Machine {
     /// Computes every value that something it is made of has changed for, and
     /// says whether there may be more.
     pub fn compute(&mut self) -> bool {
-        Self::run(&mut self.memory, &self.compute);
+        match &mut self.crew {
+            Some(crew) => crew.run(0, &mut self.memory),
+            None => _ = Self::run(&mut self.memory, &self.known.programs[0]),
+        }
         self.late.iter().any(|&at| self.memory[at] != 0)
     }
 
@@ -428,8 +445,10 @@ impl Machine {
 
     /// As that, and so do the registers whose clock rose.
     pub fn clock(&mut self) {
-        self.step();
-        Self::run(&mut self.memory, &self.clock);
+        match &mut self.crew {
+            Some(crew) => crew.run(1, &mut self.memory),
+            None => _ = Self::run(&mut self.memory, &self.known.programs[1]),
+        }
     }
 
     /// Whether a register changed as its reset is active. It may drive

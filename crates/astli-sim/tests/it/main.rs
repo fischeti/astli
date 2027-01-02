@@ -275,11 +275,15 @@ fn a_long_run_makes_itself_faster() {
     }
 }
 
-/// Gives `check` the simulator as it is, as it records, and then through C, but
-/// on Windows, whose compiler takes other arguments. `name` is that of the
+/// Gives `check` the simulator as it is, on several threads, as it records, and
+/// then through C, but on Windows, whose compiler takes other arguments. `name` is that of the
 /// test.
 fn both(name: &str, mut simulator: Simulator, mut check: impl FnMut(&mut Simulator)) {
     check(&mut simulator);
+    for seed in 1..=4 {
+        simulator.shuffle(3, seed);
+        check(&mut simulator);
+    }
     simulator.record();
     check(&mut simulator);
     if cfg!(unix) {

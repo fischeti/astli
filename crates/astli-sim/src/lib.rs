@@ -10,6 +10,7 @@
 //! something gives it a value, and what the source does not define, as a row
 //! past the end of an array, is drawn from a seed. A division by zero is 0.
 
+mod access;
 mod activity;
 mod arms;
 mod bench;
@@ -21,6 +22,7 @@ mod graph;
 mod jit;
 mod machine;
 mod plan;
+mod threads;
 mod wide;
 
 pub use bench::{End, LeftOut, Testbench, Verdict};
@@ -120,6 +122,7 @@ pub struct Simulator {
     design: Arc<Design>,
     machine: Machine,
     profile: Profile,
+    threads: usize,
     /// How long the code took to compile, and after how many cycles the time
     /// is looked at.
     took: Duration,
@@ -177,6 +180,7 @@ impl Simulator {
             design,
             machine,
             profile: Profile::Waiting(None),
+            threads: 1,
             took: begun.elapsed(),
             cycles: 0,
             activity: None,
@@ -197,6 +201,23 @@ impl Simulator {
             true => Profile::Waiting(None),
             false => Profile::Off,
         };
+    }
+
+    /// On how many threads it may run, one if nobody says. It measures itself
+    /// and uses them only where it is faster then. What it computes is the
+    /// same.
+    pub fn threads(&mut self, most: usize) {
+        // More than there are processors would wait for one another.
+        let all = thread::available_parallelism().map_or(1, usize::from);
+        self.threads = most.min(all);
+        self.machine.threads(self.threads, None);
+    }
+
+    /// Runs on so many threads even if that is slower, in one of the orders that
+    /// compute the same, chosen by `seed`: to test with, until its code is
+    /// another.
+    pub fn shuffle(&mut self, threads: usize, seed: u64) {
+        self.machine.threads(threads, Some(seed));
     }
 
     /// Records which values change from here on, for
@@ -237,6 +258,7 @@ impl Simulator {
     /// Goes on from the same state with the code of `machine`.
     fn go_on(&mut self, mut machine: Machine) {
         machine.take_over(&self.machine);
+        machine.threads(self.threads, None);
         self.machine = machine;
         self.settled = false;
         self.is_computed = false;
