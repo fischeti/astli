@@ -799,7 +799,8 @@ ProceduralAssign =
   keyword:('force' | 'release' | 'assign' | 'deassign') (Assignment | Expr) ';'
 
 // Deferred by `#0` or `final`. The statement run when it holds may be left
-// out before `else`; a `cover` has no `else`.
+// out before `else`; a `cover` has no `else`. `;` is a statement that ends
+// it: an `else` after it is an `if`'s.
 ImmediateAssertion =
   keyword:('assert' | 'assume' | 'cover') ('#' 'INT_LITERAL' | 'final')?
   condition:ParenExpr pass:Item? ('else' fail:Item)?

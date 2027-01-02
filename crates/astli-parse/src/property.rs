@@ -13,7 +13,7 @@ use super::expr::{self, expr};
 use super::source::Tokens;
 use super::stmt::{assignment, condition, timing_control};
 use super::verbatim::{Context, verbatim};
-use super::{Opening, Parser, Scope, Snapshot, any, entries};
+use super::{Opening, Parser, Scope, Snapshot, entries};
 use astli_syntax::{SyntaxKind, SyntaxKind::*};
 
 /// Returns `true` if an `assert`, `assume`, `cover`, `restrict` or `expect`
@@ -52,13 +52,7 @@ pub(super) fn assertion<T: Tokens>(
 
     // What it runs is a statement, even when it stands among items.
     let scope = parser.set_scope(Scope::Statement);
-    if cover || !parser.at(ELSE_KW) {
-        any(parser);
-    }
-    if !cover && parser.at(ELSE_KW) {
-        parser.bump();
-        any(parser);
-    }
+    super::stmt::action_block(parser, cover);
     parser.set_scope(scope);
     Some(parser.complete(marker, CONCURRENT_ASSERTION))
 }

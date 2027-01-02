@@ -1,0 +1,514 @@
+SOURCE_FILE
+  MODULE_DECL
+    LINE_COMMENT "// What an assertion runs, or `wait_order`, is a statement that may be left out"
+    WHITESPACE "\n"
+    LINE_COMMENT "// before `else`. The empty statement `;` is one, and ends it: the `else` after"
+    WHITESPACE "\n"
+    LINE_COMMENT "// `assert (x);` is the `if`'s around it (1800-2023, 16.3), as it is after"
+    WHITESPACE "\n"
+    LINE_COMMENT "// `assert property (p);`, `expect (p);` and `wait_order (a, b);`. One after a"
+    WHITESPACE "\n"
+    LINE_COMMENT "// statement that runs something, or after none, is the assertion's."
+    WHITESPACE "\n"
+    MODULE_KW "module"
+    WHITESPACE " "
+    IDENT "m"
+    SEMICOLON ";"
+    PROCEDURAL_BLOCK
+      WHITESPACE "\n  "
+      ALWAYS_FF_KW "always_ff"
+      TIMING_STMT
+        EVENT_CONTROL
+          WHITESPACE " "
+          AT "@"
+          PAREN_EXPR
+            L_PAREN "("
+            POSEDGE_KW "posedge"
+            NAME_REF
+              WHITESPACE " "
+              IDENT "clk"
+            R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          BEGIN_KW "begin"
+          IF_STMT
+            WHITESPACE "\n    "
+            IF_KW "if"
+            PAREN_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_REF
+                IDENT "s"
+              R_PAREN ")"
+            IMMEDIATE_ASSERTION
+              WHITESPACE " "
+              ASSERT_KW "assert"
+              PAREN_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                NAME_REF
+                  IDENT "x"
+                R_PAREN ")"
+              EXPR_STMT
+                SEMICOLON ";"
+            WHITESPACE " "
+            ELSE_KW "else"
+            EXPR_STMT
+              CALL_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "foo"
+                ARG_LIST
+                  L_PAREN "("
+                  ARG
+                  R_PAREN ")"
+              SEMICOLON ";"
+          IF_STMT
+            WHITESPACE "\n    "
+            IF_KW "if"
+            PAREN_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_REF
+                IDENT "s"
+              R_PAREN ")"
+            IMMEDIATE_ASSERTION
+              WHITESPACE " "
+              ASSUME_KW "assume"
+              PAREN_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                NAME_REF
+                  IDENT "x"
+                R_PAREN ")"
+              EXPR_STMT
+                SEMICOLON ";"
+            WHITESPACE " "
+            ELSE_KW "else"
+            EXPR_STMT
+              CALL_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "foo"
+                ARG_LIST
+                  L_PAREN "("
+                  ARG
+                  R_PAREN ")"
+              SEMICOLON ";"
+          IF_STMT
+            WHITESPACE "\n    "
+            IF_KW "if"
+            PAREN_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_REF
+                IDENT "s"
+              R_PAREN ")"
+            IMMEDIATE_ASSERTION
+              WHITESPACE " "
+              ASSERT_KW "assert"
+              WHITESPACE " "
+              HASH "#"
+              INT_LITERAL "0"
+              PAREN_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                NAME_REF
+                  IDENT "x"
+                R_PAREN ")"
+              EXPR_STMT
+                SEMICOLON ";"
+            WHITESPACE " "
+            ELSE_KW "else"
+            EXPR_STMT
+              CALL_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "foo"
+                ARG_LIST
+                  L_PAREN "("
+                  ARG
+                  R_PAREN ")"
+              SEMICOLON ";"
+          IF_STMT
+            WHITESPACE "\n    "
+            IF_KW "if"
+            PAREN_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_REF
+                IDENT "s"
+              R_PAREN ")"
+            CONCURRENT_ASSERTION
+              WHITESPACE " "
+              ASSERT_KW "assert"
+              WHITESPACE " "
+              PROPERTY_KW "property"
+              WHITESPACE " "
+              L_PAREN "("
+              PROPERTY_SPEC
+                NAME_REF
+                  IDENT "p"
+              R_PAREN ")"
+              EXPR_STMT
+                SEMICOLON ";"
+            WHITESPACE " "
+            ELSE_KW "else"
+            EXPR_STMT
+              CALL_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "foo"
+                ARG_LIST
+                  L_PAREN "("
+                  ARG
+                  R_PAREN ")"
+              SEMICOLON ";"
+          IF_STMT
+            WHITESPACE "\n    "
+            IF_KW "if"
+            PAREN_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_REF
+                IDENT "s"
+              R_PAREN ")"
+            CONCURRENT_ASSERTION
+              WHITESPACE " "
+              ASSERT_KW "assert"
+              WHITESPACE " "
+              PROPERTY_KW "property"
+              WHITESPACE " "
+              L_PAREN "("
+              PROPERTY_SPEC
+                NAME_REF
+                  IDENT "p"
+              R_PAREN ")"
+              EXPR_STMT
+                CALL_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "bar"
+                  ARG_LIST
+                    L_PAREN "("
+                    ARG
+                    R_PAREN ")"
+                SEMICOLON ";"
+              WHITESPACE " "
+              ELSE_KW "else"
+              EXPR_STMT
+                CALL_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "foo"
+                  ARG_LIST
+                    L_PAREN "("
+                    ARG
+                    R_PAREN ")"
+                SEMICOLON ";"
+          IF_STMT
+            WHITESPACE "\n    "
+            IF_KW "if"
+            PAREN_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_REF
+                IDENT "s"
+              R_PAREN ")"
+            CONCURRENT_ASSERTION
+              WHITESPACE " "
+              ASSERT_KW "assert"
+              WHITESPACE " "
+              PROPERTY_KW "property"
+              WHITESPACE " "
+              L_PAREN "("
+              PROPERTY_SPEC
+                NAME_REF
+                  IDENT "p"
+              R_PAREN ")"
+              WHITESPACE " "
+              ELSE_KW "else"
+              EXPR_STMT
+                CALL_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "foo"
+                  ARG_LIST
+                    L_PAREN "("
+                    ARG
+                    R_PAREN ")"
+                SEMICOLON ";"
+          IF_STMT
+            WHITESPACE "\n    "
+            IF_KW "if"
+            PAREN_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_REF
+                IDENT "s"
+              R_PAREN ")"
+            IMMEDIATE_ASSERTION
+              WHITESPACE " "
+              ASSERT_KW "assert"
+              PAREN_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                NAME_REF
+                  IDENT "x"
+                R_PAREN ")"
+              EXPR_STMT
+                CALL_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "bar"
+                  ARG_LIST
+                    L_PAREN "("
+                    ARG
+                    R_PAREN ")"
+                SEMICOLON ";"
+              WHITESPACE " "
+              ELSE_KW "else"
+              EXPR_STMT
+                CALL_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "foo"
+                  ARG_LIST
+                    L_PAREN "("
+                    ARG
+                    R_PAREN ")"
+                SEMICOLON ";"
+          IF_STMT
+            WHITESPACE "\n    "
+            IF_KW "if"
+            PAREN_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_REF
+                IDENT "s"
+              R_PAREN ")"
+            IMMEDIATE_ASSERTION
+              WHITESPACE " "
+              ASSERT_KW "assert"
+              PAREN_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                NAME_REF
+                  IDENT "x"
+                R_PAREN ")"
+              WHITESPACE " "
+              ELSE_KW "else"
+              EXPR_STMT
+                CALL_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "foo"
+                  ARG_LIST
+                    L_PAREN "("
+                    ARG
+                    R_PAREN ")"
+                SEMICOLON ";"
+          IF_STMT
+            WHITESPACE "\n    "
+            IF_KW "if"
+            PAREN_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_REF
+                IDENT "s"
+              R_PAREN ")"
+            IF_STMT
+              WHITESPACE " "
+              IF_KW "if"
+              PAREN_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                NAME_REF
+                  IDENT "t"
+                R_PAREN ")"
+              IMMEDIATE_ASSERTION
+                WHITESPACE " "
+                ASSERT_KW "assert"
+                PAREN_EXPR
+                  WHITESPACE " "
+                  L_PAREN "("
+                  NAME_REF
+                    IDENT "x"
+                  R_PAREN ")"
+                EXPR_STMT
+                  SEMICOLON ";"
+              WHITESPACE " "
+              ELSE_KW "else"
+              EXPR_STMT
+                CALL_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "foo"
+                  ARG_LIST
+                    L_PAREN "("
+                    ARG
+                    R_PAREN ")"
+                SEMICOLON ";"
+            WHITESPACE " "
+            ELSE_KW "else"
+            EXPR_STMT
+              CALL_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "bar"
+                ARG_LIST
+                  L_PAREN "("
+                  ARG
+                  R_PAREN ")"
+              SEMICOLON ";"
+          IF_STMT
+            WHITESPACE "\n    "
+            IF_KW "if"
+            PAREN_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_REF
+                IDENT "s"
+              R_PAREN ")"
+            CONCURRENT_ASSERTION
+              WHITESPACE " "
+              EXPECT_KW "expect"
+              WHITESPACE " "
+              L_PAREN "("
+              PROPERTY_SPEC
+                NAME_REF
+                  IDENT "p"
+              R_PAREN ")"
+              EXPR_STMT
+                SEMICOLON ";"
+            WHITESPACE " "
+            ELSE_KW "else"
+            EXPR_STMT
+              CALL_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "foo"
+                ARG_LIST
+                  L_PAREN "("
+                  ARG
+                  R_PAREN ")"
+              SEMICOLON ";"
+          IF_STMT
+            WHITESPACE "\n    "
+            IF_KW "if"
+            PAREN_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_REF
+                IDENT "s"
+              R_PAREN ")"
+            WAIT_ORDER_STMT
+              WHITESPACE " "
+              WAIT_ORDER_KW "wait_order"
+              PAREN_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                NAME_REF
+                  IDENT "a"
+                COMMA ","
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+                R_PAREN ")"
+              EXPR_STMT
+                SEMICOLON ";"
+            WHITESPACE " "
+            ELSE_KW "else"
+            EXPR_STMT
+              CALL_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "foo"
+                ARG_LIST
+                  L_PAREN "("
+                  ARG
+                  R_PAREN ")"
+              SEMICOLON ";"
+          IF_STMT
+            WHITESPACE "\n    "
+            IF_KW "if"
+            PAREN_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_REF
+                IDENT "s"
+              R_PAREN ")"
+            WAIT_ORDER_STMT
+              WHITESPACE " "
+              WAIT_ORDER_KW "wait_order"
+              PAREN_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                NAME_REF
+                  IDENT "a"
+                COMMA ","
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+                R_PAREN ")"
+              EXPR_STMT
+                CALL_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "bar"
+                  ARG_LIST
+                    L_PAREN "("
+                    ARG
+                    R_PAREN ")"
+                SEMICOLON ";"
+              WHITESPACE " "
+              ELSE_KW "else"
+              EXPR_STMT
+                CALL_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "foo"
+                  ARG_LIST
+                    L_PAREN "("
+                    ARG
+                    R_PAREN ")"
+                SEMICOLON ";"
+          IF_STMT
+            WHITESPACE "\n    "
+            IF_KW "if"
+            PAREN_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_REF
+                IDENT "s"
+              R_PAREN ")"
+            WAIT_ORDER_STMT
+              WHITESPACE " "
+              WAIT_ORDER_KW "wait_order"
+              PAREN_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                NAME_REF
+                  IDENT "a"
+                COMMA ","
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+                R_PAREN ")"
+              WHITESPACE " "
+              ELSE_KW "else"
+              EXPR_STMT
+                CALL_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "foo"
+                  ARG_LIST
+                    L_PAREN "("
+                    ARG
+                    R_PAREN ")"
+                SEMICOLON ";"
+          WHITESPACE "\n  "
+          END_KW "end"
+    WHITESPACE "\n"
+    ENDMODULE_KW "endmodule"
+  WHITESPACE "\n"

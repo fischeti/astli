@@ -103,6 +103,23 @@ fn what_the_grammar_cannot_read_is_an_error_at_its_first_token() {
 }
 
 #[test]
+fn an_else_after_an_assertion_of_no_statement_has_no_if_and_is_an_error() {
+    // `assert (x);` is complete (1800-2023, 16.3): the `else` is an `if`'s.
+    let files = Files::default();
+    for text in [
+        "module top;\n  always_comb begin\n    assert (x); else foo();\n  end\nendmodule\n",
+        "module top;\n  assert property (p); else foo();\nendmodule\n",
+    ] {
+        let case = Case::new(&files, Build::new(), text);
+        let [error] = case.parsed.diagnostics.as_slice() else {
+            panic!("{:?}", case.parsed.diagnostics);
+        };
+        assert_eq!(error.code.as_str(), "not-parsed");
+        assert_eq!(Some(error.at), case.parsed.span(&case.token("else")));
+    }
+}
+
+#[test]
 fn a_kept_directive_is_trivia_before_what_follows() {
     let files = Files::default();
     let case = Case::new(
