@@ -161,6 +161,51 @@ impl Module {
     pub fn is_constant(&self, value: ValueId) -> bool {
         follow::behind(self, value, 0..self[value].width).is_empty()
     }
+
+    /// How many bits of each of its values, from the lowest up, the connections
+    /// and those nodes are made of that `counts` says yes to, each asked about
+    /// by its place. None of a value means that none of these needs it.
+    pub fn used(&self, counts: impl Fn(usize) -> bool) -> Vec<u64> {
+        let mut used = vec![0; self.values.len()];
+        let mut whole = |value: ValueId| used[value.index()] = self[value].width;
+        for (_, node) in (self.nodes.iter().enumerate()).filter(|(place, _)| counts(*place)) {
+            let mut kind = node.kind;
+            kind.values(|value| whole(*value));
+        }
+        for connection in self.instances.iter().flat_map(|it| &it.connections) {
+            if let Link::In(value) = connection.link {
+                whole(value);
+            }
+        }
+        // Each stands after those it is made of.
+        for place in (0..used.len()).rev() {
+            let bits = used[place];
+            if bits == 0 {
+                continue;
+            }
+            let mut needs = |value: ValueId, bits: u64| {
+                let used = &mut used[value.index()];
+                *used = bits.max(*used);
+            };
+            match &self.values[place].op {
+                &Op::Extract { of, low } => needs(of, low + bits),
+                &Op::Not(of) => needs(of, bits),
+                &Op::Binary { op, lhs, rhs } if op.is_bottom_up() => {
+                    needs(lhs, bits);
+                    needs(rhs, bits);
+                }
+                Op::Mux { arms, other, .. } => {
+                    for arm in arms {
+                        needs(arm.select, 1);
+                        needs(arm.then, bits);
+                    }
+                    needs(*other, bits);
+                }
+                op => (op.clone()).operands(|value| needs(*value, self[*value].width)),
+            }
+        }
+        used
+    }
 }
 
 impl Index<SignalId> for Module {

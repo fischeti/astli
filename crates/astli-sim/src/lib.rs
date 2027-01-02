@@ -23,7 +23,7 @@ mod machine;
 mod plan;
 mod wide;
 
-pub use bench::{End, LeftOut, Testbench, Verdict};
+pub use bench::{Change, End, Fault, LeftOut, Testbench, Verdict};
 
 /// The source of the package `std`, with the semaphore and the mailbox, which
 /// a design with a testbench that uses them needs as one of its files.
@@ -134,6 +134,8 @@ pub struct Simulator {
     /// Whether the inputs of the units are as the registers were before they
     /// were given other values.
     stale: bool,
+    /// What of it never settles, once that is found.
+    unsettled: Option<&'static str>,
 }
 
 impl Simulator {
@@ -184,6 +186,7 @@ impl Simulator {
             settled: false,
             begun: false,
             stale: false,
+            unsettled: None,
         };
         simulator.start(0);
         Ok(simulator)
@@ -407,6 +410,7 @@ impl Simulator {
                 true => self.compute(),
                 false => self.reset(),
             }
+            self.assert_settles();
         } else if let Some(clock) = self.design.clock {
             for level in [1, 0] {
                 self.change(clock, &[level]);
@@ -438,15 +442,24 @@ impl Simulator {
         }
         if self.design.by_cycles {
             self.compute();
+            self.assert_settles();
             self.settled = true;
             return;
         }
         let mut rounds = 0;
         // The registers of one clock may be another.
         while self.edges() {
+            self.assert_settles();
             self.load();
             rounds += 1;
             assert!(rounds < ROUNDS, "the clocks of the design do not settle");
+        }
+        self.assert_settles();
+    }
+
+    fn assert_settles(&self) {
+        if let Some(what) = self.unsettled {
+            panic!("the {what} of the design does not settle");
         }
     }
 
@@ -502,7 +515,7 @@ impl Simulator {
                 return;
             }
         }
-        panic!("the logic of the design does not settle");
+        self.unsettled = Some("logic");
     }
 
     fn reset(&mut self) {
@@ -512,7 +525,7 @@ impl Simulator {
                 return;
             }
         }
-        panic!("the resets of the design do not settle");
+        self.unsettled = Some("reset logic");
     }
 }
 

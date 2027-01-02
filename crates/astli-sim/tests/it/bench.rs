@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use astli_sim::{End, LeftOut, Testbench};
+use astli_sim::{Change, End, Fault, LeftOut, Testbench, Verdict};
 use astli_testing::{Fixture, snapshots};
 
 use crate::Case;
@@ -89,6 +89,57 @@ fn run(name: &str, text: &str) -> String {
 #[test]
 fn testbenches_print() {
     snapshots::check(&cases(), "out", |name, text| run(name, &text));
+}
+
+/// What becomes of each fault in the design of the testbench `text`.
+fn faults(text: &str) -> String {
+    let case = Case::of_texts(&[text, astli_sim::STD]);
+    let modules = case.modules();
+    let lowered = modules.each(|it| it);
+    let top = lowered[0].id;
+    let run = |fault: Option<&Fault>, watched: &[Fault], most: u64| -> (Verdict, Vec<u8>) {
+        let lowered = fault.map_or(lowered.clone(), |it| it.put_in(&lowered));
+        let bench = Testbench::watching(&case.elaboration, &modules, &lowered, top, 1, watched);
+        let mut bench = bench.expect("it is simulated");
+        bench.at_most(most);
+        bench.until_error();
+        let mut out = Vec::new();
+        (bench.run(None, &mut out).expect("it is memory"), out)
+    };
+    let found = Testbench::faults(&case.elaboration, &modules, &lowered, top, |_| true);
+    let found = found.expect("it is simulated");
+    let (plain, printed) = run(None, &[], u64::MAX);
+    let (watched, same) = run(None, &found, u64::MAX);
+    assert!(plain.is_good(), "{plain:?}");
+    assert_eq!((plain.steps, &printed), (watched.steps, &same));
+    let lines = found.iter().zip(&watched.met).map(|(fault, met)| {
+        let at = fault.span.start as usize..fault.span.end as usize;
+        let line = text[..at.start].lines().count().max(1);
+        let what = match fault.change {
+            Change::Swapped { from, to } => format!("{from} is {to}"),
+            Change::Dropped(op) => format!("no {op}"),
+            change => format!("{change:?}"),
+        };
+        let (verdict, out) = run(Some(fault), &[], plain.steps * 3);
+        let end = match (met, verdict.end) {
+            (false, _) => {
+                // So that it need not be run.
+                assert_eq!((verdict.steps, &out), (plain.steps, &printed), "{what}");
+                "makes no difference".to_string()
+            }
+            (true, End::Finished) => "is missed".to_string(),
+            (true, End::Failed { why, .. }) => why,
+            (true, end) => format!("{end:?}"),
+        };
+        format!("line {line}, `{}`, {what}: {end}\n", &text[at])
+    });
+    lines.collect()
+}
+
+#[test]
+fn faults_are_noticed_or_not() {
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/faults");
+    snapshots::check(&cases, "out", |_, text| faults(&text));
 }
 
 #[test]

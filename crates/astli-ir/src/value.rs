@@ -155,6 +155,12 @@ impl Op {
 }
 
 impl Binary {
+    /// Whether a bit of it is made of none of its operands' above that bit.
+    pub(crate) fn is_bottom_up(self) -> bool {
+        use Binary::*;
+        matches!(self, And | Or | Xor | Add | Sub | Mul)
+    }
+
     /// What it gives for two constants of one width; `None` where that is
     /// [`Undef`](Op::Undef).
     pub fn of(self, lhs: &Bits, rhs: &Bits) -> Option<Bits> {
