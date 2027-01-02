@@ -22,7 +22,7 @@ use std::sync::Arc;
 use astli_ir::{Modules, Printer, Source};
 use astli_sema::{
     BodyEntry, Built, ChildEntry, Connected, Connection, EntryKind, FileId, Hierarchy,
-    ParameterEntry, ParameterValue, PortEntry, Value,
+    ParameterEntry, ParameterValue, Parts, PortEntry, Ty, Value,
 };
 use astli_text::{Diagnostic, Origins, Span};
 use usage_rs::{Args, RunWith};
@@ -221,7 +221,7 @@ fn design(analysis: &Analysis) -> Json {
     };
     let tops = (analysis.tops.iter().zip(&hierarchy.tops))
         .map(|(Elaborated { top, .. }, &body)| {
-            Json::Object(vec![
+            Json::object([
                 ("name", Json::str(&top.name)),
                 ("definition", Json::str(&top.module)),
                 ("body", Json::int(body as u64)),
@@ -231,10 +231,7 @@ fn design(analysis: &Analysis) -> Json {
     let bodies = (hierarchy.bodies.iter().enumerate())
         .map(|(id, body)| written.body(id, body))
         .collect();
-    Json::Object(vec![
-        ("tops", Json::Array(tops)),
-        ("bodies", Json::Array(bodies)),
-    ])
+    Json::object([("tops", Json::Array(tops)), ("bodies", Json::Array(bodies))])
 }
 
 /// The hierarchy as JSON, its places resolved against the files' origins.
@@ -269,14 +266,14 @@ impl Written {
             None => fields.push(("definition", Json::Null)),
         }
         fields.push(("children", self.children(&body.children)));
-        Json::Object(fields)
+        Json::object(fields)
     }
 
     /// A port with its direction and its type. An interface port has no
     /// direction, and its type is the interface as written.
     fn port(&self, port: &PortEntry) -> Json {
         match port {
-            PortEntry::Interface { name, ty } => Json::Object(vec![
+            PortEntry::Interface { name, ty } => Json::object([
                 ("name", Json::str(&**name)),
                 ("interface", Json::Bool(true)),
                 ("direction", Json::Null),
@@ -287,7 +284,7 @@ impl Written {
                 name,
                 direction,
                 ty,
-            } => Json::Object(vec![
+            } => Json::object([
                 ("name", Json::str(&**name)),
                 ("interface", Json::Bool(false)),
                 ("direction", Json::or_null(*direction, Json::str)),
@@ -356,7 +353,7 @@ impl Written {
                 ],
                 EntryKind::Undecided => vec![("kind", Json::str("undecided")), name],
             };
-            Json::Object(fields)
+            Json::object(fields)
         });
         Json::Array(children.collect())
     }
@@ -371,7 +368,7 @@ impl Written {
                 Connected::Undeclared => Json::Null,
                 Connected::Name => Json::str(&*connection.port),
             };
-            Json::Object(vec![("port", Json::str(&*connection.port)), ("text", text)])
+            Json::object([("port", Json::str(&*connection.port)), ("text", text)])
         });
         Json::Array(connections.collect())
     }
@@ -410,24 +407,47 @@ fn parameter(parameter: &ParameterEntry) -> Json {
             ("type", Json::Null),
             ("value", Json::str(ty.to_string())),
             ("integer", Json::Null),
+            ("parts", Json::Null),
         ]),
-        ParameterValue::Value { ty, value } => {
-            let integer = match value {
-                Value::Bits(bits) => bits.to_i64(),
-                _ => None,
-            };
-            let value = match value {
-                Value::Unknown(_) => Json::Null,
-                known => Json::str(known.to_string()),
-            };
-            fields.extend([
-                ("kind", Json::str("value")),
-                ("type", Json::str(ty.to_string())),
-                ("value", value),
-                ("integer", Json::or_null(integer, Json::int)),
-            ]);
-        }
+        ParameterValue::Value { ty, value } => fields.extend([
+            ("kind", Json::str("value")),
+            ("type", Json::str(ty.to_string())),
+            ("value", literal(value)),
+            ("integer", Json::or_null(integer(value), Json::Int)),
+            ("parts", Json::or_null(value.parts(ty), parts)),
+        ]),
     }
     fields.push(("default", Json::Bool(parameter.default)));
-    Json::Object(fields)
+    Json::object(fields)
+}
+
+/// A struct as an object of its members, an array as a list. What is
+/// neither is a number if it is one of 64 bits at most, else its literal.
+fn parts(of: Parts) -> Json {
+    let part = |ty: &Ty, value: &Value| match value.parts(ty) {
+        Some(of) => parts(of),
+        None => integer(value).map_or_else(|| literal(value), Json::Int),
+    };
+    match of {
+        Parts::Members(members) => Json::object(
+            (members.iter()).map(|(name, ty, value)| (name.to_string(), part(ty, value))),
+        ),
+        Parts::Elements(ty, values) => {
+            Json::Array(values.iter().map(|value| part(&ty, value)).collect())
+        }
+    }
+}
+
+/// `value` as a SystemVerilog literal, null where sema cannot evaluate it.
+fn literal(value: &Value) -> Json {
+    match value {
+        Value::Unknown(_) => Json::Null,
+        known => Json::str(known.to_string()),
+    }
+}
+
+/// `value` as a number, if it is one that 64 bits hold.
+fn integer(value: &Value) -> Option<i128> {
+    let bits = value.bits()?;
+    (bits.to_i64().map(i128::from)).or_else(|| bits.to_u64().map(i128::from))
 }

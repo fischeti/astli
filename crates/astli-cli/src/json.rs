@@ -5,6 +5,7 @@
 //! is a handful of strings and numbers, and escaping a string is all JSON
 //! asks of it.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
 /// How wide a line may be that holds a whole list or object.
@@ -19,13 +20,19 @@ pub enum Json {
     String(String),
     Array(Vec<Json>),
     /// Its keys in the order written.
-    Object(Vec<(&'static str, Json)>),
+    Object(Vec<(Cow<'static, str>, Json)>),
 }
 
 impl Json {
     /// `text` as a string.
     pub fn str(text: impl Into<String>) -> Json {
         Json::String(text.into())
+    }
+
+    /// An object of `fields`, in their order.
+    pub fn object<K: Into<Cow<'static, str>>>(fields: impl IntoIterator<Item = (K, Json)>) -> Json {
+        let fields = fields.into_iter().map(|(key, value)| (key.into(), value));
+        Json::Object(fields.collect())
     }
 
     /// `value` as a number.

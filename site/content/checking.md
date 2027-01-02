@@ -127,7 +127,7 @@ soc_top #(NumCores = 32'sd2)
   "bodies": [
     {
       "id": 0, "definition": "soc_top", "keyword": "module", "path": "rtl/soc_top.sv", "line": 3, "extern": false,
-      "parameters": [{"name": "NumCores", "local": false, "kind": "value", "type": "bit signed [31:0]", "value": "32'sd2", "integer": 2, "default": true}],
+      "parameters": [{"name": "NumCores", "local": false, "kind": "value", "type": "bit signed [31:0]", "value": "32'sd2", "integer": 2, "parts": null, "default": true}],
       "ports": [{"name": "clk_i", "interface": false, "direction": "input", "type": "logic", "width": 1}],
       "children": [
         {"kind": "instance", "name": "u_core", "definition": "core", "body": 1, "dims": [[1, 0]], "path": "rtl/soc_top.sv", "line": 12,
@@ -139,6 +139,26 @@ soc_top #(NumCores = 32'sd2)
 ```
 
 A value is written as a SystemVerilog literal, with `integer` beside it where it fits in 64 bits. A value or a body `astli` couldn't work out is `null`.
+
+A struct and an array are also taken apart, in `parts`: a struct as an object with a key for each member, and an array as a list from its lowest index up, so `parts[2]` is element 2 of an array declared `[3:0]` or `[0:3]`. A member or an element is a number where it fits in 64 bits, and a literal as a string where it doesn't:
+
+```json
+{"name": "Cfg", "local": false, "kind": "value", "type": "cfg_t",
+ "value": "40'd34359738369", "integer": 34359738369, "parts": {"Depth": 8, "Ports": [1, 0]}, "default": true}
+```
+
+A Python script reads a member by its name:
+
+```python
+import json, subprocess
+
+command = ["astli", "elab", "-q", "--json", "--top", "soc_top"]
+design = json.loads(subprocess.run(command, stdout=subprocess.PIPE, check=True).stdout)
+for body in design["bodies"]:
+    for parameter in body["parameters"]:
+        if parameter["name"] == "Cfg":
+            print(body["definition"], parameter["parts"]["Depth"])
+```
 
 ### The hardware as a graph
 

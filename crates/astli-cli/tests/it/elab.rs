@@ -239,6 +239,7 @@ fn elab_writes_the_design_as_json() {
                   "type": "bit signed [31:0]",
                   "value": "32'sd4",
                   "integer": 4,
+                  "parts": null,
                   "default": false
                 }
               ],
@@ -262,6 +263,7 @@ fn elab_writes_the_design_as_json() {
                   "type": "bit signed [31:0]",
                   "value": "32'sd4",
                   "integer": 4,
+                  "parts": null,
                   "default": false
                 },
                 {
@@ -271,6 +273,7 @@ fn elab_writes_the_design_as_json() {
                   "type": null,
                   "value": "logic",
                   "integer": null,
+                  "parts": null,
                   "default": true
                 },
                 {
@@ -280,6 +283,7 @@ fn elab_writes_the_design_as_json() {
                   "type": "bit signed [31:0]",
                   "value": "32'sd8",
                   "integer": 8,
+                  "parts": null,
                   "default": false
                 },
                 {
@@ -289,6 +293,7 @@ fn elab_writes_the_design_as_json() {
                   "type": "bit signed [31:0]",
                   "value": "32'sd9",
                   "integer": 9,
+                  "parts": null,
                   "default": false
                 }
               ],
@@ -314,6 +319,7 @@ fn elab_writes_the_design_as_json() {
                   "type": "bit signed [31:0]",
                   "value": "32'sd1",
                   "integer": 1,
+                  "parts": null,
                   "default": true
                 },
                 {
@@ -323,6 +329,7 @@ fn elab_writes_the_design_as_json() {
                   "type": null,
                   "value": "logic",
                   "integer": null,
+                  "parts": null,
                   "default": true
                 },
                 {
@@ -332,6 +339,7 @@ fn elab_writes_the_design_as_json() {
                   "type": "bit signed [31:0]",
                   "value": "32'sd2",
                   "integer": 2,
+                  "parts": null,
                   "default": true
                 },
                 {
@@ -341,6 +349,7 @@ fn elab_writes_the_design_as_json() {
                   "type": "bit signed [31:0]",
                   "value": "32'sd3",
                   "integer": 3,
+                  "parts": null,
                   "default": true
                 }
               ],
@@ -355,6 +364,124 @@ fn elab_writes_the_design_as_json() {
         }
     "#]]
     .assert_eq(&stdout(&output));
+
+    // A struct and an array are written taken apart too, each element at
+    // its index whichever way the array is declared.
+    fixture.file(
+        "cfg.sv",
+        "package p;\n\
+         \x20 typedef enum logic [1:0] { Idle, Busy } mode_e;\n\
+         \x20 typedef union packed { logic [7:0] raw; logic [1:0][3:0] halves; } word_t;\n\
+         \x20 typedef struct packed {\n\
+         \x20   logic [63:0] Base; int Offset; mode_e Mode; logic [2:0][3:0] Lanes; word_t Word;\n\
+         \x20 } packed_t;\n\
+         \x20 typedef struct { string Name; real Ratio; int Sizes [2]; packed_t Inner [1:0]; } cfg_t;\n\
+         endpackage\n\
+         module cfg #(\n\
+         \x20 parameter p::packed_t P = '{'1, -1, p::Busy, 12'h321, 8'hab},\n\
+         \x20 parameter p::cfg_t C = '{\"x\", 0.5, '{4, 8}, '{P, '0}},\n\
+         \x20 parameter logic [0:1][3:0] Up = 8'h12,\n\
+         \x20 parameter logic [3:0] Undefined [2] = '{4'b1x0z, 4'd3},\n\
+         \x20 parameter logic [64:0] Wide [1] = '{'1}\n\
+         );\n\
+         endmodule\n",
+    );
+    let output = driver(&fixture).args(["elab", "cfg.sv", "--top", "cfg", "--json"]);
+    expect_test::expect![[r#"
+        {
+          "tops": [{"name": "cfg", "definition": "cfg", "body": 0}],
+          "bodies": [
+            {
+              "id": 0,
+              "definition": "cfg",
+              "keyword": "module",
+              "path": "cfg.sv",
+              "line": 9,
+              "extern": false,
+              "parameters": [
+                {
+                  "name": "P",
+                  "local": false,
+                  "kind": "value",
+                  "type": "packed_t",
+                  "value": "118'd332306998946228968225951765067145643",
+                  "integer": null,
+                  "parts": {
+                    "Base": 18446744073709551615,
+                    "Offset": -1,
+                    "Mode": 1,
+                    "Lanes": [1, 2, 3],
+                    "Word": {"raw": 171, "halves": [11, 10]}
+                  },
+                  "default": true
+                },
+                {
+                  "name": "C",
+                  "local": false,
+                  "kind": "value",
+                  "type": "cfg_t",
+                  "value": "'{\"x\", 0.5, '{32'sd4, 32'sd8}, '{118'd332306998946228968225951765067145643, 118'd0}}",
+                  "integer": null,
+                  "parts": {
+                    "Name": "\"x\"",
+                    "Ratio": "0.5",
+                    "Sizes": [4, 8],
+                    "Inner": [
+                      {
+                        "Base": 0,
+                        "Offset": 0,
+                        "Mode": 0,
+                        "Lanes": [0, 0, 0],
+                        "Word": {"raw": 0, "halves": [0, 0]}
+                      },
+                      {
+                        "Base": 18446744073709551615,
+                        "Offset": -1,
+                        "Mode": 1,
+                        "Lanes": [1, 2, 3],
+                        "Word": {"raw": 171, "halves": [11, 10]}
+                      }
+                    ]
+                  },
+                  "default": true
+                },
+                {
+                  "name": "Up",
+                  "local": false,
+                  "kind": "value",
+                  "type": "logic [0:1] [3:0]",
+                  "value": "8'd18",
+                  "integer": 18,
+                  "parts": [1, 2],
+                  "default": true
+                },
+                {
+                  "name": "Undefined",
+                  "local": false,
+                  "kind": "value",
+                  "type": "array [0:1] of logic [3:0]",
+                  "value": "'{4'b1x0z, 4'd3}",
+                  "integer": null,
+                  "parts": ["4'b1x0z", 3],
+                  "default": true
+                },
+                {
+                  "name": "Wide",
+                  "local": false,
+                  "kind": "value",
+                  "type": "array [0:0] of logic [64:0]",
+                  "value": "'{65'd36893488147419103231}",
+                  "integer": null,
+                  "parts": ["65'd36893488147419103231"],
+                  "default": true
+                }
+              ],
+              "ports": [],
+              "children": []
+            }
+          ]
+        }
+    "#]].assert_eq(&stdout(&output));
 }
 
 #[test]

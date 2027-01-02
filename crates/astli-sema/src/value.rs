@@ -10,6 +10,7 @@ pub use bits::{Bit, Bits};
 pub(crate) use literal::size;
 pub use literal::{Literal, literal};
 
+use crate::types::{Packed, Shape, Ty};
 use crate::unknown::{Reason, Unknown};
 
 /// The value of a constant expression.
@@ -76,6 +77,78 @@ impl Value {
             _ => None,
         }
     }
+
+    /// What it is made of, as a value of type `ty`: a struct's members or an
+    /// array's elements, packed or not; `None` if `ty` is neither, or for a
+    /// value that is not one of its.
+    pub fn parts<'a>(&self, ty: &'a Ty) -> Option<Parts<'a>> {
+        let mut parts = match (self, ty) {
+            (Value::Bits(bits), Ty::Packed(packed)) => {
+                let mut end = packed.width;
+                // The next part down, the first the most significant.
+                let mut part = |packed: &Packed| {
+                    end = end.checked_sub(packed.width)?;
+                    let part = bits.slice(i64::from(end), packed.width);
+                    Some(Value::Bits(part.with_signed(packed.signed)))
+                };
+                match &packed.shape {
+                    Shape::Struct(ty) => {
+                        let members = ty.members.iter().map(|member| {
+                            let packed = member.ty.packed()?;
+                            let value = match ty.union {
+                                true => Value::Bits(
+                                    bits.slice(0, packed.width).with_signed(packed.signed),
+                                ),
+                                false => part(packed)?,
+                            };
+                            Some((&*member.name, member.ty.clone(), value))
+                        });
+                        Parts::Members(members.collect::<Option<_>>()?)
+                    }
+                    Shape::Array {
+                        left,
+                        right,
+                        element,
+                    } => {
+                        let elements = (0..=left.abs_diff(*right)).map(|_| part(element));
+                        Parts::Elements(
+                            Ty::Packed((**element).clone()),
+                            elements.collect::<Option<_>>()?,
+                        )
+                    }
+                    Shape::Scalar | Shape::Vector { .. } | Shape::Enum(_) => return None,
+                }
+            }
+            (Value::Struct(values), Ty::Struct(ty)) => Parts::Members(
+                (ty.members.iter().zip(values.iter()))
+                    .map(|(member, value)| (&*member.name, member.ty.clone(), value.clone()))
+                    .collect(),
+            ),
+            (Value::Array(values), Ty::Array(array)) => {
+                Parts::Elements(array.element.clone(), values.to_vec())
+            }
+            (Value::Array(values), Ty::Dynamic(array)) => {
+                Parts::Elements(array.element.clone(), values.to_vec())
+            }
+            _ => return None,
+        };
+        // Both kinds of array hold the element at the left bound first.
+        if let (Parts::Elements(_, values), Some((left, right))) = (&mut parts, ty.dimension(1))
+            && left > right
+        {
+            values.reverse();
+        }
+        Some(parts)
+    }
+}
+
+/// What a [`Value`] is made of, each part with its type.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Parts<'a> {
+    /// A struct's members, or a union's, by name and in the order declared.
+    Members(Vec<(&'a str, Ty, Value)>),
+    /// An array's elements, of one type, from the lowest index up.
+    Elements(Ty, Vec<Value>),
 }
 
 /// As a literal that means the same, or `unknown`.
