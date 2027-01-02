@@ -23,9 +23,9 @@ fn snapshots_assertions() {
 }
 
 /// Every module of `common_cells` as a top, its assertions lowered: each
-/// is read or says why not.
+/// is read.
 #[test]
-fn common_cells_assertions_are_read_or_say_why() {
+fn corpus_common_cells_assertions_are_read() {
     let Some(root) = astli_testing::corpus::root().map(|it| it.join("common_cells")) else {
         return;
     };
@@ -83,14 +83,7 @@ fn common_cells_assertions_are_read_or_say_why() {
         println!("{count:5} {why}");
     }
     assert!(total > 100, "{total} assertions");
-    // What is left is an expression sema does not know, which `check` reports:
-    // the bind of `cc_counter_properties` in `cc_cb_filter` names `WIDTH` for
-    // the parameter `Width`, a fault of that source.
-    let others: Vec<_> = counts
-        .keys()
-        .filter(|why| !why.contains("Unknown"))
-        .collect();
-    assert!(others.is_empty(), "not read: {others:?}");
+    assert!(counts.is_empty(), "not read: {counts:?}");
 }
 
 /// `count` assertions, each over one sampled value.

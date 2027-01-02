@@ -1136,13 +1136,16 @@ and its generate blocks; one of a module that declares the module of the
 assertion is not, and the disable condition says so. The `disable iff`
 condition is not sampled, where the values of the property are
 (16.12), so a sampled value function in it is not read: it says it has no
-clock. A `$isunknown` inside an assertion is not folded: the graph holds
-no `x`, and a consumer must see that the test stood there, so the
-property is `Unsupported`. The declared value of a variable is marked
+clock. A `$isunknown` inside an assertion, or a `===` or `!==` with an `x`
+or a `z`, is not folded: the graph holds no `x`, and a consumer must see
+that the test stood there, so the property is `Unsupported`. An operand
+after one with another clock, as `c` in `a ##1 @(posedge clk2) b |-> c`, is
+`Unsupported` unless it writes its own, since the typed body does not tell
+which of the two clocks it. The declared value of a variable is marked
 unread where it is an array, a structure or reads another variable. A
-sampled value function with a clocking event, or a number of cycles that
-is no constant of at least 1, is `Unsupported` too. **Revisit when** a
-tool needs one of them. **Where** `astli-ir/src/assertions.rs`
+sampled value function with a clocking event, or a number of cycles that is
+no constant of at least 1, is `Unsupported` too. **Revisit when** a tool
+needs one of them. **Where** `astli-ir/src/assertions.rs`
 
 ### Some processes are opaque
 
