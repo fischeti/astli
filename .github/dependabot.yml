@@ -15,6 +15,11 @@ updates:
     groups:
       cargo:
         patterns: ["*"]
+    # Cranelift stays at a long-term release (V16 in docs/sim.md), and moves
+    # to the next by hand.
+    ignore:
+      - dependency-name: "cranelift*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: github-actions
     directory: /

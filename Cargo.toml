@@ -9,7 +9,7 @@ default-members = ["crates/astli-cli"]
 [workspace.package]
 version = "0.11.0"
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/fischeti/astli"
 keywords = ["systemverilog", "verilog", "parser", "formatter", "hdl"]
@@ -22,11 +22,12 @@ readme = "README.md"
 anstream = "1"
 anstyle = "1"
 ariadne = "0.6"
-# Machine code in memory, for the simulator alone. Its crates move together.
-cranelift = "0.139"
-cranelift-jit = "0.139"
-cranelift-module = "0.139"
-cranelift-native = "0.139"
+# Machine code in memory, for the simulator alone. Its crates move together,
+# from one long-term release to the next (V16 in docs/sim.md).
+cranelift = "0.135"
+cranelift-jit = "0.135"
+cranelift-module = "0.135"
+cranelift-native = "0.135"
 # The language server's main loop waits on the client and on the pool at once.
 crossbeam-channel = "0.5"
 expect-test = "1"
