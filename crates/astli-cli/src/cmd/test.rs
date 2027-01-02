@@ -37,7 +37,7 @@ use std::fmt;
 use std::hash::{BuildHasher, RandomState};
 use std::io::Write;
 use std::num::NonZeroU32;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -55,7 +55,7 @@ use crate::error::{Error, Result};
 use crate::points;
 use crate::render::{self, Out, plural};
 use crate::run::Run;
-use crate::sim::{Backend, Ended, Jobs, SLOW, ended_by, shown_output, simulated};
+use crate::sim::{Backend, Ended, Jobs, SLOW, Simulation, ended_by, shown_output, simulated};
 use crate::target::Target;
 use crate::term::{self, status};
 use crate::tops::{Chosen, Flags, point_of};
@@ -438,7 +438,7 @@ impl Test {
             // Found before the check, as `build` finds it, once a point is
             // to be built.
             if !self.list && builder.is_none() && !analysis.tops.is_empty() {
-                let found = Builder::new(plan, &self.sim, backend)?;
+                let found = Builder::new(plan, &self.sim, backend, run)?;
                 let max = found.backend.max_seed();
                 if let Some(seed) = self.seed.filter(|it| *it > max) {
                     return Err(Error::failed(format!(
@@ -520,7 +520,7 @@ impl Test {
         let built = parallel(&order, jobs.min(cases.len()), |at| {
             let case = &cases[*at];
             case.builder
-                .build(case.listed, case.named, &pool)
+                .build(case.listed, case.named, &pool, run)
                 .map_err(|err| {
                     let mut problem = err.problem();
                     let why = mark::plain(&problem.message);
@@ -550,19 +550,29 @@ impl Test {
                 .collect());
         }
 
-        let mut runs: Vec<(&Case, &PathBuf, u32)> = Vec::new();
+        let mut runs: Vec<(&Case, &Simulation, u32)> = Vec::new();
+        let mut warned = HashSet::new();
         for (case, built) in cases.iter().zip(&built) {
-            let Ok(executable) = built else {
+            let Ok(simulation) = built else {
                 continue;
             };
+            // The points of a test lack the same.
+            let test = match case.named {
+                Some(package) => format!("{package} {}", case.point.test),
+                None => case.point.test.clone(),
+            };
+            if !warned.contains(&test) {
+                simulation.warn(&test, run);
+                warned.insert(test);
+            }
             for seed in &case.seeds {
-                runs.push((case, executable, *seed));
+                runs.push((case, simulation, *seed));
             }
         }
         let mut ran = parallel(
             &runs,
             jobs.min(runs.len()).max(1),
-            |(case, executable, seed)| self.ran(run, case, executable, *seed),
+            |(case, simulation, seed)| self.ran(run, case, simulation, *seed),
         )
         .into_iter();
         let tested: Vec<Tested> = (cases.iter().zip(built))
@@ -586,14 +596,12 @@ impl Test {
         Ok(tested)
     }
 
-    /// Runs `case`, built as `executable`, under `seed`, and says how it
+    /// Runs `case`, built as `simulation`, under `seed`, and says how it
     /// went: a status if it passed, an error with the command that repeats
     /// it if not, and its output if it failed or `--nocapture` asks.
-    fn ran(&self, run: &Run, case: &Case, executable: &Path, seed: u32) -> Ran {
+    fn ran(&self, run: &Run, case: &Case, simulation: &Simulation, seed: u32) -> Ran {
         let shown = case.run(seed);
-        let dir = (executable.parent().unwrap_or(Path::new(".")))
-            .join("run")
-            .join(seed.to_string());
+        let dir = simulation.dir.join("run").join(seed.to_string());
         let log = dir.join("output.log");
         let started = Instant::now();
         let spinner = term::spin("Running", &mark::name(&shown));
@@ -612,7 +620,7 @@ impl Test {
         let mut args = case.builder.backend.run_args(&case.package.root, seed);
         args.extend(case.builder.run_args());
         args.extend(self.args.iter().cloned());
-        let ended = simulated(executable, &dir, &log, &args, case.package.timeout, slow);
+        let ended = simulated(simulation, &dir, &log, &args, case.package.timeout, slow);
         drop(spinner);
         let took = started.elapsed();
         let output = std::fs::read(&log).unwrap_or_default();
@@ -686,17 +694,17 @@ impl Test {
     }
 
     /// The command that repeats the run of `case` under `seed`, with
-    /// waveforms, and then every flag of the run that decides what is
-    /// built and how it runs, in the order `--help` lists them: one word
-    /// for each argument, quoted where a shell needs it.
+    /// waveforms where there are any, and then every flag of the run that
+    /// decides what is built and how it runs, in the order `--help` lists
+    /// them: one word for each argument, quoted where a shell needs it.
     fn repeat(&self, case: &Case, seed: u32) -> String {
         let mut words: Vec<String> = ["astli", "test", "--exact"].map(String::from).into();
         words.extend([
             case.point.to_string(),
             "--seed".to_string(),
             seed.to_string(),
-            "--trace".to_string(),
         ]);
+        words.extend((case.builder.backend.traces()).then(|| "--trace".to_string()));
         if case.named.is_some() || self.members.package.is_some() {
             words.extend(["-p".to_string(), case.package.package.clone()]);
         }

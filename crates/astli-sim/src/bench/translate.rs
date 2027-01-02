@@ -871,7 +871,7 @@ where
     fn here(&mut self, at: usize) {
         let here = self.steps.len();
         match &mut self.steps[at] {
-            Step::Unless(_, to) | Step::Jump(to) => *to = here,
+            Step::Unless(_, to) | Step::Jump(to) | Step::Assert(to) => *to = here,
             _ => unreachable!("it is a jump"),
         }
     }
@@ -1037,6 +1037,7 @@ where
                 pass,
                 fail,
             } => {
+                let off = self.push(Step::Assert(0));
                 let condition = self.expr(*condition)?;
                 let failed = self.unless(condition);
                 self.maybe(*pass)?;
@@ -1057,6 +1058,7 @@ where
                     None => {}
                 }
                 self.here(end);
+                self.here(off);
             }
             StmtKind::ConcurrentAssertion { .. } => self.home.all.left_out.assertions += 1,
             StmtKind::Opaque(_) => return self.stop("a statement astli does not read"),

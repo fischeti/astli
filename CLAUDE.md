@@ -55,14 +55,14 @@ formatter.
   files declare and use, and which files a design needs. `astli-sema` — the
   HIR a tree lowers to, and what it means. `astli-ir` — the hardware each
   module of an elaborated design describes, as a graph. `astli-sim` — the
-  simulator on that graph, an experiment, never published. `astli-lint` — lint rules over one
+  simulator on that graph, behind `--sim astli`, a preview. `astli-lint` — lint rules over one
   file's tree, or a file of an elaborated design. `astli-package` — finding
   a package's root and reading its `astli.toml`. `astli-resolve` — fetching
   dependencies into the shared cache, and choosing their versions.
   `astli-lsp` — the language server's loop behind `astli lsp`: the protocol,
   the client's buffers, positions. `astli` — the umbrella, re-exporting each
-  library crate as a module but `astli-package`, `astli-resolve` and
-  `astli-lsp`, which serve the driver and promise others no API.
+  library crate as a module but `astli-package`, `astli-resolve`,
+  `astli-lsp` and `astli-sim`, which serve the driver and promise others no API.
   `astli-cli` — the driver, a binary named `astli`, one subcommand per
   stage. `astli-wasm` — the stages behind `wasm-bindgen`, the
   module the explorer page loads; never published, and CI runs it in Node
@@ -159,8 +159,8 @@ exception: prior art belongs in a design document.
 - Published on crates.io at 0.x, versioned three ways (D18 in
   `docs/plan.md`): the libraries the umbrella re-exports share one version,
   measured by their API; `astli-cli` has its own, measured by what its users
-  see; `astli-package`, `astli-resolve` and `astli-lsp` each have their own
-  and promise no API. A breaking change is fine, and goes in the next minor
+  see; `astli-package`, `astli-resolve`, `astli-lsp` and `astli-sim` each have
+  their own and promise no API. A breaking change is fine, and goes in the next minor
   version. Do not add deprecation shims, compatibility aliases, or migration
   paths.
 - A `!` (`feat(fmt)!:` and so on) marks a break of the command: a flag or

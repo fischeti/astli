@@ -35,6 +35,7 @@ use crate::cmd::pickle::Pickle;
 use crate::cmd::preprocess::Preprocess;
 use crate::cmd::remove::Remove;
 use crate::cmd::run::Run;
+use crate::cmd::simulate::Simulate;
 use crate::cmd::snapshot::Snapshot;
 use crate::cmd::test::Test;
 use crate::cmd::tree::Tree;
@@ -121,6 +122,8 @@ pub enum Commands {
     Preprocess(Preprocess),
     #[usage(hide)]
     Parse(Parse),
+    #[usage(hide)]
+    Simulate(Simulate),
 }
 
 /// Input source files and filelists.

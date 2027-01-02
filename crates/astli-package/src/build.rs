@@ -18,6 +18,8 @@ pub enum Simulator {
     /// Verilator 5 or later
     #[default]
     Verilator,
+    /// astli's own, which comes with it (preview)
+    Astli,
 }
 
 impl Simulator {
@@ -25,6 +27,7 @@ impl Simulator {
     pub fn name(self) -> &'static str {
         match self {
             Simulator::Verilator => "verilator",
+            Simulator::Astli => "astli",
         }
     }
 }
@@ -234,19 +237,24 @@ struct WrittenSection {
     assert: Option<bool>,
     threads: Option<NonZeroU32>,
     verilator: Option<Flags>,
+    astli: Option<RunFlags>,
 }
 
 impl WrittenSection {
     fn read(self, dir: &Path) -> WrittenProfile {
-        let tools = (self.verilator.into_iter())
-            .map(|Flags { args, run_args }| {
+        let verilator = (self.verilator.into_iter())
+            .map(|Flags { args, run_args }| (Simulator::Verilator, args, run_args));
+        let astli = (self.astli.into_iter())
+            .map(|RunFlags { run_args }| (Simulator::Astli, Vec::new(), run_args));
+        let tools = (verilator.chain(astli))
+            .map(|(simulator, args, run_args)| {
                 let dir = dir.to_path_buf();
                 let tool = Tool {
                     args,
                     run_args,
                     dir,
                 };
-                (Simulator::Verilator, tool)
+                (simulator, tool)
             })
             .collect();
         WrittenProfile {
@@ -263,5 +271,12 @@ impl WrittenSection {
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 struct Flags {
     args: Vec<String>,
+    run_args: Vec<String>,
+}
+
+/// The table of a simulator that takes no flags of its own.
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+struct RunFlags {
     run_args: Vec<String>,
 }

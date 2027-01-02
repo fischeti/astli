@@ -1198,7 +1198,7 @@ directions of a module's ports. **Where** `astli-ir/src/clocks.rs`
 
 ## The simulator
 
-It is an experiment ([`sim.md`](sim.md)), so these are where it stands rather
+It is a preview ([`sim.md`](sim.md)), so these are where it stands rather
 than where it stays. What is not there is refused before a run starts, at its
 place in the source.
 
@@ -1214,6 +1214,12 @@ testbench support. **Where** `astli-sim/src/bench/translate.rs`
 its descriptor, `$sscanf` and `$writememh` do not. An image goes to an array of
 one dimension. **Revisit** with classes. **Where**
 `astli-sim/src/bench/input.rs`
+
+### `--release` simulates as `dev` does
+
+Its build through C, which pays off after some million cycles, takes no
+testbench. **Revisit when** a run through `astli run` takes minutes.
+**Where** `astli-sim/src/bench/mod.rs`
 
 ### A name reaches down from a module, not up or to what is no signal
 

@@ -8,7 +8,6 @@
 //! assertion fails a CI job without a script to read the log.
 
 use std::ffi::OsString;
-use std::process::Command;
 
 use usage_rs::{Args, RunWith};
 
@@ -35,13 +34,13 @@ impl RunWith<Ctx<'_>> for Run {
 
     fn run_with(self, ctx: Ctx<'_>) -> Result {
         let run = ctx.run;
-        let (executable, mut args) = self.build.built(ctx)?;
+        let (simulation, mut args) = self.build.built(ctx)?;
         args.extend(self.args);
         let here = std::env::current_dir().map_err(|err| Error::io(".", err))?;
-        let shown = executable.strip_prefix(&here).unwrap_or(&executable);
+        let shown = simulation.shown();
+        let shown = shown.strip_prefix(&here).unwrap_or(shown);
         status!("Running", "{}", mark::path(shown.display()));
-        let status = (Command::new(&executable).args(&args).status())
-            .map_err(|err| Error::io(&executable, err))?;
+        let status = simulation.run(&args)?;
         match status.code() {
             Some(0) => Ok(()),
             // Above 255 only on Windows, where a status is 32 bits.

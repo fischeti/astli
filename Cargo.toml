@@ -109,6 +109,7 @@ astli-preproc = { path = "crates/astli-preproc", version = "0.11.0" }
 # Without its provider, which the driver chooses through its own features.
 astli-resolve = { path = "crates/astli-resolve", version = "0.8.2", default-features = false }
 astli-sema = { path = "crates/astli-sema", version = "0.11.0" }
+astli-sim = { path = "crates/astli-sim", version = "0.1.0" }
 astli-syntax = { path = "crates/astli-syntax", version = "0.11.0" }
 # Never published: a dev-dependency for tests and examples.
 astli-testing = { path = "crates/astli-testing" }

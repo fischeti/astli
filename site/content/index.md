@@ -51,7 +51,7 @@ Run `astli` in a repository and it finds the package's files itself. An optional
 
 Every command reads code through the same preprocessor and the same lossless parser, so the formatter, the linter, the checker and the language server agree on what the code says. What the parser doesn't recognize stays in the tree as it was written, so no comment, macro or construct is ever dropped.
 
-`astli` is not a simulator or a synthesis tool: `astli build` hands the design to Verilator.
+`astli` is not a synthesis tool, and `astli build` hands the design to Verilator. [A simulator of its own](building.md#without-verilator) is a preview.
 
 The underlying crates are published on [crates.io](https://crates.io/crates/astli) and documented on [docs.rs](https://docs.rs/astli).
 

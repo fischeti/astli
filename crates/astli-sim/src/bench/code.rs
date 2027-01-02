@@ -255,6 +255,8 @@ pub enum Step {
     /// `a <= b`, after a delay if there is one.
     Later(Target, Expr, Option<Expr>),
     Jump(usize),
+    /// Goes there if assertions are off.
+    Assert(usize),
     /// Goes on there unless it holds.
     Unless(Expr, usize),
     /// Begins a frame of its own of so many variables.

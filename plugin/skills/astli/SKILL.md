@@ -176,6 +176,13 @@ current directory and exits with its status, so a `$fatal` fails it; pass
 defines with `-D` and parameters with `-G` before `--`, since everything after
 it is the simulation's.
 
+`--sim astli` on `build`, `run` and `test` simulates with astli's own
+simulator instead, a preview that needs no Verilator and starts a run well
+under a second after an edit. Try it first for a small testbench. It runs no
+classes, mailboxes, `virtual` interfaces or DPI yet, and says where a
+testbench needs them; it warns of the clocked assertions it leaves out, and
+it writes no waveforms. Without it or for those, use Verilator.
+
 ## Running the tests
 
 A testbench marked `(* astli_test *)` on its `module` (the attribute takes no

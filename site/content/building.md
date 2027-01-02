@@ -20,7 +20,7 @@ astli build --release
 astli run --top tb_xbar -- +SEED=3 +verbose
 ```
 
-`astli build` needs [Verilator](https://verilator.org) 5 or later on your `PATH`. The testbench is written in SystemVerilog: Verilator builds it with `--binary --timing`, so it needs no C++ harness.
+`astli build` needs [Verilator](https://verilator.org) 5 or later on your `PATH`. The testbench is written in SystemVerilog: Verilator builds it with `--binary --timing`, so it needs no C++ harness. For a small testbench `astli` has [a simulator of its own](#without-verilator).
 
 ## What gets built
 
@@ -112,3 +112,20 @@ run-args = ["+verilator+rand+reset+2"]
 A Verilator option after `--`, such as `+verilator+rand+reset+0`, overrides the profile's, since Verilator applies its options in order. A plusarg your bench reads takes the first match, so the profile's would win there: give a bench's own option a default in its source instead. Run arguments change no build, and are no part of a test's name.
 
 Each profile builds into a directory of its own, so switching between them does not rebuild the other. So does each set of `-D` defines, in whatever order they are given.
+
+## Without Verilator
+
+`--sim astli`, or `simulator = "astli"` under `[build]`, runs the testbench in `astli`'s own simulator, which needs nothing installed:
+
+```sh
+astli run --sim astli --top tb_xbar
+astli test --sim astli
+```
+
+It compiles the design to machine code in memory, so a run starts a fraction of a second after an edit, where Verilator and a C++ compiler take seconds or minutes. It is a preview: what it runs, and what it writes, may change in any release.
+
+- **What runs:** delays, events, `fork`, tasks, queues, strings, `$urandom`, `std::randomize` with simple constraints, `$readmemh` and plusargs. A testbench with classes, mailboxes, `virtual` interfaces, associative arrays or DPI does not run yet; `astli` shows each place that stops it.
+- **What is left out:** clocked assertions and checkers that a `bind` adds. A warning says how many.
+- **Two states in the design:** a register is 0 until its reset, never `x`, and the design reads an `x` of the testbench as 0.
+- **How a run ends:** `$finish` with no `$error` or `$fatal` passes, as with Verilator, and `$stop` fails. The run goes on after an `$error`.
+- **Profiles:** there are no waveforms, and `threads` has no effect. `[profile.NAME.astli]` takes `run-args`. The seed is `+astli+seed+N`.

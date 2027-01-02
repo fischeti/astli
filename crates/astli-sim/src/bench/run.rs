@@ -116,6 +116,9 @@ struct TimeFormat {
     width: usize,
 }
 
+/// How a message names a place.
+type Place = Box<dyn Fn(FileId, Span) -> String>;
+
 /// The variables, the processes and the time.
 pub struct World {
     pub cells: Vec<Cell>,
@@ -149,6 +152,8 @@ pub struct World {
     pub undefined: Option<u64>,
     pub depth: u32,
     pub plusargs: Vec<String>,
+    pub is_asserted: bool,
+    pub place: Option<Place>,
     out: Vec<u8>,
     at: (FileId, Span),
     failed: Option<(String, (FileId, Span))>,
@@ -203,6 +208,8 @@ impl World {
             undefined: None,
             depth: 0,
             plusargs: Vec::new(),
+            is_asserted: true,
+            place: None,
             out: Vec::new(),
             at: codes[0].at[0],
             failed: None,
@@ -514,6 +521,11 @@ impl World {
                     }
                 }
                 Step::Jump(to) => at.pc = *to,
+                Step::Assert(to) => {
+                    if !self.is_asserted {
+                        at.pc = *to;
+                    }
+                }
                 Step::Unless(condition, to) => {
                     if self.truth(here, condition) != Bit::One {
                         at.pc = *to;
@@ -680,7 +692,11 @@ impl World {
                     Severity::Fatal => "fatal",
                 };
                 let time = self.time_text(&Value::Real(self.now as f64), self.finest, true);
-                let path = self.path(cx);
+                let (file, span) = self.at;
+                let path = match &self.place {
+                    Some(place) => format!("{}: {}", place(file, span), self.path(cx)),
+                    None => self.path(cx),
+                };
                 let line = match &*text {
                     "" => format!("[{time}] {name}: {path}\n"),
                     text => format!("[{time}] {name}: {path}: {text}\n"),

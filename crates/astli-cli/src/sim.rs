@@ -10,10 +10,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-use astli_package::{Profile, Simulator};
+use astli_package::{Profile, Simulator, mark};
+use astli_sim::LeftOut;
 
 use crate::cmd::build::Listed;
+use crate::cmd::simulate;
 use crate::error::{Error, Result};
+use crate::render::plural;
 use crate::run::Run;
 use crate::term;
 use crate::verilator::{self, Verilator};
@@ -61,17 +64,81 @@ impl Jobs {
 /// How long a run goes before it is said to be still running.
 pub(crate) const SLOW: Duration = Duration::from_secs(60);
 
+/// What the help and the run say of astli's own simulator.
+const PREVIEW: &str = "astli's own simulator is a preview: what it runs, and what it \
+                       writes, may change in any release";
+
 /// A simulator found on this machine.
 #[derive(Clone)]
 pub(crate) enum Backend {
     Verilator(Verilator),
+    /// astli's own, which this program holds.
+    Astli,
+}
+
+/// A top that is built: how a run of it is started.
+pub(crate) struct Simulation {
+    executable: PathBuf,
+    /// What the executable is given before the arguments of the run.
+    args: Vec<OsString>,
+    /// Where it was built, which holds what its runs write too.
+    pub(crate) dir: PathBuf,
+    /// What of the top is not run.
+    left_out: LeftOut,
+}
+
+impl Simulation {
+    /// What a run is shown to start.
+    pub(crate) fn shown(&self) -> &Path {
+        match self.args.is_empty() {
+            true => &self.executable,
+            false => &self.dir,
+        }
+    }
+
+    /// Whether its executable is there.
+    pub(crate) fn is_there(&self) -> bool {
+        self.executable.is_file()
+    }
+
+    /// Runs it with `args` where astli runs, and waits until it ends.
+    pub(crate) fn run(&self, args: &[OsString]) -> Result<ExitStatus> {
+        (self.command(args).status()).map_err(|err| Error::io(&self.executable, err))
+    }
+
+    /// The command that runs it with `args`.
+    fn command(&self, args: &[OsString]) -> Command {
+        let mut command = Command::new(&self.executable);
+        command.args(&self.args).args(args);
+        command
+    }
+
+    /// Warns of what of the top `name` is not run.
+    pub(crate) fn warn(&self, name: &str, run: &Run) {
+        let LeftOut { assertions, bound } = self.left_out;
+        let parts: Vec<String> = [(assertions, "clocked assertion"), (bound, "bound checker")]
+            .into_iter()
+            .filter(|(count, _)| *count > 0)
+            .map(|(count, what)| plural(count, what))
+            .collect();
+        if !parts.is_empty() {
+            let what = parts.join(" and ");
+            term::warning(format!("{} runs without {what}", mark::name(name)))
+                .note("astli's own simulator does not run them yet")
+                .report(run);
+        }
+    }
 }
 
 impl Backend {
     /// Finds `simulator`, refusing a version too old to build with.
-    pub(crate) fn find(simulator: Simulator) -> Result<Backend> {
+    pub(crate) fn find(simulator: Simulator, run: &Run) -> Result<Backend> {
         match simulator {
             Simulator::Verilator => Verilator::find().map(Backend::Verilator),
+            Simulator::Astli => {
+                term::note(PREVIEW).report(run);
+                Ok(Backend::Astli)
+            }
         }
     }
 
@@ -79,6 +146,15 @@ impl Backend {
     pub(crate) fn simulator(&self) -> Simulator {
         match self {
             Backend::Verilator(_) => Simulator::Verilator,
+            Backend::Astli => Simulator::Astli,
+        }
+    }
+
+    /// Whether it can write waveforms.
+    pub(crate) fn traces(&self) -> bool {
+        match self {
+            Backend::Verilator(_) => true,
+            Backend::Astli => false,
         }
     }
 
@@ -86,6 +162,7 @@ impl Backend {
     pub(crate) fn name(&self) -> &'static str {
         match self {
             Backend::Verilator(_) => "Verilator",
+            Backend::Astli => "astli",
         }
     }
 
@@ -93,6 +170,7 @@ impl Backend {
     pub(crate) fn version(&self) -> &str {
         match self {
             Backend::Verilator(verilator) => &verilator.version,
+            Backend::Astli => env!("CARGO_PKG_VERSION"),
         }
     }
 
@@ -104,6 +182,16 @@ impl Backend {
             Backend::Verilator(verilator) => {
                 let top = &listed.elaborated;
                 verilator.args(&list(dir), dir, &top.top.module, &top.settings(), profile)
+            }
+            // A run reads the list again, so these are its arguments.
+            Backend::Astli => {
+                let top = &listed.elaborated;
+                let mut args: Vec<OsString> = vec!["simulate".into(), "-F".into()];
+                args.extend([list(dir).into(), "--top".into(), (&top.top.module).into()]);
+                args.extend(settings(listed).map(|it| format!("-G{it}").into()));
+                args.extend((!profile.assert).then(|| "--no-assert".into()));
+                args.push("--".into());
+                args
             }
         }
     }
@@ -118,6 +206,7 @@ impl Backend {
         args: &[OsString],
         at: &Path,
         jobs: &Jobs,
+        run: &Run,
     ) -> Result {
         let list = list(dir);
         match self {
@@ -128,14 +217,48 @@ impl Backend {
                 std::fs::write(&list, &listed.text).map_err(|err| Error::io(&list, err))?;
                 verilator.build(args, dir, at, &listed.elaborated.top.name, jobs)
             }
+            // Machine code is made as fast as it would be read, so none is
+            // kept: a build only finds what cannot be run.
+            Backend::Astli => {
+                std::fs::write(&list, &listed.text).map_err(|err| Error::io(&list, err))?;
+                let params: Vec<String> = settings(listed).collect();
+                let top = &listed.elaborated.top;
+                let LeftOut { assertions, bound } =
+                    simulate::check(&list, &top.module, &params, run)?;
+                let file = dir.join(LEFT_OUT);
+                std::fs::write(&file, format!("{assertions} {bound}\n"))
+                    .map_err(|err| Error::io(&file, err))
+            }
         }
     }
 
-    /// Where a build of the module `top` into `dir` leaves its executable.
-    pub(crate) fn executable(&self, dir: &Path, top: &str) -> PathBuf {
-        match self {
-            Backend::Verilator(_) => verilator::executable(dir, top),
-        }
+    /// How a run of the module `top` is started, which was built into `dir`
+    /// with `args`.
+    pub(crate) fn built(&self, dir: PathBuf, top: &str, args: Vec<OsString>) -> Result<Simulation> {
+        let (executable, args, left_out) = match self {
+            Backend::Verilator(_) => (
+                verilator::executable(&dir, top),
+                Vec::new(),
+                LeftOut::default(),
+            ),
+            Backend::Astli => {
+                let this = std::env::current_exe()
+                    .map_err(|err| Error::failed(format!("cannot find astli itself: {err}")))?;
+                let counts = std::fs::read_to_string(dir.join(LEFT_OUT)).unwrap_or_default();
+                let mut counts = counts.split_whitespace().map(|it| it.parse().unwrap_or(0));
+                let left_out = LeftOut {
+                    assertions: counts.next().unwrap_or(0),
+                    bound: counts.next().unwrap_or(0),
+                };
+                (this, args, left_out)
+            }
+        };
+        Ok(Simulation {
+            executable,
+            args,
+            dir,
+            left_out,
+        })
     }
 
     /// What a run of a test of the package rooted at `root` is given first,
@@ -144,6 +267,7 @@ impl Backend {
         let root = OsString::from(format!("+astli_root={}", root.display()));
         match self {
             Backend::Verilator(_) => vec![root, format!("+verilator+seed+{seed}").into()],
+            Backend::Astli => vec![root, format!("{}{seed}", simulate::SEED).into()],
         }
     }
 
@@ -152,8 +276,19 @@ impl Backend {
     pub(crate) fn max_seed(&self) -> u32 {
         match self {
             Backend::Verilator(_) => verilator::MAX_SEED,
+            // It takes any, but a test then has the same seed in both.
+            Backend::Astli => verilator::MAX_SEED,
         }
     }
+}
+
+/// The file in the directory of a build by astli that says how much of the top
+/// is not run.
+const LEFT_OUT: &str = "left-out";
+
+/// The parameters that the top `listed` lists is built with, as `NAME=VALUE`.
+fn settings(listed: &Listed) -> impl Iterator<Item = String> {
+    (listed.elaborated.settings().into_iter()).map(|(name, value)| format!("{name}={value}"))
 }
 
 /// Where a build into `dir` keeps the file list it reads.
@@ -168,11 +303,11 @@ pub(crate) enum Ended {
     TimedOut(Duration),
 }
 
-/// Runs the simulation `executable` in `dir`, emptied first, with its
-/// output in `log`, given `args`, and killed past `timeout`; `slow` is
-/// called once it has run for longer than [`SLOW`].
+/// Runs `simulation` in `dir`, emptied first, with its output in `log`,
+/// given `args`, and killed past `timeout`; `slow` is called once it has run
+/// for longer than [`SLOW`].
 pub(crate) fn simulated(
-    executable: &Path,
+    simulation: &Simulation,
     dir: &Path,
     log: &Path,
     args: &[OsString],
@@ -186,8 +321,8 @@ pub(crate) fn simulated(
     std::fs::create_dir_all(dir).map_err(|err| Error::io(dir, err))?;
     let file = File::create(log).map_err(|err| Error::io(log, err))?;
     let copy = file.try_clone().map_err(|err| Error::io(log, err))?;
-    let mut child = Command::new(executable)
-        .args(args)
+    let executable = &simulation.executable;
+    let mut child = (simulation.command(args))
         .current_dir(dir)
         .stdin(Stdio::null())
         .stdout(copy)
